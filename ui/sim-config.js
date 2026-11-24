@@ -90,14 +90,41 @@
   // inches up in the robot frame) and its radius (r): a wheel clicked next is checked against them.
   function wheelPos(raw){const out={};if(!raw||typeof raw!=='object')return out;for(const k of DEVICE_KEYS){if(/^steer|^(imu|pinpoint|otos|par|perp|par_left|par_right)$/.test(k))continue;const v=raw[k];
     if(v&&typeof v==='object'&&finite(v.x)&&finite(v.y)&&Math.abs(v.x)<=36&&Math.abs(v.y)<=36)out[k]={x:+v.x.toFixed(3),y:+v.y.toFixed(3),...(v.from==='cad'?{from:'cad'}:{}),...(finite(v.bottom)&&Math.abs(v.bottom)<=36?{bottom:+v.bottom.toFixed(3)}:{}),...(finite(v.r)&&v.r>0&&v.r<=12?{r:+v.r.toFixed(3)}:{})};}return out;}
+  // The point the robot turns about, inches forward (x) and left (y) of the chassis centre. Every localizer measures its
+  // pods and sensors from it: Road Runner's parYTicks/perpXTicks, Pedro's pod offsets ("relative to your robot's center
+  // of rotation"), goBILDA's setOffsets (the point the Pinpoint tracks: spun in place, its X and Y stay put) and SparkFun's
+  // OTOS offset. On a drivetrain it is where its wheels' or modules' centres balance: a mecanum, X-drive or butterfly
+  // turns about the crossing of its wheel rectangle's diagonals, a swerve about its modules' centroid, a kiwi or kiwi
+  // swerve about its three wheels' or modules' (an even triangle's centroid is also its circumcentre, where the wheels'
+  // axles meet), a tank about the middle between its left and right wheels (a six-wheel tank's sides are each their
+  // wheels' middle, wheelSlots), a two-module differential swerve about the middle between its modules. Until every wheel is
+  // placed (Setup → Mechanisms, robot.wheelPos), the chassis centre. Kept as it is: sensors and pods are kept in the robot
+  // frame (from the chassis centre, where the CAD and the model put them), so moving a wheel never moves a part; what
+  // Setup shows and the exports write is that minus this point (fromCentre).
+  const FOUR=['frontLeft','frontRight','backLeft','backRight'],THREE=['front','backLeft','backRight'],TWO=['left','right'];
+  const WHEELS_OF={mecanum:FOUR,xdrive:FOUR,butterfly:FOUR,tank:FOUR,swerve:FOUR,coaxSwerve:FOUR,diffSwerve:FOUR,tank2:TWO,diffSwerve2:TWO,kiwi:THREE,kiwiSwerve:THREE};
+  // What the point is, in words that finish "measured from …".
+  const CENTRE_WORDS={mecanum:'the centre of the wheels',xdrive:'the centre of the wheels',butterfly:'the centre of the wheels',swerve:'the centre of the modules',coaxSwerve:'the centre of the modules',
+    diffSwerve:'the centre of the modules',diffSwerve2:'the middle between the two modules',kiwi:'the centre of the three wheels',kiwiSwerve:'the centre of the three modules',tank:'the middle of the robot, between its wheels',tank2:'the middle between the two wheels'};
+  function turnCentre(r){const d=Object.hasOwn(WHEELS_OF,r?.drivetrain)?r.drivetrain:'mecanum',keys=WHEELS_OF[d],pos=r?.wheelPos||{},at=keys.map(k=>pos[k]).filter(p=>p&&finite(p.x)&&finite(p.y));
+    if(at.length<keys.length)return {x:0,y:0,wheels:false,words:'the chassis centre'};
+    const mean=n=>+(at.reduce((a,p)=>a+p[n],0)/at.length).toFixed(3)||0;return {x:mean('x'),y:mean('y'),wheels:true,words:CENTRE_WORDS[d]};}
+  // Robot-frame inches as measured from the turning point, and back. axis: 'x' forward or 'y' left.
+  const fromCentre=(r,axis,v,c=turnCentre(r))=>finite(v)?+(v-c[axis]).toFixed(3):v,toFrame=(r,axis,v,c=turnCentre(r))=>finite(v)?+(v+c[axis]).toFixed(3):v;
+  // Which way each odometry setting runs, by its path in odometryOf: the Pinpoint's xOffset is its X pod's inches left.
+  const odometryAxis=path=>{const p=String(path).replace(/^-/,'');if(/^pinpoint\.(xOffset|yLeft)$/.test(p)||/^(otos|pods\.\w+)\.y$/.test(p))return 'y';if(/^pinpoint\.(yOffset|xForward)$/.test(p)||/^(otos|pods\.\w+)\.x$/.test(p))return 'x';return null;};
+  // The odometry (odometryOf's) as the localizers take it: every place measured from the turning point.
+  // back: the other way, odometry measured from the turning point (a check on the robot measures it so) into the robot frame.
+  function centredOdometry(r,{back=false,odo=null}={}){const o=structuredClone(odo||odometryOf(r||{})),c=turnCentre(r);if(!c.x&&!c.y)return o;const f=back?toFrame:fromCentre;
+    for(const p of Object.values(o.pods||{})){p.x=f(r,'x',p.x,c);p.y=f(r,'y',p.y,c);}
+    if(o.pinpoint)for(const k of ['xOffset','yOffset','xForward','yLeft'])o.pinpoint[k]=f(r,odometryAxis('pinpoint.'+k),o.pinpoint[k],c);
+    if(o.otos){o.otos.x=f(r,'x',o.otos.x,c);o.otos.y=f(r,'y',o.otos.y,c);}return o;}
   // Where each IMU and odometry sensor sits and which way it faces (DeckSensorPlace.sanitize; kept as it came without it).
   function sensorPlace(raw){const P=globalThis.DeckSensorPlace||(typeof require==='function'?require('./sim-sensor-place.js'):null);if(P){const v=P.sanitize(raw);return Object.keys(v).length?v:null;}
     try{return raw&&typeof raw==='object'?JSON.parse(JSON.stringify(raw)):null;}catch{return null;}}
   function robot(raw={},controller){if(RETIRED[raw.drivetrain])raw={...raw,drivetrain:RETIRED[raw.drivetrain]};const own=devices(raw.devices),odo=odometry(raw.odometry),wire=wiring(raw.wiring),place=sensorPlace(raw.sensorPlace);return {drivetrain:Object.hasOwn(drives,raw.drivetrain)?raw.drivetrain:'mecanum',wheelPos:wheelPos(raw.wheelPos),intakeIn:intake(raw),...(finite(raw.driveTicksPerIn)&&raw.driveTicksPerIn>0&&raw.driveTicksPerIn<100000?{driveTicksPerIn:raw.driveTicksPerIn}:{}),
     length:positive(raw.length,17.56),width:positive(raw.width,17.79),heightIn:positive(raw.heightIn,12),massLb:positive(raw.massLb,9.41),driveRpm:positive(raw.driveRpm,312),wheelDiameterMm:positive(raw.wheelDiameterMm,104),driveAmps:current(raw.driveAmps,controller),driveStyle:raw.driveStyle==='field'?'field':'robot',...hubMounting(raw),
-    appearance:['strafer','plain','custom'].includes(raw.appearance)?raw.appearance:raw.drivetrain==='swerve'?'plain':'strafer',...(Object.keys(own).length?{devices:own}:{}),...(Object.keys(odo).length?{odometry:odo}:{}),...(wire?{wiring:wire}:{}),...(place?{sensorPlace:place}:{}),
-    // A goBILDA Pinpoint on the robot with no pods on it: it is the IMU, and distance comes from the drive encoders (or time).
-    ...(raw.pinpointImu===true?{pinpointImu:true}:{})};}
+    appearance:['strafer','plain','custom'].includes(raw.appearance)?raw.appearance:raw.drivetrain==='swerve'?'plain':'strafer',...(Object.keys(own).length?{devices:own}:{}),...(Object.keys(odo).length?{odometry:odo}:{}),...(wire?{wiring:wire}:{}),...(place?{sensorPlace:place}:{})};}
   // A robot imported from CAD (appearance custom) collides as its chassis only: length × width.
   const chassisHitbox=r=>r?.appearance==='custom';
   function footprint(raw){const r=robot(raw);return {front:r.length/2+(chassisHitbox(r)?0:r.intakeIn),rear:r.length/2,half:r.width/2};}
@@ -105,9 +132,9 @@
     return {x0:0,y0:0,x1:positive(layout.width,144),y1:positive(layout.height,144)};}
   const sensorChoices=controller=>controller==='motionmodule'?['gyro','odometry','odometry3','optical']:['encoders','odometry','odometry3','fused','optical','gyro'];
   const localization=(controller,mode)=>sensorChoices(controller).includes(mode)?mode:controller==='motionmodule'?'gyro':'encoders';
-  // Pinpoint alone (Setup → Mechanisms → + Add to Chassis → Odometry & IMU): a goBILDA Pinpoint with no pods is the IMU and
-  // gives the heading, and the drive encoders ('encoders') or time ('gyro') give the distance. Only on a Control Hub robot
-  // whose wheels do not steer: a flag left over on a MotionModule robot or a swerve means nothing.
-  const pinpointAlone=(r,mode,controller)=>r?.pinpointImu===true&&(mode==='encoders'||mode==='gyro')&&controller!=='motionmodule'&&drives[r.drivetrain]?.engine!=='swerve';
-  return {HUB,hubMounting,sensorPlace,DEVICE_KEYS,devices,deviceName,wiring,ODOMETRY,POD_TYPES,OTOS_SCALARS,odometry,odometryOf,drives,sensors,sensorChoices,localization,pinpointAlone,electrical,current,robot,intake,chassisHitbox,footprint,bounds,finite};
+  // Setup no longer offers a goBILDA Pinpoint without its pods: a Control Hub's own IMU does that job. robot() drops the
+  // pinpointImu flag an older save has, so that robot turns by the Control Hub's IMU and keeps its drive encoders (or time).
+  // Kept, always false, for the callers that still ask.
+  const pinpointAlone=()=>false;
+  return {HUB,hubMounting,sensorPlace,DEVICE_KEYS,devices,deviceName,wiring,ODOMETRY,POD_TYPES,OTOS_SCALARS,odometry,odometryOf,drives,sensors,sensorChoices,localization,pinpointAlone,electrical,current,robot,intake,chassisHitbox,footprint,bounds,finite,WHEELS_OF,turnCentre,fromCentre,toFrame,odometryAxis,centredOdometry};
 });

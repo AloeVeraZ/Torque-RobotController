@@ -768,6 +768,15 @@
       if(g){g.leaves.push(k);if(r.radius>g.radius)Object.assign(g,{center:r.center,axis:r.axis,radius:r.radius});}else found.push({center:r.center,axis:r.axis,radius:r.radius,name,path,leaves:[k]});}
     const pods=[];for(const p of found){const near=pods.find(o=>len(sub(o.center,p.center))<1.5*inch);if(!near){pods.push(p);continue;}if(/\(0°\)|\b0 ?deg|rest/i.test(p.path)&&!/\(0°\)|\b0 ?deg|rest/i.test(near.path))Object.assign(near,p);}
     return pods;}
+  // The pod a click on its assembly means (the swing arm, the bracket, a spring, the wheel itself): the pod whose parts are
+  // under the smallest assembly round the clicked part that is named like a pod, else the pod holding the clicked part, else
+  // the nearest pod within 3 in of the click. pods: odometryPods' answer. Returns one of pods, or null.
+  function podFor(ctx,leaf,point,pods,inch=1){if(!pods?.length||!Number.isInteger(leaf))return null;const own=pods.find(p=>p.leaves.includes(leaf));if(own)return own;
+    const nodes=ctx.parts.nodes||[];let at=ctx.tree?.leaf?.[leaf];
+    while(at>=0&&nodes[at]){const all=ctx.parts.leavesUnder(nodes[at]);if(all.length>Math.max(3,ctx.leaves*.2))break;
+      if(POD_WORDS.test(String(nodes[at].name||''))){const set=new Set(all),hit=pods.filter(p=>p.leaves.some(k=>set.has(k)));if(hit.length===1)return hit[0];if(hit.length>1&&point)return hit.sort((a,b)=>len(sub(a.center,point))-len(sub(b.center,point)))[0];}
+      at=nodes[at].parent;}
+    if(!point)return null;const near=pods.map(p=>({p,d:len(sub(p.center,point))})).sort((a,b)=>a.d-b.d)[0];return near&&near.d<3*inch?near.p:null;}
   // ---------------------------------------------------------------- a wheel clicked on the model
   // The wheels that a click at point (CAD frame, on part leaf) may mean: round parts whose axis lies flat (across up), at
   // least 0.8 in across, that the click is on or right beside (the tread, the hub, a side plate or the holder round it).
@@ -793,8 +802,8 @@
   // The part a click means when placing a sensor (Mechanisms → Chassis): the smallest assembly round the clicked part
   // whose name says it is one (a hub, an IMU, a Pinpoint, an OTOS, a navX), else the clicked part itself. Its box in the
   // CAD's frame, {lo, hi, leaves, name}, or null.
-  const SENSOR_NAMES=/control ?hub|expansion ?hub|\bhub\b|\bimu\b|pinpoint|\botos\b|navx|odometry computer|REV-31-1595|REV-31-1153|3110-0002/i;
-  function partBox(ctx,leaf){if(!Number.isInteger(leaf)||leaf<0||leaf>=ctx.leaves)return null;const nodes=ctx.parts.nodes||[];let at=ctx.tree?.leaf?.[leaf],set=[leaf],name=nameOf(ctx,leaf);
+  const SENSOR_NAMES=/control ?hub|expansion ?hub|\bhub\b|\bimu\b|pinpoint|\botos\b|navx|odometry computer|REV-31-1595|REV-31-1153|3110-0002|REV-31-3332|9[- ]?axis|SEN-24904/i;
+  function partBox(ctx,leaf){if(!Number.isInteger(leaf)||leaf<0||leaf>=ctx.leaves)return null;{let boards=ctx.cache.get('sensorsInCad');if(!boards){boards=sensorsInCad(ctx);ctx.cache.set('sensorsInCad',boards);}const board=boards.find(b=>b.leaves.includes(leaf));if(board)return {lo:board.lo,hi:board.hi,leaves:board.leaves,name:board.name};}const nodes=ctx.parts.nodes||[];let at=ctx.tree?.leaf?.[leaf],set=[leaf],name=nameOf(ctx,leaf);
     while(at>=0&&nodes[at]){const all=ctx.parts.leavesUnder(nodes[at]);if(all.length>Math.max(3,ctx.leaves*.2))break;if(SENSOR_NAMES.test(String(nodes[at].name||''))){set=all;name=String(nodes[at].name).replace(/\s*<\d+>$/,'');break;}at=nodes[at].parent;}
     const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];for(const k of set){const f=feature(ctx,k);if(!f)continue;for(let q=0;q<3;q++){lo[q]=Math.min(lo[q],f.lo[q]);hi[q]=Math.max(hi[q],f.hi[q]);}}
     return lo.every(Number.isFinite)?{lo,hi,leaves:set,name}:null;}
@@ -810,5 +819,5 @@
       const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];for(const k of all){const f=feature(ctx,k);if(!f)continue;for(let q=0;q<3;q++){lo[q]=Math.min(lo[q],f.lo[q]);hi[q]=Math.max(hi[q],f.hi[q]);}}
       if(!lo.every(Number.isFinite))continue;for(const k of all)taken.add(k);out.push({kind,name:String(n.name).replace(/\s*<\d+>$/,''),lo,hi,leaves:all});}
     return out;}
-  return {prepare,feature,partBox,sensorsInCad,roundAbout,fitAt,fitCircle,ransacCircle,eigen,swingToFloor,discover,coaxial,teethOfName,wheelsNear,driveWheels,odometryPods,WORDS};
+  return {prepare,feature,partBox,sensorsInCad,roundAbout,fitAt,fitCircle,ransacCircle,eigen,swingToFloor,discover,coaxial,teethOfName,wheelsNear,driveWheels,odometryPods,podFor,WORDS};
 });

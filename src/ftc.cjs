@@ -14,10 +14,12 @@ class FtcSocket {
     const local=this.localAddress||await localAddressFor(this.address),socket=dgram.createSocket('udp4');
     try{await new Promise((ok,fail)=>{socket.once('error',fail);socket.bind(Robocol.PORT,local,()=>{socket.off('error',fail);ok();});});}
     catch(e){try{socket.close();}catch{}if(e.code==='EADDRINUSE')throw Error('UDP port 20884 is in use by another program. Close other FTC Driver Station apps or emulators, then try again.');throw Error(`Could not open the FTC robot connection: ${e.message}`);}
-    socket.on('message',(msg,from)=>{if(from.address===this.address&&from.port===Robocol.PORT)for(const fn of this.listeners)fn(new Uint8Array(msg.buffer,msg.byteOffset,msg.length));});
+    socket.on('message',(msg,from)=>{if(from.address===this.address&&from.port===Robocol.PORT){this.heardAt=Date.now();for(const fn of this.listeners)fn(new Uint8Array(msg.buffer,msg.byteOffset,msg.length));}});
     socket.on('error',()=>{});this.socket=socket;return this;
   }
   onPacket(fn){this.listeners.add(fn);return()=>this.listeners.delete(fn);}
+  // Whether the robot has said anything lately: it answers a station's discovery about once a second, and its heartbeats ten times a second.
+  answering(ms=2500){return !!this.socket&&Date.now()-(this.heardAt||0)<ms;}
   send(bytes){if(!this.socket||!(bytes instanceof Uint8Array)||bytes.length<5||bytes.length>65507)return;this.socket.send(bytes,Robocol.PORT,this.address,()=>{});}
   async close(){const s=this.socket;this.socket=null;this.listeners.clear();if(s)await new Promise(r=>{try{s.close(r);}catch{r();}});}
 }
@@ -53,17 +55,23 @@ async function findFtc(hosts=FTC_ADDRESSES,{timeout=1500}={}){
 class UsbFtcSocket extends FtcSocket {
   constructor(connect,{label='Control Hub on USB',grace,held=false}={}){super('usb');this.connect=connect;this.grace=grace;this.held=held;this.using=false;this.host='usb';this.address=label;this.listeners=new Set();this.socket=null;this.buffer=Buffer.alloc(0);}
   // The relay passes one station's packets at a time, so the holder (usbHold) lets go while this one is open.
-  async open(){if(!this.held&&!this.using){this.using=true;await usbHold.acquire();}try{return await this.openLink();}catch(e){this.free();throw e;}}
+  // One TCP connection per socket at a time: a second open() while one is opening or open shares it, and a close() while it opens
+  // closes what it connects. A connection nothing holds a reference to any more would keep the relay's one station place, and every
+  // station after it would wait behind it with no answer.
+  open(){if(this.socket)return Promise.resolve(this);if(this.opening)return this.opening;const epoch=this.epoch=(this.epoch||0)+1;
+    const p=(async()=>{if(!this.held&&!this.using){this.using=true;await usbHold.acquire();}try{return await this.openLink(epoch);}catch(e){this.free();throw e;}})();
+    this.opening=p;const clear=()=>{if(this.opening===p)this.opening=null;};p.then(clear,clear);return p;}
   free(){if(this.using){this.using=false;usbHold.release();}}
-  async openLink(){
-    const {port}=await this.connect(),net=require('node:net');this.buffer=Buffer.alloc(0);
+  async openLink(epoch=this.epoch){
+    const {port}=await this.connect(),net=require('node:net');this.buffer=Buffer.alloc(0);if(epoch!==this.epoch)throw Error('The USB link was closed while it opened.');
     const socket=await new Promise((ok,fail)=>{const s=net.connect({host:'127.0.0.1',port},()=>{s.off('error',fail);ok(s);});s.once('error',e=>fail(Error(`Could not reach the Control Hub over the USB cable (${e.code||e.message}). Unplug the cable, plug it back in and try again.`)));});
     socket.setNoDelay(true);socket.on('error',()=>{});
     // ADB takes the connection on this computer whatever the hub has, and hangs up at once when nothing listens there.
     if(await new Promise(r=>{const t=setTimeout(()=>{socket.off('close',c);r(false);},this.grace??500),c=()=>{clearTimeout(t);r(true);};socket.once('close',c);}))
       throw Error('The Control Hub hung up on the USB cable. Unplug the cable, plug it back in and try again.');
+    if(epoch!==this.epoch){socket.destroy();throw Error('The USB link was closed while it opened.');}
     socket.on('data',chunk=>{this.buffer=Buffer.concat([this.buffer,chunk]);
-      while(this.buffer.length>=2){const n=this.buffer.readUInt16BE(0);if(this.buffer.length<2+n)break;const msg=this.buffer.subarray(2,2+n);this.buffer=this.buffer.subarray(2+n);
+      while(this.buffer.length>=2){const n=this.buffer.readUInt16BE(0);if(this.buffer.length<2+n)break;const msg=this.buffer.subarray(2,2+n);this.buffer=this.buffer.subarray(2+n);this.heardAt=Date.now();
         for(const fn of this.listeners)fn(new Uint8Array(msg.buffer,msg.byteOffset,msg.length));}});
     socket.on('close',()=>{if(this.socket===socket){this.socket=null;this.free();for(const fn of this.closers||[])fn();}});
     this.socket=socket;return this;
@@ -71,7 +79,7 @@ class UsbFtcSocket extends FtcSocket {
   onPacket(fn){this.listeners.add(fn);return()=>this.listeners.delete(fn);}
   onClose(fn){(this.closers??=new Set()).add(fn);return()=>this.closers.delete(fn);}
   send(bytes){if(!this.socket||!(bytes instanceof Uint8Array)||bytes.length<5||bytes.length>65507)return;const head=Buffer.alloc(2);head.writeUInt16BE(bytes.length);this.socket.write(Buffer.concat([head,Buffer.from(bytes.buffer,bytes.byteOffset,bytes.length)]));}
-  async close(){const s=this.socket;this.socket=null;this.listeners.clear();if(s)await new Promise(r=>{s.once('close',r);s.end();setTimeout(r,500);});this.free();}
+  async close(){this.epoch=(this.epoch||0)+1;this.opening=null;const s=this.socket;this.socket=null;this.listeners.clear();if(s)await new Promise(r=>{s.once('close',r);s.end();setTimeout(()=>{s.destroy();r();},500);});this.free();}
 }
 // USB comes first. A Robot Controller keeps the Driver Station it has until that one has been silent for about two seconds, then
 // takes whichever asks next (measured on a Control Hub, SDK 11.2: still ours after 1 s of silence, a Driver Hub's after 2.5 s). Torque
@@ -97,4 +105,14 @@ class UsbHold {
   async down(){clearTimeout(this.timer);const l=this.link;this.link=null;if(l){l.ds.stop();await l.socket.close();}}
 }
 const usbHold=new UsbHold();
-module.exports={usbHold,UsbHold,FtcSocket,UsbFtcSocket,probeFtc,findFtc,FTC_ADDRESSES};
+// One link to the robot for the whole app. While Drive has a robot open, Setup and Calibrate talk to it through Drive's own socket
+// (UDP 20884 over Wi-Fi, the relay's one connection over the cable), never a second one: a second station from this computer could
+// not bind the port, and over the cable the relay passes one station's packets at a time. Their Driver Station runs beside the Drive
+// page's on it, from the same address and port, so the robot sees one station. A robot sends each answer once, to that address, and both
+// hear it: each acts on its own (commands are matched by name and timestamp, heartbeats by timestamp), and the notifications both hear
+// say what is true on the robot. close() lets go of this user's listeners only; the socket stays Drive's, and closing Drive ends it.
+function sharedLink(socket){const offs=new Set();
+  return {host:socket.host,address:socket.address,shared:true,send:bytes=>socket.send(bytes),
+    onPacket(fn){const off=socket.onPacket(fn),once=()=>{off();offs.delete(once);};offs.add(once);return once;},
+    async close(){for(const off of [...offs])off();}};}
+module.exports={usbHold,UsbHold,FtcSocket,UsbFtcSocket,probeFtc,findFtc,sharedLink,FTC_ADDRESSES};

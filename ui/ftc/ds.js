@@ -15,16 +15,23 @@ function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className
 function toast(message,ms=3500){const t=$('#ds-toast');t.textContent=message;t.hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>{t.hidden=true;},Math.max(1500,ms));}
 function showDialog(title,text){const d=$('#ds-dialog');$('#dialog-title').textContent=title;$('#dialog-text').textContent=text;if(!d.open)d.showModal();}
 function opMode(name){return session?.state.opModes.find(m=>m.name===name)||null;}
+// Torque's own op modes, which it runs for Calibrate and Servo Test and never for driving: Torque Debug (the live readings,
+// named TorqueDebug-<when it went on>), the Servo Test, and the IMU turn test earlier versions put on the robot. They are not
+// in the lists, and while one runs the status line says what is using the robot instead.
+const torqueOwn=name=>/^(TorqueDebug|DeckDebug)\b/.test(name||'')?'debug':name==='TorqueServoTest'?'servo':name==='Torque IMU turn test'?'turn':'';
+const listed=()=>(session?.state.opModes||[]).filter(m=>!torqueOwn(m.name));
 function flavorOf(m){return m?.flavor==='AUTONOMOUS'?'auto':m?.flavor==='TELEOP'?'teleop':'';}
 // The Driver Station takes its name from the robot's network: 9999-C-RC pairs with 9999-C-DS.
 function dsName(){const m=/^(.*?)[-_ ]?RC$/i.exec(robotNetwork||info.ssid||'');return m&&m[1]?`${m[1]}-DS`:'Driver Station';}
 const overUsb=()=>info.host==='usb';
+const OWN_WORDS={debug:'Calibrate is using the robot for its live readings. To drive, press Stop live debug in Calibrate → Debug.',servo:'Servo Test is using the robot. Stop it there to drive.',turn:'An old IMU turn test from Torque is running. Press STOP, then pick your own op mode.'};
 
 // ---- Rendering ---------------------------------------------------------------------------
 function queueRender(){if(renderQueued)return;renderQueued=true;setTimeout(()=>{renderQueued=false;render();},0);}
 function render(){
   const s=session.state,connected=s.connection==='connected',busy=s.opModeState!=='stopped';
-  if(s.activeOpMode!==STOP&&selected?.name!==s.activeOpMode){selected=opMode(s.activeOpMode)||{name:s.activeOpMode};}
+  const own=s.activeOpMode!==STOP?torqueOwn(s.activeOpMode):'';
+  if(own)selected=null;else if(s.activeOpMode!==STOP&&selected?.name!==s.activeOpMode){selected=opMode(s.activeOpMode)||{name:s.activeOpMode};}
   if(selected&&s.opModes.length&&!busy&&!opMode(selected.name))selected=null;
   const bad=['rejected','incompatible'].includes(s.connection);
   // Presentation only: distinguish stopped, initialized, running and lost-link states.
@@ -41,7 +48,7 @@ function render(){
   const rc=s.rcBattery,rcKnown=!!rc&&Number.isFinite(rc.percent);$('.rc-batt').hidden=!prefs.showRcBattery;$('.rc-batt').classList.toggle('none',!rcKnown);$('#rc-battery').textContent=rcKnown?`${Math.round(rc.percent)}%`:'—';
   const m=selected?opMode(selected.name)||selected:null;
   // The robot has none of the kind that was asked for: said here, in place, until it has one (a list that opens empty says nothing).
-  if(noneOf&&(m||s.opModes.some(x=>x.flavor===noneOf)))noneOf='';
+  if(noneOf&&(m||listed().some(x=>x.flavor===noneOf)))noneOf='';
   const kindWord=noneOf==='AUTONOMOUS'?'autonomous':'TeleOp';
   $('#opmode-label').textContent=m?m.name:noneOf?`No ${kindWord} on this robot`:'Select Op Mode';$('#opmode-hint').textContent=noneOf?(noneOf==='AUTONOMOUS'?'Send one from Calibrate → Autonomous':'Send one from Calibrate → TeleOp'):'From Auto or TeleOp';$('#opmode-hint').hidden=!!m;$('#opmode-name').classList.toggle('chosen',!!m);$('#opmode-name').classList.toggle('none',!m&&!!noneOf);
   for(const id of ['#auto-list','#teleop-list','#opmode-name'])$(id).disabled=!connected||busy;
@@ -54,7 +61,7 @@ function render(){
   $('#config').textContent=s.activeConfig?.name?`${s.activeConfig.name}${s.activeConfig.dirty?' *':''}`:'<No Config Set>';
   const name=s.activeOpMode===STOP?'':s.activeOpMode;
   const statusText=!connected?(s.connection==='rejected'?'Another Driver Station is connected to this robot':(overUsb()?linkNote||'Waiting for the Control Hub on the USB cable':`Looking for robot at ${info.host||'its address'}`))
-    :s.robotState==='EMERGENCY_STOP'?'EMERGENCY STOP':state==='running'?`Running ${name}`:state==='init'?`Initialized ${name}`:'Robot is stopped';
+    :s.robotState==='EMERGENCY_STOP'?'EMERGENCY STOP':own&&state!=='stopped'?OWN_WORDS[own]:state==='running'?`Running ${name}`:state==='init'?`Initialized ${name}`:'Robot is stopped';
   // Live regions announce changes, not every heartbeat/telemetry packet.
   if($('#status-line').textContent!==statusText)$('#status-line').textContent=statusText;
   const sys=$('#system-message'),message=s.systemError||s.systemWarning||'';sys.hidden=!message;if($('#system-text').textContent!==message)$('#system-text').textContent=message;sys.className='system notice '+(s.systemError?'error bad':'warning warn');
@@ -153,7 +160,7 @@ function choosePractice(){
 // ---- Op mode selection and control ---------------------------------------------------------
 let noneOf='';
 function openPicker(flavor){
-  const s=session.state,list=s.opModes.filter(m=>m.flavor===flavor),groups=new Map();
+  const list=listed().filter(m=>m.flavor===flavor),groups=new Map();
   // None of this kind: no list to open. It says so where the op mode's name goes, and asks the robot again, since one just sent to it shows up as soon as the robot lists it.
   if(!list.length){closePicker();noneOf=flavor;try{session.command('CMD_REQUEST_OP_MODE_LIST');}catch{}toast(`This robot has no ${flavor==='AUTONOMOUS'?'autonomous':'TeleOp'} op modes yet. Send one from Calibrate → ${flavor==='AUTONOMOUS'?'Autonomous':'TeleOp'}, then pick it here.`,6000);return queueRender();}
   noneOf='';

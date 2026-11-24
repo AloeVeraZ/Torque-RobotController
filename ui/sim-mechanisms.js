@@ -595,7 +595,8 @@
   // mecanum wheel sets the CAD has, each on the kit's axles (168 mm ahead of and behind the centre, 207 mm to each side):
   // goBILDA's 96 mm set (3213-3606-0002, 37 mm wide), the kit's own 104 mm GripForce wheels (3209-0001-0007) and the
   // 140 mm kit's (3209-0012-0002, 48 mm wide). length and width: over the wheels.
-  const KIT={imu:{x:.472,y:-.236,z:3.337},pinpoint:{x:6.614,y:-.157,z:3.343},podX:{x:1.949,y:-3.622},podY:{x:1.791,y:3.465},
+  // The kit drives with goBILDA's CAD turned round: the end the CAD calls its front is the robot's back, so the hub's USB ports face backward.
+  const KIT={imu:{x:-.472,y:.236,z:3.337},pinpoint:{x:-6.614,y:.157,z:3.343},podX:{x:-1.949,y:3.622},podY:{x:-1.791,y:-3.465},
     wheels:[{mm:96,name:'96 mm mecanum · goBILDA 3213-3606-0002',length:17.01,width:17.77},{mm:104,name:'104 mm GripForce mecanum · Strafer kit 3209-0001-0007',length:17.32,width:17.79},{mm:140,name:'140 mm mecanum · Strafer kit 3209-0012-0002',length:18.74,width:18.19}],
     // The set a wheel diameter shows as (the nearest), and the one it is exactly, if any.
     wheel:mm=>KIT.wheels.reduce((best,w)=>Math.abs(w.mm-mm)<Math.abs(best.mm-mm)?w:best,KIT.wheels[1]),exact:mm=>KIT.wheels.find(w=>Math.abs(w.mm-mm)<.05)||null};
@@ -607,8 +608,9 @@
     // and the Y (strafe) pod 45.5 mm ahead of it. adjustable: its size, weight, wheels (wheels: the sets its CAD has) and power, where its motors are plugged in, which have their encoder
     // cable, whether it has odometry, and where its hub, Pinpoint and pods sit.
     startermecanum:{name:'Starter Mecanum',blurb:'The goBILDA Strafer chassis kit, with 104 mm mecanum wheels on 312 RPM motors, the Control Hub’s IMU and motor encoders. It pushes pieces. Say where its motors are plugged in.',adjustable:true,robot:{drivetrain:'mecanum',length:17.32,width:17.79,heightIn:7.25,massLb:9.41,driveRpm:312,wheelDiameterMm:104,
-      wheelPos:{frontLeft:{x:6.614,y:8.15},frontRight:{x:6.614,y:-8.15},backLeft:{x:-6.614,y:8.15},backRight:{x:-6.614,y:-8.15}},odometry:{pinpoint:{pods:'4bar',xOffset:KIT.podX.y,yOffset:KIT.podY.x}},
-      hubLogo:'up',hubUsb:'forward',sensorPlace:{imu:{kind:'controlHub',...KIT.imu,from:'cad',part:'REV Control Hub'},pinpoint:{...KIT.pinpoint,from:'cad',part:'goBILDA Pinpoint',a:'up'}}},wheels:KIT.wheels,
+      wheelPos:{frontLeft:{x:6.614,y:8.15},frontRight:{x:6.614,y:-8.15},backLeft:{x:-6.614,y:8.15},backRight:{x:-6.614,y:-8.15}},odometry:{pinpoint:{pods:'4bar',xOffset:KIT.podX.y,yOffset:KIT.podY.x},pods:{par:{x:KIT.podX.x,y:KIT.podX.y},perp:{x:KIT.podY.x,y:KIT.podY.y}}},
+      // The hub's middle 4.25 in forward and 4.75 in left of the wheels' centre, as it sits on the robot: its chip is 0.63 in ahead of and 0.71 in left of the middle, USB backward.
+      hubLogo:'up',hubUsb:'backward',sensorPlace:{imu:{kind:'controlHub',x:4.88,y:5.459,z:KIT.imu.z,from:'cad',part:'REV Control Hub'},pinpoint:{...KIT.pinpoint,from:'cad',part:'goBILDA Pinpoint',a:'up',b:'right'}}},wheels:KIT.wheels,
       // Where a setup saved before the kit's CAD had its own hub, Pinpoint and pods kept them: moved to where the CAD has them.
       before:{imu:{x:-.63,y:-.709,z:3.334},pinpoint:{x:-6.614,y:0,z:3.317},xOffset:-3.307,yOffset:-6.614}}};
   // A preset's mechanisms, ready to use (on, 4 pollen preloaded, its own timing); a push bot's are off.

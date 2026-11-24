@@ -28,10 +28,9 @@
   // Spun in place by `radians` (counterclockwise positive): where a pod sits, from how far it rolled (inches, sign as it counts now).
   const forwardPodY=(rolled,radians)=>-rolled/radians,strafePodX=(rolled,radians)=>rolled/radians;
   const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
-  // The heading the robot's own code steers by: a Pinpoint's IMU (with its two pods, or a Pinpoint alone, which has no pods
-  // and is the IMU), the OTOS's, or the Control Hub's. project: the setup; C: DeckSimConfig. null where nothing measures it.
+  // The heading the robot's own code steers by: a Pinpoint's IMU (with its two pods), the OTOS's, or the Control Hub's. project: the setup; C: DeckSimConfig. null where nothing measures it.
   function headingOf(project,C){const loc=project?.sensors?.localization,dev=k=>project?.robot?.devices?.[k]?.name;
-    if(loc==='fused'||C?.pinpointAlone?.(project?.robot,loc,project?.controller))return {key:`i:${dev('pinpoint')||'pinpoint'}:h`,what:'the Pinpoint’s IMU',kind:'pinpoint'};
+    if(loc==='fused')return {key:`i:${dev('pinpoint')||'pinpoint'}:h`,what:'the Pinpoint’s IMU',kind:'pinpoint'};
     if(loc==='optical')return {key:`i:${dev('otos')||'sensor_otos'}:h`,what:'the OTOS’s IMU',kind:'otos'};
     return C?.sensors?.[loc]?.imu===false?null:{key:`i:${dev('imu')||'imu'}:yaw`,what:'the Control Hub’s IMU',kind:'hub'};}
   const api={TURNS,PUSH_IN,PASS,wrap,unwrapper,drift,headingScale,atRest,push,forwardPodY,strafePodX,headingOf};
@@ -44,9 +43,8 @@
     const {box,debug}=opts;let test=null,results={},mounting=null,mountOff=null,mountSaid='',mountTried=false,driftOff=null,driftAt=0,driftTurn=null,driftFor=null;const C=()=>globalThis.DeckSimConfig;
     const saved=()=>{const c=p().calibration||(p().calibration={}),ch=c.chassis||(c.chassis={});return ch;};
     const p=()=>opts.project(),loc=()=>p().sensors?.localization,dev=k=>p().robot?.devices?.[k]?.name;
-    // The heading the robot's own code steers by (headingOf above). A Pinpoint alone's code still reads the Control Hub's IMU
-    // while the Pinpoint does not answer, so the hub's mounting is read from gravity for it too (hubToo).
-    const headingSource=()=>headingOf(p(),C()),hubToo=()=>!!C()?.pinpointAlone?.(p().robot,loc(),p().controller);
+    // The heading the robot's own code steers by (headingOf above).
+    const headingSource=()=>headingOf(p(),C());
     const PODS={odometry:[['par','forward'],['perp','strafe']],odometry3:[['par_left','forward'],['par_right','forward'],['perp','strafe']]};
     const pods=()=>(PODS[loc()]||[]).map(([key,axis])=>({key,axis,name:dev(key)||key}));
     const v=()=>debug?.values?.()||{};
@@ -91,7 +89,8 @@
         if(x.key==='otos'){o.otos={...o.otos,linearScalar:clamp((opts.odometry().otos.linearScalar||1)*x.scale,.872,1.127)};continue;}
         if(x.key.startsWith('pinpoint-')){const k=x.axis==='x'?'xReversed':'yReversed';if(x.backwards)o.pinpoint={...o.pinpoint,[k]:!opts.odometry().pinpoint[k]};continue;}
         const now=opts.odometry().pods[x.key]||{};o.pods={...o.pods,[x.key]:{...o.pods?.[x.key],...(x.backwards?{reversed:!now.reversed}:{}),scale:(now.scale||1)*x.scale}};}
-      if(kind==='spin'&&r.rows)for(const x of r.rows){const at=+x.at.toFixed(3);
+      // A spin in place measures each pod from the point the robot turns about (DeckSimConfig.turnCentre); kept in the robot frame.
+      if(kind==='spin'&&r.rows)for(const x of r.rows){const axis=x.axis==='forward'?'y':'x',at=+(C()?.toFrame?C().toFrame(p().robot,axis,x.at):x.at).toFixed(3);
         if(x.key==='xOffset'||x.key==='yOffset'){o.pinpoint={...o.pinpoint,[x.key]:at};continue;}
         o.pods={...o.pods,[x.key]:{...o.pods?.[x.key],[x.axis==='forward'?'y':'x']:at}};}
       p().robot.odometry=o;opts.save();results[kind]={...r,used:true};paint();}
@@ -105,7 +104,7 @@
       if(kind==='forward'||kind==='left'){const rows=r.map(x=>x.problem?`<li class="bad">${esc(x.problem)}</li>`:`<li>${pass(!x.backwards&&Math.abs(x.errorPct)<=PASS.distancePct)} <b>${esc(x.name)}</b>: ${x.backwards?'counts backwards (Use flips it), ':''}${f(Math.abs(x.errorPct),2)}% ${x.errorPct>0?'long':'short'}${x.key.startsWith('pinpoint-')?' (the Pinpoint’s pod size is fixed, so a few percent off means a worn wheel or the wrong pod type in Setup)':''}</li>`).join('');
         const any=r.some(x=>!x.problem&&(x.backwards||!x.key.startsWith('pinpoint-')&&Math.abs(x.errorPct)>PASS.distancePct));
         return `<ul class="cal-sense-rows">${rows}</ul>${any&&!r.used?`<button type="button" class="primary" data-sense-use="${kind}">Use</button>`:''}${used}`;}
-      if(kind==='spin'){const now=opts.odometry(),was=x=>x.key==='xOffset'||x.key==='yOffset'?now.pinpoint[x.key]:now.pods[x.key]?.[x.axis==='forward'?'y':'x'];
+      if(kind==='spin'){const now=C()?.centredOdometry?C().centredOdometry(p().robot):opts.odometry(),was=x=>x.key==='xOffset'||x.key==='yOffset'?now.pinpoint[x.key]:now.pods[x.key]?.[x.axis==='forward'?'y':'x'];
         const rows=r.rows.map(x=>{const off=Math.abs(x.at-was(x))>PASS.offsetIn;return `<li>${pass(!off)} <b>${esc(x.name)}</b>: ${f(Math.abs(x.at))} in ${x.axis==='forward'?(x.at>=0?'left':'right'):(x.at>=0?'forward':'behind')} of centre (Setup has ${f(was(x))})</li>`;}).join('');
         return `<p class="hint">Turned ${f(r.turned/360,2)} times.</p><ul class="cal-sense-rows">${rows}</ul>${r.rows.some(x=>Math.abs(x.at-was(x))>PASS.offsetIn)&&!r.used?'<button type="button" class="primary" data-sense-use="spin">Use</button>':''}${used}`;}
       return '';}
@@ -153,7 +152,7 @@
     function paint(){if(!box)return;const h=headingSource(),odo=!!PODS[loc()]||loc()==='fused'||loc()==='optical';
       const need=!live()?`<section class="cal-card cal-sense-live"><div><h2>Live readings</h2><p class="hint">Each step below reads the robot through Torque Debug while you move it.</p></div><button type="button" class="primary" data-sense-start>Start live readings</button></section>`:'';
       const heading=h?`<section class="cal-card"><h2>Heading · ${esc(h.what)}</h2><p class="hint">Every turn and position the robot works out goes through its heading. ${h.kind==='hub'?'Torque checks how the hub is mounted and how much the heading drifts, with the robot sitting still.':h.kind==='pinpoint'?'goBILDA tunes the Pinpoint’s at the factory; this checks it.':'Its angular scalar corrects it.'}</p><ol class="cal-sense-steps">${h.kind==='hub'?mountHtml():''}${stepHtml('still')}</ol><p class="hint">Its turn scale is taken as 1.0: the IMU is calibrated at the factory, and the FTC SDK takes it the same way. Nothing to spin.</p></section>`:'';
-      if((h?.kind==='hub'||hubToo())&&HM()&&live()&&!mounting&&!test&&!mounts()[dev('imu')||'imu']&&!mountTried){mountTried=true;mountStart();return paint();}
+      if(h?.kind==='hub'&&HM()&&live()&&!mounting&&!test&&!mounts()[dev('imu')||'imu']&&!mountTried){mountTried=true;mountStart();return paint();}
       if(live())driftWatch();else if(driftOff){driftOff();driftOff=null;}
       const position=odo?`<section class="cal-card"><h2>Position · ${esc(loc()==='fused'?'Pinpoint pods':loc()==='optical'?'OTOS':`${pods().length} odometry pods`)}</h2><p class="hint">Push the robot straight forward, then straight left, to check which way ${loc()==='optical'?'the OTOS':'each pod'} counts and how far. ${loc()==='optical'?'Where the OTOS sits on the robot comes from Setup.':'Then spin it in place to find where each pod sits. Do IMU tuning first, because the spin uses the heading.'}</p><ol class="cal-sense-steps">${stepHtml('forward')}${stepHtml('left')}${loc()==='optical'?'':stepHtml('spin')}</ol></section>`:
         `<section class="cal-card"><h2>Position</h2><p class="hint">${loc()==='encoders'?'This robot works out its position from its drive motors’ encoders, which need no calibration beyond the heading.':'Nothing on this robot measures its position, so there is nothing to calibrate here.'}</p></section>`;

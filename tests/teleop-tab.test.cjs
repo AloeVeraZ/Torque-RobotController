@@ -270,6 +270,27 @@ test('Autonomous sends what Simulate has, under the name the team gives it',asyn
   route={...route,problem:''};why='Autonomous on a Control Hub is exported for mecanum and tank drivetrains.';ui.refresh();assert.match(box.innerHTML,/exported for mecanum and tank drivetrains/);assert.match(box.innerHTML,/data-at="send" disabled/);assert.equal(sent.length,0);
 });
 
+// The IMU turn test on that page runs in Torque Debug (Mechanisms' chassis runs the U line's test job): no op mode is sent, and the
+// team says whether it faced each way.
+test('the IMU turn test runs in Torque Debug, shows how it goes, and ends with a question',()=>{
+  let t=null,clicks=null;const calls=[],heading={textContent:''},card={hidden:true,innerHTML:'',querySelector:q=>q==='[data-at-turn-heading]'&&/data-at-turn-heading/.test(card.innerHTML)?heading:null};
+  const box={innerHTML:'',addEventListener:(k,fn)=>{if(k==='click')clicks=fn;},querySelector:q=>q==='[data-at-turn-card]'&&/data-at-turn-card/.test(box.innerHTML)?card:null};
+  const ui=A.create({box,route:()=>({name:'R',paths:1,actions:0,seconds:null,stamp:1,problem:'Add a path first.',report:null}),supported:()=>'',name:{get:()=>'',set(){}},code:async()=>null,send:async()=>'',sent:{get:()=>null,set(){}},connected:()=>true,busy:()=>'',toRun(){},saveFile:async()=>null,copy:async()=>{},
+    turnTest:()=>t,turnRun:()=>calls.push('run'),turnStop:()=>calls.push('stop'),turnAnswer:y=>calls.push(y?'yes':'no'),turnLive:()=>calls.push('live')});
+  const press=a=>clicks({target:{closest:()=>({dataset:{at:a}})}});
+  ui.refresh();assert.equal(card.hidden,true,'no turn test for this robot: no card');
+  t={live:false,busy:false,running:null,ask:null,said:'',last:null,checked:null};ui.turn();assert.equal(card.hidden,false);assert.match(card.innerHTML,/Nothing is sent to the robot/);assert.match(card.innerHTML,/data-at="turn-live">Start live readings/);assert.doesNotMatch(card.innerHTML,/Driver Station|Send/);
+  press('turn-live');t={...t,live:true};ui.turn();assert.match(card.innerHTML,/data-at="turn-run">Run the turn test/);press('turn-run');
+  t={...t,running:{state:'Turning to 90°',rows:['90°: 0.4° off, 1.0° past, 1.20 s'],h:45.04}};ui.turn();assert.match(card.innerHTML,/Turning to 90°/);assert.match(card.innerHTML,/data-at="turn-stop">Stop/);assert.equal(heading.textContent,'45.0');
+  // A new heading is written in place: the card is not drawn again under the pointer.
+  const before=card.innerHTML;t={...t,running:{...t.running,h:-12.3}};ui.turn();assert.equal(card.innerHTML,before);assert.equal(heading.textContent,'−12.3');press('turn-stop');
+  t={...t,running:null,ask:{rows:['90°: 0.4° off']}};ui.turn();assert.match(card.innerHTML,/Did it stop facing each way in turn/);press('turn-yes');press('turn-no');
+  t={...t,ask:null,checked:{at:'x'},last:{rows:['90°: 0.4° off']}};ui.turn();assert.match(card.innerHTML,/Checked<\/span> It faced each way/);assert.match(card.innerHTML,/>Run it again</);
+  t={...t,busy:true};ui.turn();assert.match(card.innerHTML,/data-at="turn-run" disabled/);
+  assert.deepEqual(calls,['live','run','stop','yes','no']);
+  t={error:'Tune the IMU first: Calibrate → Mechanisms → the chassis → IMU tuning.'};ui.turn();assert.match(card.innerHTML,/Tune the IMU first/);assert.doesNotMatch(card.innerHTML,/data-at="turn-run"/);
+});
+
 test('the name goes into the autonomous the Driver Station lists',()=>{
   const P=require('../ui/sim-planner.js'),X=require('../ui/sim-export.js'),F=require('../ui/sim-ftc.js');
   const start={x:24,y:24,heading:0},layout={name:'Hub',field:'empty',width:144,height:144,start,zones:[]},route=P.plan({start,zones:[],pins:[{x:90,y:24}],style:'sharp',clearance:1},{front:8,rear:8,half:8}),robot={...C.robot({},'ftc'),length:16,width:16},routeJava=X.java(route,layout,{polygon:P.polygon});

@@ -34,17 +34,28 @@ async function session(host,task,{timeout=8000,socket=null}={}){
     // A command the station gave up on (the link dropped, or there was no robot to ask) has left its list too: that is not the robot taking it.
     const t=setInterval(()=>{if(command.failed)end(Error(`The robot did not take ${command.name}.`));else if(!ds.pending.includes(command))end();else if(Date.now()-began>ms)end(Error(`The robot did not take ${command.name}.`));},20);
     if(command.failed)end(Error(`The robot did not take ${command.name}.`));});
+  let live=false,over=false;
   try{
     ds.start();
-    const s=await until(s=>['connected','rejected','incompatible'].includes(s.connection),host==='usb'?Math.max(timeout,30000):timeout,host==='usb'?'The Robot Controller app on the Control Hub did not answer over the USB cable. Restart the robot, then try again.':`No FTC robot answered at ${host}. Join the robot's Wi-Fi and check the Robot Controller app is running.`);
+    const reached=s=>['connected','rejected','incompatible'].includes(s.connection);
+    const answered=until(reached,host==='usb'?Math.max(timeout,usbCrowdCheck.floor):timeout,host==='usb'?'The Robot Controller app on the Control Hub did not answer over the USB cable. Restart the robot, then try again.':`No FTC robot answered at ${host}. Join the robot's Wi-Fi and check the Robot Controller app is running.`);
+    // Over the cable the relay passes one station at a time. A station left connected that nothing uses any more keeps that
+    // place, and this one waits behind it hearing nothing. If the hub shows another station ahead of this one, the relay is
+    // restarted, which drops every station; the caller opens a new link and tries again (USB_RELAY_RESTARTED).
+    const crowded=host==='usb'?(async()=>{await delay(usbCrowdCheck.after);const fine=()=>over||reached(ds.state)||usbLive>0;if(fine()||!await usbCrowdCheck.crowded()||fine())return answered;
+      await usbCrowdCheck.restart();throw Object.assign(Error('Another link was holding the USB cable. Torque restarted its USB link to the Control Hub. Try again.'),{code:'USB_RELAY_RESTARTED'});})():null;
+    if(crowded)answered.catch(()=>{});
+    const s=await (crowded?Promise.race([answered,crowded]):answered);
     const refused='Another Driver Station is connected to this robot. Disconnect it, then try again.';let s2=s,tookOver=false;
     // USB comes first: the robot is taken from the station on its Wi-Fi (usbTakeOver), with this one asking all the way through the restart.
     if(s.connection==='rejected'&&host==='usb'&&usbPriority.on&&Date.now()-usbPriority.at>usbPriority.every){usbPriority.at=Date.now();const fast=setInterval(()=>ds.discover(),50);
       try{await usbPriority.take();s2=await until(x=>['connected','incompatible'].includes(x.connection),usbPriority.wait,refused);tookOver=true;}finally{clearInterval(fast);}}
     if(s2.connection==='rejected')throw Error(refused);
     if(s2.connection==='incompatible')throw Error(`This robot runs an FTC SDK older than this app supports (Robocol ${s2.robot?.robocol}).`);
+    // While a session of this app is connected over the cable, a second station on the hub is not a stale one to drop.
+    if(host==='usb'){usbLive++;live=true;}
     return await task({ds,ask,answer,until,sent,host,tookOver});
-  }finally{ds.stop();off();if(!socket)await link.close();}
+  }finally{over=true;if(live)usbLive--;ds.stop();off();if(!socket)await link.close();}
 }
 // The cable is the priority way to use the robot. A Robot Controller holds one Driver Station and refuses the rest, and nothing a
 // second station sends makes it let go; but it takes the first one that asks after it starts. So when a station on the robot's
@@ -550,6 +561,17 @@ async function usbForward({run}={}){
 // the port, as an older Deck's OnBot Java link does, needs no relay.
 const RELAY_DEX=path.join(__dirname,'usb-relay','classes.dex'),RELAY_REMOTE='/data/local/tmp/deck-usb-relay.dex';
 let usbRelayChild=null,usbRelaySerial=null,usbRelayOpening=null;
+// How many stations are connected to the relay on the hub now (its port 20885 is :5195 in /proc/net/tcp): connected (01), or
+// still in the handshake (03) because the relay's one-place queue is full. More than one means one is waiting behind another.
+const relayStations=table=>String(table).split(/\r?\n/).filter(l=>/^\s*\d+:\s+[0-9A-F]+:5195\s+[0-9A-F]+:[0-9A-F]{4}\s+0[13]\s/i.test(l)).length;
+async function usbRelayCrowded({run}={}){try{const {serial}=await usbForward({run});return relayStations(await adb(['-s',serial,'shell','cat /proc/net/tcp /proc/net/tcp6 2>/dev/null'],{run,timeout:5000}))>1;}catch{return false;}}
+// Ends the relay on the hub, whoever started it, and every station on it. The next usbLink starts a new one.
+async function usbRestartRelay({run}={}){stopUsbRelay();try{const {serial}=await usbForward({run});
+  await adb(['-s',serial,'shell','for p in /proc/[0-9]*; do [ ${p#/proc/} != $$ ] && grep -q DeckUsbRelay $p/cmdline 2>/dev/null && kill ${p#/proc/}; done; true'],{run,timeout:5000});}catch{}
+  for(let i=0;i<20;i++){try{const {serial}=await usbForward({run});if(!/:5195 [0-9A-F:]+ 0A /i.test(await adb(['-s',serial,'shell','cat /proc/net/tcp /proc/net/tcp6 2>/dev/null'],{run})))return;}catch{return;}await delay(100);}}
+let usbLive=0;
+// Tests replace these.
+const usbCrowdCheck={floor:30000,after:4000,crowded:()=>usbRelayCrowded(),restart:()=>usbRestartRelay()};
 function stopUsbRelay(){const child=usbRelayChild;usbRelayChild=null;usbRelaySerial=null;usbRelayOpening=null;if(!child)return;try{child.stdin.end();}catch{}try{child.kill();}catch{}}
 // The cable was pulled: the ports and relay kept for that hub went with it, so plugging it back in starts clean.
 function usbForget(serial){const mine=s=>!!s&&String(s).toLowerCase()===String(serial).toLowerCase();if(mine(usbPorts?.serial)||mine(usbRelaySerial)){stopUsbRelay();usbPorts=null;}}
@@ -605,4 +627,4 @@ async function usbRobotName(options){try{const {port}=await usbForward(options);
 async function usbUpdateController({run,expect,...options}={}){const {serial}=await usbForward({run});
   if(expect&&expect!==serial)throw Error('A different Control Hub is plugged in now. Nothing was changed on it: press Update again for this one.');
   return require('./rc-update.cjs').update({serial,adb:(args,o)=>adb(args,{run,...o}),controller:s=>usbController(s,{run,wait:90000}),...options});}
-module.exports={readFile,robotNetOf,adbCandidates,SERVO_TEST_FILE,SERVO_TEST_OP,SERVO_PLAN,servoTestSource,servoTestCurrent,servoPlanText,servoPlan,runServoTest,inspectDriverHub,javaTypes,splitPublicTypes,fixBuild,fixNote,usbPriority,usbTakeOver,usbWifiClients,usbRobotName,usbUpdateController,adb,runDebug,debugCurrent,debugIdle,connectRetry,DEBUG_FILE,OLD_DEBUG_FILE,debugName,isDebugOpMode,controllerListening,usbController,usbControllerUp,usbDebugGuard,usbCrashes,crashLines,notesThrough,notesOf:RobotConfig.notesOf,debugSource,rcHubs,openHubs:RobotConfig.openHubs,usbForward,usbLink,usbRelay,stopUsbRelay,usbForget,usbStatus,usbRecover,usbCheck,connectionCheck,deleteConfiguration,scanRobot,scanDevices,readConfigurations,activateConfiguration,readUsb,adbPath,blocksHardware,readRobot,writeConfiguration,runCheck,session,OnBotJava,send,buildErrors,buildProblem,formEncode,checkHost};
+module.exports={relayStations,usbRelayCrowded,usbRestartRelay,usbCrowdCheck,readFile,robotNetOf,adbCandidates,SERVO_TEST_FILE,SERVO_TEST_OP,SERVO_PLAN,servoTestSource,servoTestCurrent,servoPlanText,servoPlan,runServoTest,inspectDriverHub,javaTypes,splitPublicTypes,fixBuild,fixNote,usbPriority,usbTakeOver,usbWifiClients,usbRobotName,usbUpdateController,adb,runDebug,debugCurrent,debugIdle,connectRetry,DEBUG_FILE,OLD_DEBUG_FILE,debugName,isDebugOpMode,controllerListening,usbController,usbControllerUp,usbDebugGuard,usbCrashes,crashLines,notesThrough,notesOf:RobotConfig.notesOf,debugSource,rcHubs,openHubs:RobotConfig.openHubs,usbForward,usbLink,usbRelay,stopUsbRelay,usbForget,usbStatus,usbRecover,usbCheck,connectionCheck,deleteConfiguration,scanRobot,scanDevices,readConfigurations,activateConfiguration,readUsb,adbPath,blocksHardware,readRobot,writeConfiguration,runCheck,session,OnBotJava,send,buildErrors,buildProblem,formEncode,checkHost};

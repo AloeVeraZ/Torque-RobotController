@@ -82,6 +82,9 @@
       part(bat,'REV Slim Battery',C.battery,g=>box(g,[2.2,3.82,PLATE_Z],[7.9,7.38,PLATE_Z+23*mm]));}
     odometryParts([ELECTRONICS],-end+48/25.4,PLATE_Z);
   }
+  const ROUND={FL:'BR',FR:'BL',BL:'FR',BR:'FL'};
+  function turnRound(list){for(const m of list){for(const v of [m.position,m.normal])for(let i=0;i<v.length;i+=3){v[i]=-v[i];v[i+1]=-v[i+1];}
+      m.path=m.path.map(s=>String(s).replace(/^(Mecanum wheel|Drive motor) (FL|FR|BL|BR)$/,(_,a,k)=>`${a} ${ROUND[k]}`));}return list;}
   function mecanumJoints(name){const HX=MECANUM.L/2,HY=MECANUM.W/2,WX=HX-2.9,wy=HY-MECANUM_HALF;
     return CORNERS.map(([k,sx,sy])=>({id:'wheel'+k,name:'Mecanum wheel '+k,kind:'drive-wheel',type:'continuous',parts:[`${name}/${CHASSIS}/Mecanum wheel ${k}`],
       origin:[sx*WX,sy*wy,WHEEL_R],axis:[0,1,0],radius:+WHEEL_R.toFixed(4),roll:'mecanum',drive:{signal:'wheel'},source:src}));}
@@ -91,7 +94,8 @@
   // CAD the app shows in its place where the build has it (ui/assets/robots, personal local builds only).
   const ROBOTS={
     // It comes with odometry on (its pods and Pinpoint are on its CAD); a kit without them unticks it in Chassis and runs on its motor encoders and the hub's IMU.
-    startermecanum:{...MECANUM,cad:'strafer',draw:starterMecanum,joints:mecanumJoints,heightIn:7.25,wheelDiameterMm:104,localization:'fused',imuSource:'device',
+    // It drives with the Strafer turned round (the push plate and battery end is its back): post turns the drawing half a turn, and each wheel and motor takes the name of the corner it lands on.
+    startermecanum:{...MECANUM,cad:'strafer',draw:starterMecanum,post:turnRound,joints:mecanumJoints,heightIn:7.25,wheelDiameterMm:104,localization:'fused',imuSource:'device',
       wiring:{devices:{'robot.frontLeft':{model:'gobilda-5203-312',hub:'control',port:0},'robot.frontRight':{model:'gobilda-5203-312',hub:'control',port:1},
         'robot.backLeft':{model:'gobilda-5203-312',hub:'control',port:2},'robot.backRight':{model:'gobilda-5203-312',hub:'control',port:3},'robot.imu':{hub:'control',bus:0},'robot.pinpoint':{hub:'control',bus:1}},
       // All three on: the motors, each one's encoder cable (its Encoder tick in Chassis) and the Pinpoint; each comes off in Chassis.

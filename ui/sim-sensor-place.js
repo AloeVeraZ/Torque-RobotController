@@ -12,6 +12,8 @@
 //   SparkFun OTOS: Z out of its top, away from the floor (the lens looks down); Y along its printed Y arrow.
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.DeckSensorPlace=api;})(typeof globalThis==='object'?globalThis:this,()=>{
   const FACES=['up','down','forward','backward','left','right'],axis=d=>Math.floor(FACES.indexOf(d)/2);
+  // Each way a side can face, named as the model's view cube names its faces, so a pick matches what the cube shows.
+  const CUBE={up:'Top',down:'Bottom',forward:'Front',backward:'Back',left:'Left',right:'Right'},cubeName=d=>CUBE[d]||d;
   const VEC={forward:[1,0,0],backward:[-1,0,0],left:[0,1,0],right:[0,-1,0],up:[0,0,1],down:[0,0,-1]};
   const MM=1/25.4,finite=n=>typeof n==='number'&&Number.isFinite(n),round=n=>+(+n).toFixed(3);
   // Each kind: what it is, which configuration tags it is, its box (mm, device frame: across X, along Y, through Z) and,
@@ -124,15 +126,19 @@
   function marker(p){const K=KINDS[p.kind]||KINDS.controlHub,m=matrix(p.a,p.b),half=K.size.map(v=>v*MM/2),chip=[p.x,p.y,finite(p.z)?p.z:2],off=apply(m,K.chip.map(v=>v*MM)),o=chip.map((v,i)=>v-off[i]);
     const up=apply(m,[0,0,1]),along=apply(m,[0,1,0]),led=o.map((v,i)=>v+up[i]*(half[2]+.15));
     return {origin:o,chip,face:up,arrow:along,led,size:apply(m,K.size.map(v=>v*MM)).map(Math.abs),arrowLength:Math.max(2,half[1]+1.2)};}
-  // Every position is measured from the middle of the chassis (where its wheels' diagonals cross). A chip's is two
+  // Every position is kept from the chassis centre (the robot frame the CAD and the model use); Setup shows it, and the
+  // exports write it, from the point the robot turns about (DeckSimConfig.turnCentre). A chip's is two
   // offsets added: its device's middle from the chassis's middle, and the chip from its device's middle (KINDS chip,
   // turned the way the device faces). chipOffset: the second, robot inches. middle: the first, from a kept chip position.
   function chipOffset(p){const K=KINDS[p.kind]||KINDS.controlHub;return apply(matrix(p.a,p.b),K.chip.map(v=>v*MM));}
   function middle(p){const o=chipOffset(p);return {x:finite(p.x)?round(p.x-o[0]):undefined,y:finite(p.y)?round(p.y-o[1]):undefined,z:finite(p.z)?round(p.z-o[2]):undefined};}
   // In words: "Logo up, USB ports forward".
   function words(p){const K=KINDS[p.kind]||KINDS.controlHub,cap=s=>s[0].toUpperCase()+s.slice(1);return `${cap(K.a.word)} ${p.a}${K.b.hidden?'':`, ${K.b.word} ${p.b}`}`;}
-  // Where, in words: "3.25 in forward, 1.00 in left, 4.50 in up".
-  function where(p){if(!finite(p.x)||!finite(p.y))return 'Not placed yet';const f=(v,pos,neg)=>`${Math.abs(v).toFixed(2)} in ${v>=0?pos:neg}`;return `${f(p.x,'forward','back')}, ${f(p.y,'left','right')}${finite(p.z)?`, ${p.z.toFixed(2)} in up`:''}`;}
+  // The same on screen, in the view cube's names: "Logo toward Top, USB ports toward Front".
+  function cubeWords(p){const K=KINDS[p.kind]||KINDS.controlHub,cap=s=>s[0].toUpperCase()+s.slice(1);return `${cap(K.a.word)} toward ${cubeName(p.a)}${K.b.hidden?'':`, ${K.b.word} toward ${cubeName(p.b)}`}`;}
+  // Where, in words: "3.25 in forward, 1.00 in left, 4.50 in up". centre: the point it is measured from (DeckSimConfig.turnCentre,
+  // robot inches), else the chassis centre.
+  function where(p,centre){if(!finite(p.x)||!finite(p.y))return 'Not placed yet';if(centre&&(centre.x||centre.y))p={...p,x:p.x-centre.x,y:p.y-centre.y};const f=(v,pos,neg)=>`${Math.abs(v).toFixed(2)} in ${v>=0?pos:neg}`;return `${f(p.x,'forward','back')}, ${f(p.y,'left','right')}${finite(p.z)?`, ${p.z.toFixed(2)} in up`:''}`;}
   // Which way the Pinpoint's heading counts: its IMU turns about its own Z, so a board label down counts a left turn as a right one.
   const pinpointYawSign=a=>a==='down'?-1:1;
   // What to tell the team about a pick: a mounting the maker does not support, an IMU the exports cannot read.
@@ -177,17 +183,19 @@
   // ---- the two pickers, the Control Hub's own extended to every kind ----
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   // key: the robot key (imu, pinpoint, otos). attr: the data attribute the page listens on, data-sense-face="key:a|b".
-  function facesHtml(key,p){const K=KINDS[p.kind]||KINDS.controlHub,sel=(which,label,list,now,other)=>{const id=`sense-face-${key}-${which}`;
-      return `<div><label for="${id}">${esc(label)}</label><select id="${id}" data-sense-face="${key}:${which}"${list.length<2?' disabled':''}>${list.map(d=>`<option value="${d}"${d===now?' selected':''}${which==='b'&&axis(d)===axis(other)?' disabled':''}>${d[0].toUpperCase()+d.slice(1)}</option>`).join('')}</select></div>`;};
+  // fixed: the board is bolted as the kit's CAD has it (the Starter Mecanum's Pinpoint), so which way it faces is said, not picked.
+  function facesHtml(key,p,{fixed=false}={}){if(fixed){const K=KINDS[p.kind]||KINDS.controlHub;return `<p class="hint" data-sense-fixed="${esc(key)}">${esc(K.a.label)} ${esc(cubeName(p.a))}, as it is bolted on this kit.</p>`;}const K=KINDS[p.kind]||KINDS.controlHub,sel=(which,label,list,now,other)=>{const id=`sense-face-${key}-${which}`;
+      return `<div><label for="${id}">${esc(label)}</label><select id="${id}" data-sense-face="${key}:${which}"${list.length<2?' disabled':''}>${list.map(d=>`<option value="${d}"${d===now?' selected':''}${which==='b'&&axis(d)===axis(other)?' disabled':''}>${cubeName(d)}</option>`).join('')}</select></div>`;};
     return `<div class="start-xy sim-sense-faces">${sel('a',K.a.label,K.a.only||FACES,p.a)}${K.b.hidden?'':sel('b',K.b.label,K.b.only||FACES,p.b,p.a)}</div>`;}
   // A device is placed by its middle, slid along the top of the chassis: forward and left from the chassis's middle, never
-  // up or down (it sits where it is bolted), and only by typed numbers: there is no clicking or dragging it on the model.
+  // up or down (it sits where it is bolted): typed, or on a robot's own CAD by clicking any part of it (pick).
   // The boxes are its middle's; data-sense-pos="key:x|y" takes the middle and
   // the page keeps the chip (the middle plus chipOffset). The OTOS keeps its own offset, with its height over the tiles.
-  function posHtml(key,p,{placing,pick}={}){const at=key==='otos'?p:middle(p),num=(n,label,min,max)=>`<label>${label}<input type="number" step="0.25" min="${min}" max="${max}" data-slider="off" data-sense-pos="${key}:${n}" value="${finite(at[n])?esc(at[n]):''}"></label>`;
-    return `<div class="sim-chassis-pos">${num('x','Forward · in',-36,36)}${num('y','Left · in',-36,36)}${key==='otos'?num('z','Up · in',0,36):''}<small>${esc(p.from==='cad'&&p.part?`From the CAD: “${p.part}”`:p.from==='cad'?'From the CAD':'')}</small></div>`;}
+  // centre: the point the numbers are measured from (DeckSimConfig.turnCentre); the page adds it back to what is typed.
+  function posHtml(key,p,{placing,pick,centre}={}){const own=key==='otos'?p:middle(p),c=centre||{x:0,y:0},at={...own,x:finite(own.x)?round(own.x-c.x):own.x,y:finite(own.y)?round(own.y-c.y):own.y},num=(n,label,min,max)=>`<label>${label}<input type="number" step="0.25" min="${min}" max="${max}" data-slider="off" data-sense-pos="${key}:${n}" value="${finite(at[n])?esc(at[n]):''}"></label>`;
+    return `<div class="sim-chassis-pos">${num('x','Forward · in',-36,36)}${num('y','Left · in',-36,36)}${key==='otos'?num('z','Up · in',0,36):''}<small>${esc(p.from==='cad'&&p.part?`From the CAD: “${p.part}”`:p.from==='cad'?'From the CAD':'')}</small></div>${pick?`<div class="button-row"><button type="button" class="secondary sim-place" data-sense-place="${esc(key)}" aria-pressed="${!!placing}">${placing?'Click it on the model…':'Click it on the model'}</button></div>`:''}`;}
   // Said under the boxes: where the IMU chip comes out, as the two offsets added.
-  function chipSaid(p){if(!finite(p.x)||!finite(p.y))return '';const m=middle(p),o=chipOffset(p),n=v=>(v<0?'−':'+')+Math.abs(v).toFixed(2);
-    return `IMU chip, measured from the chassis centre: forward ${m.x.toFixed(2)} ${n(o[0])} = ${p.x.toFixed(2)} in, left ${m.y.toFixed(2)} ${n(o[1])} = ${p.y.toFixed(2)} in (the board’s centre plus where the chip sits on it).`;}
-  return {FACES,KINDS,IMU_KINDS,KEYS,kindOfTag,rolesOf,faces,matrix,sanitize,of,place,fromBox,boxFits,marker,words,where,otosHeading,otosArrow,pinpointYawSign,warnings,chipNote,chipOffset,middle,chipSaid,roadRunner,facesHtml,posHtml,esc};
+  function chipSaid(p,centre){if(!finite(p.x)||!finite(p.y))return '';const c=centre||{x:0,y:0,words:'the chassis centre'},m=middle(p),o=chipOffset(p),n=v=>(v<0?'−':'+')+Math.abs(v).toFixed(2);
+    return `IMU chip, measured from ${c.words||'the chassis centre'}: forward ${(m.x-c.x).toFixed(2)} ${n(o[0])} = ${(p.x-c.x).toFixed(2)} in, left ${(m.y-c.y).toFixed(2)} ${n(o[1])} = ${(p.y-c.y).toFixed(2)} in (the board’s centre plus where the chip sits on it).`;}
+  return {FACES,CUBE,cubeName,cubeWords,KINDS,IMU_KINDS,KEYS,kindOfTag,rolesOf,faces,matrix,sanitize,of,place,fromBox,boxFits,marker,words,where,otosHeading,otosArrow,pinpointYawSign,warnings,chipNote,chipOffset,middle,chipSaid,roadRunner,facesHtml,posHtml,esc};
 });

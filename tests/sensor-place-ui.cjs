@@ -33,8 +33,9 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/sensor-
     assert.equal((await project()).robot.sensorPlace.imu.from,'typed');
     await page.selectOption('#sense-imu-kind','navx');await page.waitForSelector(`${imu} .cal-sense-note.bad`);assert.match(await page.textContent(`${imu} .cal-sense-note.bad`),/gyroscope, not as an IMU/);
     await page.selectOption('#sense-imu-kind','controlHub');await page.waitForTimeout(250);
-    // A sensor is placed by typed numbers only: nothing on its card places it by a click on the model.
-    assert.equal(await page.locator('#mech-drive-ports [data-sense-place]').count(),0,'no Click it on the model for a sensor');assert.equal(await page.locator('#mech-drive-ports [data-wheel-place^="pinpoint"],#mech-drive-ports [data-wheel-place^="pod"]').count(),0);
+    // On a robot's own CAD a sensor board is typed or clicked on the model: Click it on the model waits for the click, and a second press lets go.
+    {assert.equal(await page.locator(`${imu} [data-sense-place]`).count(),1,'Click it on the model for the hub');await page.click(`${imu} [data-sense-place]`);await page.waitForSelector(`${imu} [data-sense-place][aria-pressed=true]`);assert.match(await page.textContent('#mech-model-help'),/on the model/);
+      await page.click(`${imu} [data-sense-place]`);await page.waitForSelector(`${imu} [data-sense-place][aria-pressed=false]`);}
     // Or found by itself: the Control Hub and the Pinpoint by their parts' names, the IMU at the hub's chip; which way it faces stays as picked.
     await page.click(`${imu} [data-sensors-find]`);await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.sensorPlace?.imu?.part==='Control Hub');
     {const r=(await project()).robot;assert.equal(r.sensorPlace.imu.from,'cad');assert.equal(r.hubLogo,'left','found, not turned');assert.match(await page.textContent(`${imu} .sim-chassis-find [role=status]`),/^Found the IMU in “Control Hub”/);
@@ -57,7 +58,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/sensor-
     await page.evaluate(()=>{const s=document.querySelector('#sim-localization');s.value='fused';s.dispatchEvent(new Event('change'));});await page.waitForTimeout(400);
     await page.click('[data-garage="chassis:pinpoint"]');await page.waitForSelector('#mech-drive-ports [data-sense-board="pinpoint"]');
     await page.selectOption('#sense-face-pinpoint-a','down');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.sensorPlace?.pinpoint?.a==='down');
-    assert.match(await page.textContent('#mech-drive-ports [data-sense-board="pinpoint"]'),/sticker side up/);assert.equal(await page.locator('#sense-face-pinpoint-b').count(),0,'no arrow to pick on a Pinpoint');
+    assert.match(await page.textContent('#mech-drive-ports [data-sense-board="pinpoint"]'),/sticker side up/);assert.equal(await page.locator('#sense-face-pinpoint-b').count(),0,'no arrow to pick on a Pinpoint');assert.equal(await page.locator('#mech-drive-ports [data-wheel-place="pinpoint:x"],#mech-drive-ports [data-wheel-place="pinpoint:y"]').count(),2,'each Pinpoint pod can be clicked on the CAD');
     await page.screenshot({path:path.join(out,'pinpoint.png')});
     await page.evaluate(()=>{const s=document.querySelector('#sim-localization');s.value='optical';s.dispatchEvent(new Event('change'));});await page.waitForTimeout(400);
     await page.click('[data-garage="chassis:otos"]');await page.waitForSelector('#mech-drive-ports [data-sense-board="otos"]');

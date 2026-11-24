@@ -446,12 +446,10 @@ public class ${o.opMode} extends LinearOpMode {
   // tuner measures on a real robot). The simulator runs Pedro exports with it; teams can start from it,
   // but every number is an estimate until the Quickstart tuners have been run on the real robot.
   const STARTER_LOCALIZERS={fused:'goBILDA Pinpoint',optical:'SparkFun OTOS',odometry:'two odometry pods + IMU',odometry3:'three odometry pods + IMU'};
-  // What the robot needs before Pedro can find where it is, in words: '' when its sensing has a Pedro localizer. Pedro's
-  // PinpointLocalizer reads the Pinpoint's pods, so a Pinpoint alone (no pods) is no more use to it than the drive encoders.
+  // What the robot needs before Pedro can find where it is, in words: '' when its sensing has a Pedro localizer.
   const ADD_ODOMETRY='Setup → Mechanisms → + Add to Chassis → Odometry & IMU';
   function starterNeeds(hardware){if(STARTER_LOCALIZERS[hardware?.localization])return '';
-    return hardware?.pinpointImu?`This robot’s Pinpoint has no pods, and Pedro Pathing’s Pinpoint localizer needs its two odometry pods. To use Pedro, pick Pinpoint + 2 odometry pods (or an OTOS, or odometry pods) in ${ADD_ODOMETRY}.`
-      :`Pedro Pathing needs odometry to know where the robot is: a goBILDA Pinpoint with its two pods, a SparkFun OTOS, or two or three odometry pods. Add one in ${ADD_ODOMETRY}.`;}
+    return `Pedro Pathing needs odometry to know where the robot is: a goBILDA Pinpoint with its two pods, a SparkFun OTOS, or two or three odometry pods. Add one in ${ADD_ODOMETRY}.`;}
   function starterConstants({hardware,tuning,packageName='org.firstinspires.ftc.teamcode.pedro',className='DeckStarterConstants'}){
     const needs=starterNeeds(hardware);if(needs)throw Error(needs);
     if(hardware.drive?.kind!=='mecanum')throw Error('Pedro starter constants support mecanum drivetrains.');

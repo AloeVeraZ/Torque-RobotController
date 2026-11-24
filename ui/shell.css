@@ -92,15 +92,18 @@
   .menu [aria-current=page] { font-weight: 600; }
   .menu #menu-keyboard-check { flex: none; width: 16px; height: 16px; border: 1.5px solid var(--field); border-radius: var(--r-tag); background: center / 13px 13px no-repeat; font-size: 0; transition: background-color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease); }
   .menu button[aria-checked=true] #menu-keyboard-check { border-color: var(--accent); background-color: var(--accent); background-image: var(--tick); }
-  .menu-sub-wrap { position: relative; }
+  /* The list hangs from the menu's top edge, not the button's, so it has the window's height to show its groups in. */
+  .menu-sub-wrap { position: static; }
   .menu-sub-wrap > button { width: 100%; }
   .menu-sub-arrow { width: 14px; height: 14px; margin-left: auto; color: var(--quiet); }
-  .menu-sub { position: absolute; top: -6px; right: calc(100% + 8px); display: none; width: 300px; padding: 10px 12px 8px; border: 1px solid var(--line-strong); border-radius: var(--r-float); background: var(--surface); box-shadow: var(--shadow); transform-origin: top right; }
+  .menu-sub { position: absolute; top: 0; right: calc(100% + 8px); display: none; width: 300px; max-height: calc(100dvh - var(--bar-height) - 12px); overflow-y: auto; overscroll-behavior: contain; padding: 10px 12px 8px; border: 1px solid var(--line-strong); border-radius: var(--r-float); background: var(--surface); box-shadow: var(--shadow); transform-origin: top right; }
   /* Hovering or focusing Keyboard shortcuts shows the list beside the menu; clicking it opens the whole list. */
   .menu-sub-wrap:is(:hover, :focus-within) > .menu-sub { display: block; animation: pop-in var(--dur-2) var(--ease-out); }
-  .menu-sub .shortcut-list { margin: 0; }
-  .menu-sub .shortcut-list > div { padding: 6px 0; font-size: var(--text-sm); }
-  .menu-sub .shortcut-list > div:first-child { border-top: 0; }
+  /* Every group, at a smaller size; the list scrolls when it runs taller than the window. */
+  .menu-sub .shortcut-group + .shortcut-group { margin-top: 8px; }
+  .menu-sub .shortcut-group h3 { margin-bottom: 0; font-size: var(--text-sm); }
+  .menu-sub .shortcut-list > div { gap: 12px; padding: 4px 0; font-size: var(--text-sm); }
+  .menu-sub .shortcut-list dt { flex: 0 1 auto; }
   .menu-sub-hint { margin: 6px 0 0; padding-top: 6px; border-top: 1px solid var(--line); color: var(--quiet); font-size: var(--text-xs); }
 
   /* ---- Drive ------------------------------------------------------------------------------------------------------ */
@@ -282,10 +285,16 @@
   .colour-editor .button-row { margin-top: 16px; }
   .colour-editor #colour-import { margin-left: auto; }
   @media (max-width: 860px) { .settings-group { grid-template-columns: minmax(0, 1fr); } }
-  .shortcut-list { margin: 0 0 8px; }
+  /* Shortcuts are grouped by where they work: the place's name, then its rows. */
+  .shortcut-group + .shortcut-group { margin-top: 16px; }
+  .shortcut-group h3 { margin-bottom: 4px; }
+  .shortcut-list { margin: 0; }
   .shortcut-list > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 0; border-top: 1px solid var(--line); font-size: var(--text-md); }
-  .shortcut-list dt { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--quiet); }
-  .shortcut-list dd { margin: 0; text-align: right; }
+  .shortcut-list > div:first-child { border-top: 0; }
+  .shortcut-list dt { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--quiet); }
+  .shortcut-list dd { flex: 0 1 auto; min-width: 0; margin: 0; text-align: right; }
+  .shortcut-list .key-combo { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .info-dialog .shortcut-group:last-of-type { margin-bottom: 16px; }
   .credit-list { margin: 0 0 8px; padding: 0; list-style: none; }
   .credit-list li { padding: 8px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--text-md); overflow-wrap: anywhere; }
   .credit-list li b { color: var(--text); }
@@ -426,7 +435,8 @@
     .saved-actions { grid-column: 1 / -1; justify-content: flex-start; }
     .connect-empty { flex-direction: column; align-items: flex-start; }
     .wifi-popover { position: fixed; top: calc(var(--bar-height) - var(--h-lg) + 4px); right: 8px; left: 8px; width: auto; }
-    .menu-sub { right: 0; left: auto; top: calc(100% + 4px); width: min(300px, calc(100vw - 24px)); }
+    .menu-sub-wrap { position: relative; }
+    .menu-sub { right: 0; left: auto; top: calc(100% + 4px); width: min(300px, calc(100vw - 24px)); max-height: max(160px, calc(100dvh - 344px)); }
     #drive-view > footer > #device { display: none; }
     #drive-view > footer > span { max-width: 100%; }
     .dialog-actions > button { flex: 1 1 140px; }

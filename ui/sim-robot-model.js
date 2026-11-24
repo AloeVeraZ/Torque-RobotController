@@ -180,9 +180,9 @@
   // wheel sets (deckWheel.set: 96, 104 and 140 mm) and its Control Hub, Pinpoint and odometry pods as parts of their own
   // (deckPart.key: hub, pinpoint, podX, podY). kit: {wheel: the diameter in mm (the nearest set is shown), hub, pinpoint,
   // podX, podY: [forward, left, up] inches from where the CAD has each, or null for one the robot does not have,
-  // hubFaces: [logo, USB] when the hub is turned from logo up, USB forward}. The CAD's frame: front towards -x, the
-  // robot's left towards -y. A pod's carriage hangs on its four bars, so it sits on the floor under any wheel set.
-  const KIT_DIR={forward:[-1,0,0],backward:[1,0,0],left:[0,-1,0],right:[0,1,0],up:[0,0,1],down:[0,0,-1]};
+  // hubFaces: [logo, USB] when the hub is turned from how the CAD has it, logo up and USB backward}. The CAD's frame: the robot's
+  // front towards +x and its left towards +y (the kit drives with goBILDA's CAD turned round). A pod's carriage hangs on its four bars, so it sits on the floor under any wheel set.
+  const KIT_DIR={forward:[1,0,0],backward:[-1,0,0],left:[0,1,0],right:[0,-1,0],up:[0,0,1],down:[0,0,-1]};
   function kitLook(scene,kit){
     const {THREE:T}=three(),sets=new Set(),all=[];scene.traverse(o=>{all.push(o);if(o.userData.deckWheel?.set)sets.add(o.userData.deckWheel.set);});let floor=Infinity;
     const low=o=>{o.geometry.computeBoundingBox();return o.geometry.boundingBox.min.z+o.position.z;};
@@ -193,12 +193,12 @@
     for(const o of all){const p=o.userData.deckPart;if(!p)continue;const d=kit[p.key];if(d===null){o.removeFromParent();continue;}
       if(p.carriage&&o.isMesh&&Number.isFinite(floor))o.position.z+=floor-low(o);
       if(p.key==='hub'&&o.isMesh){hub=o;o.geometry.computeBoundingBox();o.userData.restZ=o.geometry.boundingBox.min.z+o.position.z;}
-      if(p.key==='hub'&&o.isMesh&&kit.hubFaces&&KIT_DIR[kit.hubFaces[0]]&&KIT_DIR[kit.hubFaces[1]]&&kit.hubFaces.join()!=='up,forward'){
-        // Turned about its own middle: its logo (the CAD's up) and USB side (the CAD's front) to where the team says they face.
+      if(p.key==='hub'&&o.isMesh&&kit.hubFaces&&KIT_DIR[kit.hubFaces[0]]&&KIT_DIR[kit.hubFaces[1]]&&kit.hubFaces.join()!=='up,backward'){
+        // Turned about its own middle: its logo (the CAD's up) and USB side (the robot's back) to where the team says they face.
         const basis=(a,b)=>{const Z=new T.Vector3(...KIT_DIR[a]),Y=new T.Vector3(...KIT_DIR[b]);return new T.Matrix4().makeBasis(Y.clone().cross(Z),Y,Z);};
-        const turn=basis(...kit.hubFaces).multiply(basis('up','forward').invert());const c=o.geometry.boundingBox.getCenter(new T.Vector3());
+        const turn=basis(...kit.hubFaces).multiply(basis('up','backward').invert());const c=o.geometry.boundingBox.getCenter(new T.Vector3());
         if(Math.abs(turn.determinant()-1)<1e-6){o.quaternion.setFromRotationMatrix(turn);o.position.add(c.clone().sub(c.clone().applyMatrix4(turn)));}}
-      if(Array.isArray(d)){const [f,l,u]=d.map(v=>Number.isFinite(v)?v:0);o.position.x-=f;o.position.y-=l;o.position.z+=u;}}
+      if(Array.isArray(d)){const [f,l,u]=d.map(v=>Number.isFinite(v)?v:0);o.position.x+=f;o.position.y+=l;o.position.z+=u;}}
     if(hub)kitHubRest(scene,hub,kit);
   }
   // The hub stands on what it was screwed to: turned on its side or end it rests on the same plate, not half through it,
@@ -248,9 +248,9 @@
   // An older Strafer build (goBILDA's Strafer CAD, before the kit's own assembly) comes without odometry. Its two 4-Bar pods
   // (32 mm wheel) and Pinpoint are drawn where the kit's CAD has its own (DeckMechanisms.KIT: x forward, y left, inches), and
   // carry the same part keys, so a typed position moves them and a robot without them does not show them. The CAD's frame:
-  // inches, the wheel axles at z = 0 (the floor 52 mm below), its front toward -x and the robot's right toward +y.
+  // inches, the wheel axles at z = 0 (the floor 52 mm below), the robot's front toward +x and its left toward +y (turned round).
   function straferOdometry(scene,T){const mm=1/25.4,floor=-52*mm,r=16*mm,mat=c=>new T.MeshStandardMaterial({color:c,roughness:.55,metalness:.2}),black=mat(0x1b1c1e),yellow=mat(0xf2c200),g=new T.Group();g.name='Odometry: goBILDA 4-Bar pods and Pinpoint';
-    const K=globalThis.DeckMechanisms?.KIT||{pinpoint:{x:6.614,y:-.157},podX:{x:1.949,y:-3.622},podY:{x:1.791,y:3.465}},cad=q=>[-q.x,-q.y];
+    const K=globalThis.DeckMechanisms?.KIT||{pinpoint:{x:6.614,y:-.157},podX:{x:1.949,y:-3.622},podY:{x:1.791,y:3.465}},cad=q=>[q.x,q.y];
     const mesh=(geo,m,pos,name,part)=>{const o=new T.Mesh(geo,m);o.position.set(pos[0],pos[1],pos[2]);o.name=name;o.castShadow=true;o.receiveShadow=true;o.userData.deckPart=part;g.add(o);return o;};
     for(const [name,key,forward] of [['Odometry pod X (forward)','podX',true],['Odometry pod Y (strafe)','podY',false]]){const [x,y]=cad(K[key]),part={key,carriage:true};
       // A cylinder's axis is y: across the robot, as the forward pod's axle lies; the strafe pod's lies along it.
@@ -470,7 +470,7 @@
       const title=node('title');title.textContent=part.name+' view';g.append(title);g.append(node('polygon'));if(part.side){const text=node('text',{'text-anchor':'middle',y:'2.5'});text.textContent=part.side.toUpperCase();g.append(text);part.label=text;}
       part.element=g;cube.append(g);listen(g,'click',event=>{if(event.detail>0||suppressClick)return;choose(part);});listen(g,'keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();choose(part);}});
     }
-    listen(home,'click',()=>{select(null);onView([1,-1,.8],null);});
+    listen(home,'click',()=>{select(null);onView([1,-1,.8],null,true);});
     surface.setAttribute('aria-description','Click a face, edge or corner to choose a view. Hold and drag to orbit. Escape releases the cursor.');
     function finish(cancel=false){if(!drag)return;const previous=drag;drag=null;host.classList.remove('orbiting');host.dataset.orbiting='false';if(controls)controls.enabled=previous.enabled;
       try{if(host.hasPointerCapture(previous.pointerId))host.releasePointerCapture(previous.pointerId);}catch{}
@@ -508,11 +508,11 @@
     renderer.setPixelRatio(Math.min(2,devicePixelRatio||1));box.append(renderer.domElement);
     const scene=new T.Scene(),camera=new T.PerspectiveCamera(35,1,.5,2000);camera.up.set(0,0,1);
     const controls=new L.OrbitControls(camera,renderer.domElement);controls.enablePan=false;
-    const navigator=viewCube(cubeHost,(direction,side)=>{look(direction);onSide?.(side);},{controls,orbit:(dx,dy)=>{orbitCamera(camera,controls,dx,dy);onSide?.(null);draw();}});
+    const navigator=viewCube(cubeHost,(direction,side,home)=>{if(home&&exploring)controls.target.copy(homeTarget);look(direction);onSide?.(side);},{controls,orbit:(dx,dy)=>{orbitCamera(camera,controls,dx,dy);onSide?.(null);draw();}});
     scene.add(new T.HemisphereLight(0xffffff,0x4b525c,2.3));const sun=new T.DirectionalLight(0xffffff,1.4);sun.position.set(40,-30,60);scene.add(sun);
     const grid=new T.GridHelper(36,12,0x888888,0x888888);grid.rotation.x=Math.PI/2;grid.material.transparent=true;grid.material.opacity=.25;scene.add(grid);
     const floorMaterials=[new T.MeshStandardMaterial({color:0xabb3bc,transparent:true,opacity:.12,side:T.DoubleSide}),new T.MeshStandardMaterial({color:0x707b89,transparent:true,opacity:.12,side:T.DoubleSide})];for(let x=-18,i=0;x<18;x+=6,i++)for(let y=-18,j=0;y<18;y+=6,j++){const tile=new T.Mesh(new T.PlaneGeometry(6,6),floorMaterials[(i+j)%2]);tile.position.set(x+3,y+3,-.04);scene.add(tile);}
-    let body=null,bodyKey=null,outline=null,raf=0,radius=18;
+    let body=null,bodyKey=null,outline=null,raf=0,radius=18,exploring=null;const homeTarget=new T.Vector3();
     function frame(){raf=0;const w=Math.max(1,box.clientWidth),h=Math.max(1,box.clientHeight),size=renderer.getSize(new T.Vector2());if(size.x!==w||size.y!==h){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
       controls.update();renderer.render(scene,camera);
       // The cube shows the robot frame the way the camera sees it (CSS y points down).
@@ -529,9 +529,11 @@
       if(outline){scene.remove(outline);outline.geometry.dispose();}const f=footprint||{front:9,rear:9,half:9};
       const pts=[[f.front,f.half],[-f.rear,f.half],[-f.rear,-f.half],[f.front,-f.half],[f.front,f.half]].map(([x,y])=>new T.Vector3(x,y,.05));
       outline=new T.Line(new T.BufferGeometry().setFromPoints([...pts,new T.Vector3(f.front,0,.05),new T.Vector3(f.front+4,0,.05)]),new T.LineBasicMaterial({color:0xe5484d}));scene.add(outline);
-      const size=holder?.userData.size||{length:18,width:18,height:12},oldRadius=radius;radius=Math.max(10,Math.hypot(size.length,size.width,size.height)/2);controls.target.set(0,0,size.height/3);camera.far=Math.max(2000,radius*10);camera.updateProjectionMatrix();
-      controls.minDistance=radius*1.2;controls.maxDistance=radius*7;
-      if(bodyKey!==holder?.uuid||!update.looked||Math.abs(radius-oldRadius)>radius*.2){bodyKey=holder?.uuid;update.looked=true;for(const face of cubeHost.querySelectorAll('.cube-part'))face.classList.remove('selected');look(null);}draw();
+      const size=holder?.userData.size||{length:18,width:18,height:12},oldRadius=radius;radius=Math.max(10,Math.hypot(size.length,size.width,size.height)/2);
+      // A rebuilt model (a part moved, a number changed) keeps the view the team is looking from: the camera moves with the target, and only a first model or a much bigger or smaller one is framed again.
+      const offset=camera.position.clone().sub(controls.target),wasHome=controls.target.equals(homeTarget);if(wasHome)controls.target.set(0,0,size.height/3);homeTarget.set(0,0,size.height/3);camera.position.copy(controls.target).add(offset);camera.far=Math.max(2000,radius*10);camera.updateProjectionMatrix();
+      controls.maxDistance=radius*7;zoomRange();
+      bodyKey=holder?.uuid;if(!update.looked||Math.abs(radius-oldRadius)>radius*.2){update.looked=true;for(const face of cubeHost.querySelectorAll('.cube-part'))face.classList.remove('selected');look(null);}draw();
     }
     // Picking a point on the model (a click that did not orbit), in the robot frame (inches; x forward,
     // y left, z up), and coloured markers for placed parts.
@@ -544,17 +546,18 @@
       const local=hit?hit.object.worldToLocal(hit.point.clone()):null;return hit?{x:hit.point.x,y:hit.point.y,z:hit.point.z,part:ids&&hit.face?ids.getX(hit.face.a):null,local:[local.x,local.y,local.z],face:hit.face?[hit.face.a,hit.face.b,hit.face.c]:null,shift:e.shiftKey}:null;}
     renderer.domElement.addEventListener('pointerdown',e=>{down={x:e.clientX,y:e.clientY};});
     renderer.domElement.addEventListener('pointerup',e=>{
-      if(!picker||!down||!body||Math.hypot(e.clientX-down.x,e.clientY-down.y)>5)return;hoverMark(null);picker(hitAt(e));});
+      if(!down||!body||e.button!==0||Math.hypot(e.clientX-down.x,e.clientY-down.y)>5)return;
+      if(!picker){if(exploring){const h=hitAt(e);choose(h&&Number.isFinite(h.part)?Math.round(h.part):null);}return;}hoverMark(null);picker(hitAt(e));});
     // Once a frame at most, and not while dragging to turn the view.
     // While picking, what a click would take lights up: the page's hover says which parts (it calls hoverMark), or with
     // none the one part under the pointer does.
     const hoverLeaf=hit=>hoverMark(hit&&Number.isFinite(hit.part)?new Set([Math.round(hit.part)]):null);
     renderer.domElement.addEventListener('pointermove',e=>{if(!picker||!body||e.buttons)return;moved=e;if(moveRaf)return;moveRaf=requestAnimationFrame(()=>{moveRaf=0;if(picker&&body&&moved)(hover||hoverLeaf)(hitAt(moved));});});
     renderer.domElement.addEventListener('pointerleave',()=>{moved=null;if(picker)(hover||hoverLeaf)(null);});
-    function pick(fn,opts={}){picker=fn||null;hover=fn&&opts.hover||null;if(!picker)hoverMark(null);box.classList.toggle('picking',!!picker);}
+    function pick(fn,opts={}){picker=fn||null;hover=fn&&opts.hover||null;if(picker)chosen=null;hoverMark(null);if(!picker)markChosen();box.classList.toggle('picking',!!picker);}
     // The chosen parts glow; a body split into links glows in each link's mesh, so the glow moves with it.
-    let glow=[],glowKey=null;
-    function highlight(meshes,color=0xffb224){
+    let glow=[],glowKey=null,lastGlow=[null],lastSeen=null;
+    function highlight(meshes,color=0xffb224){lastGlow=[meshes,color];
       const list=[];body?.traverse(o=>{if(o.isMesh&&o.geometry.attributes._part&&o.geometry.index&&!o.userData.glow)list.push(o);});const key=list.length&&meshes?.size?list.map(o=>o.uuid).join()+':'+color+':'+[...meshes].join(','):null;
       if(key===glowKey)return;glowKey=key;for(const g of glow){g.parent?.remove(g);g.geometry.dispose();g.material.dispose();}glow=[];
       if(!key){draw();return;}
@@ -573,6 +576,52 @@
         const geometry=new T.BufferGeometry();geometry.setAttribute('position',g.attributes.position);geometry.setIndex(out);
         const mark=new T.Mesh(geometry,new T.MeshBasicMaterial({color,transparent:true,opacity:.85,depthTest:false,side:T.DoubleSide}));mark.userData.glow=true;mark.renderOrder=30;target.add(mark);hoverGlow.push(mark);}draw();
     }
+    // Parts Torque found by their names (the Control Hub, the Pinpoint, each odometry pod), each group in its own colour and
+    // drawn over the rest of the model, so a board or pod inside the chassis shows through it. groups: [{leaves, color}] or null.
+    let seenGlow=[],seenKey=null;
+    function seeThrough(groups){lastSeen=groups;
+      const list=[];body?.traverse(o=>{if(o.isMesh&&o.geometry.attributes._part&&o.geometry.index&&!o.userData.glow)list.push(o);});const use=(groups||[]).map(g=>({color:g.color,leaves:new Set(g.leaves)})).filter(g=>g.leaves.size);
+      const key=list.length&&use.length?list.map(o=>o.uuid).join()+'|'+use.map(g=>g.color+':'+[...g.leaves].join(',')).join('|'):null;
+      if(key===seenKey)return;seenKey=key;for(const g of seenGlow){g.parent?.remove(g);g.geometry.dispose();g.material.dispose();}seenGlow=[];
+      if(!key){draw();return;}
+      for(const target of list){const g=target.geometry,ids=g.attributes._part,src=g.index;
+        for(const grp of use){const out=[];for(let t=0;t<src.count;t+=3)if(grp.leaves.has(Math.round(ids.getX(src.getX(t)))))out.push(src.getX(t),src.getX(t+1),src.getX(t+2));if(!out.length)continue;
+          const geometry=new T.BufferGeometry();geometry.setAttribute('position',g.attributes.position);geometry.setIndex(out);
+          const mark=new T.Mesh(geometry,new T.MeshBasicMaterial({color:grp.color,transparent:true,opacity:.55,depthTest:false,depthWrite:false,side:T.DoubleSide}));mark.userData.glow=true;mark.renderOrder=25;target.add(mark);seenGlow.push(mark);}}
+      draw();
+    }
+    // Looking into a team's own CAD (never a kit robot's): zoom right in toward the pointer, move the view with a right-drag or
+    // Shift-drag, click a part to select it and press V to hide it (Shift+V: its sub-assembly). Hiding is only for looking: nothing is saved, and the page
+    // brings every part back (reveal) when another item is picked. Ctrl+Z (⌘Z) puts back the last part hidden and Ctrl+Shift+Z
+    // hides it again, before the robot's own undo. onChange({part, hidden}) says what is selected and how many parts are hidden.
+    let chosen=null;const hidden=new Set(),hideUndo=[],hideRedo=[],cuts=new WeakMap();
+    function zoomRange(){const on=!!exploring;controls.minDistance=on?.5:radius*1.2;controls.enablePan=on;controls.zoomToCursor=on;controls.screenSpacePanning=true;camera.near=on?.05:.5;camera.updateProjectionMatrix();}
+    const said=()=>exploring?.onChange?.({part:chosen,hidden:hidden.size});
+    function markChosen(){if(picker)return;hoverMark(chosen===null?null:new Set([chosen]),0x2ef2ff);}
+    function choose(leaf){chosen=leaf;markChosen();said();}
+    // A part's triangles leave the shown mesh (its own copy of the index; the CAD's geometry is shared and never changed), so a
+    // hidden part is neither drawn nor clicked. The glows are drawn again from what is left.
+    function partMeshes(){const list=[];body?.traverse(o=>{const g=cuts.get(o)?.full||o.geometry;if(o.isMesh&&!o.userData.glow&&g?.attributes?._part&&g.index)list.push(o);});return list;}
+    function applyHidden(){
+      for(const o of partMeshes()){const full=cuts.get(o)?.full||o.geometry;if(!hidden.size){o.geometry=full;continue;}
+        let cut=cuts.get(o)?.cut;if(!cut){cut=new T.BufferGeometry();for(const [name,a] of Object.entries(full.attributes))cut.setAttribute(name,a);for(const g of full.groups)cut.addGroup(g.start,g.count,g.materialIndex);cuts.set(o,{full,cut});}
+        const ids=full.attributes._part,src=full.index,out=[];for(let t=0;t<src.count;t+=3)if(!hidden.has(Math.round(ids.getX(src.getX(t)))))out.push(src.getX(t),src.getX(t+1),src.getX(t+2));
+        if(!full.boundingSphere)full.computeBoundingSphere();cut.setIndex(out);cut.boundingSphere=full.boundingSphere;cut.boundingBox=full.boundingBox;o.geometry=cut;}
+      glowKey=seenKey=hoverKey='';highlight(...lastGlow);seeThrough(lastSeen);markChosen();said();draw();}
+    // One step hides one part, or with Shift its whole sub-assembly (exploring.group says which parts); undo takes the step back.
+    function hide(leaves){const add=[].concat(leaves).filter(k=>Number.isInteger(k)&&!hidden.has(k));if(!add.length)return false;for(const k of add)hidden.add(k);hideUndo.push(add);hideRedo.length=0;if(add.includes(chosen))chosen=null;applyHidden();return true;}
+    function reveal(){if(!hidden.size&&!hideUndo.length&&chosen===null)return;hidden.clear();hideUndo.length=hideRedo.length=0;chosen=null;applyHidden();}
+    function explore(on,{onChange,group}={}){const was=!!exploring;exploring=on?{onChange,group}:null;if(was===!!on)return;if(!on)reveal();zoomRange();draw();}
+    const typing=e=>!!e.target?.closest?.('input,textarea,select,[contenteditable]')||!!document.querySelector('dialog[open]');
+    const showing=()=>!!exploring&&!!body&&box.isConnected&&box.getClientRects().length>0;
+    // Capture, so a hide is undone before the robot's own Ctrl+Z (ui/simulation.js) sees the key.
+    const keys=e=>{if(!showing()||typing(e)||e.altKey)return;const key=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey;
+      if(!mod&&key==='v'&&chosen!==null){e.preventDefault();hide(e.shiftKey&&exploring.group?exploring.group(chosen):chosen);return;}
+      if(!mod&&key==='escape'&&chosen!==null){choose(null);return;}
+      if(!mod)return;const back=key==='z'&&!e.shiftKey,forward=key==='z'&&e.shiftKey||key==='y';
+      if(back&&hideUndo.length){e.preventDefault();e.stopImmediatePropagation();const step=hideUndo.pop();for(const k of step)hidden.delete(k);hideRedo.push(step);chosen=step[0];applyHidden();}
+      else if(forward&&hideRedo.length){e.preventDefault();e.stopImmediatePropagation();const step=hideRedo.pop();for(const k of step)hidden.add(k);hideUndo.push(step);if(step.includes(chosen))chosen=null;applyHidden();}};
+    window.addEventListener('keydown',keys,true);
     // Pivot marks: an axis through each origin, a ring of the pivot's radius and, for a turret, an arrow the way it
     // fires (robot frame). Drawn over the model so they show through it.
     const gizmoGroup=new T.Group();scene.add(gizmoGroup);
@@ -608,7 +657,7 @@
         if(m.size){const edges=new T.LineSegments(new T.EdgesGeometry(shape),new T.LineBasicMaterial({color:m.color||0xffffff}));edges.position.copy(mark.position);edges.renderOrder=11;markerGroup.add(edges);}}
       draw();
     }
-    return {update(...a){glowKey=null;glow=[];hoverKey=null;hoverGlow=[];return update(...a);},look,pick,highlight,hoverMark,markers,gizmos,posed,body:()=>body,resize:draw,select(side){for(const f of cubeHost.querySelectorAll('.face'))f.classList.toggle('selected',f.dataset.side===side);},dispose(){sized.disconnect();cancelAnimationFrame(raf);navigator.dispose();controls.dispose();renderer.dispose();renderer.forceContextLoss();host.replaceChildren();}};
+    return {update(...a){glowKey=null;glow=[];hoverKey=null;hoverGlow=[];seenKey=null;seenGlow=[];const same=a[0]?.uuid===bodyKey;if(!same){hidden.clear();hideUndo.length=hideRedo.length=0;chosen=null;}const out=update(...a);if(same&&hidden.size)applyHidden();else if(chosen!==null)markChosen();return out;},explore,reveal,hide,hidden:()=>[...hidden],chosen:()=>chosen,look,pick,highlight,hoverMark,seeThrough,markers,gizmos,posed,body:()=>body,resize:draw,select(side){for(const f of cubeHost.querySelectorAll('.face'))f.classList.toggle('selected',f.dataset.side===side);},dispose(){window.removeEventListener('keydown',keys,true);sized.disconnect();cancelAnimationFrame(raf);navigator.dispose();controls.dispose();renderer.dispose();renderer.forceContextLoss();host.replaceChildren();}};
   }
   return {partTree,meshesBox,partBoxes,AXES,UNITS,SIDES,orientation,rows,modelAxisAt,setFront,setTop,assignSide,turnBetween,meta,bodyFromImport,toGlb,fromGlb,lighten,place,silhouette,preview,viewCube,cubeGeometry,orbitCamera,builtin,animate,rig,retune,pose,gameValues,linksOf,hitboxes};
 });

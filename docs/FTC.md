@@ -113,8 +113,8 @@ calibration. The guided check runs the check TeleOp: INIT and START as a Driver 
 each question shown with buttons that press gamepad 1 on the robot (Controller 1 answers too), STOP
 or Space to stop. With odometry pods, a Pinpoint or an OTOS, its last steps are on the floor: two
 pushes by hand and one turn on the spot find which way each pod counts and where each one sits.
-The answers are put into the setup. Close the robot in Drive first, because only
-one Driver Station can talk to a robot at a time. See
+The answers are put into the setup. A robot connected in Drive stays connected in Setup and
+Calibrate: they talk to it over Drive's connection, so the robot sees one Driver Station. See
 [the simulator guide](SIMULATION.md#send-to-robot).
 
 `node tools/ftc-sim.cjs 127.0.0.2 --onbot` also serves a simulated OnBot Java on port 8080, with a

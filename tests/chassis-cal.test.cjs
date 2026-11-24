@@ -44,28 +44,12 @@ test('tank: no strafe; a robot with only an IMU gives its heading',()=>{
   t.zero({'m:l:pos':0,'m:r:pos':0,'i:imu:yaw':0});near(t.update({'m:l:pos':6*k,'m:r:pos':6*k,'i:imu:yaw':0}).x,6,.01);
   const g=K.tracker(K.chassisOf({robot:{drivetrain:'tank2'},sensors:{localization:'gyro'}},C));g.zero({'i:imu:yaw':5});const p=g.update({'i:imu:yaw':35});near(p.h,30,.01);assert.ok(Number.isNaN(p.x));});
 
-// A Pinpoint alone (no pods) is the IMU the code turns by. Calibrate's heading checks read it, it must be on the robot (with
-// the Control Hub's IMU, which the code reads while it does not answer), and the distance stays on the drive encoders: there
-// are no pods, so there is no pod to check.
-test('a Pinpoint alone: the heading is its own, it must be on the robot, and the distance stays on the drive encoders',()=>{
-  const alone=robot({robot:{pinpointImu:true}}),ch=K.chassisOf(alone,C);
-  assert.equal(ch.pinpointImu,true);assert.equal(ch.pinpointSign,1);assert.deepEqual(ch.pods,[],'no pods');
-  assert.equal(K.hubHeading(ch),false,'not the Control Hub’s IMU');assert.equal(K.pinHeading(ch),true);assert.equal(K.imuTuned(ch),true,'IMU tuning turns by the Pinpoint');
-  assert.equal(K.measures(ch),'position');assert.equal(K.rolls(ch),true,'How far it rolls is the drive encoders’');assert.equal(K.measures(K.chassisOf(robot({robot:{pinpointImu:true},sensors:{localization:'gyro'}}),C)),'heading','by time it measures only its heading');
-  const devs=(...more)=>L.devices([...['leftFront','leftBack','rightFront','rightBack'].map(name=>({name,kind:'motor'})),...more],null);
-  assert.deepEqual(K.missing(ch,devs({name:'imu',kind:'imu'})),['pinpoint'],'the Pinpoint is required');assert.deepEqual(K.missing(ch,devs({name:'imu',kind:'imu'},{name:'pinpoint',kind:'pinpoint'})),[]);
-  assert.deepEqual(K.missing(ch,devs({name:'pinpoint',kind:'pinpoint'})),['imu'],'and the hub’s IMU, which the code reads while the Pinpoint does not answer');
-  // Where it is on the field: the drive encoders for the distance, the Pinpoint for the turn (the hub's yaw says otherwise and is not read).
-  const t=K.tracker(ch),k=ch.driveTicksPerIn,v=(f,h,yaw)=>({'m:leftFront:pos':f*k,'m:rightFront:pos':-f*k,'m:leftBack:pos':f*k,'m:rightBack:pos':-f*k,'i:pinpoint:h':h,'i:imu:yaw':yaw});
-  t.zero(v(0,10,0));let p=t.update(v(0,100,-45));near(p.h,90,.01,'turned by the Pinpoint');p=t.update(v(12,100,-45));near(p.x,0,.05,'x');near(p.y,12,.05,'facing left, forward is +y');
-  // IMU tuning found the Pinpoint counts a turn to the left as a turn to the right: the chassis takes it the other way round,
-  // and so do the TeleOp, the autonomous (turn()) and the calibration class.
-  const back=K.chassisOf({...alone,calibration:{chassis:{turnTune:{standard:{top:.5,at:'2026-11-22'},backwards:true}}}},C);assert.equal(back.pinpointSign,-1);
-  const tb=K.tracker(back);tb.zero(v(0,10,0));near(tb.update(v(0,-80,0)).h,90,.01,'a left turn read as a right one');
-  assert.match(K.codeOf({ch:back}),/public static final double PINPOINT_HEADING_SCALE = -1\.0; \/\/ IMU tuning found it counts a turn to the left as a turn to the right/);assert.doesNotMatch(K.codeOf({ch:K.chassisOf(robot(),C)}),/PINPOINT/);
-  // Not a Pinpoint alone: one with its pods, a robot without the flag, a MotionModule robot or a swerve the flag was left on.
-  for(const [what,p] of [['its pods',robot({robot:{pinpointImu:true},sensors:{localization:'fused'}})],['no flag',robot()],['MotionModule',{...robot({robot:{pinpointImu:true},sensors:{localization:'gyro'}}),controller:'motionmodule'}],['swerve',robot({robot:{pinpointImu:true,drivetrain:'swerve'}})]])assert.equal(K.chassisOf(p,C).pinpointImu,undefined,what);
-  assert.equal(K.pinHeading(K.chassisOf(robot({sensors:{localization:'fused'}}),C)),true);assert.equal(K.hubHeading(K.chassisOf(robot(),C)),true);});
+// Setup no longer offers a Pinpoint without its pods. A robot saved with one (pinpointImu) opens with the flag dropped:
+// it turns by the Control Hub's IMU and keeps its drive encoders, as any robot without odometry does.
+test('a robot saved with a Pinpoint alone turns by the Control Hub’s IMU',()=>{
+  assert.equal(C.robot({pinpointImu:true}).pinpointImu,undefined);assert.equal(C.pinpointAlone(C.robot({pinpointImu:true}),'encoders','ftc'),false);
+  const ch=K.chassisOf(robot({robot:{pinpointImu:true}}),C);assert.equal(ch.pinpointImu,undefined);assert.equal(K.hubHeading(ch),true);assert.equal(K.pinHeading(ch),false);
+  assert.equal(K.pinHeading(K.chassisOf(robot({sensors:{localization:'fused'}}),C)),true);});
 
 test('a measured spot within an inch passes',()=>{assert.ok(K.spotError({x:24,y:0},{x:24.5,y:.5})<=K.PASS_IN);assert.ok(K.spotError({x:24,y:0},{x:26,y:0})>K.PASS_IN);});
 
@@ -236,6 +220,6 @@ test('turning on the spot: gentle until the robot is tuned, then the standard or
   assert.equal(K.imuDone({turnTune:{standard:{none:true,done:2,at:'x'}}}),false,'a standard tuning where nothing landed is not done');assert.equal(K.imuDone({turnTune:{top:.4,at:'x'}}),true,'a tuning from before counts as the standard one');
   assert.equal(K.turnOf({turnTune:{standard:{...std,top:9,least:-1}}}).top,1,'held to sane limits');
   const T=require('../ui/sim-chassis-teleop.js'),mec={kind:'mecanum',motors:[{key:'frontLeft',name:'a'}],imu:{name:'imu'}};
-  assert.match(T.turnTestOf(mec).source,/TOP_TURN = 0\.25, LEAST_TURN = 0\.07, SLOW_FROM_DEGREES = 60\.0, DONE_DEGREES = 1\.5, BRAKE = 0\.002;/);assert.match(T.turnTestOf({...mec,turn:K.turnOf({turnTune:{standard:std}})}).source,/Measured on this robot[\s\S]*TOP_TURN = 0\.6, LEAST_TURN = 0\.08, SLOW_FROM_DEGREES = 70\.0, DONE_DEGREES = 2\.0/);
+  const by=turn=>T.turnLineOf({job:'test',motors:[{name:'a',power:1}],turn}).line.split('\t').slice(4,9).join(' ');assert.equal(by(undefined),'0.25 0.07 60 0.002 0.02','the gentle defaults');assert.equal(by(K.turnOf({turnTune:{standard:std}})).split(' ').slice(0,3).join(' '),'0.6 0.08 70','the turn test turns by what tuning measured');
   const src=require('../ui/sim-follower-source.js');assert.match(src,/public double turnTop=\.25, turnLeast=\.07,/);assert.match(src,/if\(mode==Mode\.HOLDING\)\{double ahead=angle\(desiredHeading-\(p\.heading\+v\.heading\*config\.turnLag\)\)/,'the turn goes by where it will be once the late heading catches up');assert.match(src,/public double turnLag=\.02;/);
   const fsrc=require('node:fs').readFileSync(require('node:path').join(__dirname,'../ui/sim-ftc.js'),'utf8');assert.match(fsrc,/config\.turnTop=\$\{n\(tn\.top\)\}; config\.turnLeast=\$\{n\(tn\.least\)\}; config\.turnSlow=Math\.toRadians\(\$\{n\(tn\.slowFrom\)\}\)/);});

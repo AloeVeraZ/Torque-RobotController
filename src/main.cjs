@@ -2,7 +2,7 @@
 const BugReport=require('./bug-report.cjs');
 const {app,BrowserWindow,WebContentsView,ipcMain,screen,Menu,shell,powerMonitor,powerSaveBlocker,utilityProcess,dialog,net}=require('electron');
 const fs=require('node:fs'),path=require('node:path');const {execFile}=require('node:child_process');const {promisify}=require('node:util');const {createHash,randomUUID}=require('node:crypto');
-const {Library,normalizeUrl,cleanSsid}=require('./library.cjs');const {Network}=require('./network.cjs');const {RobotProxy}=require('./robot-proxy.cjs');const {FtcSocket,UsbFtcSocket,probeFtc,findFtc,usbHold}=require('./ftc.cjs');
+const {Library,normalizeUrl,cleanSsid}=require('./library.cjs');const {Network}=require('./network.cjs');const {RobotProxy}=require('./robot-proxy.cjs');const {FtcSocket,UsbFtcSocket,probeFtc,findFtc,usbHold,sharedLink}=require('./ftc.cjs');
 const {Updater,prepareInstall,launchInstall,pruneStages}=require('./updater.cjs');const {shortcut}=require('./shortcuts.cjs');let build={};try{build=JSON.parse(fs.readFileSync(path.join(__dirname,'../build.json'),'utf8'));}catch{}const meta=require('../package.json');let updater;
 const {identifyHardware,detectHardware}=require('./hardware.cjs');let device=identifyHardware();
 const {ControllerHub}=require('./controller-hub.cjs');let controllerHub,lastControllerState='',lastInputConfig='';
@@ -314,7 +314,8 @@ async function openFtc(target,ssid,epoch){
   const host=new URL(target.url).hostname;if(competition&&host!==USB_HOST)throw Error(COMPETITION_WIFI);const socket=host===USB_HOST?new UsbFtcSocket(()=>robotLink.usbLink().then(f=>({port:f.link}))):new FtcSocket(host);
   // Over the cable the Driver Station shows at once and the link comes up behind it (usbRelink), however long the hub takes.
   const usb=socket instanceof UsbFtcSocket;if(usb)usbName='';
-  if(!usb)try{await socket.open();}catch(e){if(epoch===connectionEpoch)update({page:'drive',loading:false,url:target.url,title:target.name||host,error:e.message});return {opened:false};}
+  // A Setup or Calibrate session that began before Drive opened has the port for a moment more: wait for it, then Drive's link is the one the app uses.
+  if(!usb)try{for(let i=0;;i++){try{await socket.open();break;}catch(e){if(!/in use/.test(e.message)||i>=12||epoch!==connectionEpoch)throw e;await delay(250);}}}catch(e){if(epoch===connectionEpoch)update({page:'drive',loading:false,url:target.url,title:target.name||host,error:e.message});return {opened:false};}
   if(epoch!==connectionEpoch||suspended){await socket.close();return {opened:false};}
   const robot=library.upsert({...target,ssid,kind:'ftc'},{opened:true});
   const view=new WebContentsView({webPreferences:{preload:path.join(__dirname,'ftc-preload.cjs'),partition:'ftc-driver-station',additionalArguments:robotArguments(),contextIsolation:true,nodeIntegration:false,sandbox:true,backgroundThrottling:false,webSecurity:true}});
@@ -436,7 +437,8 @@ async function autoOpenFtc(){
   }catch(e){emit('notice',e.message);}finally{auto.busy=false;}
 }
 handle('bootstrap',async()=>{await refreshNetwork();setTimeout(()=>void autoOpenFtc(),300);return {state:snapshot(),hardware:hardware(),app:{version:meta.version,channel:meta.updateChannel}};});handle('open',input=>{driveRobot=null;return openRobot(input);});handle('close',async()=>{auto.dismissed=true;driveRobot=null;await closeRobot();});
-// The open robot stays connected while Settings is shown; it is hidden, not closed. Setup, Calibrate and Simulate need the robot themselves, since only one Driver Station can talk to it at a time, so what was open comes back when Drive does.
+// The open robot stays connected while Settings is shown; it is hidden, not closed. An FTC robot stays connected on Setup and Calibrate too, which talk to it over
+// Drive's link (driveLink), so the whole app has one connection to it. Simulate needs the robot connection itself, so what was open there comes back when Drive does.
 let driveRobot=null;
 // Competition mode, from the three-dot menu. R704 lets Wi-Fi streaming go only through the FTC Driver Station app, so Torque drives and streams only over the cable. docs/COMPETITION-RULES.md
 let competition=false;
@@ -444,11 +446,13 @@ const COMPETITION_WIFI='Competition mode is on, and FTC rule R704 allows streami
 async function driveAgain(){const robot=driveRobot;driveRobot=null;try{await debugStop();if(robotCheck){robotCheck.stop();await Promise.race([robotCheck.ended?.catch(()=>{}),delay(5000)]);}if(state.page==='drive'&&!robotView&&!opening)await openRobot(robot);}catch(e){emit('notice',e.message);}}
 async function setPage(page){
   if(!['drive','connect','setup','settings','simulation','calibrate'].includes(page))throw Error('Unknown app view.');
-  pageEpoch++;releaseKeys();
+  pageEpoch++;releaseKeys();const from=state.page;
   if(page!=='drive'){robotKeyboard?.hide({focus:false});await setRobotFullscreen(false);}
   update({page});fitView();
   // Simulation and Calibrate are offline. Close the live robot, including its active FTC op mode.
-  if(offlinePage(page)){finding?.abort();if(robotView&&active)driveRobot={...active};await closeRobot();}
+  // An FTC robot stays open for Setup and Calibrate, but what Drive was running on it stops as it did when Drive closed: no op mode runs on with nobody watching its Driver Station.
+  if(offlinePage(page)){finding?.abort();if(page!=='simulation'&&robotView&&bridge instanceof FtcSocket){if(!offlinePage(from))try{await Promise.race([robotView.webContents.executeJavaScript('window.deckShutdown?.()'),delay(300)]);}catch{}}
+    else {if(robotView&&active)driveRobot={...active};await closeRobot();}}
   // Leaving them ends the simulation's processes, including any running Java program, and a guided check running on a robot.
   else {simulation?.stop();robotCheck?.stop();}
   // Live debug drives the robot's outputs: it only runs while Calibrate or Setup's hub test shows.
@@ -577,7 +581,7 @@ const DEBUG_PAGES=new Set(['setup','calibrate','simulation']);
 // Torque Debug onto the robot and built, and over the cable the crash guard then watches that the app survives it. auto: Calibrate → Camera asked, so nothing goes on unless the robot is free and that page still shows: a build
 // on a robot someone is driving would disturb them. noStart with it: nobody pressed anything, which never happens on a hub it has crashed. Over Wi-Fi it goes on too: opening the page is the ask.
 async function debugInstall(data,overLink,usbOptions){const usb=data?.host==='usb',nobody=data?.noStart===true,here=()=>{if(!DEBUG_PAGES.has(state.page))throw Error('Torque left this page before the robot started.');},serial=usb?(await robotLink.usbForward()).serial:null;
-  if(data?.auto){here();if(bridge instanceof FtcSocket)throw Error('Close the robot in Drive first: its Driver Station is using the robot connection.');
+  if(data?.auto){here();
     if(nobody&&debugTrips()[serial])throw Error('Last time, the Robot Controller app on this robot crashed when it loaded Torque Debug, so Torque will not put it back by itself. Press Try again to put it on once more.');
     await overLink(o=>robotLink.debugIdle(data?.host,o),undefined,usbOptions);here();}
   if(serial&&!nobody)debugTrip(serial,false);
@@ -607,6 +611,16 @@ const hubFollower=new HubUsb.HubUsbFollower({onChange:list=>{if(usbWatch?.wanted
 const hubWatcher=()=>usbWatch||=new UsbWatch({adbPath:robotLink.adbPath,logFile:path.join(app.getPath('userData'),'usb-watch.log'),onChange:s=>{hubFollower.follow(HubUsb.hubToFollow(s));emit('usb-watch',{...s,hubUsb:hubFollower.latest()});},onGone:hubUnplugged,onQuit:()=>hubFollower.follow(null)});
 // The hub to ask, for a page that asks before the watch has said: the watch knows without running ADB.
 const hubOnUsb=async()=>{const known=HubUsb.hubToFollow({hub:usbWatch?.hub});if(known)return known;const s=await robotLink.usbStatus();if(!s.found)throw Error(s.message||'No Control Hub on USB.');return s.serial;};
+// The robot Drive has open is the one Setup and Calibrate use, over Drive's own link (src/ftc.cjs sharedLink): one connection for the
+// whole app. null when Drive has no FTC robot open. A robot reached another way would be a second station from this computer, which
+// the robot refuses, or over the cable takes the robot from Drive, so that is said instead.
+function driveLink(host){if(!(bridge instanceof FtcSocket))return null;const usb=bridge instanceof UsbFtcSocket;
+  if(usb&&host!=='usb')throw Error('Close the robot in Drive to use its Wi-Fi here: Drive is connected to the robot over the USB cable, and Setup and Calibrate use that connection.');
+  if(!usb&&host==='usb')throw Error('Close the robot in Drive to use the USB cable here: Drive is connected to the robot over Wi-Fi, and Setup and Calibrate use that connection. Or unplug the cable to keep working over Wi-Fi.');
+  if(!usb&&host!==bridge.host&&host!==bridge.address)throw Error(`Close the robot in Drive to reach ${host}: Drive is connected to ${active?.name||bridge.host}, and Setup and Calibrate use that connection.`);
+  return sharedLink(bridge);}
+// What Drive has open, for Setup's detect: its address, and whether the robot is answering on that link.
+const driveOpen=()=>bridge instanceof FtcSocket?{host:bridge.host,via:bridge instanceof UsbFtcSocket?'usb':'wifi',name:active?.name||'',answering:bridge.answering()}:null;
 handle('robot-link',async(action,data)=>{
   if(action==='competition'){competition=data?.on===true;robotLink.usbPriority.on=usbFirst&&!competition;usbHold.enable(usbFirst&&!competition?usbHoldLink:null);return competition;}
   if(action==='usb-watch'){if(data?.shown)return hubWatcher().shown(data.shown,data.at);if(!data?.on)return usbWatch?.stop()??null;const s=hubWatcher().start();hubFollower.follow(HubUsb.hubToFollow(s));return {...s,hubUsb:hubFollower.latest()};}
@@ -624,12 +638,14 @@ handle('robot-link',async(action,data)=>{
   if(action==='detect'){const ssid=currentNetwork?.ssid||'',ftc=library.list(ssid).filter(r=>r.kind==='ftc'),saved=ftc.find(r=>ssid&&r.ssid===ssid)||ftc.find(r=>!r.ssid),phone=/^DIRECT-/i.test(ssid);let host='';try{host=saved?new URL(saved.url).hostname:'';}catch{}
     // While the USB watch is up it already knows, so no ADB runs for this.
     const usb=usbWatch?.status()??await robotLink.usbStatus().catch(e=>({found:false,message:e.message})).then(p=>usbWatch?usbWatch.withPoll(p):p);if(usb.found)hubSeenAt=Date.now();
+    // The robot Drive has open over Wi-Fi is the one: at the address Drive found, connected while it answers Drive. Over the cable the hub is found as always, and its work goes over Drive's link too.
+    const drive=driveOpen();if(drive?.via==='wifi')return {usb,wifi:{ssid,robot:true,reachable:drive.answering,host:drive.host,name:drive.name||saved?.name||'',drive:true},drive};
     // A robot saved under this network, or a network named like one, is only a guess: without a hub on USB, ask whether it answers. A port already in use is usually this app holding a link to it, Live debug say, which nothing else could be doing.
     // Both ways: by the network's name (a saved robot's, or one named like a robot's), and by this computer's own address on it. A team may have renamed its
     // robot's network, and some systems do not say the name at all, but a Control Hub always hands out 192.168.43.x and a Robot Controller phone 192.168.49.x.
     const onNet=robotLink.robotNetOf(require('node:os').networkInterfaces())||currentNetwork?.robotHost||'';
     const robot=!!saved&&!!ssid&&saved.ssid===ssid||/^FTC-|-RC$|^DIRECT-/i.test(ssid)||!!onNet,wifiHost=host||onNet||(phone?'192.168.49.1':'192.168.43.1'),reachable=robot&&!usb.found?await probeFtc(wifiHost,{timeout:700}).then(r=>!!r.ftc||/in use/.test(r.error||"")).catch(()=>false):robot;
-    return {usb,wifi:{ssid,robot,reachable,host:wifiHost,name:saved?.name||''}};}
+    return {usb,wifi:{ssid,robot,reachable,host:wifiHost,name:saved?.name||''},...(drive?{drive}:{})};}
   if(action==='check-press')return !!robotCheck?.press(String(data?.button||''));
   if(action==='debug-camera')return !!robotDebug?.camera(data?.on===true);
   if(action==='debug-send')return !!robotDebug?.send(String(data?.line||''));
@@ -645,16 +661,19 @@ handle('robot-link',async(action,data)=>{
   // noStart: nobody pressed anything, so a stopped Robot Controller app stays stopped.
   const usbOptions=data?.noStart===true?{noStart:true,wait:0}:undefined;
   // Over the cable these go through the Driver Station link, as over Wi-Fi. link: for what nobody pressed, which does not start the Robot Controller app.
-  const overLink=async(task,options,link)=>{if(data?.host!=='usb')return task({});const socket=await new UsbFtcSocket(()=>robotLink.usbLink(link).then(f=>({port:f.link})),options).open();try{return await task({socket});}finally{await socket.close();}};
+  // With a robot open in Drive, they go over Drive's link instead (driveLink), which a task never closes.
+  const overLink=async(task,options,link)=>{const shared=driveLink(data?.host);if(shared){try{return await task({socket:shared});}finally{await shared.close();}}if(data?.host!=='usb')return task({});
+    // A stale station that was holding the relay was dropped with it (USB_RELAY_RESTARTED): a new link gets through.
+    for(let again=true;;again=false){const socket=await new UsbFtcSocket(()=>robotLink.usbLink(link).then(f=>({port:f.link})),options).open();
+      try{return await task({socket});}catch(e){if(!again||e?.code!=='USB_RELAY_RESTARTED')throw e;}finally{await socket.close();}}};
   if(action==='debug-install'){if(competition&&data?.host!=='usb')throw Error(COMPETITION_WIFI);const job=debugInstall(data,overLink,usbOptions),done=()=>{if(debugBusy===job)debugBusy=null;};debugBusy=job;job.then(done,done);return job;}
-  if(bridge instanceof FtcSocket)throw Error('Close the robot in Drive first: its Driver Station is using the robot connection.');
   // Try again on Calibrate → Camera, when the Robot Controller app is not answering: a press may start it.
   if(action==='rc-start'){if(data?.host==='usb')await robotLink.usbController((await robotLink.usbForward()).serial);return true;}
   // Is the robot's Torque Debug this one? The app has to be up to say.
   if(action==='debug-current'){if(data?.host==='usb')await robotLink.usbLink(usbOptions);return robotLink.debugCurrent(data?.host);}
   if(action==='check-start'){if(competition&&data?.host!=='usb')throw Error(COMPETITION_WIFI);
-    const check=robotLink.runCheck(data?.host,data?.opMode,{onUpdate:update=>emit('robot-link-check',update)});robotCheck=check;check.usb=data?.host==='usb';
-    check.ended.then(why=>{if(!check.told)emit('robot-link-check',{ended:why});},e=>{if(!check.told)emit('robot-link-check',{error:e.message});}).finally(()=>{if(robotCheck===check)robotCheck=null;});
+    const shared=driveLink(data?.host),check=robotLink.runCheck(data?.host,data?.opMode,{socket:shared,onUpdate:update=>emit('robot-link-check',update)});robotCheck=check;check.usb=data?.host==='usb';
+    check.ended.then(why=>{if(!check.told)emit('robot-link-check',{ended:why});},e=>{if(!check.told)emit('robot-link-check',{error:e.message});}).finally(()=>{if(robotCheck===check)robotCheck=null;void shared?.close();});
     return true;}
   // Calibrate → Servo Test: its own op mode (src/onbot/TorqueServoTest.java), over the USB cable only. The plan's pulses
   // are written to the robot, the op mode is built if the robot's copy is not this one (only its own file: no team file is touched
@@ -662,7 +681,7 @@ handle('robot-link',async(action,data)=>{
   if(action==='servo-test-start'){
     if(data?.host!=='usb')throw Error('The Servo Test runs over the USB cable only.');
     if(state.page!=='calibrate')throw Error('Open Calibrate → Servo Test first.');
-    if(bridge instanceof FtcSocket)throw Error('Close the robot in Drive first: its Driver Station is using the robot connection.');
+    const shared=driveLink('usb');
     if(robotDebug)throw Error('Live debug is running. Stop it first.');if(robotCheck)throw Error('The guided check is running. Stop it first.');if(servoTest)throw Error('A Servo Test is already running.');
     robotLink.servoPlanText(data);const say=stage=>emit('robot-link-servo',{stage});
     say('connecting');await robotLink.usbLink(usbOptions);
@@ -671,7 +690,7 @@ handle('robot-link',async(action,data)=>{
     const live=data.live===true;if(live)servoLive={port:data.port??0,hub:data.hub??0,enable:data.enable!==false,us:Math.round(Number(data.us)||0),seq:0,writing:false,again:false,timer:null};
     let socket;
     try{say('plan');await robotLink.servoPlan(live?{port:servoLive.port,hub:servoLive.hub,enable:servoLive.enable,live:true,us:servoLive.us,seq:0}:data);
-      socket=await new UsbFtcSocket(()=>robotLink.usbLink(usbOptions).then(f=>({port:f.link}))).open();
+      socket=shared||await new UsbFtcSocket(()=>robotLink.usbLink(usbOptions).then(f=>({port:f.link}))).open();
       if(state.page!=='calibrate'){await socket.close();throw Error('Torque left this page before the test started.');}}
     catch(e){servoLive=null;throw e;}
     say('starting');const test=robotLink.runServoTest('usb',{socket,live,steps:live?0:data.steps.length,onUpdate:update=>emit('robot-link-servo',{update})});servoTest=test;
@@ -685,14 +704,14 @@ handle('robot-link',async(action,data)=>{
   if(action==='servo-test-set'){const us=Math.round(Number(data?.us));if(!(us>=0&&us<=2500))throw Error('A pulse must be 0 to 2500 µs.');if(!servoLive)return false;servoLive.us=us;servoLiveWrite();return true;}
   if(action==='debug-start'){
     if(competition&&data?.host!=='usb')throw Error(COMPETITION_WIFI);
-    const host=data?.host==='usb'?'usb':robotLink.checkHost(data?.host),socket=host==='usb'?await new UsbFtcSocket(()=>robotLink.usbLink(usbOptions).then(f=>({port:f.link}))).open():null;
+    const host=data?.host==='usb'?'usb':robotLink.checkHost(data?.host),socket=driveLink(host)||(host==='usb'?await new UsbFtcSocket(()=>robotLink.usbLink(usbOptions).then(f=>({port:f.link}))).open():null);
     // The page may have changed while the cable's link came up, and Live debug only runs while Setup, Calibrate or Simulate shows.
     if(!DEBUG_PAGES.has(state.page)){await socket?.close();throw Error('Torque left this page before the robot started.');}
     const debug=robotLink.runDebug(host,{socket,opMode:typeof data?.opMode==='string'?data.opMode:null,onManifest:manifest=>emit('robot-link-debug',{manifest}),onFrame:frame=>emit('robot-link-debug',{frame}),onCamera:bytes=>emit('robot-link-debug',{camera:Uint8Array.from(bytes)})});robotDebug=debug;debug.usb=host==='usb';debug.auto=data?.auto===true;
     debug.ended.then(why=>{if(!debug.told)emit('robot-link-debug',{ended:why});},e=>{if(!debug.told)emit('robot-link-debug',{error:e.message});}).finally(()=>{if(robotDebug===debug)robotDebug=null;if(socket)void socket.close();});
     return true;}
   if(action==='onbot-read')return robotLink.readFile(data?.host,String(data?.file||''));
-  if(action==='read')return robotLink.readRobot(data?.host,{scan:data?.scan===true});
+  if(action==='read')return overLink(o=>robotLink.readRobot(data?.host,{...o,scan:data?.scan===true}));
   if(action==='read-usb')return readThrough(await robotLink.readUsb());
   // The robot's own dashboard (Program & Manage, OnBot Java, Blocks) through the USB cable, in a window of its own.
   if(action==='usb-dashboard'){const {port,serial}=await robotLink.usbForward();const view=new BrowserWindow({width:1200,height:820,title:`Robot Controller ${serial} (USB)`,autoHideMenuBar:true,webPreferences:{contextIsolation:true,sandbox:true}});await view.loadURL(`http://127.0.0.1:${port}/`);return {port,serial};}

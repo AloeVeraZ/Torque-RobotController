@@ -1,6 +1,6 @@
 'use strict';
-// The turn law every turn on the spot uses (ui/sim-chassis-teleop.js turnStep): TorqueDebug.java's IMU turning and the IMU turn
-// test's Turn class run it step for step, it lands on simulated robots without hunting, and IMU tuning in Torque Debug runs end
+// The turn law every turn on the spot uses (ui/sim-chassis-teleop.js turnStep): TorqueDebug.java's IMU turning (tuning, the check
+// and the turn test) runs it step for step, it lands on simulated robots without hunting, and IMU tuning in Torque Debug runs end
 // to end on a simulated robot (late, repeated IMU readings; a chassis that needs more power to start turning than to keep turning).
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{execFileSync}=require('node:child_process');
 const T=require('../ui/sim-chassis-teleop.js');
@@ -38,24 +38,23 @@ test('a heading that repeats (the IMU had nothing new) does not make the power j
 function javaDir(t){if(!fs.existsSync(bin('javac'))||!fs.existsSync(stubs)){t.skip('the simulator’s JDK is not built here');return null;}return fs.mkdtempSync(path.join(os.tmpdir(),'turn-law-'));}
 const compile=(dir,files)=>{try{execFileSync(bin('javac'),['-nowarn','-proc:none','-sourcepath',[stubs,path.join(root,'src/onbot'),dir].join(path.delimiter),'-d',path.join(dir,'out'),path.join(root,'src/onbot/TorqueDebug.java'),...files.map(f=>path.join(dir,f))],{stdio:'pipe'});}catch(e){assert.fail('the Java does not compile: '+String(e.stderr||e.message).slice(0,1500));}};
 
-test('TorqueDebug’s IMU turning and the IMU turn test’s Turn class return the reference law’s power, step for step',t=>{
+test('TorqueDebug’s IMU turning returns the reference law’s power, step for step',t=>{
   const dir=javaDir(t);if(!dir)return;
   try{const k={top:.6,least:.15,slowFrom:45,brake:.0011,done:1.5,lag:.025},rows=[];
     for(const [target,seed] of [[90,1],[-90,2],[10,3],[0,4]]){const R=robot({ps:.16,p0:.05,imuEvery:.02,seed}),s=T.turnState(),t0=R.t;rows.push('B');
       while(R.t-t0<4){const h=R.read(),tt=R.t-t0,p=T.turnStep(s,target,h,tt,k);rows.push(`${target} ${h} ${tt} ${p}`);R.set(p);R.wait(.01);}}
     fs.writeFileSync(path.join(dir,'rows.txt'),rows.join('\n'));
-    fs.writeFileSync(path.join(dir,'TorqueTurnTest.java'),T.turnTestOf({kind:'mecanum',motors:[{key:'frontLeft',name:'fl'},{key:'frontRight',name:'fr'},{key:'backLeft',name:'bl'},{key:'backRight',name:'br'}],robot:{},imu:{name:'imu',scale:1}}).source);
     fs.writeFileSync(path.join(dir,'Cross.java'),['import java.nio.file.*;','public class Cross { public static void main(String[] a) throws Exception {',
       `  double top = ${k.top}, least = ${k.least}, slow = ${k.slowFrom}, brake = ${k.brake}, done = ${k.done}, lag = ${k.lag};`,
-      '  TorqueDebugTurn d = null; TorqueTurnTest.Turn g = null; double worstD = 0, worstG = 0; int n = 0;',
+      '  TorqueDebugTurn d = null; double worstD = 0; int n = 0;',
       '  for (String row : Files.readAllLines(Paths.get(a[0], "rows.txt"))) {',
-      '    if (row.equals("B")) { d = new TorqueDebugTurn(null, "check", 0, done); d.top = top; d.least = least; d.slowFrom = slow; d.brake = brake; d.lag = lag; d.begin(); g = new TorqueTurnTest.Turn(top, least, slow, brake, done, lag); continue; }',
+      '    if (row.equals("B")) { d = new TorqueDebugTurn(null, "check", 0, done); d.top = top; d.least = least; d.slowFrom = slow; d.brake = brake; d.lag = lag; d.begin(); continue; }',
       '    String[] f = row.split(" "); double target = Double.parseDouble(f[0]), h = Double.parseDouble(f[1]), t = Double.parseDouble(f[2]), want = Double.parseDouble(f[3]);',
-      '    worstD = Math.max(worstD, Math.abs(d.step(target, h, t) - want)); worstG = Math.max(worstG, Math.abs(g.step(target, h, t) - want)); n++; }',
-      '  System.out.println(n + " " + worstD + " " + worstG); } }'].join('\n'));
-    compile(dir,['Cross.java','TorqueTurnTest.java']);
-    const [n,d,g]=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Cross',dir],{encoding:'utf8'}).trim().split(' ').map(Number);
-    assert.ok(n>500,'the run turns');assert.ok(d<1e-9,`TorqueDebug.java differs from the reference law (${d})`);assert.ok(g<1e-9,`the IMU turn test’s Turn differs from the reference law (${g})`);}
+      '    worstD = Math.max(worstD, Math.abs(d.step(target, h, t) - want)); n++; }',
+      '  System.out.println(n + " " + worstD); } }'].join('\n'));
+    compile(dir,['Cross.java']);
+    const [n,d]=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Cross',dir],{encoding:'utf8'}).trim().split(' ').map(Number);
+    assert.ok(n>500,'the run turns');assert.ok(d<1e-9,`TorqueDebug.java differs from the reference law (${d})`);}
   finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 
@@ -78,16 +77,17 @@ const SIM=['import java.util.*;','public class Sim implements TorqueDebugTurnRob
   '  public void setUp() { } public void tearDown() { }',
   '  public static void main(String[] a) {',
   '    for (String job : a) { String[] f = job.split(":"); Sim s = new Sim(Double.parseDouble(f[1])); TorqueDebugTurn u = new TorqueDebugTurn(s, f[0], 1, 2);',
-  '      if (f[0].equals("check")) { u.top = 0.6; u.least = 0.18; u.slowFrom = 60; u.brake = 0.0011; u.lag = 0.02; }',
+  '      if (f[0].equals("check") || f[0].equals("test")) { u.top = 0.6; u.least = 0.18; u.slowFrom = 60; u.brake = 0.0011; u.lag = 0.02; }',
   '      u.run(); System.out.println(u.result == null ? "none " + u.state : u.result); } } }'].join('\n');
-test('IMU tuning runs in Torque Debug, start to end, on a simulated robot: every power from 50% to 100%, a heading that counts backwards, and the check',t=>{
+test('IMU tuning runs in Torque Debug, start to end, on a simulated robot: from full power down by 5% until a power lands, a heading that counts backwards, the check and the turn test',t=>{
   const dir=javaDir(t);if(!dir)return;
   try{fs.writeFileSync(path.join(dir,'Sim.java'),SIM);compile(dir,['Sim.java']);
-    const out=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Sim','tune:1','tune:-1','check:1'],{encoding:'utf8',timeout:120000}).trim().split('\n');
+    const out=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Sim','tune:1','tune:-1','check:1','test:1'],{encoding:'utf8',timeout:120000}).trim().split('\n');
     const [std,back]=out.slice(0,2).map(T.turnResultOf),check=JSON.parse(out[2]);
     for(const [name,res] of [['tuning',std],['backwards',back]]){assert.ok(res,`${name}: a result (${out.join(' | ')})`);assert.ok(res.best,`${name}: a power landed: ${JSON.stringify(res.rounds)}`);}
-    assert.equal(std.backwards,false);assert.deepEqual(std.rounds.map(x=>x.power),[.5,.6,.7,.75,.8,.85,.9,.95,1],'every power, 10% steps to 70% then 5% steps');assert.ok(std.rounds.filter(x=>x.ok).length>=6,JSON.stringify(std.rounds));
+    assert.equal(std.backwards,false);const ladder=[1,.95,.9,.85,.8,.75,.7,.65,.6,.55,.5],tried=std.rounds.map(x=>x.power);assert.deepEqual(tried,ladder.slice(0,tried.length),'from full power down, 5% at a time');assert.equal(std.rounds.filter(x=>x.ok).length,1,'it stops at the first power that lands: '+JSON.stringify(std.rounds));assert.equal(std.rounds.at(-1).ok,true);
     assert.equal(back.backwards,true,'a heading that counts a left turn as a right one is found');
-    assert.equal(check.check,true);assert.equal(check.turns.length,4);assert.ok(check.turns.every(x=>x.off<=2),JSON.stringify(check.turns));}
+    assert.equal(check.check,true);assert.equal(check.turns.length,4);assert.ok(check.turns.every(x=>x.off<=2),JSON.stringify(check.turns));
+    const tt=JSON.parse(out[3]);assert.equal(tt.test,true);assert.deepEqual(tt.turns.map(x=>x.target),T.TURN_TEST.angles,'a turn to each angle, 180° included');assert.ok(tt.turns.every(x=>x.off<=2),JSON.stringify(tt.turns));}
   finally{fs.rmSync(dir,{recursive:true,force:true});}
 });

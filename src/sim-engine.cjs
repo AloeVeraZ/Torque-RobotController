@@ -79,11 +79,10 @@ const PIECE_COLOR={red:{r:.55,g:.12,b:.1,a:.6},blue:{r:.1,g:.2,b:.6,a:.6},green:
 // Seeded normal noise so a run is reproducible.
 function rng(seed){let s=(seed>>>0)||1;const u=()=>{s^=s<<13;s>>>=0;s^=s>>>17;s^=s<<5;s>>>=0;return (s+.5)/4294967296;};return ()=>Math.sqrt(-2*Math.log(u()))*Math.cos(2*Math.PI*u());}
 
-// robot, controller: with a Pinpoint alone (sim-config's pinpointAlone) the heading is the Pinpoint's IMU, so it drifts as the
-// Pinpoint's does (the goBILDA Pinpoint's error profile). The distance keeps its own sensing's error (drive encoders, or none).
+// robot, controller: kept for the callers; the error profile is the sensing's own.
 function sensorConfig(raw={},robot=null,controller='ftc'){
   const mode=Object.hasOwn(LOCALIZATION,raw.localization)?raw.localization:'encoders';
-  const own=config.sensors[mode].error,defaults=config.pinpointAlone(robot,mode,controller)?[own[0],own[1],config.sensors.fused.error[2]]:own;
+  const defaults=config.sensors[mode].error;
   const num=(v,d,max)=>finite(v)?clamp(v,0,max):d;
   return {localization:mode,scaleError:num(raw.scaleError,defaults[0],.1),noise:num(raw.noise,defaults[1],Infinity),gyroDrift:num(raw.gyroDrift,defaults[2],Infinity),seed:finite(raw.seed)?raw.seed>>>0:1};
 }

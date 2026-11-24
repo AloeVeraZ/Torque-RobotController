@@ -329,8 +329,9 @@ public class TorqueDebug extends LinearOpMode {
     //   T target                  move the running loop's target
     //   G name 0|1                a light off or on
     //   U job id tolerance top least slowFrom brake lag heading mount scale (motor power)...
-    //                             IMU turning, run here (TorqueDebugTurn): job tune (50% to 100%) or check (four
-    //                             quarter turns by top..lag); heading imu:<name> or pin:<name>; mount L:<logo>:<usb> or
+    //                             IMU turning, run here (TorqueDebugTurn): job tune (50% to 100%), check (four
+    //                             quarter turns by top..lag) or test (the turn test: 90, 0, -90, 0, 180 and 0 degrees
+    //                             by top..lag, Calibrate → Autonomous); heading imu:<name> or pin:<name>; mount L:<logo>:<usb> or
     //                             Q:w:x:y:z (how the hub sits, for the IMU); scale the heading's factor; then each drive motor
     //                             and its power for a turn to the left. Its state goes out in each frame as "tt".
     //   X                         stop: every output off, loops ended, servos limp unless latched
@@ -1027,16 +1028,19 @@ final class TorqueDebugLoop {
  * (the watchdog), STOP is pressed, or a motor is driven by hand.
  *
  * Every turn uses the turn law (step; ui/sim-chassis-teleop.js turnStep is the reference, step for step).
- * Jobs: watch (the heading only, while the robot is turned by hand), tune (50% to 100% turn power, every power tried; the quickest that lands is kept), and check: four
- * quarter turns with the numbers given. The result is one JSON line, as turnResultOf reads it.
+ * Jobs: watch (the heading only, while the robot is turned by hand), tune (50% to 100% turn power, every power tried; the quickest that lands is kept), check: four
+ * quarter turns with the numbers given, and test: the turn test of Calibrate → Autonomous, a turn to each of TEST_ANGLES with the numbers given.
+ * The result is one JSON line, as turnResultOf reads it.
  */
 final class TorqueDebugTurn implements Runnable {
     /** What it turns: the robot as TorqueDebug gives it (a test gives a simulated one). heading(): degrees, left positive, as the sensor counts it (wrapping at ±180 is fine). */
 
     static final double RAMP = 0.25, STILL = 10, WINDOW = 0.05;
-    /** The turn powers it tries, in order: 10% steps to 70%, then 5% steps to full. A power that does not land does not stop it. */
-    static final double[] POWERS = {0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1};
+    /** The turn powers it tries, in order: full power first, then 5% less after each power whose turns miss, down to 50%. The first that lands is kept. */
+    static final double[] POWERS = {1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5};
     static final int REPEATS = 3;
+    /** The turn test's angles, in order: degrees from where it stood, left positive (ui/sim-chassis-teleop.js TURN_TEST.angles). */
+    static final double[] TEST_ANGLES = {90, 0, -90, 0, 180, 0};
 
     // The law: the numbers it turns by, and its state for one turn.
     double top = 0.25, least = 0.07, slowFrom = 60, brake = 0.002, done = 2, lag = 0.02;
@@ -1053,6 +1057,8 @@ final class TorqueDebugTurn implements Runnable {
     /** Which I2C device the heading comes from, so the op mode's own round of reads leaves it alone. */
     int i2cIndex = -1;
     volatile boolean stopped, finished;
+    /** Set when a turn was told to go and the heading did not change (turnTo). */
+    boolean blind;
     /** Its thread, and the one before it, which has to finish (and let the IMU go) before this one sets it up. */
     Thread thread, after;
     volatile String state = "starting", result;
@@ -1120,12 +1126,15 @@ final class TorqueDebugTurn implements Runnable {
         }
     }
 
-    /** One turn to an angle by the law, from rest. Returns {how far off it ended, how far past it went, seconds to get there}. */
+    /** One turn to an angle by the law, from rest. Returns {how far off it ended, how far past it went, seconds to get there}.
+     *  A turn of 20° or more whose heading has not moved 5° in 1.5 s stops there and sets blind: the sensor is not answering or
+     *  the robot cannot turn, and turning on by a heading that never changes would spin it for the whole turn. */
     double[] turnTo(double target) throws InterruptedException {
         begin(); lag = lagHere();
         double t0 = robot.seconds(), start = read(), dir = Math.signum(target - start), far = 0, arrive = -1, thereAt = -1, t = 0;
         while (alive() && t < 5) {
             double h = read(); t = robot.seconds() - t0;
+            if (t > 1.5 && Math.abs(target - start) >= 20 && Math.abs(h - start) < 5) { blind = true; break; }
             far = Math.max(far, (h - target) * dir);
             if (arrive < 0 && Math.abs(target - h) <= tolerance) arrive = t;
             power(step(target, h, t));
@@ -1141,7 +1150,7 @@ final class TorqueDebugTurn implements Runnable {
     @Override public void run() {
         try {
             if (after != null) after.join(3000);
-            robot.setUp(); if ("check".equals(job)) check(); else if ("watch".equals(job)) watch(); else tune(); }
+            robot.setUp(); if ("check".equals(job)) check(); else if ("test".equals(job)) test(); else if ("watch".equals(job)) watch(); else tune(); }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         catch (RuntimeException e) { if (result == null) finish(false, 0, "It stopped: " + e.getClass().getSimpleName()); }
         finally { power(0); try { robot.tearDown(); } catch (RuntimeException ignored) { } if (result == null && !state.startsWith("problem:")) state = stopped ? "stopped" : "ended"; finished = true; }
@@ -1168,6 +1177,25 @@ final class TorqueDebugTurn implements Runnable {
         }
         if (!alive()) return;
         result = String.format(java.util.Locale.US, "{\"v\":2,\"check\":true,\"tolerance\":%s,\"readMs\":%.2f,\"turns\":[%s]}", tolerance, readMs, turns);
+        state = "done";
+    }
+
+    /** The turn test (Calibrate → Autonomous): from where it stands, a turn to each angle with the numbers it was given, slowing into each.
+     *  What the team watches for is that each one stops facing the right way; the rows say how close the heading says it got. */
+    void test() throws InterruptedException {
+        pause(300); read(); heading = 0;
+        StringBuilder turns = new StringBuilder();
+        for (int i = 0; i < TEST_ANGLES.length && alive(); i++) {
+            double a = TEST_ANGLES[i];
+            say(String.format(java.util.Locale.US, "Turning to %.0f°", a));
+            double[] r = turnTo(a);
+            if (blind) { power(0); state = "problem: The heading did not change while it turned, so it stopped. Check the IMU in Calibrate → Electronics, and that the wheels can turn the robot."; return; }
+            rows.add(String.format(java.util.Locale.US, "%.0f°: %.1f° off, %.1f° past, %.2f s", a, r[0], r[1], r[2]));
+            if (turns.length() > 0) turns.append(',');
+            turns.append(String.format(java.util.Locale.US, "{\"target\":%.0f,\"off\":%.2f,\"over\":%.2f,\"seconds\":%.2f}", a, r[0], r[1], r[2]));
+        }
+        if (!alive()) return;
+        result = String.format(java.util.Locale.US, "{\"v\":2,\"test\":true,\"tolerance\":%s,\"readMs\":%.2f,\"turns\":[%s]}", tolerance, readMs, turns);
         state = "done";
     }
 
@@ -1231,8 +1259,9 @@ final class TorqueDebugTurn implements Runnable {
             double each = turns > 0 ? seconds / turns : 0;
             rows.add(String.format(java.util.Locale.US, "%.0f%% %s: %.1f° off, %.1f° past, %.2f s a turn", power * 100, ok ? "good" : "no", worst, over, each));
             json.add(String.format(java.util.Locale.US, "{\"power\":%.2f,\"rate\":%.1f,\"coast\":%.1f,\"slowFrom\":%.0f,\"brake\":%.5f,\"worst\":%.2f,\"over\":%.2f,\"seconds\":%.2f,\"ok\":%s}", power, speed, coast, slowFrom, brake, worst, over, each, ok));
+            if (ok) { finish(backwards, least, ""); return; }
         }
-        finish(backwards, least, "");
+        finish(backwards, least, String.format(java.util.Locale.US, "Even at 50%% power its turns did not stop within %s°. Check that the Control Hub in Setup → Mechanisms sits and faces the way it does on the robot, and that the hub is screwed down firmly, not on a plate that flexes or rattles.", "±" + tolerance));
     }
 
     void finish(boolean backwards, double least, String problem) {

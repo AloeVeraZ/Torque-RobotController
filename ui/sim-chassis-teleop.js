@@ -171,7 +171,7 @@
     return lines.join('\n');}
   // The hub as Calibrate found it mounted (o.imu.mount: {code, imports, note} from DeckHubMount.javaOf), else as Setup has it.
   // Which IMU it is and where it sits, as Setup → Mechanisms → Chassis has it (ui/sim-sensor-place.js), said above it.
-  const placed=r=>{const SP=globalThis.DeckSensorPlace||(typeof require==='function'?require('./sim-sensor-place.js'):null);if(!SP||!r)return [];const p=SP.of(r).imu;return [`        // ${SP.KINDS[p.kind].short}: ${SP.words(p)}${p.placed?`, ${SP.where(p)} of the robot's centre`:''} (Setup).`];};
+  const placed=r=>{const SP=globalThis.DeckSensorPlace||(typeof require==='function'?require('./sim-sensor-place.js'):null);if(!SP||!r)return [];const p=SP.of(r).imu,C=globalThis.DeckSimConfig||(typeof require==='function'?require('./sim-config.js'):null),c=C?.turnCentre?C.turnCentre(r):null;return [`        // ${SP.KINDS[p.kind].short}: ${SP.words(p)}${p.placed?`, ${SP.where(p,c)} of ${c?.words||'the robot’s centre'}`:''} (Setup).`];};
   const imu=o=>['        IMU imu = hardwareMap.get(IMU.class, '+str(o.imu?.name||'imu')+');',...placed(o.robot),...(o.imu?.mount?.note?[`        // The hub is ${o.imu.mount.note}.`]:[]),`        imu.initialize(new IMU.Parameters(${o.imu?.mount?.code||`new RevHubOrientationOnRobot(RevHubOrientationOnRobot.LogoFacingDirection.${FACE[o.robot?.hubLogo]||'UP'}, RevHubOrientationOnRobot.UsbFacingDirection.${FACE[o.robot?.hubUsb]||'FORWARD'})`}));`];
   const COMMON=['com.qualcomm.hardware.rev.RevHubOrientationOnRobot','com.qualcomm.robotcore.eventloop.opmode.LinearOpMode','com.qualcomm.robotcore.eventloop.opmode.TeleOp','com.qualcomm.robotcore.hardware.DcMotor','com.qualcomm.robotcore.hardware.DcMotorSimple','com.qualcomm.robotcore.hardware.IMU','org.firstinspires.ftc.robotcore.external.navigation.AngleUnit'];
   // pods: [{drive, reversed, servo, encoder, x, y (inches from the middle), zero (volts), encoderSign, servoSign,
@@ -314,49 +314,13 @@
       `            // ${WHEELED[kind]||WHEELED.mecanum} Every motor is scaled together, so none is asked for more than full power.`,
       `            double[] power = ${list(ms.map(x=>wheelMix(x.key,kind)))};`,'            double top = 1;','            for (double p : power) top = Math.max(top, Math.abs(p));','            for (int i = 0; i < n; i++) drive[i].setPower(power[i] / top);',
       '            telemetry.addData("Heading", "%.1f", Math.toDegrees(heading));','            telemetry.update();','        }','    }','}',''].join('\n');}
-  // ---- a test of the heading alone -------------------------------------------------------------------------------------
-  // An autonomous that uses nothing but the Control Hub's IMU: a short push forward by time, then a turn to each angle in
-  // turn, slowing as it nears each one. Where the robot stands at START is 0°, whatever the IMU reads then, and the IMU's
-  // yaw is taken the way round and by the scale Calibrate measured (o.imu.scale, negative when it counts backwards). It
-  // shows whether the heading the robot's code turns by is right before a whole route depends on it.
-  // o: as teleopOf takes (kind, motors, robot, imu, config, date), angles: degrees from the start, left positive.
-  const TURN_TEST={className:'TorqueTurnTest',opMode:'Torque IMU turn test',angles:[90,0,-90,0,180,0]};
-  function turnTestOf(o){if(!o||o.kind==='swerve'||!Array.isArray(o.motors)||!o.motors.length)return {error:'The IMU turn test is written for a chassis whose wheels do not steer (mecanum, X-drive, tank, kiwi).'};
-    const tn={top:.25,least:.07,slowFrom:60,brake:.002,done:1.5,lag:.02,...(o.turn||{})},ms=o.motors,kind=o.kind,angles=(Array.isArray(o.angles)&&o.angles.length?o.angles:TURN_TEST.angles).map(Number).filter(Number.isFinite).slice(0,12),name=o.className||TURN_TEST.className,opMode=o.opMode||TURN_TEST.opMode;
-    const imports=[...COMMON.filter(i=>!/\.TeleOp$/.test(i)),'com.qualcomm.robotcore.eventloop.opmode.Autonomous','com.qualcomm.robotcore.util.ElapsedTime',...(o.imu?.mount?.imports||[]),...(o.pinpoint?[pin.IMPORT]:[])];
-    const source=[...[...new Set(imports)].sort().map(i=>`import ${i};`),'',`// Written by Torque (Calibrate)${o.date?', '+o.date:''}${o.config?`, from the "${cm(o.config)}" configuration`:''}.`,
-      ...(o.pinpoint?['// A test of the heading alone: it uses only the Pinpoint\'s IMU, and the Control Hub\'s while the Pinpoint does not answer.','// Put the robot down facing the way that is 0° and press START: it rolls forward a little, then turns to each angle below,','// slowing as it nears each one. Left is positive.']
-        :['// A test of the heading alone: it uses only the IMU. Put the robot down facing the way that is 0° and press START:','// it rolls forward a little, then turns to each angle below, slowing as it nears each one. Left is positive.']),
-      `@Autonomous(name = ${str(opMode)}, group = "Torque")`,`public class ${name} extends LinearOpMode {`,
-      `    static final String[] DRIVE = ${list(ms.map(x=>str(x.name)))};`,`    static final boolean[] DRIVE_REVERSED = ${list(ms.map(x=>String(!!x.reversed)))};`,
-      '    // The IMU\'s yaw is multiplied by this: its scale, and -1 when Calibrate found it counts a turn to the left as a turn to the right.',`    static final double IMU_SCALE = ${dbl(o.imu?.scale||1)};`,...pin.constants(o),
-      '    // The angles it turns to, in order: degrees from where it stood at START, left positive.',`    static final double[] ANGLES = ${list(angles.map(dbl))};`,
-      '    // Turning: the most power, the least that still moves it, how far out it starts to slow, how close counts as there,','    // and how hard it brakes against its own speed (power for each degree a second).',
-      `    // ${tn.measured?'Measured on this robot by Calibrate (Tune the turning).':'The gentle defaults: Calibrate → Mechanisms → Tune the turning measures this robot.'}`,`    static final double TOP_TURN = ${dbl(tn.top)}, LEAST_TURN = ${dbl(tn.least)}, SLOW_FROM_DEGREES = ${dbl(tn.slowFrom)}, DONE_DEGREES = ${dbl(tn.done)}, BRAKE = ${dbl(tn.brake)};`,'    // How old the heading is by the time the power reaches the wheels: the IMU read (over I2C on a Control Hub) and half a loop.',`    static final double LAG_SECONDS = ${dbl(+(tn.lag).toFixed(4))};`,'    static final double FORWARD_POWER = 0.25, FORWARD_SECONDS = 0.6;','',
-      '    DcMotor[] drive;','    IMU imu;',...(o.pinpoint?['    GoBildaPinpointDriver pinpoint;','    double lastYaw, heading, lastPinpoint = Double.NaN;']:['    double lastYaw, heading;']),'    // Set when a turn was told to go and the heading did not change: the test ends there.','    boolean blind;','',
-      '    static double wrap(double degrees) { return degrees - 360.0 * Math.round(degrees / 360.0); }','',
-      ...(o.pinpoint?['    /** The heading in degrees since START, left positive: each turn the Pinpoint measures (the Control Hub\'s IMU while the Pinpoint does','     * not answer), the right way round, added up. */','    double read() {',...pin.turned('DEGREES','wrap').map(l=>l.slice(4)),'        heading += turned;']
-        :['    /** The heading in degrees since START, left positive: each change in the IMU\'s yaw, the right way round, added up. */',
-      '    double read() {','        double yaw = imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.DEGREES);','        heading += wrap(yaw - lastYaw) * IMU_SCALE;','        lastYaw = yaw;']),'        return heading;','    }','',
-      '    void set(double forward, double left, double turn) {',`        double[] power = ${list(ms.map(x=>wheelMix(x.key,kind)))};`,'        double top = 1;','        for (double p : power) top = Math.max(top, Math.abs(p));','        for (int i = 0; i < drive.length; i++) drive[i].setPower(power[i] / top);','    }','',
-      ...TURN_JAVA,'',
-      '    /** Turns to an angle and stops there (the Turn law above), and waits a moment to see it stay. */',
-      '    void turnTo(double target) {','        Turn turn = new Turn(TOP_TURN, LEAST_TURN, SLOW_FROM_DEGREES, BRAKE, DONE_DEGREES, LAG_SECONDS);','        ElapsedTime time = new ElapsedTime();','        double thereAt = -1, from = read();',
-      '        while (opModeIsActive() && time.seconds() < 6) {','            double now = read(), t = time.seconds(), power = turn.step(target, now, t);',
-      '            // A turn of 20° or more that has not moved the heading 5° in 1.5 s: the IMU is not answering or the robot cannot turn.','            // Turning on by a heading that never changes would spin it for the whole test.',
-      '            if (t > 1.5 && Math.abs(target - from) >= 20 && Math.abs(now - from) < 5) { blind = true; break; }','            set(0, 0, power);',
-      '            if (turn.there) { if (thereAt < 0) thereAt = t; else if (t - thereAt >= 0.3) break; } else thereAt = -1;',
-      '            telemetry.addData("Turning to", "%.0f", target);','            telemetry.addData("Heading", "%.1f", now);','            telemetry.addData("Left to turn", "%.1f", target - now);','            telemetry.addData("Turn power", "%.2f", power);','            telemetry.update();','            sleep(10);','        }',
-      '        set(0, 0, 0);','        sleep(400);','    }','',
-      '    @Override public void runOpMode() {','        drive = new DcMotor[DRIVE.length];','        for (int i = 0; i < drive.length; i++) {','            drive[i] = hardwareMap.get(DcMotor.class, DRIVE[i]);','            drive[i].setDirection(DRIVE_REVERSED[i] ? DcMotorSimple.Direction.REVERSE : DcMotorSimple.Direction.FORWARD);','            drive[i].setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);','        }',
-      ...imu(o).map(l=>l.replace('        IMU imu = ','        imu = ')),...pin.init(o,true),
-      '        waitForStart();','        // Where it stands now is 0°, whatever the IMU says.','        lastYaw = imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.DEGREES);','        heading = 0;',
-      '        ElapsedTime time = new ElapsedTime();','        while (opModeIsActive() && time.seconds() < FORWARD_SECONDS) { read(); set(FORWARD_POWER, 0, 0); sleep(10); }','        set(0, 0, 0);','        sleep(300);',
-      '        for (double angle : ANGLES) { if (!opModeIsActive() || blind) break; turnTo(angle); }',
-      '        while (opModeIsActive()) {','            if (blind) telemetry.addLine("Stopped: the heading did not change while turning. Check the IMU (Calibrate, Electronics) and that the wheels can turn the robot.");','            telemetry.addData(blind ? "Heading" : "Done. Heading", "%.1f", read());','            telemetry.update();','            sleep(50);','        }','    }','}',''].join('\n');
-    return {file:`org/firstinspires/ftc/teamcode/${name}.java`,opMode,source,...(o.pinpoint?{pinpoint:true}:{})};}
+  // ---- the turn test --------------------------------------------------------------------------------------------------
+  // Calibrate → Autonomous turns the robot to each of these angles in turn, slowing into each, by the numbers the code turns by. It
+  // runs in Torque Debug (the U line's test job, TorqueDebugTurn.TEST_ANGLES), so nothing is sent to the robot. Degrees from where
+  // the robot stands as it starts, left positive.
+  const TURN_TEST={angles:[90,0,-90,0,180,0]};
   // ---- turning to an angle: the one law every turn on the spot uses ------------------------------------------------------
-  // TorqueDebug.java's TorqueDebugTurn.step and the IMU turn test's Turn class are this, step for step (tests/turn-law.test.cjs).
+  // TorqueDebug.java's TorqueDebugTurn.step is this, step for step (tests/turn-law.test.cjs).
   // The heading a Control Hub IMU gives is a few ms old and often the same twice running (the IMU had nothing new), so a speed
   // taken from one loop to the next jumps between nothing and double: the brake and the look-ahead then flip the power back and
   // forth, and the robot jitters. Here the speed is taken over at least WINDOW seconds. The least power that turns the robot is
@@ -381,46 +345,21 @@
     const sent=s.sent,step=dt/TURN_LAW.ramp;
     s.sent=Math.abs(want)<Math.abs(sent)||want*sent<0?want:sent+Math.max(-step,Math.min(step,want-sent));
     return s.sent;}
-  // The same, in Java, as a class the generated op modes carry.
-  const TURN_JAVA=['    /** Turning to an angle (Torque\'s turn law: ui/sim-chassis-teleop.js turnStep). One for each turn. */',
-    '    static final class Turn {',
-    '        static final double RAMP = 0.25, STILL = 10, WINDOW = 0.05;',
-    '        final double top, least, slowFrom, brake, done, lag;',
-    '        double at = Double.NaN, h0, rate, last = Double.NaN, sent, push, way;',
-    '        boolean there;',
-    '        Turn(double top, double least, double slowFrom, double brake, double done, double lag) { this.top = top; this.least = least; this.slowFrom = slowFrom; this.brake = brake; this.done = done; this.lag = lag; }',
-    '        double step(double target, double h, double t) {',
-    '            if (Double.isNaN(at)) { h0 = h; at = t; last = t; }',
-    '            double dt = Math.max(0, t - last); last = t;',
-    '            if (t - at >= WINDOW) { rate = (h - h0) / (t - at); h0 = h; at = t; }',
-    '            double r = rate, err = target - h, ahead = target - (h + r * lag); boolean slow = Math.abs(r) < STILL;',
-    '            if (there) { if (Math.abs(err) > 2 * done) there = false; } else if (Math.abs(err) <= done && slow) there = true;',
-    '            double want = 0;',
-    '            if (!there && Math.abs(ahead) > 0.5 * done) {',
-    '                double mag = top * Math.min(1, Math.abs(ahead) / slowFrom);',
-    '                if (Math.signum(ahead) != way) { way = Math.signum(ahead); push = 0; }',
-    '                push = slow ? Math.min(1.5 * least, Math.max(push, 0.5 * least) + dt * 2 * least) : Math.max(0.5 * least, push - dt * 3 * least); mag = Math.max(mag, push);',
-    '                want = Math.max(-top, Math.min(top, Math.signum(ahead) * mag - brake * r));',
-    '            } else push = 0;',
-    '            double step = dt / RAMP;',
-    '            sent = Math.abs(want) < Math.abs(sent) || want * sent < 0 ? want : sent + Math.max(-step, Math.min(step, want - sent));',
-    '            return sent;',
-    '        }',
-    '    }'];
   // ---- the IMU tuned on the robot ----------------------------------------------------------------------------------------
   // IMU tuning runs inside Torque Debug (src/onbot/TorqueDebug.java, TorqueDebugTurn), the op mode Electronics already runs: Torque
   // sends one U line and the robot does the rest where the turn loop really runs, and says how it goes in each frame's "tt". Nothing
   // is written to the robot. Each tuning first checks which way the heading counts (it turns left a little) and the least power that
   // turns the robot. Then, at each turn power: a spin to see how fast it turns and how far it rolls on once the power is cut (which
   // sets where it starts to slow and how hard it brakes at that power), then four quarter turns (left, back, right, back) three times
-  // over. A power is good only if every one of those turns ends inside the tolerance without swinging far past. One tuning tries every
-  // power (one that misses does not stop it) and keeps the quickest that lands. check: four quarter turns with the numbers the code turns by.
-  const TURN_TUNE={powers:[.5,.6,.7,.75,.8,.85,.9,.95,1],repeats:3};
-  // The U line. o: {job: 'tune' | 'check' | 'watch' (the heading only, while it is turned by hand), id, tolerance, turn (turnOf's numbers, for check), heading: {kind: 'hub' | 'pinpoint',
+  // over. A power is good only if every one of those turns ends inside the tolerance without swinging far past. One tuning starts at
+  // full power and drops 5% after each power that misses, down to 50%; the first that lands is kept. None landing even at 50% means
+  // Setup has the Control Hub placed or turned differently from the robot, or the hub is loose. check: four quarter turns with the numbers the code turns by; test: the turn test of Calibrate → Autonomous.
+  const TURN_TUNE={powers:[1,.95,.9,.85,.8,.75,.7,.65,.6,.55,.5],repeats:3};
+  // The U line. o: {job: 'tune' | 'check' | 'test' (the turn test: TURN_TEST.angles) | 'watch' (the heading only, while it is turned by hand), id, tolerance, turn (turnOf's numbers, for check and test), heading: {kind: 'hub' | 'pinpoint',
   // name}, mount: {logo, usb} or {quaternion: {w, x, y, z}}, scale (the yaw's factor: its scale, -1 when it counts backwards), motors:
   // [{name, power}] (each drive motor's power for a turn to the left, its direction in it)}. Returns the line, or {error}.
   function turnLineOf(o){if(!o||!Array.isArray(o.motors)||!o.motors.length)return {error:'IMU tuning works only on a chassis whose wheels do not steer: mecanum, X-drive, tank or kiwi.'};
-    const job=['check','watch'].includes(o.job)?o.job:'tune',tol=Math.min(10,Math.max(.5,Number.isFinite(+o.tolerance)?+o.tolerance:2)),k={top:.25,least:.07,slowFrom:60,brake:.002,lag:.02,...(o.turn||{})};
+    const job=['check','test','watch'].includes(o.job)?o.job:'tune',tol=Math.min(10,Math.max(.5,Number.isFinite(+o.tolerance)?+o.tolerance:2)),k={top:.25,least:.07,slowFrom:60,brake:.002,lag:.02,...(o.turn||{})};
     const fx=(v,d=4)=>String(+(+v||0).toFixed(d)),m=o.mount?.quaternion?`Q:${['w','x','y','z'].map(a=>fx(o.mount.quaternion[a],6)).join(':')}`:`L:${FACE[o.mount?.logo]||'UP'}:${FACE[o.mount?.usb]||'FORWARD'}`;
     const src=o.heading?.kind==='pinpoint'?`pin:${o.heading.name||'pinpoint'}`:`imu:${o.heading?.name||'imu'}`;
     if(o.motors.some(x=>/[\t\n]/.test(x.name||'')))return {error:'A drive motor’s name has a tab in it.'};
@@ -469,6 +408,6 @@
     if(Object.hasOwn(WHEELED,o.kind)){const need=o.kind==='kiwi'?3:o.kind==='tank'?2:4;if((o.motors||[]).length<need)return {error:`This chassis needs ${need} drive motors, but Setup has ${(o.motors||[]).length}.`};return done(wheels(o,{...m,lock:'none'}));}
     if(/^diffSwerve/.test(o.kind||''))return {error:'A differential swerve needs its own calibration (each module’s angle from its two motors) before Torque can write its TeleOp: that is not built yet.'};
     return {error:'Torque writes this TeleOp for swerve, mecanum, X-drive, butterfly, kiwi and tank chassis.'};}
-  const api={teleopOf,turnTestOf,TURN_TEST,turnLineOf,turnResultOf,TURN_TUNE,turnStep,turnState,TURN_LAW,TURN_JAVA,mapOf,MAP,DEFAULT,NAME,OP_MODE,FULL_NAME:'TorqueTeleOp',FULL_OP_MODE:'Torque TeleOp',BUTTONS,AXES,MODES,USES,usesOf,modesFor,mechOf,mechMap,mechCode,mechStep,clashes,chassisButtons,chassisParts,partsOf,command,swerveDrive,swerveParts,wheelPowers,wrapDeg,WHEELED,steerClass:()=>STEER_CLASS.slice()};
+  const api={TURN_TEST,teleopOf,turnLineOf,turnResultOf,TURN_TUNE,turnStep,turnState,TURN_LAW,mapOf,MAP,DEFAULT,NAME,OP_MODE,FULL_NAME:'TorqueTeleOp',FULL_OP_MODE:'Torque TeleOp',BUTTONS,AXES,MODES,USES,usesOf,modesFor,mechOf,mechMap,mechCode,mechStep,clashes,chassisButtons,chassisParts,partsOf,command,swerveDrive,swerveParts,wheelPowers,wrapDeg,WHEELED,steerClass:()=>STEER_CLASS.slice()};
   if(typeof module==='object'&&module.exports)module.exports=api;else root.DeckChassisTeleop=api;
 })(typeof globalThis==='object'?globalThis:this);

@@ -33,14 +33,15 @@
     const motors=sw?Object.fromEntries(sw.pods.map((q,i)=>['pod'+i,{name:q.drive,mount:q.reversed?-1:1}])):Object.fromEntries(Object.entries(drivetrain==='tank2'?DIFF:MOTORS).map(([key,m])=>[key,{name:named(key,m.name),mount:typeof own[key]?.reversed==='boolean'?(own[key].reversed?-1:1):m.mount}]));
     // Odometry as mounted (Setup → Robot controller → Odometry): pod positions and directions, the Pinpoint's pod
     // offsets, directions and pod type, and the OTOS's position, rotation and scalars.
-    const C=globalThis.DeckSimConfig||require('./sim-config.js'),odo=C.odometryOf(robot);
+    // Every place measured from the point the robot turns about (DeckSimConfig.turnCentre), as the localizers take them.
+    const C=globalThis.DeckSimConfig||require('./sim-config.js'),odo=C.centredOdometry(robot),centre=C.turnCentre(robot);
     // Which IMU gives heading and where it sits (Setup: Configure marks it, Mechanisms → Chassis places it; ui/sim-sensor-place.js).
     // Every export reads heading through the SDK's IMU interface, which a navX2-Micro does not have.
     const SP=globalThis.DeckSensorPlace||require('./sim-sensor-place.js'),place=SP.of(robot,C);if(SP.KINDS[place.imu.kind].sdkImu===false)throw Error('Torque’s exports read heading through the FTC SDK’s IMU, and the SDK reads a navX2-Micro as a gyroscope, not an IMU. Pick the Control Hub’s IMU in Setup → Mechanisms → Chassis.');
-    const imuPlace={kind:place.imu.kind,said:`${SP.KINDS[place.imu.kind].short}: ${SP.words(place.imu)}${place.imu.placed?`, ${SP.where(place.imu)} of the robot’s centre`:''}`};
+    const imuPlace={kind:place.imu.kind,said:`${SP.KINDS[place.imu.kind].short}: ${SP.words(place.imu)}${place.imu.placed?`, ${SP.where(place.imu,centre)} of ${centre.words}`:''}`};
     // The Pinpoint as it is mounted. xForward and yLeft only say where a pod is drawn: setOffsets has no place for them.
     const {xForward,yLeft,...pin}=odo.pinpoint;
-    return {localization,imu:sw?.imu?.name||named('imu','imu'),imuPlace,imuScale:odo.imu.scale*(odo.imu.reversed?-1:1),hub:{logo:mount.hubLogo.toUpperCase(),usb:mount.hubUsb.toUpperCase()},...(sw?.imu?.mount?.code?{imuMount:sw.imu.mount}:{}),drive:{kind:sw?'swerve':tank?'tank':'mecanum',...(sw?{steered}:{}),ticksPerInch:robot.driveTicksPerIn>0?robot.driveTicksPerIn:ticksPerRev(rpm)/inches,ticksPerRev:ticksPerRev(rpm),halfLength:robot.length/2,halfWidth:robot.width/2,motors},
+    return {localization,centre,imu:sw?.imu?.name||named('imu','imu'),imuPlace,imuScale:odo.imu.scale*(odo.imu.reversed?-1:1),hub:{logo:mount.hubLogo.toUpperCase(),usb:mount.hubUsb.toUpperCase()},...(sw?.imu?.mount?.code?{imuMount:sw.imu.mount}:{}),drive:{kind:sw?'swerve':tank?'tank':'mecanum',...(sw?{steered}:{}),ticksPerInch:robot.driveTicksPerIn>0?robot.driveTicksPerIn:ticksPerRev(rpm)/inches,ticksPerRev:ticksPerRev(rpm),halfLength:robot.length/2,halfWidth:robot.width/2,motors},
       pods:(PODS[localization]||[]).map(p=>{const m=odo.pods[p.name];return {...p,key:p.name,x:m.x,y:m.y,name:named(p.name,p.name),ticksPerInch:POD_TICKS_PER_INCH/(m.scale||1),...(m.reversed?{reversed:true}:{})};}),
       ...(localization==='fused'?{pinpoint:named('pinpoint','pinpoint'),pinpointMount:{...pin,ticksPerMm:C.POD_TYPES[pin.pods].ticksPerMm}}:{}),
       // A Pinpoint alone (no pods): it gives the heading; the drive encoders, or time, give the distance.
@@ -169,8 +170,8 @@ ${pods.map((p,i)=>`        pods[${i}]=map.get(DcMotorEx.class,${javaString(p.nam
         // The Pinpoint alone, with no pods: it is the IMU. Resetting calibrates it, so the robot must be still at INIT.
         pinpoint.resetPosAndIMU();
         try{Thread.sleep(500);}catch(InterruptedException e){Thread.currentThread().interrupt();}`:''}${pp?`
-        // The Pinpoint's pods: X is the forward pod (its offset: inches left of the robot's centre), Y the strafe pod (inches
-        // forward of it). Resetting also calibrates its IMU, so the robot must be still at INIT. The reset takes about 0.25 s
+        // The Pinpoint's pods: X is the forward pod (its offset: inches left of ${h.centre?.words||'the robot’s centre'}), Y the
+        // strafe pod (inches forward of it). Resetting also calibrates its IMU, so the robot must be still at INIT. The reset takes about 0.25 s
         // and a position set before it ends is lost, so wait for it (Pedro's PinpointLocalizer waits 0.5 s too).
         pinpoint.setOffsets(${n(pp.xOffset)},${n(pp.yOffset)},DistanceUnit.INCH);
         pinpoint.setEncoderResolution(GoBildaPinpointDriver.GoBildaOdometryPods.${PODS_ENUM[pp.pods]});
@@ -178,7 +179,7 @@ ${pods.map((p,i)=>`        pods[${i}]=map.get(DcMotorEx.class,${javaString(p.nam
         pinpoint.resetPosAndIMU();
         try{Thread.sleep(500);}catch(InterruptedException e){Thread.currentThread().interrupt();}`:''}
         otos=${h.localization==='optical'?`map.get(SparkFunOTOS.class,${javaString(h.otos)})`:'null'};${ot?`
-        // Where the OTOS sits (inches forward and left of the robot's centre) and where its X axis points (counterclockwise
+        // Where the OTOS sits (inches forward and left of ${h.centre?.words||'the robot’s centre'}) and where its X axis points (counterclockwise
         // from the robot's front), as SparkFun's offset takes them; then its scalars, and its IMU calibrated at INIT.
         otos.setLinearUnit(DistanceUnit.INCH);otos.setAngularUnit(AngleUnit.RADIANS);
         otos.setOffset(new SparkFunOTOS.Pose2D(${n(ot.x)},${n(ot.y)},Math.toRadians(${n(ot.heading)})));
@@ -1930,7 +1931,8 @@ ${flywheels.length&&velocity?`
       'pinpoint.turn':{'?backward':'read the quarter turn left as a turn right. goBILDA says to mount the Pinpoint sticker side up, so turn it over. Or run IMU tuning in Calibrate → Mechanisms, and Torque takes its heading the other way round.','?none':'did not see the quarter turn. Check its cable, and that the robot’s configuration has it on that I2C port.'},
       'shooter.topSpeed':'encoder read no speed at full power: check the flywheel motor\'s encoder cable.','shooter.rpm':'top speed is below the shooting speed: lower the shooter RPM in Mechanisms.'};
     // Odometry: the Pinpoint's pods, the OTOS's mounting and scalars, each pod's position and direction.
-    const Cfg=globalThis.DeckSimConfig||require('./sim-config.js'),odo=Cfg.odometryOf(r),before=JSON.stringify(odo);
+    // The check measures every place from the point the robot turns about, as Setup shows them: compared and changed so, kept in the robot frame.
+    const Cfg=globalThis.DeckSimConfig||require('./sim-config.js'),odo=Cfg.centredOdometry(r),before=JSON.stringify(odo);
     const POD_LABELS={par:'Forward odometry pod',perp:'Sideways odometry pod',par_left:'Left odometry pod',par_right:'Right odometry pod'},inch=v=>`${num(v)} in`;
     const ODO_PROBLEMS={'pinpoint.pods:?swapped':'The Pinpoint\'s pods look swapped: its Y (strafe) pod counted when the robot went forward. Swap the two pod cables at the Pinpoint.',
       'pinpoint.xReversed:?none':'The Pinpoint\'s X (forward) pod did not count: check its cable, and that its wheel touches the floor.','pinpoint.yReversed:?none':'The Pinpoint\'s Y (strafe) pod did not count: check its cable, and that its wheel touches the floor.',
@@ -1973,7 +1975,7 @@ ${flywheels.length&&velocity?`
         else if(key==='turret.servoDegrees'&&Math.abs(m.turret.servoDegrees-n)>.5){changes.push(`Turret servo range: ${+m.turret.servoDegrees.toFixed(1)} → ${+n.toFixed(1)} degrees.`);m.turret.servoDegrees=+n.toFixed(1);}
         else if(key==='turret.ticksPerDegree'&&Math.abs(m.turret.ticksPerDegree-n)>.005){changes.push(`Turret encoder: ${num(m.turret.ticksPerDegree)} → ${num(n)} ticks per degree.`);m.turret.ticksPerDegree=num(n);}}
     }
-    r.devices=devices;if(JSON.stringify(odo)!==before)r.odometry=odo;return {robot:r,mechanisms:m,changes,problems};
+    r.devices=devices;if(JSON.stringify(odo)!==before)r.odometry=Cfg.centredOdometry(r,{back:true,odo});return {robot:r,mechanisms:m,changes,problems};
   }
   // Every TeamCode file for the Control Hub, keyed by path under TeamCode/src/main/java. RobotActions
   // is listed in keep: it is written only when it does not exist yet.

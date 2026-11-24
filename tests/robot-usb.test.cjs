@@ -105,6 +105,42 @@ test('a Control Hub that hangs up on the cable says to plug it back in, and asks
   const socket=await new UsbFtcSocket(async()=>({port:keep.address().port}),{grace:100}).open();assert.ok(socket.socket,'a link that stays connected opens');await socket.close();
 });
 
+test('a USB link closed while it opens leaves no connection behind, and two opens share one',async t=>{
+  const net=require('node:net'),{UsbFtcSocket}=require('../src/ftc.cjs'),wait=ms=>new Promise(r=>setTimeout(r,ms));
+  const open=new Set(),relay=net.createServer(s=>{open.add(s);s.on('close',()=>open.delete(s));});await new Promise(r=>relay.listen(0,'127.0.0.1',r));
+  t.after(()=>{for(const s of open)s.destroy();relay.close();});
+  let go;const slow=new UsbFtcSocket(()=>new Promise(r=>{go=()=>r({port:relay.address().port});}),{grace:50,held:true}),opening=slow.open();
+  await wait(20);await slow.close();go();
+  await assert.rejects(opening,/closed while it opened/);await wait(100);assert.equal(open.size,0,'nothing left connected to the relay');
+  const twice=new UsbFtcSocket(async()=>({port:relay.address().port}),{grace:50,held:true});
+  const [a,b]=await Promise.all([twice.open(),twice.open()]);assert.equal(a,b);await wait(50);assert.equal(open.size,1,'one connection for both');
+  await twice.close();await wait(100);assert.equal(open.size,0);
+});
+
+test('a USB session stuck behind a stale station on the relay restarts the relay, and only then',async t=>{
+  const net=require('node:net'),{UsbFtcSocket}=require('../src/ftc.cjs'),C=L.usbCrowdCheck,was={...C};t.after(()=>Object.assign(C,was));
+  // The relay as the hub's was: it takes the connection and passes nothing, as it does for a station waiting behind another.
+  const quiet=net.createServer(()=>{});await new Promise(r=>quiet.listen(0,'127.0.0.1',r));t.after(()=>quiet.close());
+  const use=async()=>{const socket=await new UsbFtcSocket(async()=>({port:quiet.address().port}),{grace:50,held:true}).open();
+    try{return await L.session('usb',async()=>'ran',{socket,timeout:300});}finally{await socket.close();}};
+  let restarts=0;Object.assign(C,{floor:1500,after:50,crowded:async()=>true,restart:async()=>{restarts++;}});
+  await assert.rejects(use(),e=>e.code==='USB_RELAY_RESTARTED');assert.equal(restarts,1);
+  // Alone on the relay, a robot that does not answer is not a stale station: the usual message, and the relay is left alone.
+  Object.assign(C,{crowded:async()=>false});
+  await assert.rejects(use(),/did not answer over the USB cable/);assert.equal(restarts,1);
+});
+
+test('stations on the hub\'s relay are counted from its TCP table',()=>{
+  // As read from a Control Hub: the relay listening (0A), one station connected to it (01) and that station's own end.
+  const table=`   2: 0100007F:9582 0100007F:5195 01 00000000:00000000 00:00000000 00000000  2000        0 16247 2
+   5: 0000000000000000FFFF00000100007F:5195 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  2000        0 8860 1
+  10: 0000000000000000FFFF00000100007F:5195 0000000000000000FFFF00000100007F:9582 01 00000000:00000000 00:00000000 00000000  2000        0 16851 2`;
+  assert.equal(L.relayStations(table),1);
+  assert.equal(L.relayStations(table+`\n  11: 0000000000000000FFFF00000100007F:5195 0000000000000000FFFF00000100007F:9590 01 00000000:00000000 00:00000000 00000000  2000        0 16900 2`),2);
+  // A station that cannot even finish connecting, because the relay's queue is full, waits in SYN_RECV (03).
+  assert.equal(L.relayStations(table+`\n   2: 0100007F:5195 0100007F:962F 03 00000000:00000000 01:0000016D 00000005  2000        0 0 2`),2);
+});
+
 test('the scan leaves an open Control Hub\'s IMU UNKNOWN (FTC SDK 12.0); the Robot Controller\'s hub list says which one it is',()=>{
   // As a Control Hub v1.0 with a BHI260AP answered over USB, with nothing plugged into it.
   const scan=R.lynxModules('{"modules":[{"imuType":"UNKNOWN","isParent":true,"moduleAddress":173,"revProductNumber":3215698}],"serialNumber":"(embedded)"}');

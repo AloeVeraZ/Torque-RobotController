@@ -76,14 +76,15 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     await page.click('#cal-tab-camera');assert.equal(await page.getAttribute('#cal-tab-camera','aria-selected'),'true');assert.equal(await page.locator('#cal-panel-camera').isVisible(),true);assert.equal(await page.getAttribute('#cal-tab-electronics','aria-selected'),'false');
     await page.focus('#cal-tab-camera');for(let i=0;i<4;i++)await page.keyboard.press('ArrowRight');assert.equal(await page.getAttribute('#cal-tab-electronics','aria-selected'),'true','round to Electronics, past TeleOp, Autonomous and Debug');assert.equal(await page.locator('#cal-links').isVisible(),true);
     assert.deepEqual(await page.$$eval('[data-elec-field=motor]',l=>l.map(s=>s.value)),['leftFront','rightFront','leftBack','rightBack']);
-    assert.match(await page.textContent('.cal-elec-slots'),/No encoder/);assert.match(await page.textContent('[data-elec-device="@setup"]'),/That makes 3 links/);
+    assert.match(await page.textContent('.cal-elec-slots'),/None$/);assert.match(await page.textContent('[data-elec-device="@setup"]'),/That makes 3 links/);
     // The guess goes on the board by itself, as planned links to be checked at the end: nothing to press.
     await soon('three planned lines on the board, with nothing pressed',async()=>await page.locator('#cal-links svg .cal-board-line.planned').count()===3);assert.equal(await page.locator('[data-elec-chassis-use]').isDisabled(),true,'already used');assert.match(await page.textContent('[data-elec-device="@setup"]'),/Torque guessed these from the names/);
     await soon('Simulate has the names',async()=>(await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.devices.backRight?.name))==='rightBack');
     // Simulate's Encoder tick against Configure: where Simulate says a drive motor reads its encoder and Configure says its cable is out, Electronics says so.
     // The kit ticks Encoder on every wheel, and Configure has rightBack's cable out.
     {const ticked=await page.evaluate(()=>(JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.wiring?.sensors||[]).filter(s=>s.model==='motor-encoder').map(s=>s.for).sort());assert.deepEqual(ticked,['robot.backLeft','robot.backRight','robot.frontLeft','robot.frontRight'],'Encoder is ticked on every wheel in Setup');
-      await soon('Simulate and Configure differ on rightBack',async()=>JSON.stringify(await page.$$eval('[data-elec-sim-encoder]',l=>l.map(x=>x.dataset.elecSimEncoder)))==='["rightBack"]');assert.match(await page.getAttribute('[data-elec-sim-encoder="rightBack"]','title'),/^Setup → Mechanisms says this wheel has an encoder, but Configure says it has none\./);}
+      // Configure's encoder cable tick is the one answer: no second opinion from Setup, and rightBack's says None.
+      assert.equal(await page.locator('[data-elec-sim-encoder]').count(),0);assert.doesNotMatch(await page.textContent('[data-elec-device="@setup"]'),/Built-in port|Setup: no encoder/);}
     await page.click('[data-elec-zero]');await soon('every encoder zeroed',async()=>resets.length===4);
     const pick=name=>page.click(`[data-elec-pick="${name}"]`),moveIt=async()=>{await page.click('[data-elec-go]');await page.waitForSelector('.cal-seen[data-seen]');};
     const seenRow=key=>page.locator(`[data-seen-key="${key}"]`);
@@ -152,7 +153,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     assert.equal(await sensing(),'fused','Calibrate leaves Setup’s Pinpoint as it is');assert.match(await page.textContent('#cal-chassis'),/Pinpoint: Setup calls it pinpoint, but the hub has nothing by that name/);
     await page.click('#cal-chassis [data-chassis=to-sim]');await page.waitForFunction(()=>state.page==='setup');await page.click('[data-garage-add="chassis"]');await page.click('#mech-add-chassis [data-add-kind="odometry"]');await page.waitForSelector('#mech-add-chassis #sim-kit-sensing [data-kit-sense="gyro"]',{state:'visible'});
     {const cards=await page.$$eval('#sim-kit-sensing [data-kit-sense]',l=>Object.fromEntries(l.map(b=>[b.dataset.kitSense,{off:b.disabled,said:b.querySelector('[data-kit-seen]').textContent}])));
-      assert.deepEqual(Object.values(cards).map(c=>c.off),[false,false,false,false],'every choice stays open');
+      assert.deepEqual(Object.values(cards).map(c=>c.off),[false,false,false],'every choice stays open');assert.deepEqual(Object.keys(cards),['fused','encoders','gyro'],'a Pinpoint comes with its pods');
       assert.match(cards.fused.said,/^The Pinpoint is not in the robot’s configuration yet\. In Configure, add it as an I2C device on bus 1 /,'the Pinpoint card says the configuration has none');assert.match(cards.encoders.said,/^A drive motor moved in Calibrate → Electronics but its encoder did not count\./,'the encoders card says one did not count');}
     await page.click('#sim-kit-sensing [data-kit-sense="gyro"]');await page.click('#mech-add-chassis [data-dialog-done]');
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('#cal-tab-mechanisms');await page.click('[data-mech-pick="chassis-1"]');
@@ -166,11 +167,12 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     await page.click('[data-chassis-step="1"] [data-chassis=to-elec]');await page.waitForSelector('#cal-links .cal-elec2',{state:'visible'});
     // Left unset, a left-side drive motor of a mecanum counts as reversed (the SDK default the generated code uses). Electronics moves the motor as it is and takes the answer as seen.
     const way=async(name,answer)=>{await pick(name);await moveIt();await page.waitForSelector('[data-elec-dir-ask]');assert.match(await page.textContent('[data-elec-dir-ask]'),/Did the wheel roll forward\?/);await page.click(`[data-elec-dir=${answer}]`);await page.waitForSelector('[data-elec-dir-kept]');};
-    await way('leftFront','yes');await way('rightFront','yes');await way('leftBack','no');leftBackWay=-1;assert.match(await page.textContent('[data-elec-dir-kept]'),/Torque turns it the other way now/);
-    // Move it again checks the answer: the reversed motor is turned the other way, and now it goes forward.
-    motorLines.length=0;await way('leftBack','yes');assert.ok(motorLines.some(l=>/^M\tleftBack\t-0/.test(l))&&!motorLines.some(l=>/^M\tleftBack\t0\.[1-9]/.test(l)),'moved the reversed way');assert.match(await page.textContent('[data-elec-dir-kept]'),/Reversed/,'still reversed after it is seen going forward');
+    await way('leftFront','yes');await way('rightFront','yes');await way('leftBack','no');leftBackWay=-1;assert.doesNotMatch(await page.textContent('#cal-links [data-elec-device="leftBack"]'),/[Rr]evers/);
+    // Answered backwards, it stays reversed in Setup.
+    // Move it again moves it on the same positive power, never flipped: only the answer decides which way is forward.
+    motorLines.length=0;await way('leftBack','no');assert.ok(motorLines.some(l=>/^M\tleftBack\t0\.[1-9]/.test(l))&&!motorLines.some(l=>/^M\tleftBack\t-0\.[1-9]/.test(l)),'moved on positive power again');
     assert.ok(await page.evaluate(()=>{const a=document.querySelector('[data-elec-dir-kept]'),b=document.querySelector('#cal-links h4.cal-group-title');return !!a;}));await way('rightBack','yes');
-    assert.match(await page.textContent('[data-elec-dir-kept]'),/Forward/);assert.match(await page.textContent('[data-elec-pick="leftBack"]'),/reversed/);assert.match(await page.textContent('[data-elec-pick="leftFront"]'),/forward/);
+    assert.match(await page.textContent('[data-elec-dir-kept]'),/Answered/);assert.match(await page.textContent('[data-elec-pick="leftBack"]'),/direction answered/);assert.match(await page.textContent('[data-elec-pick="leftFront"]'),/direction answered/);
     {const d=await page.evaluate(()=>{const p=JSON.parse(localStorage.getItem('deck-simulation-project-v2'));return {dev:p.robot.devices,pods:p.calibration.chassis.pods};});
       assert.equal(d.dev.backLeft.reversed,true,'rolled backwards on positive power: reversed in Setup');assert.equal(d.dev.frontLeft.reversed,false);assert.deepEqual(Object.keys(d.pods).sort(),['backLeft','backRight','frontLeft','frontRight']);assert.ok(Object.values(d.pods).every(x=>x.drive===true),'Mechanisms takes each wheel as checked');}
     // Mechanisms: the chassis as one. All the wheels are driven four ways and the student says whether each did what is written.
@@ -182,28 +184,28 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     await drive('left','yes');assert.ok(motorLines.some(l=>/^M\tleftFront\t-0\.30$/.test(l))&&motorLines.some(l=>/^M\trightBack\t-0\.30$/.test(l)),'sliding left: front left and back right backward');await drive('right','yes');
     await soon('the wheels are checked together',async()=>/✓/.test(await page.textContent('[data-mech-pick="chassis-1"]')));
     // IMU tuning, required, after the wheels: it runs in Torque Debug, the live readings already running, so nothing is sent to the robot. The robot in this
-    // test reports what a real one would: 50% and 55% land, 60% swings past; then the aggressive one: 75% and 80% land, 85% and 90% do not.
+    // test reports what a real one would, from full power down: 100% and 95% swing past, 90% lands and the tuning stops there.
     assert.doesNotMatch(await page.textContent('#cal-chassis .cal-chassis>.cal-hub-head'),/Good to use|Calibrated/,'not good to use until the IMU is tuned');
-    await page.click('[data-mech-pick="chassis-2"]');assert.match(await page.textContent('[data-chassis-step="2"]'),/Required\..*nothing is sent to the robot.*Not tuned yet\./s);assert.equal(await page.locator('[data-chassis=tune-aggressive]').count(),0,'one tuning, 50% to 100%');
-    // The heading live, and a short drive to watch it follow: every wheel for about a second, no ask.
-    await soon('the heading shows',async()=>/-?\d+\.\d/.test(await page.textContent('[data-chassis-heading]')));
-    motorLines.length=0;await page.click('[data-chassis=nudge][data-nudge=left]');await soon('every wheel driven at a quarter power',async()=>MOTORS.every(n=>motorLines.some(l=>l.startsWith(`M\t${n}\t`)&&Math.abs(+l.split('\t')[2])===.25)),5000).catch(e=>{throw Error(e.message+': '+motorLines.join(' | '));});await soon('and stopped',async()=>motorLines.some(l=>/^M\tleftFront\t0\.00$/.test(l)));
+    await page.click('[data-mech-pick="chassis-2"]');assert.match(await page.textContent('[data-chassis-step="2"]'),/Required\..*A turn has to end within.*Not tuned yet\./s);assert.equal(await page.locator('[data-chassis=tune-aggressive]').count(),0,'one tuning');
+    // No live heading, no drive buttons and no Start live readings here: only the tolerance and Run test.
+    assert.equal(await page.locator('[data-chassis-step="2"] [data-chassis-heading], [data-chassis-step="2"] [data-chassis=nudge], [data-chassis-step="2"] [data-chassis=live]').count(),0);
+    assert.equal((await page.textContent('[data-chassis=tune-tune]')).trim(),'Run test');
     const rnd=(power,seconds,ok,worst=1.1,over=2)=>({power,rate:200,coast:12,slowFrom:80,brake:.0017,worst,over,seconds,ok});
     const tuned=(mode,backwards,rounds)=>{turnNext={rows:rounds.map(r=>`${Math.round(r.power*100)}% ${r.ok?'good':'no'}`),result:JSON.stringify({v:2,mode,backwards,least:.07,tolerance:3,repeats:3,readMs:7.2,problem:'',rounds})};};
-    tuned('standard',true,[rnd(.5,2.2,true),rnd(.55,1.9,true),rnd(.6,1.8,false,4.2,14)]);
-    await soon('the nudge is over',async()=>!(await page.isDisabled('[data-chassis=tune-tune]')));
+    tuned('standard',true,[rnd(1,1.2,false,6.1,19),rnd(.95,1.3,false,4.2,14),rnd(.9,1.4,true)]);
     const devsBefore=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.devices);
     // First the robot is turned left by hand: this IMU counts that as a turn to the right, so it is turned round. Enter starts the tuning.
     await page.selectOption('[data-chassis-turn-want]','3');await page.click('[data-chassis=tune-tune]');
-    await soon('it asks for a turn by hand',async()=>/First, turn the robot by hand/.test(await page.textContent('[data-chassis-step="2"]')));
+    await soon('a window asks for a turn to the left by hand',async()=>await page.locator('dialog.cal-hand-dialog[open]').count()===1);
+    assert.match(await page.textContent('dialog.cal-hand-dialog'),/Stand behind the robot.*Control Hub’s Z axis.*logo facing up and its USB ports facing backward/s);
     await soon('the hand line went',async()=>turnLines.length>=1);
-    assert.match(turnLines[0],/^U\twatch\t.*\timu:imu\tL:UP:FORWARD\t1\t/,'the heading alone, nothing moves: '+turnLines[0]);
-    await soon('it was turned',async()=>+(await page.textContent('[data-chassis-handturn]'))<=-20);await page.keyboard.press('Enter');
+    assert.match(turnLines[0],/^U\twatch\t.*\timu:imu\tL:UP:BACKWARD\t1\t/,'the heading alone, nothing moves: '+turnLines[0]);
+    await soon('it was turned',async()=>+(await page.textContent('[data-chassis-handturn]'))<=-20);await page.click('dialog.cal-hand-dialog [data-hand=done]');await soon('the window closes',async()=>await page.locator('dialog.cal-hand-dialog[open]').count()===0);
     await soon('it says where it is',async()=>/50%: round 1 of 3/.test(await page.textContent('[data-chassis-step="2"]')));
-    await soon('the standard tuning finishes and shows what it found',async()=>/Tuning: 55% is the quickest power that landed within ±3° every time/.test(await page.textContent('[data-chassis-step="2"]')),20000);
-    assert.equal(turnLines.length,2);assert.match(turnLines[1],/^U\ttune\t\d+\t3\t[^\t]+\t[^\t]+\t[^\t]+\t[^\t]+\t[^\t]+\timu:imu\tL:UP:FORWARD\t-1\tleftFront\t-?1\trightFront\t-?1\tleftBack\t-?1\trightBack\t-?1$/,'one line to Torque Debug, by the heading turned round: '+turnLines[1]);
+    await soon('the standard tuning finishes and shows what it found',async()=>/Tuning: 90% is the quickest power that landed within ±3° every time/.test(await page.textContent('[data-chassis-step="2"]')),20000);
+    assert.equal(turnLines.length,2);assert.match(turnLines[1],/^U\ttune\t\d+\t3\t[^\t]+\t[^\t]+\t[^\t]+\t[^\t]+\t[^\t]+\timu:imu\tL:UP:BACKWARD\t-1\tleftFront\t-?1\trightFront\t-?1\tleftBack\t-?1\trightBack\t-?1$/,'one line to Torque Debug, by the heading turned round: '+turnLines[1]);
     assert.equal(await app.evaluate(()=>Object.keys(global.__files||{}).filter(f=>/Imu|Tune/i.test(f)).length),0,'nothing sent to the robot');
-    {const p=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2'))),t=p.calibration.chassis.turnTune;assert.equal(t.standard.top,.55);assert.equal(t.standard.done,3);assert.equal(t.standard.rounds.length,3);assert.equal(!!t.backwards,false);assert.equal(p.robot.odometry?.imu?.reversed,true,'the IMU, turned round by the hand turn');
+    {const p=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2'))),t=p.calibration.chassis.turnTune;assert.equal(t.standard.top,.9);assert.equal(t.standard.done,3);assert.equal(t.standard.rounds.length,3);assert.equal(!!t.backwards,false);assert.equal(p.robot.odometry?.imu?.reversed,true,'the IMU, turned round by the hand turn');
       // It found a turn to the left counted backwards, after the IMU was known right: the motors are on the wrong sides, and are swapped.
       assert.equal(p.robot.devices.frontLeft.name,devsBefore.frontRight.name,'the left and right motors swapped');assert.match(await page.textContent('[data-chassis-step="2"]'),/Asked to turn left, it turned right/);}
     assert.equal(await page.locator('[data-chassis-step="2"] [data-imu-best]').count(),1);
@@ -211,7 +213,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     assert.doesNotMatch(await page.textContent('#cal-chassis .cal-chassis>.cal-hub-head'),/Good to use|Calibrated/,'not good to use until it is checked');
     turnNext={rows:['Left 90°: 0.8° off','Back to 0°: 0.5° off','Right 90°: 1.1° off','Back to 0°: 0.4° off'],result:JSON.stringify({v:2,check:true,tolerance:3,readMs:7,turns:[]})};await page.click('[data-chassis=tune-check]');
     await soon('it asks whether it landed',async()=>/Did it turn left first/.test(await page.textContent('[data-chassis-step="2"]')),20000);
-    assert.match(turnLines[2],/^U\tcheck\t\d+\t3\t0\.55\t0\.07\t80\t0\.0017\t[^\t]+\timu:imu\tL:UP:FORWARD\t-1\t/,'turned by what was found, the heading the other way round: '+turnLines[2]);
+    assert.match(turnLines[2],/^U\tcheck\t\d+\t3\t0\.9\t0\.07\t80\t0\.0017\t[^\t]+\timu:imu\tL:UP:BACKWARD\t-1\t/,'turned by what was found, the heading the other way round: '+turnLines[2]);
     assert.match(await page.textContent('[data-chassis-step="2"]'),/Right 90°: 1\.1° off/);await page.click('[data-chassis=check-yes]');
     await soon('good to use once the IMU is tuned and checked',async()=>/Calibrated|Good to use/.test(await page.textContent('#cal-chassis .cal-chassis>.cal-hub-head')));
     // It turned right first: the left and right motors were swapped in Setup and the tuning took the heading to count backwards. Torque puts
@@ -223,7 +225,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
       assert.equal(await page.evaluate(()=>!!JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.odometry?.imu?.reversed),false,'the heading turned back round');
       assert.match(await page.textContent('[data-chassis-step="2"]'),/left and right drive motors were swapped/);}
     turnNext={rows:['Left 90°: 0.9° off'],result:JSON.stringify({v:2,check:true,tolerance:3,turns:[]})};await page.click('[data-chassis=tune-check]');
-    await soon('asked once more',async()=>/Did it turn left first/.test(await page.textContent('[data-chassis-step="2"]')),20000);assert.match(turnLines.at(-1),/\timu:imu\tL:UP:FORWARD\t1\t/,'by the heading as it is now');await page.click('[data-chassis=check-yes]');
+    await soon('asked once more',async()=>/Did it turn left first/.test(await page.textContent('[data-chassis-step="2"]')),20000);assert.match(turnLines.at(-1),/\timu:imu\tL:UP:BACKWARD\t1\t/,'by the heading as it is now');await page.click('[data-chassis=check-yes]');
     await soon('calibrated once the IMU is tuned too',async()=>/Calibrated/.test(await page.textContent('#cal-chassis .cal-chassis>.cal-hub-head')));
     await page.locator('[data-chassis-step="2"]').screenshot({path:path.join(root,'test-results/imu-tuning-ui.png')}).catch(()=>{});
     await page.click('[data-mech-pick="chassis-code"]');assert.match(await page.textContent('[data-chassis-code]'),/LEFT_FRONT_REVERSED = (true|false);\n/);

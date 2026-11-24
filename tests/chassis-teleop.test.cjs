@@ -48,50 +48,17 @@ test('each kind compiles against the FTC SDK stand-ins',t=>{
     try{execFileSync(javac,['-nowarn','-proc:none','-sourcepath',stubs,'-d',path.join(dir,'out'),file],{stdio:'pipe'});}catch(e){assert.fail(`${name} does not compile:\n${String(e.stderr||e.message).slice(0,1500)}`);}
     finally{fs.rmSync(dir,{recursive:true,force:true});}}});
 
-test('the IMU turn test: an autonomous on the heading alone, the IMU the way round Calibrate found, slowing into each angle',t=>{
-  const o={...mecanum,imu:{name:'imu',scale:-1.02},config:'robot',date:'2026-11-20'},out=T.turnTestOf(o);
-  assert.equal(out.file,'org/firstinspires/ftc/teamcode/TorqueTurnTest.java');assert.equal(out.opMode,'Torque IMU turn test');assert.match(out.source,/@Autonomous\(name = "Torque IMU turn test", group = "Torque"\)/);
-  assert.match(out.source,/static final double IMU_SCALE = -1\.02;/,'the way round and the scale Calibrate measured');assert.match(out.source,/static final double\[\] ANGLES = \{90\.0, 0\.0, -90\.0, 0\.0, 180\.0, 0\.0\};/);
-  assert.match(out.source,/lastYaw = imu\.getRobotYawPitchRollAngles\(\)\.getYaw\(AngleUnit\.DEGREES\);\n\s+heading = 0;/,'where it stands at START is 0°');assert.match(out.source,/heading \+= wrap\(yaw - lastYaw\) \* IMU_SCALE;/);
-  assert.match(out.source,/Turn turn = new Turn\(TOP_TURN, LEAST_TURN, SLOW_FROM_DEGREES, BRAKE, DONE_DEGREES, LAG_SECONDS\);/,'every turn by the one turn law');assert.match(out.source,/static final class Turn \{/);assert.match(out.source,/power = turn\.step\(target, now, t\)/);assert.match(out.source,/LAG_SECONDS = 0\.02;/);assert.doesNotMatch(out.source,/gamepad|getCurrentPosition|Pinpoint/,'nothing but the IMU');
-  assert.deepEqual(T.turnTestOf({...o,angles:[45,'x',-45]}).source.match(/ANGLES = \{([^}]*)\}/)[1],'45.0, -45.0');assert.match(T.turnTestOf(kiwi).error,/do not steer/);assert.match(T.turnTestOf(null).error,/do not steer/);
-  // What the follower on the robot does too: its turn feedback is held under a power that falls with what is left to turn.
-  assert.match(require('../ui/sim-follower-source.js'),/double turnCap=Math\.max\(\.08,Math\.min\(1,\.05\+\.4\*Math\.sqrt\(Math\.abs\(headingError\)\)\)\);turn=clamp\(turn,-turnCap,turnCap\);/);
-  const root=path.join(__dirname,'..'),javac=path.join(root,'sim-runtime/java/bin',process.platform==='win32'?'javac.exe':'javac'),stubs=path.join(root,'tools/simulation/java');
-  if(!fs.existsSync(javac)||!fs.existsSync(stubs))return t.skip('the simulator’s JDK is not built here');
-  for(const [name,x] of [['mecanum',o],['tank',{...o,kind:'tank'}],['kiwi wheels',{...o,kind:'kiwi',motors:[{key:'front',name:'f'},{key:'backLeft',name:'bl'},{key:'backRight',name:'br'}]}]]){
-    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'torque-turn-')),file=path.join(dir,'TorqueTurnTest.java');fs.writeFileSync(file,T.turnTestOf(x).source);
-    try{execFileSync(javac,['-nowarn','-proc:none','-sourcepath',stubs,'-d',path.join(dir,'out'),file],{stdio:'pipe'});}catch(e){assert.fail(`${name} does not compile:\n${String(e.stderr||e.message).slice(0,1500)}`);}
-    finally{fs.rmSync(dir,{recursive:true,force:true});}}});
+// What the follower on the robot does too: its turn feedback is held under a power that falls with what is left to turn.
+test('the follower’s turn feedback is held under a power that falls with what is left to turn',()=>{
+  assert.match(require('../ui/sim-follower-source.js'),/double turnCap=Math\.max\(\.08,Math\.min\(1,\.05\+\.4\*Math\.sqrt\(Math\.abs\(headingError\)\)\)\);turn=clamp\(turn,-turnCap,turnCap\);/);});
 
-// A Pinpoint alone (no pods) is the robot's IMU. The TeleOp's field centric heading and its reset are the Pinpoint's, and while
-// it does not answer (a loose cable) the Control Hub's IMU carries the heading, as the autonomous's RobotDrive does. A Pinpoint
-// with no pods plugged in never says READY (goBILDA's driver reports the missing pods first), so that counts as answering.
-test('a Pinpoint alone: the TeleOp and the IMU turn test turn by its heading, and by the Control Hub’s while it does not answer',t=>{
-  const alone={...mecanum,imu:{name:'imu',scale:1.02},pinpoint:{name:'GBPP',scale:-1}},s=T.teleopOf(alone).source;
-  assert.match(s,/^import com\.qualcomm\.hardware\.gobilda\.GoBildaPinpointDriver;$/m);assert.match(s,/static final String PINPOINT = "GBPP";/);assert.match(s,/static final double PINPOINT_SCALE = -1\.0;/,'the way round Calibrate found');
-  assert.match(s,/GoBildaPinpointDriver pinpoint = hardwareMap\.get\(GoBildaPinpointDriver\.class, PINPOINT\);\n.*\n\s+pinpoint\.resetPosAndIMU\(\);\n\s+waitForStart\(\);/,'its IMU is calibrated at INIT');
-  for(const st of ['READY','FAULT_NO_PODS_DETECTED','FAULT_X_POD_NOT_DETECTED','FAULT_Y_POD_NOT_DETECTED'])assert.match(s,new RegExp(`status == GoBildaPinpointDriver\\.DeviceStatus\\.${st}\\b`),st);
-  assert.doesNotMatch(s,/DeviceStatus\.(CALIBRATING|NOT_READY|FAULT_BAD_READ|FAULT_IMU_RUNAWAY)/,'calibrating or reading badly is not answering');
-  // Each loop: the hub's turn by its scale, the Pinpoint's instead while it answers, added up; the reset button zeroes it.
-  assert.match(s,/double heading = 0, lastYaw = imu\.getRobotYawPitchRollAngles\(\)\.getYaw\(AngleUnit\.RADIANS\), lastPinpoint = Double\.NaN;\n\s+while \(opModeIsActive\(\)\) \{/);
-  assert.match(s,/double yaw = imu\.getRobotYawPitchRollAngles\(\)\.getYaw\(AngleUnit\.RADIANS\), turned = AngleUnit\.normalizeRadians\(yaw - lastYaw\) \* IMU_SCALE;\n\s+lastYaw = yaw;\n\s+pinpoint\.update\(\);\n\s+if \(answers\(pinpoint\.getDeviceStatus\(\)\)\) \{\n\s+double pinpointHeading = pinpoint\.getHeading\(AngleUnit\.RADIANS\);\n\s+if \(!Double\.isNaN\(lastPinpoint\)\) turned = AngleUnit\.normalizeRadians\(pinpointHeading - lastPinpoint\) \* PINPOINT_SCALE;\n\s+lastPinpoint = pinpointHeading;\n\s+\} else lastPinpoint = Double\.NaN;\n\s+heading = AngleUnit\.normalizeRadians\(heading \+ turned\);\n\s+if \(gamepad1\.start\) heading = 0;\n\s+\/\/ Field centric/);
-  assert.doesNotMatch(s,/resetYaw\(\);\n\s+double heading = imu|if \(gamepad1\.\w+\) imu\.resetYaw/,'the hub’s yaw is not the heading');assert.match(s,/telemetry\.addData\("Heading", "%\.1f", Math\.toDegrees\(heading\)\);/);
-  assert.match(T.teleopOf({...alone,map:{reset:'y'}}).source,/if \(gamepad1\.y\) heading = 0;/);assert.doesNotMatch(T.teleopOf({...alone,map:{reset:'none'}}).source,/if \(gamepad1\.\w+\) heading = 0;/);
-  assert.match(T.teleopOf({...alone,pinpoint:{name:'pinpoint'}}).source,/PINPOINT_SCALE = 1\.0;/);assert.doesNotMatch(T.teleopOf(mecanum).source,/[Pp]inpoint/,'no Pinpoint, nothing about one');
-  // The IMU turn test checks the heading the code turns by: the Pinpoint's, the hub's while it does not answer.
-  const tt=T.turnTestOf(alone);assert.equal(tt.pinpoint,true);assert.equal(T.turnTestOf(mecanum).pinpoint,undefined);
-  assert.match(tt.source,/uses only the Pinpoint's IMU, and the Control Hub's while the Pinpoint does not answer\./);assert.match(tt.source,/^\s+pinpoint = hardwareMap\.get\(GoBildaPinpointDriver\.class, PINPOINT\);$/m);
-  assert.match(tt.source,/double read\(\) \{\n\s+double yaw = imu\.getRobotYawPitchRollAngles\(\)\.getYaw\(AngleUnit\.DEGREES\), turned = wrap\(yaw - lastYaw\) \* IMU_SCALE;[\s\S]*?turned = wrap\(pinpointHeading - lastPinpoint\) \* PINPOINT_SCALE;[\s\S]*?heading \+= turned;\n\s+return heading;/);
-  // A mechanism cannot take a name the heading uses.
-  const named=T.teleopOf({...alone,mechanisms:[{label:'Pinpoint',kind:'motor',device:'pp',mode:'hold',a:'a'},{label:'Turned',kind:'motor',device:'tt',mode:'hold',a:'b'}]}).source;
-  assert.match(named,/DcMotor mech1 = hardwareMap\.get\(DcMotor\.class, "pp"\);/);assert.match(named,/DcMotor mech2 = hardwareMap\.get\(DcMotor\.class, "tt"\);/);
-  const root=path.join(__dirname,'..'),javac=path.join(root,'sim-runtime/java/bin',process.platform==='win32'?'javac.exe':'javac'),stubs=path.join(root,'tools/simulation/java');
-  if(!fs.existsSync(javac)||!fs.existsSync(stubs))return t.skip('the simulator’s JDK is not built here');
-  for(const [name,x] of [['TeleOp',T.teleopOf(alone)],['TeleOp, robot centric with a mechanism',T.teleopOf({...alone,map:{field:'no',reset:'y'},mechanisms:[{label:'Pinpoint',kind:'motor',device:'pp',mode:'hold',a:'a'}]})],['tank TeleOp',T.teleopOf({...alone,kind:'tank',motors:tank.motors})],['turn test',T.turnTestOf(alone)]]){
-    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'torque-pinpoint-')),file=path.join(dir,path.basename(x.file));fs.writeFileSync(file,x.source);
-    try{execFileSync(javac,['-nowarn','-proc:none','-sourcepath',stubs,'-d',path.join(dir,'out'),file],{stdio:'pipe'});}catch(e){assert.fail(`${name} does not compile:\n${String(e.stderr||e.message).slice(0,1500)}`);}
-    finally{fs.rmSync(dir,{recursive:true,force:true});}}});
+// The IMU turn test of Calibrate → Autonomous is the U line's test job: Torque Debug turns the robot, nothing is sent to it.
+test('the IMU turn test runs in Torque Debug: the U line’s test job, by the numbers the code turns by, to the angles TorqueDebug turns to',()=>{
+  const motors=[{name:'fl',power:-1},{name:'fr',power:1}],t=T.turnLineOf({job:'test',id:3,tolerance:1.5,turn:{top:.6,least:.08,slowFrom:70,brake:.0017,lag:.012},heading:{kind:'hub',name:'imu'},mount:{logo:'up',usb:'forward'},scale:-1.02,motors});
+  assert.equal(t.job,'test');assert.equal(t.line.split('\t').slice(0,12).join(' '),'U test 3 1.5 0.6 0.08 70 0.0017 0.012 imu:imu L:UP:FORWARD -1.02');
+  const java=fs.readFileSync(path.join(__dirname,'../src/onbot/TorqueDebug.java'),'utf8'),angles=/static final double\[\] TEST_ANGLES = \{([^}]*)\};/.exec(java)[1].split(',').map(Number);
+  assert.deepEqual(angles,T.TURN_TEST.angles,'the angles Calibrate → Autonomous names are the ones the robot turns to');
+  assert.equal(T.turnTestOf,undefined,'no turn test op mode is written');});
 
 test('IMU tuning: one line to Torque Debug, which runs it on the robot, and the result it sends back',()=>{
   const motors=[{name:'fl',power:-1},{name:'fr',power:1},{name:'bl',power:-1},{name:'br',power:1}];
@@ -116,7 +83,7 @@ test('names with a line break, a backslash-u or two mechanisms that read alike s
   assert.ok(s.includes('hardwareMap.get(DcMotor.class, "claw\\\\up \\"2\\"")'),'the device name reaches the robot as it was typed');
   const root=path.join(__dirname,'..'),javac=path.join(root,'sim-runtime/java/bin',process.platform==='win32'?'javac.exe':'javac'),stubs=path.join(root,'tools/simulation/java');
   if(!fs.existsSync(javac)||!fs.existsSync(stubs))return t.skip('the simulator’s JDK is not built here');
-  for(const [name,x] of [['TeleOp',T.teleopOf(o)],['turn test',T.turnTestOf({...o,turn:{top:.3}})]]){
+  for(const [name,x] of [['TeleOp',T.teleopOf(o)]]){
     const dir=fs.mkdtempSync(path.join(os.tmpdir(),'torque-chassis-')),file=path.join(dir,path.basename(x.file));fs.writeFileSync(file,x.source);
     try{execFileSync(javac,['-nowarn','-proc:none','-sourcepath',stubs,'-d',path.join(dir,'out'),file],{stdio:'pipe'});}catch(e){assert.fail(`${name} does not compile:\n${String(e.stderr||e.message).slice(0,1500)}`);}
     finally{fs.rmSync(dir,{recursive:true,force:true});}}});
