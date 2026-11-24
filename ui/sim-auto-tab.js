@@ -15,7 +15,7 @@
   const sig=t=>{let h=5381;for(let i=0;i<t.length;i++)h=(h*33^t.charCodeAt(i))>>>0;return h.toString(36)+':'+t.length;};
   // A name the Driver Station can show: one line, no quotes or backslashes, 60 characters at most.
   const cleanName=t=>String(t??'').replace(/[\r\n\t"\\]+/g,' ').replace(/\s+/g,' ').trim().slice(0,60);
-  const defaultName=route=>cleanName(`${route?.name||'Planned route'} (Deck)`);
+  const defaultName=route=>cleanName(`${route?.name||'Planned route'} (Torque)`);
   const nameOf=(o,route)=>cleanName(o.name.get())||defaultName(route);
   // What the route is, in a line.
   function facts(r){const n=(k,one,many)=>`${k} ${k===1?one:many}`,out=[n(r.paths,'path','paths')];if(r.actions)out.push(n(r.actions,'action','actions'));if(Number.isFinite(r.seconds))out.push(`about ${r.seconds.toFixed(1)} s`);return out.join(' · ');}

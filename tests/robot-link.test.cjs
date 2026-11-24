@@ -42,7 +42,7 @@ test('the check: names the export uses against the robot, with suggestions, wron
   const two=RobotConfig.check([{name:'intake',need:'motorOrCr',label:'A'},{name:'intake2',need:'motorOrCr',label:'B'}],RobotConfig.parse('<Robot><LynxModule name="Control Hub" port="173"><ContinuousRotationServo name="Intake" port="0"/></LynxModule></Robot>'));
   assert.deepEqual(two.rows.map(x=>x.suggestion??null),['Intake',null]);
   // Two Deck devices of different kinds under one name.
-  const dup=RobotConfig.check([{name:'arm',need:'motor',label:'Turret'},{name:'arm',need:'servo',label:'Kicker'}],{devices:[]});assert.match(RobotConfig.explain(dup.rows[1]),/also the name Deck uses for turret/);
+  const dup=RobotConfig.check([{name:'arm',need:'motor',label:'Turret'},{name:'arm',need:'servo',label:'Kicker'}],{devices:[]});assert.match(RobotConfig.explain(dup.rows[1]),/also the name Torque uses for turret/);
   assert.deepEqual(RobotConfig.tokens('left_front_drive'),RobotConfig.tokens('frontLeftMotor'));assert.deepEqual(RobotConfig.tokens('LF'),['front','left']);assert.notDeepEqual(RobotConfig.tokens('intake2'),RobotConfig.tokens('intake'));
 });
 
@@ -187,8 +187,13 @@ test('adding devices to a configuration: free ports on the right hubs, and nothi
   assert.match(RobotConfig.planPorts(imu,{modules:bare.modules.map(h=>({...h,imu:'UNKNOWN'}))}).problems[0],/could not tell which IMU Control Hub has/);
   // A name with an XML escape or a ; cannot travel in CMD_SAVE_CONFIGURATION, which the robot splits at ;.
   assert.throws(()=>RobotConfig.addDevices(CONFIG_XML.replace('"shooter"','"shooter &amp; feeder"'),plan.assignments),/cannot be sent to the robot/);
-  assert.equal(RobotConfig.configurationName('competition Deck',['Competition Deck','competition Deck 2']),'competition Deck 3');assert.equal(RobotConfig.configurationName('Deck lunala: red/auto'),'Deck lunala red auto');
-  assert.equal(RobotConfig.validName('competition Deck'),true);for(const bad of ['a;b',' a','a/b','',null,'x'.repeat(41)])assert.equal(RobotConfig.validName(bad),false,String(bad));
+  assert.equal(RobotConfig.configurationName('competition Torque',['Competition Torque','competition Torque 2']),'competition Torque 3');assert.equal(RobotConfig.configurationName('Torque lunala: red/auto'),'Torque lunala red auto');
+  assert.equal(RobotConfig.validName('competition Torque'),true);
+  // Torque's copy of a configuration ends in one " Torque": an earlier copy's ending (Torque, or Deck from before the rename)
+  // and its counter are taken off first, and configurationName numbers it past the names the robot has.
+  for(const [from,to] of [['Lunala','Lunala Torque'],['Lunala Deck','Lunala Torque'],['Lunala Torque','Lunala Torque'],['Lunala Torque 2','Lunala Torque'],['Lunala Deck 3','Lunala Torque'],['Torque','Torque Torque'],['',  'robot Torque']])assert.equal(RobotConfig.copyName(from),to,from);
+  assert.equal(RobotConfig.configurationName(RobotConfig.copyName('Lunala Torque'),['Lunala','Lunala Torque']),'Lunala Torque 2','a copy of "Lunala Torque" is "Lunala Torque 2", not "Lunala Torque Torque"');
+  assert.equal(RobotConfig.configurationName(RobotConfig.copyName('Lunala Deck'),['Lunala Deck']),'Lunala Torque');for(const bad of ['a;b',' a','a/b','',null,'x'.repeat(41)])assert.equal(RobotConfig.validName(bad),false,String(bad));
 });
 
 test('a configuration for a robot that has none: every hub the scan found, in the SDK\'s own layout, and ports to swap',()=>{
@@ -220,10 +225,10 @@ test('Send to robot scans the hubs and saves a new configuration as the active o
   const r=await read({scan:true});assert.deepEqual(r.portals,[{serial:'(embedded)',modules:[{address:173,parent:true,imu:'BHI260'},{address:2,parent:false,imu:'BNO055'}]}]);
   const plan=RobotConfig.planPorts([{name:'kicker',label:'Intake 1 kicker',device:'servo'}],{modules:RobotConfig.modulesOf(r,r.portals),devices:r.devices}),xml=RobotConfig.addDevices(r.xml,plan.assignments);
   const write=async(name,text)=>{const socket=await station();try{return await writeConfiguration(ROBOT,{name,xml:text},{socket});}finally{await socket.close();}};
-  assert.deepEqual(await write('competition Deck',xml),{name:'competition Deck',devices:11,restarted:true});
-  assert.equal(robot2.sim.active,'competition Deck');assert.equal(robot2.sim.restarts,1,'the robot restarts to build its hardware map from it');
+  assert.deepEqual(await write('competition Torque',xml),{name:'competition Torque',devices:11,restarted:true});
+  assert.equal(robot2.sim.active,'competition Torque');assert.equal(robot2.sim.restarts,1,'the robot restarts to build its hardware map from it');
   assert.equal(robot2.sim.configurations.find(c=>c.name==='competition').xml,CONFIG_XML,'the configuration it came from is kept as it was');
-  const after=await read();assert.equal(after.active.name,'competition Deck');assert.deepEqual(after.configurations,['competition','competition Deck']);
+  const after=await read();assert.equal(after.active.name,'competition Torque');assert.deepEqual(after.configurations,['competition','competition Torque']);
   assert.ok(after.devices.some(d=>d.name==='kicker'&&d.kind==='servo'&&d.hub==='Control Hub'&&d.port===0));
   await assert.rejects(write('Competition deck',xml),/already has a configuration named “Competition deck”/);assert.equal(robot2.sim.restarts,1);
   await assert.rejects(write('bad;name',xml),/letters, digits, spaces/);
@@ -233,11 +238,11 @@ test('Send to robot scans the hubs and saves a new configuration as the active o
 });
 
 test('the guided check runs from Deck: INIT and START, answers pressed on gamepad 1, the results read back, then STOP',async t=>{
-  // The simulated hub runs a stand-in for any op mode named "... check (Deck)": a wheel question, then a servo to move.
-  let robot2;try{robot2=await startUdpRobot({address:ROBOT,opModes:[...OP_MODES,{flavor:'TELEOP',group:'Torque',name:'Test check (Deck)',source:'ONBOTJAVA'}]});}catch(e){t.skip(ROBOT+' loopback is unavailable: '+e.message);return;}
+  // The simulated hub runs a stand-in for any op mode named "... check (Torque)": a wheel question, then a servo to move.
+  let robot2;try{robot2=await startUdpRobot({address:ROBOT,opModes:[...OP_MODES,{flavor:'TELEOP',group:'Torque',name:'Test check (Torque)',source:'ONBOTJAVA'}]});}catch(e){t.skip(ROBOT+' loopback is unavailable: '+e.message);return;}
   t.after(()=>robot2.close());const socket=await station(),updates=[];
   try{
-    const check=runCheck(ROBOT,'Test check (Deck)',{socket,onUpdate:u=>updates.push(u)});
+    const check=runCheck(ROBOT,'Test check (Torque)',{socket,onUpdate:u=>updates.push(u)});
     const seen=async test=>{const end=Date.now()+8000;while(Date.now()<end){const u=updates.at(-1);if(u&&test(u.lines||[]))return u;await delay(40);}throw Error('not seen; last: '+JSON.stringify(updates.at(-1)));};
     await seen(l=>l.includes('Answer : A: yes | B: no, the other way | X: nothing moved | Y: again'));assert.equal(robot2.sim.opState,'running','INIT, then START');
     assert.equal(check.press('b'),true);await seen(l=>l.some(x=>x.startsWith('Answer : D-pad up/down: move')));
@@ -245,10 +250,10 @@ test('the guided check runs from Deck: INIT and START, answers pressed on gamepa
     // Controller 1 of this computer answers too, held as long as it is held.
     check.pad({buttons:Object.assign([],{0:{pressed:true}})});await delay(250);check.pad({buttons:[]});
     const done=await seen(l=>l.includes('Step : Done'));
-    assert.deepEqual(F.checkResults(done.lines.find(x=>x.startsWith('Deck results : '))),{'robot.frontLeft.reversed':'false','intakes.0.downPos':'0.460'});
+    assert.deepEqual(F.checkResults(done.lines.find(x=>x.startsWith('Torque results : '))),{'robot.frontLeft.reversed':'false','intakes.0.downPos':'0.460'});
     assert.equal(check.press('start'),false,'only the buttons the check answers with');
     check.stop();assert.equal(await check.ended,'stopped');assert.equal(robot2.sim.opState,'stopped','Deck stops the op mode');assert.equal(check.press('a'),false);
-    await assert.rejects(runCheck(ROBOT,'Missing check (Deck)',{socket}).ended,/The robot has no op mode “Missing check \(Deck\)”\. Send to robot first/);
+    await assert.rejects(runCheck(ROBOT,'Missing check (Torque)',{socket}).ended,/The robot has no op mode “Missing check \(Torque\)”\. Send to robot first/);
   }finally{await socket.close();}
 });
 
@@ -313,9 +318,9 @@ test('Configure Robot from Deck over Wi-Fi: every configuration read, an edited 
   const devices=RobotConfig.parse(CONFIG_XML).devices.map(d=>d.name==='intake'?{...d,name:'roller'}:d);devices.push({name:'liftHome',tag:'RevTouchSensor',port:1,module:{portal:'(embedded)',address:173}});
   const xml=RobotConfig.rebuild(CONFIG_XML,devices);assert.match(xml,/<goBILDA5202SeriesMotor name="roller" port="3" \/>/);assert.match(xml,/<RevTouchSensor name="liftHome" port="1" \/>\n            <ControlHubImuBHI260AP/);
   assert.throws(()=>RobotConfig.rebuild(CONFIG_XML,[...devices,{...devices[0]}]),/Two devices are named/);
-  const saved=await withSocket(socket=>writeConfiguration(ROBOT,{name:'competition Deck',xml},{socket}));assert.deepEqual(saved,{name:'competition Deck',devices:11,restarted:true});
+  const saved=await withSocket(socket=>writeConfiguration(ROBOT,{name:'competition Torque',xml},{socket}));assert.deepEqual(saved,{name:'competition Torque',devices:11,restarted:true});
   const back=await withSocket(socket=>activateConfiguration(ROBOT,'competition',{socket}));assert.deepEqual(back,{name:'competition',restarted:true});
-  const now=await withSocket(socket=>readConfigurations(ROBOT,{socket}));assert.deepEqual(now.configurations.sort(),['competition','competition Deck']);assert.equal(now.active.name,'competition');
+  const now=await withSocket(socket=>readConfigurations(ROBOT,{socket}));assert.deepEqual(now.configurations.sort(),['competition','competition Torque']);assert.equal(now.active.name,'competition');
   await assert.rejects(withSocket(socket=>activateConfiguration(ROBOT,'nope',{socket})),/no configuration named/);
 });
 

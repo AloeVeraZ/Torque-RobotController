@@ -45,8 +45,8 @@ test('a configuration saved from Setup restarts the robot, and Drive connects ag
 });
 
 test('the guided check runs over Drive\'s link: Drive sees the op mode run and stop, and stays connected',async t=>{
-  const {socket,sim}=driveSocket({opModes:[{flavor:'TELEOP',group:'Torque',name:'Test check (Deck)',source:'ONBOTJAVA'}]});t.after(()=>{sim.stop();socket.close();});
-  const drive=await drivePage(socket,t),link=sharedLink(socket),check=runCheck('192.168.43.1','Test check (Deck)',{socket:link});
+  const {socket,sim}=driveSocket({opModes:[{flavor:'TELEOP',group:'Torque',name:'Test check (Torque)',source:'ONBOTJAVA'}]});t.after(()=>{sim.stop();socket.close();});
+  const drive=await drivePage(socket,t),link=sharedLink(socket),check=runCheck('192.168.43.1','Test check (Torque)',{socket:link});
   assert.ok(await until(()=>sim.opState==='running'),'INIT, then START');assert.ok(await until(()=>drive.ds.state.opModeState==='running'),'Drive shows what runs on the robot');
   check.stop();assert.equal(await check.ended,'stopped');assert.equal(sim.opState,'stopped');await link.close();
   assert.ok(await until(()=>drive.ds.state.opModeState==='stopped'));await delay(300);assert.ok(drive.ds.connected());assert.equal(drive.seen.disconnects,0);drive.ds.stop();

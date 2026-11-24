@@ -197,7 +197,7 @@ function pollGamepads(){
     button.classList.toggle('assigned',users[u]!==null);
     if(users[u]===null){if(previous!==null)session.setGamepad(u,null);button.classList.remove('active');continue;}
     const pad=ftcPad(p,!inputsLive()),key=JSON.stringify(pad);if(key!==padKeys[u]){padKeys[u]=key;padStamps[u]=Date.now();}
-    session.setGamepad(u,{...pad,timestamp:padStamps[u]});button.classList.toggle('active',!R.atRest(pad));button.title='Assign controller '+u+' · '+p.id;
+    session.setGamepad(u,{...pad,timestamp:padStamps[u]});button.classList.toggle('active',!R.atRest(pad));button.title='Assign controller '+u+' · '+(window.DeckKeyboard?.isKeyboard(p)?'Keyboard':p.id);
   }
   $('#assign-hint').hidden=!(session.state.connection==='connected'&&users[1]===null);
 }

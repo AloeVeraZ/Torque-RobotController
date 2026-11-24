@@ -29,7 +29,7 @@ test('a hub tilted anywhere from 2° to 89° is found as it is, not rounded to s
   // Close enough to square is square: the code names the mounting; further off it carries the exact one.
   assert.match(M.javaOf(found(mm(rot('x',1),M.squareMatrix('up','forward')))).code,/LogoFacingDirection\.UP, RevHubOrientationOnRobot\.UsbFacingDirection\.FORWARD\)$/);
   const j=M.javaOf(found(mm(rot('x',30),M.squareMatrix('up','forward'))));assert.match(j.code,/^new RevHubOrientationOnRobot\(new Quaternion\(0\.9659\d*f, 0\.2588\d*f, 0f, 0f, 0\)\)$/);assert.deepEqual(j.imports,['org.firstinspires.ftc.robotcore.external.navigation.Quaternion']);
-  assert.match(M.words(found(mm(rot('x',30),M.squareMatrix('up','forward')))),/^Logo up, USB forward, tilted 30° from square$/);assert.equal(M.words(found(M.squareMatrix('left','up'))),'Logo left, USB up');});
+  assert.match(M.words(found(mm(rot('x',30),M.squareMatrix('up','forward')))),/^Logo Top, USB Front, tilted 30° from square$/);assert.equal(M.words(found(M.squareMatrix('left','up'))),'Logo Left, USB Top');});
 
 test('what cannot be read says so',()=>{
   const sq=M.squareMatrix('up','forward');assert.match(M.mountOf(reading(sq),reading(sq,3)).problem,/not lifted far enough/);assert.match(M.mountOf(null,null).problem,/no pitch and roll/);assert.equal(M.upOf(NaN,0),null);

@@ -669,7 +669,9 @@
       waitLive=setInterval(()=>{const ds=debug?.state?.()||{};if(live()){clearInterval(waitLive);waitLive=null;return runTurn('tune');}
         if(performance.now()-t0>3000&&!ds.starting&&!ds.installing||performance.now()-t0>150000){clearInterval(waitLive);waitLive=null;if(!ds.text)imuSaid='Torque could not reach the robot. Check that it is on and connected, then press Run test again.';paint();}},300);paint();}
     // Which of the Control Hub's IMU axes points up on the robot, from how Setup → Mechanisms has the hub: the hub's X is to its right, Y out of its USB end, Z out of its logo (ui/sim-hub-mount.js).
-    function hubAxis(){const m=opts.C?.hubMounting?.(p().robot||{})||{hubLogo:'up',hubUsb:'forward'},v=d=>d==='up'||d==='down';return {axis:v(m.hubLogo)?'Z':v(m.hubUsb)?'Y':'X',logo:m.hubLogo,usb:m.hubUsb};}
+    // Its facings are named as Setup's pickers name them, after the view cube (Top, Front…: ui/sim-sensor-place.js).
+    function hubAxis(){const m=opts.C?.hubMounting?.(p().robot||{})||{hubLogo:'up',hubUsb:'forward'},v=d=>d==='up'||d==='down',SP=globalThis.DeckSensorPlace||(typeof require==='function'?require('./sim-sensor-place.js'):null),cube=d=>SP?.cubeName?.(d)||d;
+      return {axis:v(m.hubLogo)?'Z':v(m.hubUsb)?'Y':'X',logo:cube(m.hubLogo),usb:cube(m.hubUsb)};}
     // The hand turn's window: stand behind the robot and turn it to the left.
     function handWindow(open){if(!open){if(handDlg?.open)handDlg.close();return;}const c=ch(),pin=pinHeading(c),a=hubAxis();
       if(!handDlg){handDlg=document.createElement('dialog');handDlg.className='cal-hand-dialog';handDlg.setAttribute('aria-labelledby','cal-hand-title');document.body.append(handDlg);

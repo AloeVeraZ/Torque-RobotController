@@ -206,7 +206,7 @@
     return old?new URL(old).hostname.replace(/^www\./,'')+' (archived)':u.hostname.replace(/^www\./,'');}catch{return '';}};
   const photoKey=tag=>String(tag??'').split('|')[0];
   const photoOf=tag=>{const p=PHOTOS[photoKey(tag)];if(!p)return null;return {page:p[0],caption:p[1],site:siteOf(p[0]),image:p[2]?.image||null,mask:p[2]?.mask||[],kind:p[2]?.kind||null,shows:p[2]?.shows||null};};
-  const OTHER={name:'Other device',maker:'',family:'other',what:'A device type Deck has no picture for.',art:unknown};
+  const OTHER={name:'Other device',maker:'',family:'other',what:'A device type Torque has no picture for.',art:unknown};
   const info=tag=>{const drawn=String(tag??'').split('|')[1]??tag;return DEVICES[drawn]||{...OTHER,name:drawn||OTHER.name};};
   // The drawing as a standalone SVG, or (nested) placed in a pinout at x, y, w, h: the product photo when photos has
   // one for the tag (a data: URL), else the drawing.

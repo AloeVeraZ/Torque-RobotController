@@ -8,7 +8,7 @@
   // Little-endian, as short as possible (1-4 bytes for entry and size, 1-8 for the timestamp).
   const integer=(n,max)=>{const out=[];let v=BigInt(Math.max(0,Math.round(n)));do{out.push(Number(v&0xffn));v>>=8n;}while(v>0n&&out.length<max);return out;};
   class Writer{
-    constructor(header='Deck Driver Station'){this.header=header;this.records=[];this.entries=new Map();this.last=new Map();}
+    constructor(header='Torque'){this.header=header;this.records=[];this.entries=new Map();this.last=new Map();}
     record(entry,us,data){const e=integer(entry,4),s=integer(data.length,4),t=integer(us,8),head=new Uint8Array(1+e.length+s.length+t.length);
       head[0]=(e.length-1)|((s.length-1)<<2)|((t.length-1)<<4);head.set(e,1);head.set(s,1+e.length);head.set(t,1+e.length+s.length);this.records.push(head,data);}
     start(name,type,us=0){if(this.entries.has(name))return this.entries.get(name).id;const id=this.entries.size+1,n=text(name),ty=text(type),meta=text(''),d=new Uint8Array(1+4+4+n.length+4+ty.length+4+meta.length),v=new DataView(d.buffer);
@@ -32,8 +32,8 @@
   const pose=(x,y,headingDeg,origin)=>[-(y-origin.y)*INCH,(x-origin.x)*INCH,(headingDeg+90)*DEG];
   const point=(x,y,z,origin)=>[-(y-origin.y)*INCH,(x-origin.x)*INCH,(z||0)*INCH];
   // Frames recorded during a run (the simulator's frame messages) into a WPILOG.
-  function fromFrames(frames,{alliance='red',mechanisms=null,robot={length:18,width:18},origin={x:72,y:72},name='Deck simulation'}={}){
-    const w=new Writer(`Deck Driver Station · ${name}`);if(!frames.length)return w.encode();
+  function fromFrames(frames,{alliance='red',mechanisms=null,robot={length:18,width:18},origin={x:72,y:72},name='Torque simulation'}={}){
+    const w=new Writer(`Torque · ${name}`);if(!frames.length)return w.encode();
     w.schema('Translation2d','double x;double y');w.schema('Rotation2d','double value');w.schema('Pose2d','Translation2d translation;Rotation2d rotation');w.schema('Translation3d','double x;double y;double z');
     const t0=frames[0].time,mech=mechanisms?.enabled?mechanisms:null,L=robot.length*INCH,W=robot.width*INCH;
     for(const f of frames){

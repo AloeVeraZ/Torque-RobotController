@@ -29,11 +29,10 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/setup-o
     assert.equal(await loc(),'fused','the Pinpoint is on');
     await page.click('[data-garage="chassis:frontLeft"]');await page.waitForTimeout(300);
     assert.equal(await page.locator('#mech-drive-ports [data-wire-encoder="robot.frontLeft"]').isChecked(),true,'its encoder is ticked');assert.equal(await page.locator('#mech-drive-ports [data-wire-encoder="robot.frontLeft"]').isEnabled(),true,'and the tick is the team’s to take off');
-    // B. Mechanisms needs no robot, so Setup says nothing about one here; Hubs and Configure, which show the hubs Torque
-    // simulates, say Simulated robot as Calibrate does.
-    assert.equal(await page.locator('#setup-view [data-sample-banner]').isVisible(),false,'Mechanisms says nothing about a missing robot');
-    for(const step of ['setup','configure']){await page.click(`#setup-view .setup-flow [data-flow="${step}"]`);await page.waitForTimeout(300);
-      assert.match(await page.locator('#setup-view [data-sample-banner]').innerText(),/^Simulated robot\s+No Control Hub is connected, so Torque simulates this robot’s hubs from Setup\./,`${step} says the robot is simulated`);}
+    // B. Setup needs no robot plugged in, so no step of it says anything about a missing one (only Calibrate does).
+    for(const step of ['mechanisms','setup','configure']){await page.click(`#setup-view .setup-flow [data-flow="${step}"]`);await page.waitForTimeout(300);
+      assert.equal(await page.locator('#setup-view [data-sample-banner]').count(),0,`${step} has no simulated-robot notice`);
+      assert.doesNotMatch(await page.locator('#setup-view').innerText(),/Simulated robot|No Control Hub is connected/,`${step} says nothing about a missing robot`);}
     await page.click('#setup-view .setup-flow [data-flow="mechanisms"]');await page.waitForTimeout(300);await page.click('[data-garage="chassis:frontLeft"]');await page.waitForTimeout(300);
     await page.screenshot({path:path.join(out,'demo-mechanisms.png')});
     // C. Delete odometry, then undo and redo it.

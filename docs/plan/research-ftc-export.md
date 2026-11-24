@@ -345,7 +345,7 @@ The markup is at lines 272-277: `#sim-send`, `#sim-send-robot`, `#sim-send-check
   - `CMD_SAVE_CONFIGURATION`, splitting at `;` as the SDK does;
   - `CMD_ACTIVATE_CONFIGURATION`, `CMD_INIT_OP_MODE`, `CMD_RUN_OP_MODE`, `CMD_RESTART_ROBOT`, camera frames, about info;
   - gamepads.
-- **`CheckScript` (37-58)** is a 2-step stand-in for any op mode named `"… check (Deck)"`.
+- **`CheckScript` (37-58)** is a 2-step stand-in for any op mode named `"… check (Torque)"` (or the older `"… check (Deck)"`).
 - **`CONFIG_XML` (14-32)** is the fixture: 4 Expansion Hub motors (shooter, indexer, turret, intake), 4 Control Hub drive motors, a `ControlHubImuBHI260AP` on bus 0 and a `goBILDAPinpoint` on bus 1.
 - **`startUdpRobot`, `startOnBotJava({compile, built})` (141-156), `opModesIn`, `listBuilt`.**
 - CLI: `node tools/ftc-sim.cjs 127.0.0.2 [--empty] [--onbot]`.

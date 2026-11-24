@@ -254,14 +254,14 @@ test('the TeleOp tab is a list with one thing showing at a time: driving, a mech
 });
 
 test('Autonomous sends what Simulate has, under the name the team gives it',async()=>{
-  assert.equal(A.cleanName('  Red "left"\n side \\ 2  '),'Red left side 2');assert.equal(A.cleanName('x'.repeat(90)).length,60);assert.equal(A.defaultName({name:'Qualifier'}),'Qualifier (Deck)');assert.equal(A.facts({paths:3,actions:1,seconds:12.34}),'3 paths · 1 action · about 12.3 s');assert.equal(A.facts({paths:1,actions:0,seconds:null}),'1 path');
+  assert.equal(A.cleanName('  Red "left"\n side \\ 2  '),'Red left side 2');assert.equal(A.cleanName('x'.repeat(90)).length,60);assert.equal(A.defaultName({name:'Qualifier'}),'Qualifier (Torque)');assert.equal(A.facts({paths:3,actions:1,seconds:12.34}),'3 paths · 1 action · about 12.3 s');assert.equal(A.facts({paths:1,actions:0,seconds:null}),'1 path');
   let name='',route={name:'Qualifier',paths:3,actions:2,seconds:14.2,stamp:1,problem:'',report:null},why='',sentNote=null,connected=true,made=0;const sent=[];
   const box={innerHTML:'',addEventListener(){},querySelector(){return null;}},wait=()=>new Promise(r=>setTimeout(r,20));
-  const ui=A.create({box,route:()=>route,supported:()=>why,name:{get:()=>name,set:v=>{name=v;}},code:async()=>{made++;return {files:{'a/QualifierAuto.java':'x'},name:'QualifierAuto.java',source:`@Autonomous(name = "${name||'Qualifier (Deck)'}")`,opMode:name||'Qualifier (Deck)'};},
+  const ui=A.create({box,route:()=>route,supported:()=>why,name:{get:()=>name,set:v=>{name=v;}},code:async()=>{made++;return {files:{'a/QualifierAuto.java':'x'},name:'QualifierAuto.java',source:`@Autonomous(name = "${name||'Qualifier (Torque)'}")`,opMode:name||'Qualifier (Torque)'};},
     send:async out=>{sent.push(out);return 'Built.';},sent:{get:()=>sentNote,set:v=>{sentNote=v;}},connected:()=>connected,busy:()=>'',toRun(){},saveFile:async()=>null,copy:async()=>{}});
   ui.refresh();await wait();
-  assert.match(box.innerHTML,/<b>Qualifier<\/b><span>3 paths · 2 actions · about 14\.2 s<\/span>/);assert.match(box.innerHTML,/Not run in Run &amp; review yet/);assert.match(box.innerHTML,/Shows on the Driver Station as “Qualifier \(Deck\)”/);assert.match(box.innerHTML,/Not on the robot yet\./);
-  assert.match(box.innerHTML,/<dialog class="at-name"/,'Send to robot asks for the name in a pop-up');assert.match(box.innerHTML,/data-at="send">Send to robot/);assert.equal(ui.name(),'Qualifier (Deck)');
+  assert.match(box.innerHTML,/<b>Qualifier<\/b><span>3 paths · 2 actions · about 14\.2 s<\/span>/);assert.match(box.innerHTML,/Not run in Run &amp; review yet/);assert.match(box.innerHTML,/Shows on the Driver Station as “Qualifier \(Torque\)”/);assert.match(box.innerHTML,/Not on the robot yet\./);
+  assert.match(box.innerHTML,/<dialog class="at-name"/,'Send to robot asks for the name in a pop-up');assert.match(box.innerHTML,/data-at="send">Send to robot/);assert.equal(ui.name(),'Qualifier (Torque)');
   // The same route is not written again; a changed one, or a new name, is.
   ui.refresh();await wait();assert.equal(made,1);route={...route,stamp:2,report:{title:'Finished in 13.9 s',level:'ok'}};ui.refresh();await wait();assert.equal(made,2);assert.match(box.innerHTML,/class="at-run ok">Run &amp; review: Finished in 13\.9 s/);
   name='Red left';ui.refresh();await wait();assert.equal(made,3);assert.match(box.innerHTML,/Shows on the Driver Station as “Red left”/);assert.match(box.innerHTML,/@Autonomous\(name = &quot;Red left&quot;\)/);
@@ -295,7 +295,7 @@ test('the name goes into the autonomous the Driver Station lists',()=>{
   const P=require('../ui/sim-planner.js'),X=require('../ui/sim-export.js'),F=require('../ui/sim-ftc.js');
   const start={x:24,y:24,heading:0},layout={name:'Hub',field:'empty',width:144,height:144,start,zones:[]},route=P.plan({start,zones:[],pins:[{x:90,y:24}],style:'sharp',clearance:1},{front:8,rear:8,half:8}),robot={...C.robot({},'ftc'),length:16,width:16},routeJava=X.java(route,layout,{polygon:P.polygon});
   const plain=F.onBotJava({route,layout,tuning:{},robot,localization:'encoders',routeJava}),named=F.onBotJava({route,layout,tuning:{},robot,localization:'encoders',routeJava,autoName:'Red left "2"\n'});
-  assert.match(plain.source,/@Autonomous\(name = "Hub \(Deck\)", group = "Torque"\)/);assert.match(named.source,/@Autonomous\(name = "Red left 2", group = "Torque"\)/);assert.match(named.check.source,/@TeleOp\(name = "Hub check \(Deck\)"/,'its check TeleOp keeps the route’s name');
+  assert.match(plain.source,/@Autonomous\(name = "Hub \(Torque\)", group = "Torque"\)/);assert.match(named.source,/@Autonomous\(name = "Red left 2", group = "Torque"\)/);assert.match(named.check.source,/@TeleOp\(name = "Hub check \(Torque\)"/,'its check TeleOp keeps the route’s name');
   assert.equal(named.name,plain.name,'the file keeps its name: only what the Driver Station shows changes');
   // A swerve has no Control Hub autonomous yet, and says so.
   assert.throws(()=>F.hardware({...robot,drivetrain:'kiwiSwerve'},'encoders'),/mecanum and tank drivetrains/);

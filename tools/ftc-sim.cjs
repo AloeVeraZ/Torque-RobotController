@@ -64,12 +64,13 @@ const SENSOR_CONFIG_XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?
 </Robot>
 `;
 const CONFIGURATIONS=[{name:'competition',xml:CONFIG_XML}];
-// A stand-in for the guided check TeleOp (any op mode named "... check (Deck)"), for trying Deck's Guided check without a
+// A stand-in for the guided check TeleOp (any op mode named "... check (Torque)", or "... check (Deck)" from before the
+// rename), for trying Torque's Guided check without a
 // robot: two steps in the real check's telemetry format, answered with gamepad 1, then Done with its results line.
 class CheckScript {
   constructor(){this.step=1;this.results='v1';this.position=.4;this.down={};this.turning=Date.now();}
   lines(){
-    const results=`Deck results : ${this.results}`;
+    const results=`Torque results : ${this.results}`;
     if(this.step===1)return Date.now()-this.turning<1500?['Step : 1 of 2: front left wheel ("front_left")','Watch it: it turns now.',results]
       :['Step : 1 of 2: front left wheel ("front_left")','Did the front left wheel turn so the robot would drive FORWARD?','Answer : A: yes | B: no, the other way | X: nothing moved | Y: again',results];
     if(this.step===2)return ['Step : 2 of 2: intake 1 kicker servo ("kicker")',`Move the kicker DOWN, to where it scoops pieces in. Now at ${this.position.toFixed(3)}.`,'Answer : D-pad up/down: move | D-pad right/left: move more | A: save | B: keep 0.400',results];
@@ -103,7 +104,7 @@ class SimController {
   flush(){const now=Date.now();this.pending=this.pending.filter(c=>{if(c.tries>10)return false;if(now-c.sent>200){c.tries++;c.sent=now;this.send(R.encodeCommand(c));}return true;});}
   loop(){if(this.peer&&Date.now()-this.lastPacket>2000){this.peer=false;if(this.opMode!==R.STOP_OP_MODE)this.setOpMode(R.STOP_OP_MODE,'stopped',true);}this.flush();}
   setOpMode(name,state,quiet=false){const streaming=state!=='stopped';if(streaming!==(this.opState!=='stopped')&&!quiet)this.command('CMD_STREAM_CHANGE',String(streaming));this.opMode=name;this.opState=state;this.robotState=state==='running'?2:state==='init'?1:0;
-    this.check=state==='running'&&/ check \(Deck\)$/.test(name)?this.check||new CheckScript():null;if(!quiet)this.command(state==='running'?'CMD_NOTIFY_RUN_OP_MODE':'CMD_NOTIFY_INIT_OP_MODE',name);}
+    this.check=state==='running'&&/ check \((?:Torque|Deck)\)$/.test(name)?this.check||new CheckScript():null;if(!quiet)this.command(state==='running'?'CMD_NOTIFY_RUN_OP_MODE':'CMD_NOTIFY_INIT_OP_MODE',name);}
   telemetry(){
     if(!this.peer)return;
     this.send(R.encodeTelemetry({tag:R.Tags.BATTERY,robotState:this.robotState,strings:[[R.Tags.BATTERY,this.battery]]}));

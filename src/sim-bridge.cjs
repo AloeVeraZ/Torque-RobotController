@@ -8,7 +8,7 @@ const MESH_TYPES={'.glb':'glb','.gltf':'gltf','.stl':'stl','.obj':'obj'},STEP_TY
 const MODEL_LIMIT=200*1024*1024,STORED_LIMIT=150*1024*1024,SOURCE_LIMIT=200*1024,PROJECT_LIMIT=150*1024*1024,EXPORT_LIMIT=4*1024*1024;
 // A saved setup file carries its robot's CAD (base64 inside the JSON), so it may be larger than a setup alone.
 const PROJECT_FILE_LIMIT=400*1024*1024,KIT_ROBOTS=['strafer'];
-const EXPORTS={onbot:{name:'OnBot Java autonomous',extensions:['java']},java:{name:'Route Java',extensions:['java']},pp:{name:'Deck path file',extensions:['pp']},timed:{name:'Timed drive commands',extensions:['json']},motionmodule:{name:'MotionModule autonomous',extensions:['py']},config:{name:'Robot configuration',extensions:['xml']}};
+const EXPORTS={onbot:{name:'OnBot Java autonomous',extensions:['java']},java:{name:'Route Java',extensions:['java']},pp:{name:'Torque path file',extensions:['pp']},timed:{name:'Timed drive commands',extensions:['json']},motionmodule:{name:'MotionModule autonomous',extensions:['py']},config:{name:'Robot configuration',extensions:['xml']}};
 const validKey=key=>typeof key==='string'&&/^[\w-]{1,64}$/.test(key);
 
 class SimulationHost{
@@ -115,7 +115,7 @@ class SimulationHost{
     // A robot file: robot settings, mechanisms, sensors and its CAD, to load into any setup.
     if(action==='robot-save'){
       if(typeof data!=='string'||data.length>PROJECT_LIMIT)throw Error('Robot is too large to save.');
-      const r=await dialog.showSaveDialog(win,{title:'Save robot',defaultPath:'robot.deckrobot.json',filters:[{name:'Deck robot',extensions:['json']}]});
+      const r=await dialog.showSaveDialog(win,{title:'Save robot',defaultPath:'robot.deckrobot.json',filters:[{name:'Torque robot',extensions:['json']}]});
       if(r.canceled||!r.filePath)return null;fs.writeFileSync(r.filePath,data);return {name:path.basename(r.filePath)};
     }
     // A robot configuration as the FTC SDK saves it (FIRST/<name>.xml): made on the sample robot or read off a robot, to put on a robot later.
@@ -126,7 +126,7 @@ class SimulationHost{
       if(r.canceled||!r.filePath)return null;fs.writeFileSync(r.filePath,data.xml);return {name:path.basename(r.filePath)};
     }
     if(action==='config-open'){const file=await open('Choose a robot configuration',[{name:'Robot configuration',extensions:['xml']}],1048576);return file&&{name:path.basename(file),text:fs.readFileSync(file,'utf8')};}
-    if(action==='robot-open'){const file=await open('Load a robot',[{name:'Deck robot',extensions:['json']}],PROJECT_FILE_LIMIT);return file&&{name:path.basename(file),text:fs.readFileSync(file,'utf8')};}
+    if(action==='robot-open'){const file=await open('Load a robot',[{name:'Torque robot',extensions:['json']}],PROJECT_FILE_LIMIT);return file&&{name:path.basename(file),text:fs.readFileSync(file,'utf8')};}
     if(action==='project-open'){const file=await open('Open simulation project',[{name:'Simulation project',extensions:['json']}],PROJECT_FILE_LIMIT);return file&&{name:path.basename(file),text:fs.readFileSync(file,'utf8')};}
     // A log from the real robot to compare with the plan: read only, never written back.
     if(action==='pp-open'){const file=await open('Import a path file',[{name:'Path file',extensions:['pp','json']}],8*1024*1024);return file&&{name:path.basename(file),text:fs.readFileSync(file,'utf8')};}

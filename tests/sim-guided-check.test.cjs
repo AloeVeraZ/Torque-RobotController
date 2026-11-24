@@ -18,7 +18,7 @@ const exportFor=(info,robot,mechanisms)=>{const route=P.plan({start,zones:[],pin
 
 // The person at the robot. They see what each device does (devices: a wheel's forward command, a roller's pull-in, a
 // servo's position, a turret's angle) and know where the servos and turret should be (truth); they press a button for a
-// few ticks, then let go. Returns the "Deck results" values from the screen once the check says Done.
+// few ticks, then let go. Returns the "Torque results" values from the screen once the check says Done.
 async function operate(e,truth,log=[]){
   const servos={};for(const x of F.mechanismDevices(truth)){
     if(x.role==='kicker'||x.role==='ramp')servos[x.name]={first:x.down,second:x.up};
@@ -35,7 +35,7 @@ async function operate(e,truth,log=[]){
     if(hold>0){if(--hold===0){e.setGamepad(1,null);rest=3;}continue;}if(rest>0){rest--;continue;}
     const t=e.telemetry||{},dev=e.hubDevices||{},step=t.Step||'',answer=t.Answer||'',name=(/\("([^"]+)"\)\s*$/.exec(step)||[])[1],prompt=Object.keys(t).find(k=>!t[k]&&/^(Move|Now|Point)/.test(k))||'';
     if(step!==last){last=step;seen={};const floor=/^\d+ of \d+: (Pinpoint|OTOS|odometry)/.test(step);blocks=floor?null:blocks||{x:r.pos.x,y:r.pos.y,heading:r.heading};}
-    if(step==='Done')return F.checkResults(t['Deck results']);
+    if(step==='Done')return F.checkResults(t['Torque results']);
     if(answer.startsWith('A: pushed it 48 in')){pushing={forward:.5,left:0,ticks:96};continue;}
     if(answer==='A: pushed it | B: skip'){pushing={forward:0,left:.5,ticks:48};continue;}
     if(answer==='A: turn it | B: skip'){press('a');continue;}
@@ -81,17 +81,20 @@ async function autonomous(settings,truth){
 test('the check TeleOp: every step, its question, and the results it reports',()=>{
   const m=Mech.sanitize({enabled:true,intakes:[{kind:'kicker',sides:['front'],servo:'kicker'}],shooters:[{type:'turret',indexerKind:'pusher',indexer:'pusher'}],shooter:{control:'power'},turret:{kind:'servo'}});
   const java=F.files({route:P.plan({start,zones:[],pins:[{x:40,y:30}],clearance:2},{front:8.5,rear:8.5,half:8.5}),layout,tuning:{},robot:C.robot(base),localization:'fused',mechanisms:m,target,setupName:'Guided',routeJava:'class R {}'}).files['org/firstinspires/ftc/teamcode/PlannedRouteCheck.java'];
-  assert.match(java,/@TeleOp\(name = "Guided check \(Deck\)", group = "Torque"\)/);
+  assert.match(java,/@TeleOp\(name = "Guided check \(Torque\)", group = "Torque"\)/);
   assert.match(java,/private static final int STEPS = 10;/,'IMU, four wheels, kicker, flywheel, pusher, turret, Pinpoint');
   assert.match(java,/Did the front left wheel turn so the robot would drive FORWARD\?/);assert.match(java,/position\(kicker1, Mechanisms\.KICKER_1_DOWN, "Move the kicker DOWN/);
   assert.match(java,/result\("shooters\.0\.restPos", number\(rest\)\)/);assert.match(java,/result\("turret\.servoCenter", number\(center\)\)/);
   assert.doesNotMatch(java,/topSpeed\(/,'a set-power flywheel has no top speed step');assert.match(java,/String\.format\(Locale\.US/,'numbers are written with a decimal point on every robot');
   // The results line read back and applied.
-  const values=F.checkResults('Deck results : v1 robot.frontRight.reversed=true robot.frontLeft.reversed=true intakes.0.downPos=0.150 shooters.0.turretReversed=true turret.servoDegrees=272.7 shooter.pidf=1.2,0.12,0,12 shooters.0.restPos=?missing imu.turn=?backward');
+  const values=F.checkResults('Torque results : v1 robot.frontRight.reversed=true robot.frontLeft.reversed=true intakes.0.downPos=0.150 shooters.0.turretReversed=true turret.servoDegrees=272.7 shooter.pidf=1.2,0.12,0,12 shooters.0.restPos=?missing imu.turn=?backward');
   assert.deepEqual(values,{'robot.frontRight.reversed':'true','robot.frontLeft.reversed':'true','intakes.0.downPos':'0.150','shooters.0.turretReversed':'true','turret.servoDegrees':'272.7','shooter.pidf':'1.2,0.12,0,12','shooters.0.restPos':'?missing','imu.turn':'?backward'});
+  // A check sent before the rename to Torque still says "Deck results"; its line reads the same.
+  assert.deepEqual(F.checkResults('Deck results : v1 robot.frontLeft.reversed=true imu.turn=?backward'),{'robot.frontLeft.reversed':'true','imu.turn':'?backward'});
+  assert.deepEqual(F.checkResults('Torque results : v1'),{});assert.equal(F.checkResults('Other results : v1 a=1'),null);
   const a=F.applyCheck(values,{robot:C.robot(base),mechanisms:m,localization:'fused'});
   assert.deepEqual(a.changes,['Front right wheel: turns the other way on.','Intake 1 kicker down position: 0 → 0.15.','Shooter 1 turret: turns the other way on.','Turret servo range: 300 → 272.7 degrees.','Flywheel velocity PIDF: P 1.2, I 0.12, D 0, F 12.'],'the front left wheel is reversed already, so it is no change');
-  assert.deepEqual(a.problems,['Shooter 1 feeder is not on the robot: its name is not in the robot configuration, or it is another kind of device there.','IMU read the quarter turn left as a turn right: the Control Hub mounting in Deck (Setup → Robot controller) is wrong.']);
+  assert.deepEqual(a.problems,['Shooter 1 feeder is not on the robot: its name is not in the robot configuration, or it is another kind of device there.','IMU read the quarter turn left as a turn right: the Control Hub mounting in Torque (Setup → Robot controller) is wrong.']);
   assert.equal(C.robot(a.robot).devices.frontRight.reversed,true);assert.equal(Mech.sanitize(a.mechanisms).intakes[0].downPos,.15);
   assert.equal(F.checkResults('Step : Done'),null);assert.deepEqual(F.checkResults('v1'),{});
 });

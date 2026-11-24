@@ -55,9 +55,10 @@
     if(s.phase==='flat'){s.flat=mean(s.hold);s.phase='lift';s.hold=[];return s;}
     if(angle(s.flat,sample.up)<LIFT_DEG)return s;
     s.nose=mean(s.hold);s.phase='done';s.hold=[];return s;}
-  // The words for a mounting: "Logo up, USB forward", and how far off square it really is.
-  const WORD={up:'up',down:'down',forward:'forward',backward:'backward',left:'left',right:'right'};
-  const words=m=>m?.problem?m.problem:`Logo ${WORD[m.logo]}, USB ${WORD[m.usb]}${m.off>SQUARE_DEG?`, tilted ${m.off}° from square`:''}`;
+  // The words for a mounting: "Logo Top, USB Front", each way named as Setup's pickers name it, after the view cube
+  // (ui/sim-sensor-place.js), and how far off square it really is.
+  const cube=d=>(root.DeckSensorPlace||(typeof require==='function'?require('./sim-sensor-place.js'):null))?.cubeName?.(d)||d;
+  const words=m=>m?.problem?m.problem:`Logo ${cube(m.logo)}, USB ${cube(m.usb)}${m.off>SQUARE_DEG?`, tilted ${m.off}° from square`:''}`;
   // The SDK's line for it: the named square mounting, or the exact one for a hub that is not square.
   const E=n=>n.toUpperCase(),num=v=>{const t=String(+(+v).toFixed(6));return /[.e]/.test(t)?t+'f':t+'f';};
   function javaOf(m){const square=`new RevHubOrientationOnRobot(RevHubOrientationOnRobot.LogoFacingDirection.${E(m?.logo||'up')}, RevHubOrientationOnRobot.UsbFacingDirection.${E(m?.usb||'forward')})`;

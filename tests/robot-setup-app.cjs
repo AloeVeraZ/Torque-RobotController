@@ -56,9 +56,9 @@ class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map
     assert.match(await text('#sim-send-status'),/6 of 10 device names do not match the configuration “competition”/);
     const steps=await texts('#sim-send-steps li');assert.equal(steps.length,3,steps.join('\n'));
     assert.match(steps[0],/“leftFront” for “front_left”, “rightFront” for “front_right”, “leftRear” for “back_left”, “rightRear” for “back_right”/);
-    assert.match(steps[1],/Save “competition Deck”: a copy of “competition” with 2 devices added/);assert.match(steps[2],/Upload BiobuzzRedAuto\.java and BiobuzzRedCheck\.java to Sim hub/);
+    assert.match(steps[1],/Save “competition Torque”: a copy of “competition” with 2 devices added/);assert.match(steps[2],/Upload BiobuzzRedAuto\.java and BiobuzzRedCheck\.java to Sim hub/);
     assert.equal(await text('#sim-send-summary'),'','nothing is left unmatched');assert.equal(await text('#sim-send-yes'),'Save and send');
-    assert.equal(await text('#sim-send-plan-title'),'Added to a copy of “competition”, saved as “competition Deck”');
+    assert.equal(await text('#sim-send-plan-title'),'Added to a copy of “competition”, saved as “competition Torque”');
     const port=label=>page.$eval(`#sim-send-ports select[aria-label="Port for ${label}"]`,s=>s.selectedOptions[0].textContent);
     assert.deepEqual([await port('Shooter 1 feeder'),await port('Shooter 1 turret')],['Expansion Hub 2 motor port 1','Expansion Hub 2 motor port 2'],'the free motor ports');
     assert.match(await page.$eval('#sim-send-ports select[aria-label="Port for Shooter 1 turret"]',s=>[...s.options].map(o=>o.textContent).join('|')),/Control Hub motor port 0 \(has leftFront\)/);
@@ -67,19 +67,19 @@ class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map
     assert.deepEqual([await port('Shooter 1 feeder'),await port('Shooter 1 turret')],['Expansion Hub 2 motor port 2','Expansion Hub 2 motor port 1']);
     await shotPlan('a-plan');
     await page.click('#sim-send-yes');await finished();
-    const done=await text('#sim-send-status');assert.match(done,/^Saved “competition Deck” as the robot's active configuration \(the robot restarted\)\. Built on the robot in/);
-    assert.match(done,/run “BIOBUZZ red auto check \(Deck\)” \(TeleOp\) first.*In Drive, “BIOBUZZ red auto \(Deck\)” is selected when you open this robot\./);
+    const done=await text('#sim-send-status');assert.match(done,/^Saved “competition Torque” as the robot's active configuration \(the robot restarted\)\. Built on the robot in/);
+    assert.match(done,/run “BIOBUZZ red auto check \(Torque\)” \(TeleOp\) first.*In Drive, “BIOBUZZ red auto \(Torque\)” is selected when you open this robot\./);
     assert.deepEqual(await texts('#sim-send-ports li'),['indexer Shooter 1 feeder: Expansion Hub 2 motor port 2, goBILDA Yellow Jacket','turret Shooter 1 turret: Expansion Hub 2 motor port 1, goBILDA Yellow Jacket'],'the wiring list stays');
     await shotPlan('a-done');
-    assert.equal(robot.sim.active,'competition Deck');assert.equal(robot.sim.restarts,1);assert.equal(robot.sim.configurations.find(c=>c.name==='competition').xml,xml,'the robot\'s own configuration is kept as it was');
-    const saved=RobotConfig.parse(robot.sim.configurations.find(c=>c.name==='competition Deck').xml).devices;
+    assert.equal(robot.sim.active,'competition Torque');assert.equal(robot.sim.restarts,1);assert.equal(robot.sim.configurations.find(c=>c.name==='competition').xml,xml,'the robot\'s own configuration is kept as it was');
+    const saved=RobotConfig.parse(robot.sim.configurations.find(c=>c.name==='competition Torque').xml).devices;
     assert.deepEqual(saved.filter(d=>['indexer','turret'].includes(d.name)).map(d=>[d.name,d.hub,d.port,d.tag]),[['turret','Expansion Hub 2',1,'goBILDA5202SeriesMotor'],['indexer','Expansion Hub 2',2,'goBILDA5202SeriesMotor']]);
     const files=Object.fromEntries(onbot.files),auto=Object.entries(files).find(([f])=>/BiobuzzRedAuto\.java$/.test(f))?.[1]||'';
     // What is sent drives the route with the robot's own drive names; its Intake, Spin up and Shoot are methods left to fill
     // in (a TODO each), not Deck's mechanism code, until the team writes them (the user's call of 2026-11-14).
     assert.ok(auto.includes('"leftFront"')&&auto.includes('"rightRear"'),'the code was generated with the robot\'s names');assert.match(auto,/\/\/ TODO: Shoot\b/,'Shoot is left to fill in');
     assert.equal(RobotConfig.check(await page.evaluate(()=>window.DeckSimFtc.robotNeeds(JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot,'fused',JSON.parse(localStorage.getItem('deck-simulation-project-v2')).mechanisms)),{devices:saved}).ok,true,'every name now matches the new configuration');
-    assert.deepEqual(robot.sim.opModes.filter(m=>m.source==='ONBOTJAVA').map(m=>m.name),['BIOBUZZ red auto (Deck)','BIOBUZZ red auto check (Deck)'],'the robot lists what it built');
+    assert.deepEqual(robot.sim.opModes.filter(m=>m.source==='ONBOTJAVA').map(m=>m.name),['BIOBUZZ red auto (Torque)','BIOBUZZ red auto check (Torque)'],'the robot lists what it built');
     // Calibrate does not wait for Debug: it opens once the robot has an active configuration, and starts Torque Debug by itself
     // over the cable. This robot is on Wi-Fi, where nothing is built by itself: Debug's button puts it on.
     await connected();await calibrateStep();assert.equal(await page.getAttribute('#calibrate-view [data-flow=electronics]','data-locked'),null,'Calibrate does not wait for Debug');assert.equal(await page.getAttribute('#calibrate-view [data-flow=debug]','data-locked'),null);
@@ -89,8 +89,8 @@ class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map
     await page.evaluate(host=>window.deck.open({url:host,name:'Sim hub',kind:'ftc'}),ROBOT);
     const target=await until(async()=>(await (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/list`)).json()).find(t=>t.url.includes('ui/ftc/index.html')),20000,'Drive view');
     drive=new Cdp(target.webSocketDebuggerUrl);await drive.ready;
-    const picked=await until(()=>drive.eval(`(()=>{const l=document.querySelector('#opmode-label').textContent;return l==='BIOBUZZ red auto (Deck)'?{label:l,config:document.querySelector('#config').textContent,toast:document.querySelector('#ds-toast').textContent}:null;})()`),20000,'the autonomous selected in Drive');
-    assert.equal(picked.config,'competition Deck');assert.match(picked.toast,/Torque just sent BIOBUZZ red auto \(Deck\) to the robot, so it is selected\.|Controller/);
+    const picked=await until(()=>drive.eval(`(()=>{const l=document.querySelector('#opmode-label').textContent;return l==='BIOBUZZ red auto (Torque)'?{label:l,config:document.querySelector('#config').textContent,toast:document.querySelector('#ds-toast').textContent}:null;})()`),20000,'the autonomous selected in Drive');
+    assert.equal(picked.config,'competition Torque');assert.match(picked.toast,/Torque just sent BIOBUZZ red auto \(Torque\) to the robot, so it is selected\.|Controller/);
     await drive.shot(path.join(out,'a-drive.png'));drive.close();drive=null;
 
     // ---- B: no configuration on the robot; back to the simulator, which closes the robot in Drive.
@@ -98,16 +98,16 @@ class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map
     await page.click('#simulate-tab');await loaded();await exportPanel();await useWifi();
     await page.click('#sim-send-go');await page.waitForSelector('#sim-send-confirm:not([hidden])',{timeout:40000});
     assert.match(await text('#sim-send-status'),/The robot has no active configuration\. Send to robot makes one for this code\./);
-    const fresh=await texts('#sim-send-steps li');assert.match(fresh[0],/Save a new configuration “Deck biobuzz-red-auto” with the robot's hubs and 10 devices/);
-    assert.equal(await text('#sim-send-plan-title'),'New configuration “Deck biobuzz-red-auto”');assert.match((await texts('#sim-send-ports li'))[4],/^imu IMU: Control Hub I2C bus 0 \(the hub’s own IMU\)$/);
+    const fresh=await texts('#sim-send-steps li');assert.match(fresh[0],/Save a new configuration “Torque biobuzz-red-auto” with the robot's hubs and 10 devices/);
+    assert.equal(await text('#sim-send-plan-title'),'New configuration “Torque biobuzz-red-auto”');assert.match((await texts('#sim-send-ports li'))[4],/^imu IMU: Control Hub I2C bus 0 \(the hub’s own IMU\)$/);
     await shotPlan('b-plan');
     // At Steam Deck size the port list fits the panel: no sideways scrolling, every select inside its row.
     const size=await app.evaluate(({BrowserWindow})=>{const w=BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().includes('ui/index.html'));const was=w.getContentSize();w.setContentSize(1280,800);return was;});await page.waitForTimeout(500);
     assert.ok(await page.$eval('#sim-send-ports',e=>e.scrollWidth<=e.clientWidth+1&&[...e.querySelectorAll('select')].every(s=>s.getBoundingClientRect().right<=s.closest('li').getBoundingClientRect().right+1)),'the port list fits the panel');
     await shotPlan('b-plan-deck');await app.evaluate(({BrowserWindow},[w,h])=>BrowserWindow.getAllWindows().find(x=>x.webContents.getURL().includes('ui/index.html')).setContentSize(w,h),size);
-    await page.click('#sim-send-yes');await finished();assert.match(await text('#sim-send-status'),/^Saved “Deck biobuzz-red-auto” as the robot's active configuration/);
-    assert.equal(robot.sim.active,'Deck biobuzz-red-auto');assert.equal(robot.sim.restarts,2);
-    // Setup read the robot for Calibrate in A, so the new configuration keeps the Expansion Hub ports “competition Deck” had.
+    await page.click('#sim-send-yes');await finished();assert.match(await text('#sim-send-status'),/^Saved “Torque biobuzz-red-auto” as the robot's active configuration/);
+    assert.equal(robot.sim.active,'Torque biobuzz-red-auto');assert.equal(robot.sim.restarts,2);
+    // Setup read the robot for Calibrate in A, so the new configuration keeps the Expansion Hub ports “competition Torque” had.
     assert.deepEqual(RobotConfig.parse(robot.sim.configurations[0].xml).devices.map(d=>`${d.name}@${d.hub}:${d.bus!==undefined?'i2c'+d.bus:d.port}`),
       ['shooter@Expansion Hub 2:0','turret@Expansion Hub 2:1','indexer@Expansion Hub 2:2','intake@Expansion Hub 2:3','leftFront@Control Hub:0','rightFront@Control Hub:1','leftRear@Control Hub:2','rightRear@Control Hub:3','imu@Control Hub:i2c0','pinpoint@Control Hub:i2c1']);
     await connected();

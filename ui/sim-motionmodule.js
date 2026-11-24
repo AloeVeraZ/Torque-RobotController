@@ -43,7 +43,7 @@
   function autonomous(route,timing,options={}){
     const mech=options.mechanisms?.enabled?options.mechanisms:null,p=plan(route,timing,{mechanisms:mech,target:options.target,robot:options.robot}),name=doc(options.name||'Planned route');
     const steps=p.steps.map(s=>s[0]==='power'?`    ("power", ${num(s[1])}),`:s[0]==='disabled'?`    ("disabled",),`:s[0]==='drive'?`    ("drive", ${num(s[1])}, ${num(s[2])}, ${num(s[3])}${s[4]?`, ${pyString(s[4])}`:''}),`:s[0]==='turn'?`    ("turn", ${num(s[1])}),`:s[0]==='action'?`    ("action", ${pyString(s[1])}, ${num(s[2])}),`:s[0]==='aim'?`    ("aim", ${num(s[1])}),`:s[0]==='glide'?`    ("glide", ${num(s[1])}, ${num(s[2])}, ${num(s[3])}, ${num(s[4])}${s[5]?`, ${pyString(s[5])}`:''}),`:`    ("hold", ${num(s[1])}),`).join('\n'),list=Export.actions(route);
-    return `"""${name}: autonomous exported by Deck Driver Station.
+    return `"""${name}: autonomous exported by Torque.
 
 MotionModule calls create_autonomous(module, drive) once, then run(stop) each
 time autonomous starts. Line the robot up on the planned starting pose first:
@@ -494,7 +494,7 @@ def create_autonomous(module, drive):
     const mech=options.mechanisms?.enabled?options.mechanisms:null,list=Export.actions(route).filter(a=>!builtIn(a.name,mech)),name=doc(options.name||'Planned route');
     return `"""Your mechanism code for the autonomous actions of ${name}.
 
-Deck Driver Station created this file once and never overwrites it. autonomous.py
+Torque created this file once and never overwrites it. autonomous.py
 calls the function named for each action every loop while that action runs; return
 True when it has finished. At a pin the robot waits for the action and the pause;
 on an action path it keeps driving, and the last call has step.last set.
@@ -573,7 +573,7 @@ class Mechanisms:
 
     Outputs are found by their hardware.py names, or else on the channel next to each name. Motors
     here have no encoders, so a flywheel counts as up to speed SPIN_UP_SECONDS after it starts.
-    A device set in Deck to turn the other way runs with its power negated. A turret is a positional
+    A device set in Torque to turn the other way runs with its power negated. A turret is a positional
     servo: TURRET_SERVO_CENTER points it straight ahead, and each turret degree (counterclockwise,
     to the robot's left) moves the servo TURRET_SERVO_PER_DEGREE degrees.
     Timing, with no piece sensor: a piece takes up to TRANSFER_SECONDS from touching an intake to

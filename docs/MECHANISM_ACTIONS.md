@@ -192,7 +192,7 @@ send** (or **Upload and build**) then does steps 5 to 7.
    A list shows the port for each device and a motor type for each motor. Picking another port for
    one device swaps it with whatever device was planned there. A robot with no configuration gets
    one with every hub its scan found.
-5. **Save the configuration.** It is saved under a new name ("competition Deck", or "Deck <setup>"
+5. **Save the configuration.** It is saved under a new name ("competition Torque", or "Torque <setup>"
    for a robot that had none) and made active, and the robot restarts. A saved configuration is
    never replaced. Deck reads the new one back and compares it with what it sent.
 6. **Upload and build.** Save the files with OnBot Java and build. Compiler errors are shown with
@@ -290,7 +290,7 @@ send** (or **Upload and build**) then does steps 5 to 7.
 | Scanning the hubs, saving and activating a configuration (refusing a name the robot has), reading it back, restarting the robot | `src/robot-link.cjs` (`readRobot` with `scan`, `writeConfiguration`) |
 | Send to robot as one flow: names, the port list, one confirmation for the configuration, upload and build | `ui/simulation.js` |
 | Drive selects the autonomous just built | `src/main.cjs` (`ftc-info`), `ui/ftc/ds.js` |
-| The guided check TeleOp. It replaces the hold-a-button check, and its results are Deck settings: `v1 robot.frontRight.reversed=true intakes.0.downPos=0.150 shooter.pidf=...` | `ui/sim-ftc.js` (`checkOpMode`, `checkResults`, `applyCheck`) |
+| The guided check TeleOp. It replaces the hold-a-button check, and its results are Torque settings: `v1 robot.frontRight.reversed=true intakes.0.downPos=0.150 shooter.pidf=...` | `ui/sim-ftc.js` (`checkOpMode`, `checkResults`, `applyCheck`) |
 | Running the check from Deck: INIT and START, gamepad 1 pressed from the panel or from Controller 1, STOP (Space too), stopped when leaving the Simulation view | `src/robot-link.cjs` (`runCheck`), `src/main.cjs`, `ui/simulation.js` |
 | Gamepad input for team code on the virtual Control Hub, and what each device physically does (a wheel's forward command, a roller's pull-in, a servo's position, a turret's angle) | `VirtualHub.java`, `RunBridge.java`, `src/sim-engine.cjs` (`setGamepad`, `hubDevices`) |
 | The simulated Control Hub answers Scan, discovery, Save and Activate, lists the op modes OnBot Java built, and runs a stand-in for the check | `tools/ftc-sim.cjs` (`--empty --onbot` tries it all without a robot) |
@@ -321,7 +321,7 @@ send** (or **Upload and build**) then does steps 5 to 7.
   gamepad 1 (from the panel and from Controller 1), the results line read back, STOP.
 - **In the app** (`tests/robot-setup-app.cjs`, against the simulated hub and its OnBot Java):
   - a robot with the Pedro Quickstart's drive names and two devices missing: four names taken from
-    the robot, two devices added to "competition Deck" with one port swapped by hand, built;
+    the robot, two devices added to "competition Torque" with one port swapped by hand, built;
   - the Guided check answered from the panel and its setting saved;
   - Drive opened with the autonomous selected;
   - a robot with no configuration got one with all ten devices.

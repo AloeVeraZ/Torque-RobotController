@@ -197,7 +197,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     // First the robot is turned left by hand: this IMU counts that as a turn to the right, so it is turned round. Enter starts the tuning.
     await page.selectOption('[data-chassis-turn-want]','3');await page.click('[data-chassis=tune-tune]');
     await soon('a window asks for a turn to the left by hand',async()=>await page.locator('dialog.cal-hand-dialog[open]').count()===1);
-    assert.match(await page.textContent('dialog.cal-hand-dialog'),/Stand behind the robot.*Control Hub’s Z axis.*logo facing up and its USB ports facing backward/s);
+    assert.match(await page.textContent('dialog.cal-hand-dialog'),/Stand behind the robot.*Control Hub’s Z axis.*logo facing Top and its USB ports facing Back\./s);
     await soon('the hand line went',async()=>turnLines.length>=1);
     assert.match(turnLines[0],/^U\twatch\t.*\timu:imu\tL:UP:BACKWARD\t1\t/,'the heading alone, nothing moves: '+turnLines[0]);
     await soon('it was turned',async()=>+(await page.textContent('[data-chassis-handturn]'))<=-20);await page.click('dialog.cal-hand-dialog [data-hand=done]');await soon('the window closes',async()=>await page.locator('dialog.cal-hand-dialog[open]').count()===0);

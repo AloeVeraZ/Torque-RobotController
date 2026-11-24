@@ -92,7 +92,7 @@
   const FIXES={'turretMotor:servo':'In Mechanisms, set the turret to turn on a servo.','indexer:servo':'In Mechanisms, set the feeder to a servo pusher or a servo gate.',
     'indexer:motor':'In Mechanisms, set the feeder to a motor or a continuous servo.','indexer:crservo':'In Mechanisms, set the feeder to a motor or a continuous servo.',
     'servo:crservo':'A ramp or kicker moves on a servo: set it to "Servo" in Configure Robot.','hood:crservo':'The hood moves on a servo: set it to "Servo" in Configure Robot.',
-    'need touch:digital':'Set it to "REV Touch Sensor" in Configure Robot, or pick a limit switch for it in Deck.','need digital:touch':'Set it to "Digital Device" in Configure Robot, or pick a REV Touch Sensor for it in Deck.'};
+    'need touch:digital':'Set it to "REV Touch Sensor" in Configure Robot, or pick a limit switch for it in Torque.','need digital:touch':'Set it to "Digital Device" in Configure Robot, or pick a REV Touch Sensor for it in Torque.'};
   // The hub Setup means on this robot: control is the parent hub (the Control Hub), expansion, expansion2.. the other hubs
   // by address, servoHub, servoHub2.. the Servo Hubs by address, a number the hub at that address.
   // modules: [{portal, address, name, parent, servoHub?}].
@@ -108,7 +108,7 @@
     return {hub:w.hub,...(i2c?{bus:port}:{port}),label:`${want?want.name:hubWord(w.hub)||`hub ${w.hub}`} ${i2c?`I2C bus ${port}`:`${family} port ${port}`}`};}
   // A plain sentence for one row of the check.
   function explain(row){
-    if(row.duplicate)return `"${row.name}" is also the name Deck uses for ${row.duplicate.toLowerCase()}. Each device needs its own name.`;
+    if(row.duplicate)return `"${row.name}" is also the name Torque uses for ${row.duplicate.toLowerCase()}. Each device needs its own name.`;
     if(row.status==='ok')return `"${row.name}" is ${KINDS[row.found.kind]}${row.found.hub?` on ${row.found.hub}`:''}${row.found.bus!==undefined?`, I2C bus ${row.found.bus}`:row.found.port!==undefined?`, port ${row.found.port}`:''}.`+
       (row.moved?` Setup has it on ${row.moved.label}: plug it in there, or change Setup to match the robot.`:'')+(row.retype?` It is configured as ${MOTOR_TYPES[row.found.tag]||row.found.tag}; Setup's motor is ${MOTOR_TYPES[row.retype]||row.retype}, which sets the SDK's encoder resolution and default PIDF.`:'');
     if(row.status==='kind')return `"${row.name}" is ${KINDS[row.found.kind]} on the robot; the code needs ${KINDS[row.need]}.${row.fix?' '+row.fix:''}`;
@@ -196,7 +196,7 @@
     for(const add of adds){if(seen.has(add.name))continue;seen.add(add.name);if(failed.has(add.name))continue;const family=portFamily(add.device);
       if(fixed.has(add.name)){assignments.push({...add,tag:tagFor(add),...fixed.get(add.name)});continue;}
       if(add.device==='imu'){const tag=IMU_TAGS[parent.imu],key=portKey(parent,'i2c',0,0);
-        if(!tag)problems.push(`Deck could not tell which IMU ${parent.name} has. Add it as "${add.name}" in Configure Robot on the Driver Station.`);
+        if(!tag)problems.push(`Torque could not tell which IMU ${parent.name} has. Add it as "${add.name}" in Configure Robot on the Driver Station.`);
         else if(used.has(key))problems.push(`I2C bus 0 of ${parent.name}, where its own IMU goes, is taken. Name the device there "${add.name}" in Configure Robot.`);
         else{used.set(key,add.name);assignments.push({...add,tag,module:parent,port:0,bus:0});}continue;}
       let placed=null;
@@ -292,12 +292,16 @@
     const {assignments,problems}=planPorts(adds,{modules:modulesFromScan([portal])});
     return {xml:newConfiguration([portal],assignments),assignments,problems};
   }
-  // A configuration name the robot does not have yet ("competition Deck", then "competition Deck 2", ...). Names keep to
+  // A configuration name the robot does not have yet ("competition Torque", then "competition Torque 2", ...). Names keep to
   // letters, digits, spaces, - and _ (the name is the robot's file name, and a ; ends it).
   function configurationName(base,existing=[]){
-    const clean=String(base||'').replace(/[^\w -]+/g,' ').replace(/\s+/g,' ').replace(/^[\s-]+/,'').slice(0,36).trim()||'Deck';let name=clean,n=2;
+    const clean=String(base||'').replace(/[^\w -]+/g,' ').replace(/\s+/g,' ').replace(/^[\s-]+/,'').slice(0,36).trim()||'Torque';let name=clean,n=2;
     while(existing.some(e=>e.toLowerCase()===name.toLowerCase()))name=`${clean} ${n++}`;return name;
   }
+  // The name for Torque's copy of a configuration: its name with a Torque (or older Deck) ending and any counter after it
+  // taken off, then " Torque" ("Lunala" and "Lunala Deck" give "Lunala Torque"; "Lunala Torque 2" gives "Lunala Torque", which
+  // configurationName then numbers past the names the robot has).
+  const copyName=name=>`${String(name||'').trim().replace(/\s+(?:Deck|Torque)(?:\s+\d+)?$/i,'')||'robot'} Torque`;
   const validName=name=>typeof name==='string'&&/^[A-Za-z0-9_][\w -]{0,39}$/.test(name)&&name.trim()===name;
   // The robot's answers to CMD_SCAN (ScannedDevices: {map: [{key: serial, value: UsbDeviceType}]}) and
   // CMD_DISCOVER_LYNX_MODULES (LynxModuleMetaList: {serialNumber, modules: [{moduleAddress, isParent, imuType, revProductNumber}]}).
@@ -434,6 +438,6 @@
     for(const [name,n] of Object.entries(notes||{})){const k={};if(typeof n?.gear==='string'&&n.gear)k.gear=n.gear;if(typeof n?.encoder==='boolean')k.encoder=n.encoder;if(Object.keys(k).length)keep[name]=k;}
     if(!Object.keys(keep).length)return clean;const json=JSON.stringify(keep).replace(/-/g,'\\u002d').replace(/[<>&;]/g,c=>'\\u00'+c.charCodeAt(0).toString(16));
     return clean.replace(/(<Robot\b[^>]*>)[ \t]*\r?\n?/,(m,tag)=>`${tag}\n    <!-- Deck wiring: ${json} -->\n`);}
-  return {notesOf,cleanNotes,withNotes,EDIT_TYPES,DEVICE_TYPES,PORT_COUNT,familyOfTag,rebuild,javaFor,javaOf,variableOf,parse,kindOf,check,explain,fits,tokens,KINDS,PORTS,MOTOR_TYPES,IMU_TAGS,missingDevices,planPorts,portChoices,movePort,withType,portLabel,portFamily,portKeyOf:keyOf,portsTaken,tagFor,hubFor,
+  return {copyName,notesOf,cleanNotes,withNotes,EDIT_TYPES,DEVICE_TYPES,PORT_COUNT,familyOfTag,rebuild,javaFor,javaOf,variableOf,parse,kindOf,check,explain,fits,tokens,KINDS,PORTS,MOTOR_TYPES,IMU_TAGS,missingDevices,planPorts,portChoices,movePort,withType,portLabel,portFamily,portKeyOf:keyOf,portsTaken,tagFor,hubFor,
     addDevices,newHub,matchHubs,hubKey,discover,withLiveHubs,openHubs,removeHub,canSend,webcamsOf,withWebcams,limelightsOf,withLimelights,withUsbAdded,newConfiguration,configurationFor,modulesOf,modulesFromScan,configurationName,validName,lynxSerials,otherUsb,usbLabel,lynxModules,withImus,unknownImus,deviceXml};
 });
