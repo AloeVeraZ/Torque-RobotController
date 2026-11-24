@@ -9,7 +9,29 @@ const platform=process.platform,kind={win32:'Windows',linux:'SteamDeck',darwin:'
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(check,label,ms=120000){const end=Date.now()+ms;for(;;){const value=await check();if(value)return value;if(Date.now()>end)throw Error('Timed out: '+label);await sleep(500);}}
 const home=fs.mkdtempSync(path.join(os.tmpdir(),'deck-e2e-')),data=path.join(home,'user-data');
-const env={...process.env,ADB:process.env.ADB||(process.platform==='win32'?'C:\\Windows\\System32\\where.exe':process.platform==='darwin'?'/usr/bin/true':'/bin/true'),DECK_HEADLESS:'1',DECK_DATA_DIR:data,DECK_NO_LAUNCH:'1'};delete env.ELECTRON_RUN_AS_NODE;
+// The temporary home holds the installed app on macOS and Linux and the downloads and data everywhere. It goes when the
+// run ends, pass or fail; on macOS every bundle in it is unregistered first, so no copy is left in the Apps launcher.
+const LSREGISTER='/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister';
+function bundlesIn(dir){const found=[];let entries=[];try{entries=fs.readdirSync(dir,{withFileTypes:true});}catch{return found;}
+  for(const e of entries){if(!e.isDirectory())continue;const p=path.join(dir,e.name);if(e.name.endsWith('.app'))found.push(p);found.push(...bundlesIn(p));}return found;}
+let cleaned=false;
+function cleanUp(){
+  if(cleaned)return;cleaned=true;
+  if(platform==='darwin'){
+    // Only the copies this run started from its own temporary home, never another Electron or Torque.
+    const roots=[home+'/'];try{roots.push(fs.realpathSync(home)+'/');}catch{}
+    try{for(const line of execFileSync('ps',['-axo','pid=,command='],{encoding:'utf8'}).split('\n')){const m=line.trim().match(/^(\d+)\s+(.*)$/);if(m&&roots.some(r=>m[2].startsWith(r))&&Number(m[1])!==process.pid)try{process.kill(Number(m[1]),'SIGKILL');}catch{}}}catch{}
+    const bundles=bundlesIn(home);for(const bundle of bundles)try{execFileSync(LSREGISTER,['-u',bundle],{stdio:'ignore'});}catch{}
+    try{fs.rmSync(home,{recursive:true,force:true,maxRetries:5});}catch(e){console.error('Could not remove '+home+': '+e.message);}
+    // Unregister again once the files are gone, in case LaunchServices noticed a bundle while it was being removed.
+    for(const bundle of bundles)try{execFileSync(LSREGISTER,['-u',bundle],{stdio:'ignore'});}catch{}
+  }else try{fs.rmSync(home,{recursive:true,force:true,maxRetries:5,retryDelay:500});}catch(e){console.error('Could not remove '+home+': '+e.message);}
+}
+process.on('exit',cleanUp);for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>process.exit(1));
+const env={...process.env,ADB:process.env.ADB||(process.platform==='win32'?'C:\\Windows\\System32\\where.exe':process.platform==='darwin'?'/usr/bin/true':'/bin/true'),DECK_HEADLESS:'1',DECK_DATA_DIR:data,DECK_NO_LAUNCH:'1',DECK_NO_DOCK:'1'};delete env.ELECTRON_RUN_AS_NODE;
+// The update helper inherits from this process (and from the app copies started with `env`): DECK_NO_DOCK keeps it from
+// restarting this Mac's real Dock when an update changes the icon, while it still reopens the app as the check expects.
+process.env.DECK_NO_DOCK='1';
 if(platform!=='win32')Object.assign(env,{HOME:home,XDG_DATA_HOME:path.join(home,'share')});
 const install=platform==='win32'?{root:path.join(process.env.LOCALAPPDATA,'DeckDriverStation'),bin:'runtime/electron.exe',app:'app'}:platform==='darwin'?{root:path.join(home,'Applications','Torque.app'),bin:'Contents/MacOS/Electron',app:'Contents/Resources/app'}:{root:path.join(home,'share','deck-driver-station'),bin:'runtime/electron',app:'app'};
 const at=p=>path.join(install.root,p),installedVersion=()=>{try{return JSON.parse(fs.readFileSync(at(install.app+'/package.json'),'utf8')).version;}catch{return '';}};
@@ -40,8 +62,12 @@ async function update(label,{version,base,assets,expect}){
   // The helper waits for "the app" to exit; a short-lived stand-in plays that part here.
   const standIn=spawn(process.execPath,['-e','setTimeout(()=>{},1500)']);const restartSmoke=path.join(home,`restart-${label}.json`);process.env.DECK_SMOKE_FILE=restartSmoke;Object.assign(process.env,{DECK_HEADLESS:'1',DECK_DATA_DIR:data});
   let stage='';await updater.downloadAndInstall(async download=>{stage=download.folder;const prepared=await prepareInstall(download,{appPath:at(install.app),executable:at(install.bin),pid:standIn.pid});await launchInstall(prepared);});
-  await until(()=>installedVersion()===versionB&&fs.existsSync(path.join(stage,'previous'+(platform==='darwin'?'.app':''))),label+' install',180000).catch(e=>{for(const log of ['install.log','install.log.error'])if(fs.existsSync(path.join(stage,log)))console.error(fs.readFileSync(path.join(stage,log),'utf8'));throw e;});
-  // Windows and Linux helpers restart the app with this environment; macOS uses `open`.
+  // The helper is done when its log says so on a Mac (it deletes previous.app, extracted/ and the zip itself after the swap),
+  // and when the old copy sits in the stage on Windows and Linux.
+  const helperDone=platform==='darwin'?()=>{try{return fs.readFileSync(path.join(stage,'install.log'),'utf8').includes('Update installed');}catch{return false;}}:()=>fs.existsSync(path.join(stage,'previous'));
+  await until(()=>installedVersion()===versionB&&helperDone(),label+' install',180000).catch(e=>{for(const log of ['install.log','install.log.error'])if(fs.existsSync(path.join(stage,log)))console.error(fs.readFileSync(path.join(stage,log),'utf8'));throw e;});
+  // Windows and Linux helpers restart the app with this environment; macOS uses `open`. The helper inherits this process's
+  // environment, not `env`, so DECK_NO_LAUNCH stays unset for it and the Mac restart is part of the check; DECK_NO_DOCK is set.
   // The restarted copy holds the single-instance lock until it exits; wait for that before relaunching.
   if(platform!=='darwin'){const {pid}=JSON.parse(await until(()=>fs.existsSync(restartSmoke)&&fs.readFileSync(restartSmoke,'utf8'),label+' automatic restart',90000));await until(()=>{try{process.kill(pid,0);return false;}catch{return true;}},label+' restarted app exit',30000).catch(()=>{try{process.kill(pid);}catch{}});}
   else{

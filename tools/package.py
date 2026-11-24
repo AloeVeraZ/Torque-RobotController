@@ -180,6 +180,9 @@ def mac(arch):
             subprocess.run(['/usr/bin/codesign','--force','--deep','--sign','-',app],check=True)
             subprocess.run(['/usr/bin/codesign','--verify','--deep','--strict',app],check=True)
             file.unlink();subprocess.run(['/usr/bin/ditto','-c','-k','--norsrc','--noextattr','--keepParent',app,str(file)],check=True)
+            # The signed copy is only a step on the way to the zip: unregister it so the temporary folder leaves no Torque in
+            # the Apps launcher or Spotlight once it is deleted.
+            subprocess.run(['/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister','-u',app],check=False,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     else:print('Warning: '+file.name+' is not signed (sign it on a Mac); a downloaded copy will say it is damaged.',flush=True)
     with zipfile.ZipFile(file) as z:
         assert {n.split('/',1)[0] for n in z.namelist()}=={bundle},'the Mac download holds only Torque.app'

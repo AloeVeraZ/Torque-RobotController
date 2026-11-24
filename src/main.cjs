@@ -764,7 +764,10 @@ handle('update-info',async()=>{auto.dismissed=true;finding?.abort();await closeR
 // Updates popup opening, which does close it).
 handle('update-state',()=>updater.info());handle('update-check',()=>updater.check());
 handle('update-channel',(channel,confirmed)=>updater.setChannel(channel,confirmed));
-handle('update-download',()=>{if(flashingServo())throw Error('An Axon servo is being updated. Wait for it to finish, then update Torque.');return updater.downloadAndInstall(async download=>{if(flashingServo())throw Error('An Axon servo is being updated. Wait for it to finish, then update Torque.');await closeRobot();const prepared=await prepareInstall(download,{appPath:app.getAppPath(),executable:process.execPath});await launchInstall(prepared);setTimeout(()=>app.quit(),200);return {restarting:true};});});
+handle('update-download',()=>{if(flashingServo())throw Error('An Axon servo is being updated. Wait for it to finish, then update Torque.');return updater.downloadAndInstall(async download=>{if(flashingServo())throw Error('An Axon servo is being updated. Wait for it to finish, then update Torque.');await closeRobot();const prepared=await prepareInstall(download,{appPath:app.getAppPath(),executable:process.execPath,development:!app.isPackaged});await launchInstall(prepared);quitForUpdate();return {restarting:true};});});
+// The helper waits up to a minute for this process (the Electron main process, also under npm start) to end, then cancels.
+// Closing asks nothing while an update takes over, and if something still holds quitting up the app exits after 15 seconds.
+let updateQuit=false;function quitForUpdate(){updateQuit=true;setTimeout(()=>app.quit(),200);setTimeout(()=>app.exit(0),15000).unref();}
 app.on('login',(event,contents,details,info,callback)=>{
   if(contents!==robotView?.webContents)return;event.preventDefault();if(auth)auth.callback();auth={id:randomUUID(),callback};robotKeyboard?.hide({focus:false});robotView.setVisible(false);emit('auth',{id:auth.id,host:active?.url||'',realm:info.realm||'',retry:!details.firstAuthAttempt});
   void setRobotFullscreen(false);
@@ -824,7 +827,7 @@ app.whenReady().then(async()=>{
   // itself is already saved. Test runs (no window shown) close straight away.
   let closeAsked=false;
   win.on('close',e=>{
-    if(!closeAsked&&process.env.DECK_HEADLESS!=='1'&&!win.webContents.isDestroyed()){e.preventDefault();closeAsked=true;
+    if(!closeAsked&&!updateQuit&&process.env.DECK_HEADLESS!=='1'&&!win.webContents.isDestroyed()){e.preventDefault();closeAsked=true;
       const ask=Promise.race([win.webContents.executeJavaScript('window.deckUnfinishedSetup?.()??null',true),new Promise(r=>setTimeout(r,1500,null))]).catch(()=>null);
       void ask.then(async name=>{if(win.isDestroyed())return;
         if(Object.values(axons).some(a=>a.flashing)){const r=await dialog.showMessageBox(win,{type:'warning',buttons:['Keep running','Close anyway'],defaultId:0,cancelId:0,noLink:true,title:'Firmware update running',message:'An Axon servo is being updated.',detail:'Closing now can leave the servo needing Recover. It takes about a minute.'});if(r.response!==1){closeAsked=false;return;}}

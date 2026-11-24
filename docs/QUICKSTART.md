@@ -146,7 +146,7 @@ Keep the robot's normal physical stop/power controls available.
 ## Saved data and updates
 
 Use **⋮ → Updates → Check for updates**. Stable builds follow Main releases (Testing builds follow testing releases)
-from GitHub. **Download update** verifies the package, automatically installs it, and restarts
+from GitHub. **Download and install** verifies the package, automatically installs it, and restarts
 the app. Saved robot data is retained. No update is available until a
 release is published. [Release setup](UPDATES.md).
 

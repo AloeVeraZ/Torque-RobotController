@@ -49,23 +49,77 @@ updater still uses them if a release has them.
 
 **Icons.** Windows shortcuts point at a versioned `icons\deck-<version>.ico`, and the update
 helper repoints Desktop, Start menu and pinned taskbar shortcuts and refreshes the shell icon
-cache. Linux refreshes the menu icon copy and desktop entries; macOS refreshes the bundle icon
-and re-registers the app with LaunchServices.
+cache. Linux refreshes the menu icon copy and desktop entries. On a Mac the helper touches the new bundle and
+re-registers it with LaunchServices. The Dock and the Apps launcher keep drawing a cached icon after that, so when the new
+bundle's icon file (`CFBundleIconFile`, `deck.icns`) differs from the old one's, the helper also restarts the Dock, which
+redraws both. When the icon is the same, the Dock is left alone.
 
 Windows keeps previous versioned icon files so cached, pinned and OneDrive-synced
 shortcuts can still resolve them. Each updated shortcut also gets an explicit shell
 refresh notification.
 
-**Download update** checks the GitHub asset SHA-256 digest (or its exact matching
+**Download and install** checks the GitHub asset SHA-256 digest (or its exact matching
 `.sha256` file), size, and repository/release URL. Failed downloads are discarded.
 After verification, the same action prepares the update for this system (see the table above) and starts a helper
-that waits for this app to exit. The helper keeps the previous app under the update's staging folder, installs the
-new one, and restarts. Saved robots, browser sessions, and operating-system Wi-Fi profiles remain outside
-the replaced installation. Helpers write `install.log` in the staging folder.
-Opening Updates closes the active robot page and transport.
+that waits for this app to exit. The helper moves the previous app into the update's staging folder, installs the
+new one, and restarts. If installing fails, it puts the previous app back and opens it again. Saved robots, browser
+sessions, and operating-system Wi-Fi profiles remain outside the replaced installation. Helpers write `install.log` in
+the staging folder. Opening Updates closes the active robot page and transport.
 
-Desktop in-app installation requires an installed/packaged app; development
-checkouts are protected from replacement. Apple Silicon updates are ad-hoc signed locally, like the initial installation.
+**No second Torque on a Mac.** A bundle left in the staging folder shows up in Spotlight and the Apps launcher as one more
+Torque, with its old icon. However the Mac helper ends, it unregisters every `.app` in the staging folder from
+LaunchServices and deletes it, with the unpacked copy and the downloaded zip. This happens after a successful swap, and
+also when signing fails, when a move fails, and when Torque does not quit within a minute and the update is cancelled.
+The previous app (`previous.app`) is deleted only once an app is back in its place, so the only copy is never lost. If
+the helper is stopped by a signal (for example the Mac shutting down) between moving the old app out and moving the new
+one in, it puts the old app back before deleting anything; if that fails, it deletes nothing. LaunchServices can register a
+moved app again a moment after it was unregistered, so the helper waits a second at the end and unregisters every app
+path it deleted once more. When Torque starts, it also unregisters a missing `previous.app` and `extracted/Torque.app`
+in each update folder that has an `install-plan.json`, which removes any record that still slipped through. Only
+`install.log`, `install-plan.json` and `install.sh` stay.
+
+When Torque starts, staging folders more than a day old are deleted, except the newest one that has an `install.log`. A
+download that failed or was abandoned is deleted the same way. The folder that is kept is cut down to `install.log`,
+`install-plan.json` and `install.sh` once it is a day old, or sooner once its `install-plan.json` shows the swap
+finished (the unpacked copy is gone and the installed app is there). That second rule clears the `previous.app` that
+helpers up to 2.4.41 left behind, and the first update to this version still runs the old helper. While an update is
+installing, its unpacked copy is still there, so its folder is not touched. A folder whose `install-plan.json` names an installed app that
+is missing is never touched at all, however old it is: a helper stopped between moving the old app out and moving the
+new one in leaves `previous.app` (or `previous` on Windows and Linux) as the only copy of Torque. On Windows and Linux the install
+folder itself always stays, so there a folder that still holds `previous` is also left alone while the installed copy
+has no `app/package.json`, which is what a rollback that failed leaves.
+
+Helpers up to 2.4.41 also never restarted the Dock, so a Mac updating from a build with the robot icon kept showing it
+in the Dock and the Apps launcher until the next login. When Torque cuts down a finished update's folder and its
+`previous.app` has a different icon file from the installed app, it refreshes the icon once: it touches the installed
+app, re-registers it with LaunchServices and restarts the Dock. `DECK_NO_DOCK=1` and `DECK_NO_LAUNCH=1` skip this too.
+
+If preparing an update fails after it was unpacked (the unpacked copy is not the expected version, its runtime is
+missing, an App package can't be put together, or the helper can't be started), the unpacked copy is unregistered and
+deleted with the download, so no extra Torque is left for Spotlight to find. Inside Electron the ordinary file functions
+read an `.asar` file as a folder and could not delete `previous.app/Contents/Resources/default_app.asar`, which macOS
+then listed as a broken app; the clean-up uses Electron's `original-fs`, which deletes it.
+
+**Updating from a development copy.** On Windows and Linux, a development checkout (`npm start`) never installs an
+update over itself: **Download and install** downloads the update and then says to install it from the installed app.
+On a Mac, a development copy installs the download into the Torque that is installed instead. It looks for `Torque.app`
+and then the older `Deck Driver Station.app`, first in `/Applications` and then in `~/Applications`, and if there is
+none, it installs a new `~/Applications/Torque.app`. Before Torque quits, it checks that this account can change that
+app and its folder, and if not, says which folder to fix. The development copy then quits completely, even if a
+Simulate setup is still unfinished (closing asks nothing during an update, and Torque exits on its own after 15 seconds
+if something still holds it open), and the installed Torque opens. The checkout itself is never changed. Only a copy run
+from the checkout does this; a packaged Torque in a folder layout the updater doesn't know is still refused. An App
+package cannot be installed this way, because it is built on the installed app's runtime; a development copy has no
+runtime base, so it always downloads the full Mac zip.
+
+**Switches for tests.** The Mac helper (`src/update-install.sh`) reads three environment variables that only tests set.
+`DECK_NO_LAUNCH=1` opens nothing and never restarts the Dock. `DECK_NO_DOCK=1` still opens the updated app but never
+restarts the Dock. `DECK_UPDATE_WAIT` is how many seconds to wait for Torque to quit (a minute otherwise). The log says
+"restarting the Dock" only when it really does, and "Dock left alone" with the switch's name otherwise. In a development
+copy, `DECK_TEST_APPLICATIONS` (folders joined by `:`) replaces `/Applications` and `~/Applications` as the places to
+look for the installed Torque.
+
+Apple Silicon updates are ad-hoc signed locally, like the initial installation.
 
 ## Publishing later
 

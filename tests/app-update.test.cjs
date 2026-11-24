@@ -24,6 +24,14 @@ test('an App package counts only beside this platform\'s full package and only f
 });
 
 const platform=process.platform,tar=platform==='win32'?path.join(process.env.SystemRoot||'C:\\Windows','System32','tar.exe'):'tar';
+// The Mac fixture is a bundle in a temporary folder: unregister every .app in it from LaunchServices before it goes, so a
+// test run never leaves another entry in the Apps launcher or Spotlight.
+function removeRoot(root){
+  if(platform==='darwin'){const lsregister='/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister';
+    const bundles=dir=>{let list=[];try{list=fs.readdirSync(dir,{withFileTypes:true});}catch{return [];}return list.filter(e=>e.isDirectory()).flatMap(e=>{const p=path.join(dir,e.name);return [...(e.name.endsWith('.app')?[p]:[]),...bundles(p)];});};
+    for(const bundle of bundles(root))try{execFileSync(lsregister,['-u',bundle],{stdio:'ignore'});}catch{}}
+  fs.rmSync(root,{recursive:true,force:true});
+}
 function installFixture(root){
   if(platform==='darwin'){
     const bundle=path.join(root,'Deck Driver Station.app'),contents=path.join(bundle,'Contents');
@@ -49,7 +57,7 @@ function appArchive(root,version){
 }
 
 test('an App update is rebuilt into a complete copy that keeps this install\'s runtime',{skip:!['win32','linux','darwin'].includes(platform)},async t=>{
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'deck-app-update-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'deck-app-update-'));t.after(()=>removeRoot(root));
   const install=installFixture(root),file=appArchive(root,'2.2.0');
   const prepared=await prepareInstall({file,folder:path.dirname(file),version:'2.2.0',kind:'app'},{appPath:install.appPath,executable:install.executable,platform,pid:123});
   const source=prepared.plan.source;assert.ok(source.startsWith(path.join(path.dirname(file),'extracted')));assert.equal(prepared.plan.destination,install.destination);
@@ -70,7 +78,7 @@ test('an App update is rebuilt into a complete copy that keeps this install\'s r
 });
 
 test('App archives with paths outside app/ are rejected before extraction',{skip:!['win32','linux','darwin'].includes(platform)},async t=>{
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'deck-app-update-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'deck-app-update-'));t.after(()=>removeRoot(root));
   const install=installFixture(root),source=path.join(root,'evil');fs.mkdirSync(path.join(source,'runtime'),{recursive:true});fs.writeFileSync(path.join(source,'runtime','electron'),'replaced');
   const file=path.join(root,'download','evil.tar.gz');fs.mkdirSync(path.dirname(file),{recursive:true});execFileSync(tar,['-czf',file,'-C',source,'runtime'],{windowsHide:true});
   await assert.rejects(prepareInstall({file,folder:path.dirname(file),version:'2.2.0',kind:'app'},{appPath:install.appPath,executable:install.executable,platform,pid:123}),/Unsafe update archive path/);

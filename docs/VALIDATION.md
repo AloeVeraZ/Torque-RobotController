@@ -1,3 +1,23 @@
+## Mac updates: development copies, leftover apps and the icon
+
+- `tests/update-mac.test.cjs` checks where a Mac development copy installs (Torque.app, then Deck Driver Station.app, in
+  `/Applications` and then `~/Applications`), with the folders passed in so this Mac's own are never read. It also checks
+  that a folder this account can't change is named before anything is unpacked, that only a development copy takes this
+  route, and it prepares a real zip.
+- It runs the real `src/update-install.sh` on fixture bundles in a temp folder with `DECK_NO_LAUNCH=1`, so nothing is
+  opened and the Dock is not restarted. It covers the swap, a "Dock left alone" line only when the icon changed (and
+  `DECK_NO_DOCK=1`), a first install into a missing `Applications` folder, and four failures: signing, moving the old
+  app out, moving the new one in, and an app that does not quit (`DECK_UPDATE_WAIT=1`). After every one the old app is in
+  place and no `.app`, unpacked copy or zip is left in the stage. Each fixture bundle is unregistered from LaunchServices
+  and deleted afterwards.
+- The same file checks that old update folders are deleted completely, `previous.app/Contents/Resources/default_app.asar`
+  included, and that a folder an older helper left after a finished swap is cut down to its log, plan and helper. It runs
+  both with Node and inside Electron (`ELECTRON_RUN_AS_NODE=1` keeps Electron's asar handling, where the plain file
+  functions fail with ENOTEMPTY).
+- `tests/ui.cjs` on a Mac points `HOME` and `DECK_TEST_APPLICATIONS` at a temp folder and expects the fixture download
+  to fail unpacking, so it cannot reach a real Torque. Only checked with `node --check` on this Mac.
+- Not checked here: a real update of the installed `~/Applications/Torque.app`, and the Dock redrawing the τ icon.
+
 ## Testing 2.4.19: keyboard as Controller 1, layouts and controller brands
 
 - Update checks read a `channel.json` manifest from a fixed release download first, so they no

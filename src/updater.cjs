@@ -1,11 +1,11 @@
 'use strict';
-const fs=require('node:fs'),path=require('node:path');
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {createHash,randomUUID}=require('node:crypto');
 const {pipeline}=require('node:stream/promises');
 const {Readable,Transform}=require('node:stream');
 const {execFile,spawn}=require('node:child_process');
 const {promisify}=require('node:util');const run=promisify(execFile);
-const LIMIT=700*1024*1024;
+const LIMIT=700*1024*1024,LSREGISTER='/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister';
 // GitHub redirects a renamed repository's old URLs. Channel manifests keep the old name for installs from before the rename.
 const RENAMED_FROM={'AloeVeraZ/Torque-RobotController':['AloeVeraZ/SteamDeck-RobotController']};
 function repository(value){const s=String(value||'').trim().replace(/^https:\/\/github\.com\//,'').replace(/\.git$/,'').replace(/\/$/,'');if(!/^[\w-]+\/[\w.-]+$/.test(s))throw Error('Enter a GitHub repository as owner/repository.');return s;}
@@ -80,27 +80,69 @@ class Updater{
 // A full macOS package holds Torque.app; packages from before the rename hold Deck Driver Station.app.
 // Each update leaves its folder behind in updates/ (the download, the unpacked copy, and the whole previous version), failed
 // ones too, and nothing took them away: they filled the disk a version at a time. At start, every one more than a day old
-// goes, but the newest is kept for its install.log. Never one from the last day: an install may still be using it.
-async function pruneStages(directory,{now=Date.now(),olderMs=24*3600e3}={}){const root=path.join(directory,'updates');let names=[];try{names=await fs.promises.readdir(root);}catch{return [];}
-  const found=[];for(const name of names){if(!/^[0-9a-f-]{36}$/i.test(name))continue;try{const st=await fs.promises.stat(path.join(root,name));if(st.isDirectory())found.push({name,at:st.mtimeMs});}catch{}}
-  found.sort((a,b)=>b.at-a.at);const removed=[];
-  for(const f of found.slice(1)){if(now-f.at<olderMs)continue;try{await fs.promises.rm(path.join(root,f.name),{recursive:true,force:true,maxRetries:2});removed.push(f.name);}catch{}}
+// goes, but the newest that has an install.log is kept for it; a download that never got that far keeps nothing. Never one
+// from the last day: an install may still be using it.
+// What stays of a kept folder is only its log, plan and helper script, once it is a day old or its plan shows the swap is
+// done (the unpacked copy is gone and the installed app is there; until the helper's second mv the copy is still there).
+// Helpers up to 2.4.41 left previous.app behind, with the old icon, and that is what the first update to here runs.
+// Inside Electron, fs reads an .asar as a folder, so rm stopped at previous.app's default_app.asar (ENOTEMPTY) and left a
+// broken Torque that Spotlight listed; original-fs deletes it as the file it is. A Mac app is unregistered before it goes.
+// A stage whose plan names a destination that is missing is left whole: a helper stopped between its two moves leaves
+// previous.app (or previous/) as the only copy of Torque. On Windows and Linux the install folder stays, so there a stage
+// with previous/ is also left whole while the install has no app/package.json (a rollback that failed).
+// Helpers up to 2.4.41 never restarted the Dock either, so a Mac updating from the robot icon kept drawing it until the
+// next login: when a finished stage's previous.app has another icon than the installed app, the icon is refreshed once,
+// as the stage is stripped. The test switches of update-install.sh (DECK_NO_DOCK, DECK_NO_LAUNCH) skip it.
+const KEEP=/^(install\.(log|sh|ps1)|install-plan\.json)$/;
+function bundles(ofs,dir,depth=3){let list=[];try{list=ofs.readdirSync(dir,{withFileTypes:true});}catch{return [];}return list.filter(e=>e.isDirectory()).flatMap(e=>{const p=path.join(dir,e.name);return e.name.endsWith('.app')?[p]:depth>1?bundles(ofs,p,depth-1):[];});}
+function planOf(ofs,dir){try{const plan=JSON.parse(ofs.readFileSync(path.join(dir,'install-plan.json'),'utf8'));return plan&&typeof plan==='object'?plan:null;}catch{return null;}}
+async function iconFile(ofs,app){let name='deck';try{name=(await run('/usr/bin/plutil',['-extract','CFBundleIconFile','raw','-o','-',path.join(app,'Contents','Info.plist')],{timeout:15000})).stdout.trim()||name;}catch{}try{return ofs.readFileSync(path.join(app,'Contents','Resources',name.endsWith('.icns')?name:name+'.icns'));}catch{return null;}}
+async function refreshIcon(app){const t=new Date();try{fs.utimesSync(app,t,t);}catch{}try{await run(LSREGISTER,['-f',app],{timeout:15000});}catch{}try{await run('/usr/bin/killall',['Dock'],{timeout:15000});}catch{}}
+async function pruneStages(directory,{now=Date.now(),olderMs=24*3600e3,platform=process.platform,unregister=p=>run(LSREGISTER,['-u',p],{timeout:15000}),refresh=refreshIcon,env=process.env}={}){const ofs=process.versions.electron?require('original-fs'):fs,root=path.join(directory,'updates');let names=[];try{names=await ofs.promises.readdir(root);}catch{return [];}
+  const found=[];for(const name of names){if(!/^[0-9a-f-]{36}$/i.test(name))continue;try{const st=await ofs.promises.stat(path.join(root,name));if(st.isDirectory())found.push({name,at:st.mtimeMs,log:ofs.existsSync(path.join(root,name,'install.log'))});}catch{}}
+  found.sort((a,b)=>b.at-a.at);const keep=found.find(f=>f.log),removed=[];
+  for(const f of found){const dir=path.join(root,f.name),plan=planOf(ofs,dir),dest=typeof plan?.destination==='string'?plan.destination:null;stage:{if(dest&&(!ofs.existsSync(dest)||platform!=='darwin'&&ofs.existsSync(path.join(dir,'previous'))&&!ofs.existsSync(path.join(dest,'app','package.json'))))break stage;
+    const done=dest&&typeof plan.source==='string'&&!ofs.existsSync(plan.source),old=now-f.at>=olderMs,whole=f!==keep&&old;if(!whole&&!old&&!done)break stage;
+    try{const previous=path.join(dir,'previous.app'),mine=platform==='darwin'&&done&&ofs.existsSync(previous)?await iconFile(ofs,previous):null,changed=mine&&!mine.equals(await iconFile(ofs,dest)||Buffer.alloc(0));
+      if(platform==='darwin')for(const b of bundles(ofs,dir))try{await unregister(b);}catch{}
+      if(whole){await ofs.promises.rm(dir,{recursive:true,force:true,maxRetries:2});removed.push(f.name);}else for(const n of ofs.readdirSync(dir))if(!KEEP.test(n))await ofs.promises.rm(path.join(dir,n),{recursive:true,force:true,maxRetries:2});
+      if(changed&&env.DECK_NO_DOCK!=='1'&&env.DECK_NO_LAUNCH!=='1')try{await refresh(dest);}catch{}}catch{}}
+    // lsd can register a moved bundle again after its -u: the paths an update moves or deletes are unregistered once they are gone.
+    if(platform==='darwin'&&plan)for(const p of [path.join(dir,'previous.app'),path.join(dir,'extracted','Torque.app')])if(!ofs.existsSync(p))try{await unregister(p);}catch{}}
   return removed;}
+// A prepare or launch that fails leaves no unpacked copy (a signed Torque.app Spotlight would list) and no download behind.
+// files: the download (and the Steam Deck package taken out of it); by default the downloads of an update folder.
+async function discard(folder,platform,files){const ofs=process.versions.electron?require('original-fs'):fs,stage=path.join(folder,'extracted');if(platform==='darwin')for(const b of bundles(ofs,stage))try{await run(LSREGISTER,['-u',b],{timeout:15000});}catch{}
+  await ofs.promises.rm(stage,{recursive:true,force:true,maxRetries:2}).catch(()=>{});if(!files){files=[];if(/^[0-9a-f-]{36}$/i.test(path.basename(folder)))try{files=ofs.readdirSync(folder).filter(n=>/\.(zip|tar\.gz|run|part)$/.test(n)).map(n=>path.join(folder,n));}catch{}}
+  for(const f of files)await ofs.promises.rm(f,{force:true}).catch(()=>{});}
 function macBundle(stage){const named=path.join(stage,'Torque.app');return fs.existsSync(named)?named:path.join(stage,'Deck Driver Station.app');}
 function installRoot(appPath,executable,platform){
   if(platform==='darwin'){const suffix=path.join('Contents','Resources','app');if(!appPath.endsWith(suffix))return null;const root=appPath.slice(0,-suffix.length-1);return path.resolve(executable)===path.join(root,'Contents','MacOS','Electron')?root:null;}
   const root=path.dirname(appPath);return path.basename(appPath)==='app'&&path.resolve(path.dirname(executable))===path.join(root,'runtime')?root:null;
 }
-async function prepareInstall(download,{appPath,executable,platform=process.platform,pid=process.pid}){
-  const destination=installRoot(appPath,executable,platform);if(!destination)throw Error('This is a development copy. Install the downloaded package first; in-app updates work in the installed app.');
+// A development copy (npm start) on a Mac installs into the Torque that is installed, never the checkout: Torque.app, then
+// the older Deck Driver Station.app, in /Applications and then ~/Applications, else a new ~/Applications/Torque.app.
+// Tests point DECK_TEST_APPLICATIONS (folders, joined by :) away from both. Windows and Linux checkouts stay protected.
+function macInstalled({home=os.homedir(),exists=fs.existsSync,roots=process.env.DECK_TEST_APPLICATIONS?.split(':').filter(Boolean)||['/Applications',path.join(home,'Applications')]}={}){return roots.flatMap(r=>['Torque.app','Deck Driver Station.app'].map(n=>path.join(r,n))).find(p=>exists(p))||path.join(roots.at(-1),'Torque.app');}
+// Checked before the app quits, so a folder this account can't change is said here instead of the update just stopping.
+const canWrite=p=>{try{fs.accessSync(p,fs.constants.W_OK);return true;}catch{return false;}};
+function checkWritable(destination,{exists=fs.existsSync,writable=canWrite}={}){let folder=path.dirname(destination);while(!exists(folder)&&path.dirname(folder)!==folder)folder=path.dirname(folder);const there=exists(destination),bad=!writable(folder)?folder:there&&!writable(destination)?destination:null;
+  if(bad)throw Error(`Torque can't ${there?'replace':'install'} ${destination} because this account can't change ${bad===destination?'that app':bad}. Move Torque into a folder you can change, such as Applications in your home folder, and try again.`);}
+async function prepareInstall(download,{appPath,executable,platform=process.platform,pid=process.pid,development=false,home,exists,writable,roots}){
+  let destination=installRoot(appPath,executable,platform);
+  if(!destination&&development&&platform==='darwin'&&download.kind!=='app'){destination=macInstalled({home,exists,roots});checkWritable(destination,{exists,writable});}
+  if(!destination)throw Error('This is a development copy. Install the downloaded package first; in-app updates work in the installed app.');
   const stage=path.join(download.folder,'extracted');fs.mkdirSync(stage);
+  try{return await unpack(download,{destination,stage,platform,pid});}catch(e){await discard(download.folder,platform,[download.file,path.join(download.folder,'package.tar.gz')].filter(Boolean));throw e;}
+}
+async function unpack(download,{destination,stage,platform,pid}){
   if(download.kind==='app'){const source=await assembleAppUpdate(download,{destination,stage,platform});return finishPrepare(download,{source,destination,pid,platform});}
   // Windows: the release's installer, run silently into this install once the app has exited (update-install.ps1).
   if(platform==='win32'&&download.file.endsWith('-Windows-Setup.exe'))return finishSetup(download,{destination,pid});
   // Steam Deck: the installer carries the package after a marker line, with its SHA-256 in the script above it.
   const archive=platform==='linux'&&download.file.endsWith('.run')?runPayload(download.file,path.join(download.folder,'package.tar.gz')):download.file;
   if(platform==='win32')await run('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',path.join(__dirname,'update-extract.ps1'),download.file,stage],{windowsHide:true,timeout:180000,maxBuffer:1024*1024});
-  else if(platform==='darwin')await run('/usr/bin/ditto',['-x','-k',download.file,stage],{timeout:180000});
+  else if(platform==='darwin')await run('/usr/bin/ditto',['-x','-k',download.file,stage],{timeout:180000}).catch(()=>{throw Error('The downloaded update could not be unpacked. Nothing was changed; try Download and install again.');});
   else {const {stdout}=await run('tar',['-tzf',archive],{timeout:30000,maxBuffer:4*1024*1024});if(stdout.split('\n').some(s=>s.startsWith('/')||s.split('/').includes('..')))throw Error('Unsafe update archive path.');await run('tar',['-xzf',archive,'-C',stage],{timeout:180000});}
   const kind=platform==='win32'?'Windows':platform==='darwin'?'macOS':'SteamDeck';const source=platform==='darwin'?macBundle(stage):path.join(stage,`DeckDriverStation-${download.version}-${kind}`);
   return finishPrepare(download,{source,destination,pid,platform});
@@ -168,5 +210,5 @@ async function launchInstall(prepared){const {plan,script,planPath}=prepared;con
     // exits without running the helper when its console-owning launcher quits.
     await run('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',path.join(__dirname,'update-launch.ps1'),script,planPath,logPath],{windowsHide:true,timeout:15000});return;
   }
-  const log=fs.openSync(logPath,'a');const child=spawn('/bin/bash',[script,plan.source,plan.destination,String(plan.pid),plan.platform,plan.stage],{detached:true,stdio:['ignore',log,log]});fs.closeSync(log);child.unref();await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject);});}
-module.exports={Updater,repository,selectRelease,compare,assetName,assetNames,installRoot,prepareInstall,launchInstall,keepLocalCad,runPayload,pruneStages};
+  try{const log=fs.openSync(logPath,'a');const child=spawn('/bin/bash',[script,plan.source,plan.destination,String(plan.pid),plan.platform,plan.stage],{detached:true,stdio:['ignore',log,log]});fs.closeSync(log);child.unref();await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject);});}catch(e){await discard(plan.stage,plan.platform);throw e;}}
+module.exports={Updater,repository,selectRelease,compare,assetName,assetNames,installRoot,macInstalled,checkWritable,prepareInstall,launchInstall,keepLocalCad,runPayload,pruneStages};

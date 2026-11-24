@@ -77,11 +77,15 @@ See [full setup](QUICKSTART.md), [website compatibility](COMPATIBILITY.md), and
 
 ## Building and testing
 
-Use **⋮ → Updates → Check for updates**, then **Download update**. The app verifies
+Use **⋮ → Updates → Check for updates**, then **Download and install**. The app verifies
 the download, installs it automatically, and restarts. Builds from `main` follow the **Main** (stable) channel; builds from `testing` follow **Testing**.
 Checks distinguish no published release, current version, available version, and
 network/access errors. A robot hotspot without internet cannot check GitHub.
-See [update and release setup](UPDATES.md).
+On Windows and Linux a development copy (`npm start`) downloads the update but leaves installing it to the installed
+app. On a Mac, **⋮ → Updates → Download and install** in a development copy installs the update into the installed
+Torque.app (or the older Deck Driver Station.app) in `/Applications`, then `~/Applications`, or a new one in
+`~/Applications`, quits, and opens it; the checkout is not changed. If this account can't change that app or its folder,
+it says so before quitting. See [update and release setup](UPDATES.md).
 
 New work belongs on `testing`; approved changes merge into `main`.
 Public install commands always read Main and select its latest stable release.
