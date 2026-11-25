@@ -375,7 +375,7 @@ public class TorqueDebug extends LinearOpMode {
         for (int i = 12; i + 1 < f.length; i += 2) { int m = motorNames.indexOf(f[i]); if (m < 0) missing = f[i]; else { drive.add(m); powers.add(clamp(Double.parseDouble(f[i + 1]), -1, 1)); } }
         final String[] mnt = mount.split(":");
         TorqueDebugTurnHub robot = new TorqueDebugTurnHub(this, device, pin, drive, mnt);
-        TorqueDebugTurn t = new TorqueDebugTurn(robot, job, id, tol);
+        TorqueDebugTurn t = new TorqueDebugTurn(robot, job, id, tol); t.pinpoint = pin;
         t.top = clamp(Double.parseDouble(f[4]), 0.1, 1); t.least = clamp(Double.parseDouble(f[5]), 0.02, 0.3); t.slowFrom = clamp(Double.parseDouble(f[6]), 10, 180);
         t.brake = clamp(Double.parseDouble(f[7]), 0, 0.02); t.lag = clamp(Double.parseDouble(f[8]), 0, 0.3); t.scale = scale == 0 || Double.isNaN(scale) ? 1 : scale;
         t.i2cIndex = k; t.motors = new int[drive.size()]; t.powers = new double[drive.size()];
@@ -1059,6 +1059,12 @@ final class TorqueDebugTurn implements Runnable {
     volatile boolean stopped, finished;
     /** Set when a turn was told to go and the heading did not change (turnTo). */
     boolean blind;
+    /** Set when a turn drove the heading away from its target (turnTo): the wheels turn it one way and the heading counts the other. */
+    boolean runaway;
+    /** Whether the heading comes from a goBILDA Pinpoint (else the Control Hub's IMU): what the tuning's last words name. */
+    boolean pinpoint;
+    /** What a job says when a turn ran away, as the page shows it. */
+    static final String RUNAWAY = "problem: The robot turned away from where it was asked to go, so Torque stopped it. Its left and right drive motors may be swapped in Setup → Mechanisms, or its heading may count a left turn as a right one. See IMU tuning in Calibrate → Mechanisms.";
     /** Its thread, and the one before it, which has to finish (and let the IMU go) before this one sets it up. */
     Thread thread, after;
     volatile String state = "starting", result;
@@ -1128,13 +1134,20 @@ final class TorqueDebugTurn implements Runnable {
 
     /** One turn to an angle by the law, from rest. Returns {how far off it ended, how far past it went, seconds to get there}.
      *  A turn of 20° or more whose heading has not moved 5° in 1.5 s stops there and sets blind: the sensor is not answering or
-     *  the robot cannot turn, and turning on by a heading that never changes would spin it for the whole turn. */
+     *  the robot cannot turn, and turning on by a heading that never changes would spin it for the whole turn.
+     *  A turn that goes the wrong way stops there and sets runaway: the heading moves more than 20° from where it started, the
+     *  other way from the target, before it ever got halfway there, on two readings in a row (one bad reading never trips it).
+     *  That is the wheels driving it away from the target: motors swapped, or a heading the wrong way round. An overshoot goes the
+     *  way it was asked, so it never trips it. */
     double[] turnTo(double target) throws InterruptedException {
         begin(); lag = lagHere();
         double t0 = robot.seconds(), start = read(), dir = Math.signum(target - start), far = 0, arrive = -1, thereAt = -1, t = 0;
+        double err0 = Math.abs(target - start); boolean near = false; int wrong = 0;
         while (alive() && t < 5) {
             double h = read(); t = robot.seconds() - t0;
             if (t > 1.5 && Math.abs(target - start) >= 20 && Math.abs(h - start) < 5) { blind = true; break; }
+            if (Math.abs(target - h) <= 0.5 * err0) near = true;
+            if (dir != 0 && !near && (h - start) * -dir > 20) { if (++wrong >= 2) { runaway = true; break; } } else wrong = 0;
             far = Math.max(far, (h - target) * dir);
             if (arrive < 0 && Math.abs(target - h) <= tolerance) arrive = t;
             power(step(target, h, t));
@@ -1171,6 +1184,7 @@ final class TorqueDebugTurn implements Runnable {
         for (int i = 0; i < offsets.length && alive(); i++) {
             say(names[i]);
             double[] r = turnTo(base + offsets[i]);
+            if (runaway) { power(0); state = RUNAWAY; return; }
             rows.add(String.format(java.util.Locale.US, "%s: %.1f° off, %.1f° past, %.2f s", names[i], r[0], r[1], r[2]));
             if (turns.length() > 0) turns.append(',');
             turns.append(String.format(java.util.Locale.US, "{\"target\":%.0f,\"off\":%.2f,\"over\":%.2f,\"seconds\":%.2f}", offsets[i], r[0], r[1], r[2]));
@@ -1189,6 +1203,7 @@ final class TorqueDebugTurn implements Runnable {
             double a = TEST_ANGLES[i];
             say(String.format(java.util.Locale.US, "Turning to %.0f°", a));
             double[] r = turnTo(a);
+            if (runaway) { power(0); state = RUNAWAY; return; }
             if (blind) { power(0); state = "problem: The heading did not change while it turned, so it stopped. Check the IMU in Calibrate → Electronics, and that the wheels can turn the robot."; return; }
             rows.add(String.format(java.util.Locale.US, "%.0f°: %.1f° off, %.1f° past, %.2f s", a, r[0], r[1], r[2]));
             if (turns.length() > 0) turns.append(',');
@@ -1198,6 +1213,9 @@ final class TorqueDebugTurn implements Runnable {
         result = String.format(java.util.Locale.US, "{\"v\":2,\"test\":true,\"tolerance\":%s,\"readMs\":%.2f,\"turns\":[%s]}", tolerance, readMs, turns);
         state = "done";
     }
+
+    /** Powers whose turns were tried, and those of them where a turn went the wrong way. */
+    int tried, wrongWay;
 
     void tune() throws InterruptedException {
         double[] list = POWERS;
@@ -1243,25 +1261,31 @@ final class TorqueDebugTurn implements Runnable {
             slowFrom = Math.min(150, Math.max(30, 2.5 * coast + 0.25 * speed));
             brake = 0.45 * power / speed;
             double worst = 0, over = 0, seconds = 0;
-            int turns = 0;
-            for (int round = 1; round <= REPEATS && alive(); round++) {
+            int turns = 0; boolean wentWrong = false; tried++;
+            for (int round = 1; round <= REPEATS && alive() && !wentWrong; round++) {
                 say(String.format(java.util.Locale.US, "%.0f%%: round %d of %d", power * 100, round, REPEATS));
                 double base = read();
                 for (double offset : new double[]{90, 0, -90, 0}) {
                     if (!alive()) break;
                     double[] r = turnTo(base + offset);
+                    // Inside the tuning the heading's sign is already known, so a turn the wrong way is that power failing, not the end.
+                    if (runaway) { runaway = false; wentWrong = true; break; }
                     worst = Math.max(worst, r[0]); over = Math.max(over, r[1]); seconds += r[2]; turns++;
                 }
                 if (over > 45) break;
             }
             if (!alive()) return;
-            boolean ok = turns == 4 * REPEATS && worst <= tolerance && over <= Math.max(3 * tolerance, 6);
+            if (wentWrong) wrongWay++;
+            boolean ok = !wentWrong && turns == 4 * REPEATS && worst <= tolerance && over <= Math.max(3 * tolerance, 6);
             double each = turns > 0 ? seconds / turns : 0;
-            rows.add(String.format(java.util.Locale.US, "%.0f%% %s: %.1f° off, %.1f° past, %.2f s a turn", power * 100, ok ? "good" : "no", worst, over, each));
+            rows.add(wentWrong ? String.format(java.util.Locale.US, "%.0f%% no: a turn went the wrong way", power * 100) : String.format(java.util.Locale.US, "%.0f%% %s: %.1f° off, %.1f° past, %.2f s a turn", power * 100, ok ? "good" : "no", worst, over, each));
             json.add(String.format(java.util.Locale.US, "{\"power\":%.2f,\"rate\":%.1f,\"coast\":%.1f,\"slowFrom\":%.0f,\"brake\":%.5f,\"worst\":%.2f,\"over\":%.2f,\"seconds\":%.2f,\"ok\":%s}", power, speed, coast, slowFrom, brake, worst, over, each, ok));
             if (ok) { finish(backwards, least, ""); return; }
         }
-        finish(backwards, least, String.format(java.util.Locale.US, "Even at 50%% power its turns did not stop within %s°. Check that the Control Hub in Setup → Mechanisms sits and faces the way it does on the robot, and that the hub is screwed down firmly, not on a plate that flexes or rattles.", "±" + tolerance));
+        // Every power that was tried had a turn go the wrong way: not a matter of power, so it says what it is.
+        String sensorWords = pinpoint ? "the Pinpoint" : "the Control Hub’s IMU";
+        if (tried > 0 && wrongWay == tried) { finish(backwards, least, "At every power, a turn went the wrong way, so Torque kept none of them. The drive motors may be on the wrong wheels, or " + sensorWords + " may count a turn the other way from your turn by hand. Check which motor is on each wheel in Calibrate → Electronics, turn the robot left again there, then run the tuning again."); return; }
+        finish(backwards, least, String.format(java.util.Locale.US, "Even at 50%% power its turns did not stop within %s°. %s", "±" + tolerance, pinpoint ? "Check that the Pinpoint is screwed down firmly, not on a plate that flexes or rattles." : "Check that the Control Hub in Setup → Mechanisms sits and faces the way it does on the robot, and that the hub is screwed down firmly, not on a plate that flexes or rattles."));
     }
 
     void finish(boolean backwards, double least, String problem) {

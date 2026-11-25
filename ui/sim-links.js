@@ -112,6 +112,89 @@
   const statusWords=s=>PINPOINT_STATUS[String(s||'').toUpperCase()]||'';
   // The same for a Pinpoint alone: it has no pods, so a status that only says so is nothing to fix.
   const aloneWords=s=>/POD/.test(String(s||'').toUpperCase())?'':statusWords(s);
+  // ---- which way is left ----
+  // The robot turned a quarter turn to its left by hand, flat on the floor, seen by the heading sensor itself: which way it
+  // counts a turn to the left (counterclockwise seen from above). Right is the other way. Torque Debug reads a hub's IMU as
+  // the hub lies, logo up and USB forward (TorqueDebug.java), so its rates wx, wy and wz are the hub's own X (to its right),
+  // Y (out of its USB end) and Z (out of its logo): the axis the turn went about is the one pointing up through the robot,
+  // and its sign says which way. A Pinpoint has one heading, h. A hub IMU with no rates is read by its yaw, about Z.
+  //  - The gyro's offset is what it reads at rest before the turn (the pop-up opens with the robot still), taken off every rate.
+  //  - Only the turn itself is added up: from the last still reading (under STILL once the offset is off) before the first that
+  //    moves faster than MOVING, to the first still one after the last, so its slow ends count and waiting adds nothing.
+  //  - A turn about Z slower than MOVING all the way is read from the yaw.
+  //  - A gap in the readings (the link, a busy robot) is filled from the yaw where the turn is about Z.
+  //  - The turn must be about one axis: the next one under half of it. A robot tipped while it turned is turned again.
+  //  - About Z, the yaw is in every reading too: a rate and a yaw that disagree about the way it went are not kept.
+  // samples: [{t (ms, the robot's clock), v (values)}]
+  // -> {ok, axis:'X'|'Y'|'Z'|'heading', sign:1|-1, turned (degrees, the turn's size), unread?, tilted?, disagree?}
+  const LEFT_MIN=20,MOVING=5,STILL=1,REST=1.5,GAP_S=.1,AXES=[['X','wx'],['Y','wy'],['Z','wz']];
+  function leftTurn(kind,name,samples){const list=(samples||[]).filter(s=>s&&s.v&&Number.isFinite(s.t)),val=(s,k)=>s.v[`i:${name}:${k}`],none={ok:false,unread:true,turned:0};
+    const unwrap=(from,to,k)=>{let last=null,total=0,seen=false;for(let i=from;i<=to;i++){const x=val(list[i],k);if(!Number.isFinite(x))continue;seen=true;if(last!==null)total+=wrap(x-last);last=x;}return seen?total:null;};
+    const out=(axis,total)=>({ok:Math.abs(total)>=LEFT_MIN,axis,sign:total<0?-1:1,turned:Math.abs(total)});
+    if(!list.length)return none;
+    if(kind==='pinpoint'){const h=unwrap(0,list.length-1,'h');return h===null?none:out('heading',h);}
+    const rated=AXES.filter(([,k])=>list.some(s=>Number.isFinite(val(s,k))));
+    if(!rated.length){const y=unwrap(0,list.length-1,'yaw');return y===null?none:out('Z',y);}
+    const rate=(s,k)=>{const r=val(s,k);return Number.isFinite(r)?r:0;};
+    let quiet=list.findIndex(s=>rated.some(([,k])=>Math.abs(rate(s,k))>REST));if(quiet<0)quiet=list.length;
+    const rest=list.slice(0,quiet),bias=Object.fromEntries(rated.map(([,k])=>[k,rest.length>=3?rest.reduce((t,s)=>t+rate(s,k),0)/rest.length:0]));
+    const over=(s,lim)=>rated.some(([,k])=>Math.abs(rate(s,k)-bias[k])>lim),start=list.findIndex(s=>over(s,MOVING));
+    if(start<0){const y=rated.some(([a])=>a==='Z')?unwrap(0,list.length-1,'yaw'):null;return y===null?{ok:false,axis:'Z',sign:1,turned:0}:out('Z',y);}
+    let end=list.length-1;while(end>start&&!over(list[end],MOVING))end--;
+    let from=start;while(from>0&&over(list[from],STILL))from--;let to=end;while(to<list.length-1&&over(list[to],STILL))to++;
+    const sums=rated.map(([axis,k])=>{let total=0;for(let i=from+1;i<=to;i++){const a=list[i-1],b=list[i],dt=(b.t-a.t)/1000;if(!(dt>0))continue;
+        if(dt>GAP_S&&axis==='Z'){const y0=val(a,'yaw'),y1=val(b,'yaw');if(Number.isFinite(y0)&&Number.isFinite(y1)){total+=wrap(y1-y0);continue;}}
+        total+=(rate(a,k)-bias[k]+rate(b,k)-bias[k])/2*dt;}return {axis,total};}).sort((x,y)=>Math.abs(y.total)-Math.abs(x.total));
+    const best=sums[0],r=out(best.axis,best.total);
+    if(Math.abs(best.total)>=3&&sums[1]&&Math.abs(sums[1].total)*2>Math.abs(best.total))return {...r,ok:false,tilted:true};
+    if(best.axis==='Z'){const y=unwrap(from,to,'yaw');if(y!==null&&Math.abs(y)>=LEFT_MIN/2&&Math.abs(best.total)>=LEFT_MIN/2&&Math.sign(y)!==Math.sign(best.total))return {...r,ok:false,disagree:true};}
+    return r;}
+  // Which of the hub's axes Setup → Mechanisms has pointing up through the robot, and which way: {axis, sign}. The hub's Z
+  // is out of its logo, Y out of its USB end, X = Y × Z. mount: DeckSimConfig.hubMounting ({hubLogo, hubUsb}).
+  const VEC={forward:[1,0,0],backward:[-1,0,0],left:[0,1,0],right:[0,-1,0],up:[0,0,1],down:[0,0,-1]};
+  function setupUp(mount){const z=VEC[mount?.hubLogo]||VEC.up,y=VEC[mount?.hubUsb]||VEC.forward,x=[y[1]*z[2]-y[2]*z[1],y[2]*z[0]-y[0]*z[2],y[0]*z[1]-y[1]*z[0]];
+    for(const [axis,v] of [['Z',z],['Y',y],['X',x]])if(Math.abs(v[2])>.5)return {axis,sign:v[2]>0?1:-1};return {axis:'Z',sign:1};}
+  // A hub's left turn is kept with Setup's facing of the hub when it was made (mount: {logo, usb}). Setup's facing changed
+  // since (the hub turned round on the robot, and Setup told) means the turn no longer says anything: it is out of date
+  // until it is made again, and nothing is worked out from it. A record with no facing kept, or a Pinpoint's, never is.
+  const mountOf=m=>({logo:m?.hubLogo||'up',usb:m?.hubUsb||'forward'});
+  // Setup has a facing for the Control Hub only: an Expansion Hub's IMU is never checked against it.
+  const ownHub=left=>!left.where||left.where==='Control Hub';
+  const staleIn=(left,mount)=>!!left&&left.kind==='hub'&&ownHub(left)&&!!left.mount&&!!mount&&(left.mount.logo!==mountOf(mount).logo||left.mount.usb!==mountOf(mount).usb);
+  // What the left turn means for a heading read as the robot's code reads it (a hub IMU told Setup's mounting, a Pinpoint
+  // as it is): 1 when that heading counts left as positive, -1 when it counts it as negative, 0 when Setup has another of the
+  // hub's axes pointing up, so that heading barely moves on a turn (Setup's facing is wrong). null: no turn, or out of date.
+  function headingSign(left,mount){if(!left||(left.sign!==1&&left.sign!==-1)||left.stale||staleIn(left,mount))return null;if(left.kind==='pinpoint')return left.sign;if(!ownHub(left))return null;const up=setupUp(mount);return left.axis===up.axis?left.sign*up.sign:0;}
+  // The sign of a live reading (Torque Debug's yaw, a Pinpoint's h) on a left turn: the yaw is the hub's Z as it lies, so it
+  // follows the turn only when the turn was about Z. null where the reading does not follow the turn, or the turn is out of date.
+  const liveSign=(left,mount)=>!left||(left.sign!==1&&left.sign!==-1)||left.stale||staleIn(left,mount)?null:left.kind==='pinpoint'||left.axis==='Z'?left.sign:null;
+  // project.calibration.electronics.left: [{name, kind:'hub'|'pinpoint', axis, sign, turned, where, mount?, at, alone?, from?}],
+  // one for each heading sensor turned left. The one place every part of Calibrate reads which way is left. With Setup's
+  // facing of the hub now (mount), a hub's that is out of date comes back marked stale.
+  function leftOf(cal,name,mount){const l=(Array.isArray(cal?.electronics?.left)?cal.electronics.left:[]).find(x=>x&&x.name===name&&(x.sign===1||x.sign===-1))||null;return l&&staleIn(l,mount)?{...l,stale:true}:l;}
+  function keepLeft(cal,rec){const e=cal.electronics||(cal.electronics={}),{stale,...keep}=rec;e.left=[...(Array.isArray(e.left)?e.left:[]).filter(x=>x?.name!==keep.name),keep];return keep;}
+  // Whether a new left turn says the heading counts the other way from the one IMU tuning ran with (a tuned robot, the same
+  // sensor): a turn made the wrong way, or a bad reading, would otherwise flip a robot that was checked without a word.
+  function leftFlips(cal,rec,mount){const t=cal?.chassis?.turnTune,landed=x=>!!x?.at&&!x.none;if(!(landed(t?.standard)||landed(t?.aggressive)))return false;const old=leftOf(cal,rec.name,mount);if(!old||old.stale)return false;
+    const a=headingSign(old,mount),b=headingSign(rec,mount);return (a===1||a===-1)&&(b===1||b===-1)&&a!==b;}
+  // A left turn kept that flips the heading: IMU tuning's check is no longer true, so it is un-ticked, and Run test has to run again
+  // (turnTune.leftChanged holds Check it until it has).
+  function leftChanged(cal){const c=cal.chassis||(cal.chassis={}),t={...(c.turnTune||{})};delete t.checked;t.v2=true;t.leftChanged={at:new Date().toISOString()};c.turnTune=t;}
+  // The hub a device is on, in words, from the configuration Setup read (d: {hub, hubName}).
+  const hubWords=d=>d?.hub==='control'?'Control Hub':d?.hub?`Expansion Hub${/\d/.test(d.hub)?' '+d.hub.replace(/\D/g,''):''}`:d?.hubName||'Control Hub';
+  // The left turn in words: what it found, and what is wrong with Setup's facing when it does not agree.
+  const cube=d=>(globalThis.DeckSensorPlace||(typeof require==='function'?require('./sim-sensor-place.js'):null))?.cubeName?.(d)||d;
+  const facingOf=left=>left.axis==='Z'?`its logo faces ${cube(left.sign>0?'up':'down')}`:left.axis==='Y'?`its USB ports face ${cube(left.sign>0?'up':'down')}`:`its logo and its USB ports both face sideways`;
+  function leftWords(left,mount){if(!left)return {said:'',note:'',stale:false};const hub=left.where||'Control Hub';
+    if(left.stale||staleIn(left,mount))return {said:`The ${hub}’s facing in Setup → Mechanisms changed since you turned the robot left. Turn it left again.`,note:'',stale:true};
+    const way=left.sign>0?['positive','negative']:['negative','positive'],counts=`which counts a turn to the left as ${way[0]} and a turn to the right as ${way[1]}`;
+    const said=left.kind==='pinpoint'?`Torque knows which way is left on this robot. It reads the Pinpoint’s heading, ${counts}.`:`Torque knows which way is left on this robot. On the ${hub}, ${facingOf(left)}, so Torque reads its ${left.axis} axis, ${counts}.`;
+    if(left.kind==='pinpoint'||!ownHub(left))return {said,note:'',stale:false};
+    const m={hubLogo:mount?.hubLogo||'up',hubUsb:mount?.hubUsb||'forward'},up=setupUp(m),s=headingSign(left,m),has=`Setup → Mechanisms has the hub with its logo facing ${cube(m.hubLogo)} and its USB ports facing ${cube(m.hubUsb)}`;
+    const fix=left.axis==='X'?'In Setup → Mechanisms, set its logo and its USB ports to the sides of the robot they face (Front, Back, Left or Right).':'Change it in Setup → Mechanisms.';
+    const note=s===0?`${has}, so Torque reads its ${up.axis} axis, where this turn barely registered. The hub’s facing in Setup is probably wrong: this turn says ${facingOf(left)}. ${fix}`
+      :s<0?`${has}, but this turn says ${facingOf(left)}. The hub’s facing in Setup is probably upside down. Until you change it in Setup → Mechanisms, Torque counts the heading the other way round.`:'';
+    return {said,note,stale:false};}
   // ---- the chassis ----
   // Each wheel (or swerve module) of a drivetrain, as Simulate keys it (DeckHardware.DRIVE_SLOTS): its drive motor's key,
   // the key of its steering (a swerve module), what it is called, and the words of its key a configuration name may use.
@@ -167,12 +250,16 @@
     return {links:out,added};}
   // What is checked off: a motor once its encoder counts (or, with no encoder, once seen to turn), anything else once it
   // moves a sensor or is said to move none; a sensor once something moves it.
-  function progress(links,devs,e={},encoderOf=()=>undefined){const ok=links.filter(l=>l.result?.state==='pass'&&!l.planned),none=e.none||[],spins=e.spins||[],skipped=new Set(e.skipped||[]),moved=e.moved||{};
+  function progress(links,devs,e={},encoderOf=()=>undefined,mount=null){const ok=links.filter(l=>l.result?.state==='pass'&&!l.planned),none=e.none||[],spins=e.spins||[],skipped=new Set(e.skipped||[]),moved=e.moved||{};
     const acts=devs.actuators.map(a=>{const mine=ok.filter(l=>l.causes.some(c=>c.name===a.name&&c.kind!=='piece')),noEnc=a.kind==='motor'&&encoderOf(a.name)===false;
       return {...a,links:mine,none:none.includes(a.name),noEncoder:noEnc,spins:spins.includes(a.name),skipped:skipped.has(a.name),done:mine.length>0||none.includes(a.name)||noEnc&&spins.includes(a.name)||skipped.has(a.name)};});
-    // A sensor is done once something moves it, once it was moved by hand (an IMU, Pinpoint or OTOS: all its readings), or skipped.
-    const sens=devs.sensors.map(s=>({...s,links:ok.filter(l=>l.effect.key===s.key),hand:byHand(s.kind)&&!!moved[s.name]?.ok,skipped:skipped.has(s.name)})).map(s=>({...s,done:s.links.length>0||s.hand||s.skipped}));
+    // A sensor is done once something moves it, once it was moved by hand (a Pinpoint or OTOS: all its readings; an IMU: its turn
+    // to the left, not the old watch while it was moved), or skipped.
+    const sens=devs.sensors.map(s=>({...s,links:ok.filter(l=>l.effect.key===s.key),hand:byHand(s.kind)&&(s.kind!=='imu'&&!!moved[s.name]?.ok||turnedLeft(e,s,mount)),skipped:skipped.has(s.name)})).map(s=>({...s,done:s.links.length>0||s.hand||s.skipped}));
     return {acts,sens,done:acts.filter(a=>a.done).length+sens.filter(s=>s.done).length,total:acts.length+sens.length};}
+  // An IMU's own check is its left turn; a Pinpoint's is its pods rolling, or its left turn when it has no pods (alone).
+  // One carried over from an earlier IMU tuning is not ticked: a turn by hand confirms it.
+  const turnedLeft=(e,s,mount)=>{const l=leftOf({electronics:e},s.name,mount);return !!l&&!l.stale&&l.from!=='tuning'&&(s.kind==='imu'||!!l.alone);};
   // What Calibrate has checked about how a robot can know where it is, for Setup's choices (motors only, drive encoders, a
   // Pinpoint). Debug is for looking at the robot: nothing here reads what it saw.
   //   cal: project.calibration; drive: [{key, name}] the drive motors (key as Setup keys them: frontLeft...);
@@ -186,11 +273,11 @@
       if(mine.some(l=>!l.planned&&['pass','backwards'].includes(l.result?.state)))return true;
       return mine.some(l=>l.result?.state==='none'&&!l.result.unread)||(e.none||[]).includes(n)||(e.spins||[]).includes(n)?false:undefined;},enc=names.map(counted);
     // The Pinpoint by the robot's own name for it: every one its configuration has, or Setup's name before a hub is read.
-    const read=Array.isArray(c.hub?.readout)?c.hub.readout:null,pins=read?read.filter(d=>d?.kind==='pinpoint').map(d=>d.name):[pinpoint],moved=pins.map(n=>e.moved?.[n]?.ok),pods=c.chassis?.pods||{};
+    const read=Array.isArray(c.hub?.readout)?c.hub.readout:null,pins=read?read.filter(d=>d?.kind==='pinpoint').map(d=>d.name):[pinpoint],moved=pins.map(n=>leftOf(c,n)?.alone?true:e.moved?.[n]?.ok),pods=c.chassis?.pods||{};
     return {encoders:enc.some(v=>v===false)?false:names.length>0&&enc.every(v=>v===true)?true:undefined,
       fused:moved.some(v=>v===true)?true:(!!read&&!pins.length)||(moved.length>0&&moved.every(v=>v===false))?false:undefined,
       wheels:(drive||[]).length>0&&drive.every(d=>!!pods[d.key]?.drive),noPinpoint:!!read&&!pins.length};}
-  const api={sensingOf,staleChassis,hereLinks,devices,sentence,judge,changes,configured,resultText,missing,wordsOf,newId,progress,slotsOf,guessChassis,chassisLinks,plan,fromDebug,wordsIn,simDevices,byHand,handCheck,statusWords,aloneWords,BY_HAND,PIECE};
+  const api={sensingOf,staleChassis,hereLinks,devices,sentence,judge,changes,configured,resultText,missing,wordsOf,newId,progress,slotsOf,guessChassis,chassisLinks,plan,fromDebug,wordsIn,simDevices,byHand,handCheck,statusWords,aloneWords,BY_HAND,PIECE,leftTurn,setupUp,headingSign,liveSign,leftOf,keepLeft,leftWords,hubWords,staleIn,mountOf,leftFlips,leftChanged,LEFT_MIN};
   if(typeof module==='object'&&module.exports){module.exports=api;return;}
 
   // ---- the panel ----
@@ -211,7 +298,11 @@
     let zeroed=false,checking=null,busy=null,picked='',seen=null,stopWatch=null,ready=false,tapped='',pressing=false,pending=false;const enabled=new Set();
     const read=()=>opts.readout?.()||[];
     // Only what the configuration has: what Torque Debug found besides is Debug's to show.
-    const devs=()=>{const r=read();return devices(r,r.length?null:debug?.latest?.()?.manifest||null);};
+    const devs=()=>{const r=read(),d=devices(r,r.length?null:debug?.latest?.()?.manifest||null);
+      // A heading's words follow the left turn: a yaw (or a Pinpoint's heading) that counts a left turn down turns right going up.
+      for(const s of d.sensors){if(!(s.kind==='imu'&&s.key.endsWith(':yaw')||s.kind==='pinpoint'&&s.key.endsWith(':h')))continue;if(liveSign(leftOf(cal(),s.name,mountNow()))===-1)s.words=[s.words[1].replace('goes down','goes up'),s.words[0].replace('goes up','goes down')];}
+      return d;};
+    const mountNow=()=>globalThis.DeckSimConfig?.hubMounting?.(p().robot||{})||{hubLogo:'up',hubUsb:'forward'};
     const links=()=>Array.isArray(cal().links)?cal().links:[];
     const encoderOf=name=>opts.encoder?.(name);
     const live=()=>!!debug?.running?.();
@@ -236,8 +327,8 @@
     // The configuration's devices as rows: each actuator, and each sensor with its readings.
     function rows(d,pr){const r=read(),list=r.length?r:[...d.actuators.map(a=>({name:a.name,kind:a.kind})),...[...new Set(d.sensors.filter(s=>s.kind!=='motor').map(s=>s.name))].map(n=>({name:n,kind:d.sensors.find(s=>s.name===n).kind}))];
       return list.filter(x=>ACT.has(x.kind)||d.sensors.some(s=>s.name===x.name)).map(x=>{const act=pr.acts.find(a=>a.name===x.name),sens=pr.sens.filter(s=>s.name===x.name&&!(x.kind==='motor'&&s.key===`m:${x.name}:pos`));
-        const skip=(el().skipped||[]).includes(x.name),hand=byHand(x.kind)&&el().moved?.[x.name];
-        const done=act?act.done:sens.length>0&&sens.every(s=>s.done),what=skip?'skipped':hand?.ok?'moved by hand':act?(act.links.length?`→ ${act.links.map(l=>d.sensors.find(s=>s.key===l.effect.key)?.label||l.effect.key).join(', ')}`:act.none?'no sensor on it':act.noEncoder?(act.spins?'turns · no encoder':'no encoder'):''):sens.filter(s=>s.done).map(s=>`← ${s.links.map(l=>l.causes.map(causeName).join(' and ')).join(', ')}`).join(' ');
+        const skip=(el().skipped||[]).includes(x.name),hand=byHand(x.kind)&&el().moved?.[x.name],left=byHand(x.kind)&&leftOf(cal(),x.name,mountNow()),turned=!!left&&!left.stale&&(x.kind==='imu'||!!left.alone),old=turned&&left.from==='tuning';
+        const done=act?act.done:sens.length>0&&sens.every(s=>s.done),what=skip?'skipped':old?'left from an earlier IMU tuning; turn it left by hand to confirm':turned?'turned left by hand':hand?.ok&&x.kind!=='imu'?'moved by hand':act?(act.links.length?`→ ${act.links.map(l=>d.sensors.find(s=>s.key===l.effect.key)?.label||l.effect.key).join(', ')}`:act.none?'no sensor on it':act.noEncoder?(act.spins?'turns · no encoder':'no encoder'):''):sens.filter(s=>s.done).map(s=>`← ${s.links.map(l=>l.causes.map(causeName).join(' and ')).join(', ')}`).join(' ');
         const way=x.kind==='motor'&&el().dir?.[x.name]?'direction answered':'';return {...x,act:!!act,done,what:[what,way].filter(Boolean).join(' · ')};});}
     const badge=x=>x.bus!==undefined?`I2C ${x.bus}`:Number.isInteger(x.port)?`${{motor:'M',servo:'S',crservo:'S',digital:'D',touch:'D',analog:'A'}[x.kind]||''}${x.port}`:'—';
     const tile=(x,extra='')=>`<button type="button" class="sim-tile cal-elec-tile${x.done?' done':''}" data-elec-pick="${esc(x.name)}" aria-pressed="${x.name===picked}"><span class="cal-elec-badge" aria-hidden="true">${esc(x.badge??badge(x))}</span><span class="sim-tile-text"><b>${x.done?'<i class="cal-elec-tick" aria-label="done">✓</i> ':''}${esc(x.title||x.name)}</b><small>${esc(x.sub??(KIND_WORD[x.kind]||x.kind))}${x.what?` · ${esc(x.what)}`:x.done?'':' · to do'}</small></span>${extra}</button>`;
@@ -293,14 +384,21 @@
     // An IMU, Pinpoint or OTOS: move it by hand while Torque watches, then every reading before and after.
     // What a device is moved by hand as: its kind, but a Pinpoint alone (by the robot's sensing in Setup) as the IMU it is (BY_HAND.pinpointImu).
     const handKind=dev=>dev.kind==='pinpoint'&&globalThis.DeckSimConfig?.pinpointAlone?.(p().robot,p().sensors?.localization,p().controller)?'pinpointImu':dev.kind;
-    const HAND_SAY={imu:'No motor turns the IMU, so you move it. Press Watch while I move it and keep the robot still for a moment, then pick the robot up, turn it, and tilt it forward and to the side.',
-      pinpointImu:'This Pinpoint has no pods, so it is checked as the robot’s IMU. Press Watch while I move it and keep the robot still for a moment, then turn the robot on the floor.',
-      pinpoint:'The odometry pods only count when they roll. Press Watch while I move it and keep the robot still for a moment, then roll the X (forward) pod and the Y (sideways) pod by hand, or push the robot forward and then sideways.',
+    const HAND_SAY={pinpoint:'The odometry pods only count when they roll. Press Watch while I move it and keep the robot still for a moment, then roll the X (forward) pod and the Y (sideways) pod by hand, or push the robot forward and then sideways.',
       otos:'The OTOS tracks the floor under it. Press Watch while I move it and keep the robot still for a moment, then slide the robot a little forward and then sideways.'};
     const num=(v,u)=>Number.isFinite(v)?`${Math.abs(v)>=100?Math.round(v):(+v).toFixed(1)}${u==='°'?'°':` ${u}`}`:'—';
     function handTable(rows){return `<table class="cal-elec-slots cal-hand-table"><thead><tr><th scope="col">Reading</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Change</th><th scope="col"></th></tr></thead><tbody>${rows.map(r=>r.unread?`<tr><th scope="row">${esc(r.label)}</th><td colspan="4" class="hint">No reading</td></tr>`:`<tr data-hand-row="${esc(r.k||r.label)}"><th scope="row">${esc(r.label)}</th><td>${num(r.before,r.unit)}</td><td>${num(r.after,r.unit)}</td><td>${num(r.after-r.before,r.unit)}</td><td>${r.moved?'<span class="rs-pill ok">Moved</span>':'<span class="rs-pill">Still</span>'}</td></tr>`).join('')}</tbody></table>`;}
-    function handHtml(dev,lock){const m=el().moved?.[dev.name],watching=busy==='hand';
-      const now=watching?`<div class="cal-elec-controls"><p class="hint" role="status" data-elec-ready="${ready?1:0}">${ready?(handKind(dev)==='pinpoint'?'Now roll the X pod and the Y pod. You have 30 s.':handKind(dev)==='pinpointImu'?'Now turn the robot. You have 30 s.':'Now turn the robot and tilt it. You have 30 s.'):'Keep the robot still while Torque takes a first reading…'}</p><button type="button" class="secondary" data-elec-stop>Stop watching</button></div>`:'';
+    // An IMU, or a Pinpoint the robot turns by: one turn to the left by hand, in a pop-up (leftDialog). What it found is kept in
+    // electronics.left, where IMU tuning and the rest of Calibrate read which way is left.
+    function leftHtml(dev,lock,{alone=false,section=false}={}){const l=leftOf(cal(),dev.name,mountNow()),w=leftWords(l,mountNow()),old=l?.from==='tuning'&&!w.stale?' Torque took this from an earlier IMU tuning. Turn it left by hand to confirm it.':'';
+      const how=dev.kind==='imu'?'Nothing turns the IMU by itself, so you turn the robot once by hand. That tells Torque which way is left, and IMU tuning uses it.'
+        :alone?'This Pinpoint has no pods, so it is the robot’s IMU. Turn the robot once by hand to tell Torque which way is left. IMU tuning uses it.'
+        :'The robot turns by this Pinpoint’s heading. Turn the robot once by hand to tell Torque which way is left. IMU tuning uses it.';
+      return `${section?'<h4 class="cal-group-title">Which way is left</h4>':''}<p class="hint">${how}</p><div class="cal-elec-controls"><button type="button" class="${l||section?'secondary':'primary'}" data-elec-left${lock||busy||checking?' disabled':''}>${l?'Turn it left again':'Turn it left by hand'}</button></div>${l?`<p class="${w.stale?'cal-sense-note bad':'cal-sense-result'}" data-elec-left-said>${esc(w.said+old)}</p>${w.note?`<p class="cal-sense-note bad" data-elec-left-note>${esc(w.note)}</p>`:''}`:''}`;}
+    function handHtml(dev,lock){const k=handKind(dev);if(k==='imu'||k==='pinpointImu')return leftHtml(dev,lock,{alone:k==='pinpointImu'});
+      return podsHtml(dev,lock)+(k==='pinpoint'&&p().sensors?.localization==='fused'?leftHtml(dev,lock,{section:true}):'');}
+    function podsHtml(dev,lock){const m=el().moved?.[dev.name],watching=busy==='hand';
+      const now=watching?`<div class="cal-elec-controls"><p class="hint" role="status" data-elec-ready="${ready?1:0}">${ready?(handKind(dev)==='pinpoint'?'Now roll the X pod and the Y pod. You have 30 s.':'Now slide the robot. You have 30 s.'):'Keep the robot still while Torque takes a first reading…'}</p><button type="button" class="secondary" data-elec-stop>Stop watching</button></div>`:'';
       const result=m&&!watching?`<h4 class="cal-group-title">Last time you moved it</h4>${handTable(m.rows||[])}<p class="${m.ok?'hint':'cal-sense-note bad'}">${m.ok?`Its readings changed when you moved it${m.at?` (${esc(new Date(m.at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}))})`:''}.`:esc(m.text||'Its readings did not change.')}</p>`:'';
       return `<p class="hint">${esc(HAND_SAY[handKind(dev)])}</p>${watching?'':`<div class="cal-elec-controls"><button type="button" class="primary" data-elec-hand${lock||busy||checking?' disabled':''}>${m?'Watch again':'Watch while I move it'}</button></div>`}${now}${result}`;}
     // Simulate's mechanisms as planned links (opts.simLinks): only those whose motor or servo and sensor this configuration
@@ -327,11 +425,12 @@
           <div class="cal-board-col">${d.sensors.map(s=>`<button type="button" class="cal-board-node effect${tapped?' target':''}${tapped&&joined(list,tapped,s.key)?' joined':''}" data-board-effect="${esc(s.key)}"${tapped?'':' disabled'}><b>${esc(s.label)}</b>${count(s.key)?`<small>${count(s.key)} linked</small>`:''}</button>`).join('')}</div></div>
         <p class="cal-board-key hint"><span class="k planned"></span> planned <span class="k pass"></span> checked <span class="k bad"></span> check failed</p></div>`;}
     // The board's lines, drawn once its nodes are laid out.
-    function drawBoard(){const g=box?.querySelector('[data-board]'),svg=g?.querySelector('.cal-board-lines');if(!svg)return;const r=g.getBoundingClientRect();svg.setAttribute('viewBox',`0 0 ${r.width} ${r.height}`);
+    // Only what changed is written: a page at rest is not drawn again (tests/idle-ui.cjs).
+    function drawBoard(){const g=box?.querySelector('[data-board]'),svg=g?.querySelector('.cal-board-lines');if(!svg)return;const r=g.getBoundingClientRect(),vb=`0 0 ${r.width} ${r.height}`;if(svg.getAttribute('viewBox')!==vb)svg.setAttribute('viewBox',vb);
       const at=(sel,side)=>{const n=g.querySelector(sel);if(!n)return null;const b=n.getBoundingClientRect();return {x:(side?b.left:b.right)-r.left,y:b.top+b.height/2-r.top};};
-      svg.innerHTML=links().map(l=>{const b=at(`[data-board-effect="${CSS.escape(l.effect.key)}"]`,1);if(!b)return '';return l.causes.map(c=>{const a=at(`[data-board-cause="${CSS.escape(c.kind==='piece'?PIECE:c.name)}"]`,0);if(!a)return '';const mx=(a.x+b.x)/2,st=l.planned?'planned':l.result?.state==='pass'?'pass':l.result?'bad':'planned';
-        return `<path class="cal-board-line ${st}" d="M${a.x} ${a.y} C${mx} ${a.y} ${mx} ${b.y} ${b.x-6} ${b.y}"/><circle class="cal-board-dot ${st}" cx="${b.x-4}" cy="${b.y}" r="4"/>`;}).join('');}).join('');}
-    function paint(){if(!box)return;if(pressing){pending=true;return;}const d=devs(),list=links(),e=el(),pr=progress(list,d,e,encoderOf);
+      const lines=links().map(l=>{const b=at(`[data-board-effect="${CSS.escape(l.effect.key)}"]`,1);if(!b)return '';return l.causes.map(c=>{const a=at(`[data-board-cause="${CSS.escape(c.kind==='piece'?PIECE:c.name)}"]`,0);if(!a)return '';const mx=(a.x+b.x)/2,st=l.planned?'planned':l.result?.state==='pass'?'pass':l.result?'bad':'planned';
+        return `<path class="cal-board-line ${st}" d="M${a.x} ${a.y} C${mx} ${a.y} ${mx} ${b.y} ${b.x-6} ${b.y}"/><circle class="cal-board-dot ${st}" cx="${b.x-4}" cy="${b.y}" r="4"/>`;}).join('');}).join('');if(svg._lines!==lines){svg._lines=lines;svg.innerHTML=lines;}}
+    function paint(){if(!box)return;if(pressing){pending=true;return;}const d=devs(),list=links(),e=el(),pr=progress(list,d,e,encoderOf,mountNow());
       let html;
       if(d.actuators.length)autoChassis(d);
       if(!d.actuators.length&&!d.sensors.length)html=`<section class="cal-card"><h2>Electronics calibration</h2><p class="hint">Nothing to check yet. Read your robot’s configuration in Setup → Hubs, and every motor, servo and sensor in it shows up here.</p></section>`;
@@ -410,6 +509,11 @@
         edit(()=>{el().moved={...el().moved,[dev.name]:{ok:c.ok,at:new Date().toISOString(),rows:c.rows.map(x=>x.unread?{k:x.k,label:x.label,unread:true}:{k:x.k,label:x.label,unit:x.unit,before:+x.before.toFixed(3),after:+x.after.toFixed(3),moved:x.moved}),...(text?{text}:{}),...(last!==undefined?{status:String(last)}:{})}};});}
       catch(e){edit(()=>{el().moved={...el().moved,[dev.name]:{ok:false,at:new Date().toISOString(),rows:[],text:`The watch stopped: ${e.message}`}};});}
       finally{busy=null;}paint();}
+    // The left turn: the pop-up measures it from the live readings, and it is kept when it is a turn.
+    function leftMove(){const d=devs(),dev=read().find(x=>x.name===picked)||{name:picked,kind:d.sensors.find(s=>s.name===picked)?.kind};if(!live()||busy||!['imu','pinpoint'].includes(dev.kind))return;
+      const kind=dev.kind==='imu'?'hub':'pinpoint';busy='left';seen=null;paint();
+      leftDialog({listen:fn=>debug.listen(fn),kind,name:dev.name,where:kind==='hub'?hubWords(dev):'',mount:kind==='hub'?mountNow():null,alone:handKind(dev)==='pinpointImu',
+        flips:rec=>leftFlips(cal(),rec,mountNow()),done:(rec,{flipped}={})=>{busy=null;edit(()=>{keepLeft(cal(),rec);if(flipped)leftChanged(cal());});},cancel:()=>{busy=null;paint();}});}
     async function check(l){const d=devs();if(!live()||!zeroed||checking||busy||missing(l,d).length)return;checking=l.id;paint();let r;
       const causes=l.planned?l.causes.map(c=>{const a=d.actuators.find(x=>x.name===c.name);return a?causeOf(a):c;}):l.causes;
       try{const piece=l.causes.some(c=>c.kind==='piece');const got=piece?await watch((b,du)=>{const s=d.sensors.find(x=>x.key===l.effect.key);return s&&!!change(s,b,du);}):await pulse(causes);r=judge(l,d,got.before,got.during);}
@@ -427,13 +531,14 @@
     box?.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const li=b.closest('[data-link]'),l=li&&byId(li.dataset.link),d=devs();
       if(b.hasAttribute('data-elec-camera'))return opts.toCamera?.();
       if(b.dataset.elecPick!==undefined){if(b.dataset.elecPick!==picked){picked=b.dataset.elecPick;seen=null;}return paint();}
-      if(b.hasAttribute('data-elec-next')){const all=rows(d,progress(links(),d,el(),encoderOf));picked=(all.find(x=>!x.done&&x.name!==picked)||all.find(x=>!x.done))?.name||picked;seen=null;return paint();}
+      if(b.hasAttribute('data-elec-next')){const all=rows(d,progress(links(),d,el(),encoderOf,mountNow()));picked=(all.find(x=>!x.done&&x.name!==picked)||all.find(x=>!x.done))?.name||picked;seen=null;return paint();}
       if(b.hasAttribute('data-link-live'))return void debug?.start?.();
       if(b.hasAttribute('data-elec-configure'))return opts.toConfigure?.();
       if(b.hasAttribute('data-elec-zero')){for(const a of d.actuators)if(a.kind==='motor')void send(`R\t${a.name}`);zeroed=true;seen=null;return edit(()=>{el().zeroedAt=new Date().toISOString();});}
       if(b.hasAttribute('data-elec-go'))return void move(false);
       if(b.hasAttribute('data-elec-piece'))return void move(true);
       if(b.hasAttribute('data-elec-hand'))return void handMove();
+      if(b.hasAttribute('data-elec-left'))return leftMove();
       if(b.dataset.elecSkip)return edit(()=>{const now=new Set(el().skipped||[]);if(b.dataset.elecSkip==='on')now.add(picked);else now.delete(picked);el().skipped=[...now];seen=null;});
       if(b.hasAttribute('data-elec-stop'))return void stopWatch?.();
       // What was seen, against the power it was moved on: backwards on positive power (or forward on negative) is a reversed motor.
@@ -453,7 +558,42 @@
       if(b.hasAttribute('data-link-match'))return edit(()=>{l.effect={...l.effect,dir:-l.effect.dir};l.result={...l.result,state:'pass',text:'Changed to match what the check saw.'};});
       if(b.hasAttribute('data-link-check'))void check(l);});
     // Each device's check, for Calibrate → Mechanisms → Control Hub: done, and what it was seen to do.
-    const status=()=>{const d=devs();return rows(d,progress(links(),d,el(),encoderOf)).map(x=>({name:x.name,kind:x.kind,done:!!x.done,what:x.what||''}));};
+    const status=()=>{const d=devs();return rows(d,progress(links(),d,el(),encoderOf,mountNow())).map(x=>({name:x.name,kind:x.kind,done:!!x.done,what:x.what||''}));};
     return {refresh:paint,status,check:id=>{const l=byId(id);return l?check(l):Promise.resolve();}};}
-  root.DeckLinks={...api,create,settingsOf};
+  // The left turn's pop-up, for Electronics and for IMU tuning. Nothing moves by itself: the person turns the robot and presses
+  // Done, and Torque measures the turn from the live readings (leftTurn). o: {listen(fn) -> stop, kind:'hub'|'pinpoint', name,
+  // where (the hub, in words), mount (Setup's facing of the hub, DeckSimConfig.hubMounting), alone, flips(record) (true when it
+  // says the heading counts the other way from the turn IMU tuning ran with: the pop-up asks before keeping it), done(record,
+  // {flipped}), cancel()}.
+  // Enter is Done, Esc is Cancel. -> {close}
+  function leftDialog(o){const dlg=document.createElement('dialog'),samples=[];let off=null,shut=false;
+    dlg.className='cal-hand-dialog cal-left-dialog';dlg.setAttribute('aria-labelledby','cal-left-title');
+    dlg.innerHTML=`<h2 id="cal-left-title">Turn the robot to its left</h2><p>Stand behind the robot, facing the way it faces. Keep it flat on the floor. Turn it about a quarter turn to your left, then press Done.</p><p class="cal-sense-result">Turned: <b class="reading" data-left-turned>0.0</b>°</p><p class="hint" role="status" data-left-said></p><div class="button-row" data-left-buttons><button type="button" class="primary" data-left="done">Done</button><button type="button" class="secondary" data-left="cancel">Cancel</button></div>`;
+    const say=t=>{const x=dlg.querySelector('[data-left-said]');if(x)x.textContent=t;};
+    // A turn that flips a tuned robot is not kept until the person says it was a turn to the left.
+    let pending=null;const BUTTONS='<button type="button" class="primary" data-left="done">Done</button><button type="button" class="secondary" data-left="cancel">Cancel</button>';
+    // Redrawn buttons take the focus with them: it goes to the safe one (Turn it again on the question, Done after it), never to Keep it.
+    const buttons=(html,focus)=>{const x=dlg.querySelector('[data-left-buttons]');if(x){x.innerHTML=html;x.querySelector(`[data-left="${focus}"]`)?.focus();}};
+    const close=()=>{if(shut)return;shut=true;off?.();if(dlg.open)dlg.close();dlg.remove();};
+    off=o.listen((f,v)=>{if(shut||pending)return;samples.push({t:Number.isFinite(f?.t)?f.t:performance.now(),v:v||{}});if(samples.length>3000)samples.shift();const r=leftTurn(o.kind,o.name,samples),x=dlg.querySelector('[data-left-turned]');if(x)x.textContent=r.turned.toFixed(1);if(r.ok)say('');});
+    const done=()=>{const r=leftTurn(o.kind,o.name,samples);
+      if(!samples.length)return say('No reading from the robot yet. Wait a moment, then turn it.');
+      if(r.unread)return say(o.kind==='pinpoint'?`Torque Debug gets no reading from ${o.name}. Check that it is in the active configuration and plugged into an I2C port.`:`Torque Debug gets no reading from ${o.name}. Check that it is in the robot’s active configuration.`);
+      // Tipped, or a rate and a yaw that disagree: nothing is kept, and the next turn is measured from where it is now.
+      if(r.tilted){samples.length=0;return say('The robot tipped while it turned. Keep it flat on the floor and turn it to your left again.');}
+      if(r.disagree){samples.length=0;return say('The IMU’s turn rate and its heading disagreed about which way the robot turned, so Torque did not keep it. Turn it to your left again.');}
+      if(r.turned<3)return say(`It has hardly changed (${r.turned.toFixed(1)}°). Keep turning the robot to your left, about a quarter turn in all.`);
+      if(!r.ok)return say(`It has turned ${r.turned.toFixed(1)}° so far. Keep turning it to your left, about a quarter turn in all, then press Done.`);
+      const rec={name:o.name,kind:o.kind,axis:r.axis,sign:r.sign,turned:+r.turned.toFixed(1),...(o.where?{where:o.where}:{}),...(o.mount&&(!o.where||o.where==='Control Hub')?{mount:mountOf(o.mount)}:{}),...(o.alone?{alone:true}:{}),at:new Date().toISOString()};
+      if(o.flips?.(rec)){pending=rec;say('This turn says left is the other way from the turn Torque tuned with. If you turned it to your left, press Keep it, then press Run test again in Calibrate → Mechanisms → IMU tuning. If not, press Turn it again.');
+        buttons('<button type="button" class="primary" data-left="again">Turn it again</button><button type="button" class="secondary" data-left="keep">Keep it</button><button type="button" class="secondary" data-left="cancel">Cancel</button>','again');return;}
+      close();o.done?.(rec,{flipped:false});};
+    const keep=()=>{const rec=pending;if(!rec)return;close();o.done?.(rec,{flipped:true});};
+    const again=()=>{pending=null;samples.length=0;say('');buttons(BUTTONS,'done');const x=dlg.querySelector('[data-left-turned]');if(x)x.textContent='0.0';};
+    const cancel=()=>{close();o.cancel?.();};
+    dlg.addEventListener('cancel',e=>{e.preventDefault();cancel();});
+    dlg.addEventListener('click',e=>{const b=e.target.closest('[data-left]');if(!b)return;const a=b.dataset.left;if(a==='done')done();else if(a==='keep')keep();else if(a==='again')again();else cancel();});
+    dlg.addEventListener('keydown',e=>{if(e.key==='Enter'&&!pending&&!e.target?.closest?.('button')){e.preventDefault();done();}});
+    document.body.append(dlg);dlg.showModal();return {close,done};}
+  root.DeckLinks={...api,create,settingsOf,leftDialog};
 })(typeof globalThis==='object'?globalThis:this);

@@ -21,6 +21,19 @@
   // a kiwi's front, back left and back right, a differential swerve's two motors a module. DRIVE_OF only without it.
   const HW=()=>globalThis.DeckHardware||(typeof require==='function'?require('./sim-hardware.js'):null);
   const driveKeys=type=>{const s=HW()?.DRIVE_SLOTS?.[type];return s?s.map(x=>x[0]).filter(k=>!/^steer/.test(k)):DRIVE_OF[type]||['frontLeft','frontRight','backLeft','backRight'];};
+  // Which way is left for the heading the robot turns by. Calibrate keeps it in one place, Electronics' left turn
+  // (project.calibration.electronics.left, ui/sim-links.js). A robot tuned before there was one had it from IMU tuning:
+  // robot.odometry.imu.reversed for the Control Hub's IMU, turnTune.backwards for a Pinpoint. That is read as the same
+  // record (from: 'tuning'), with Setup's facing of the hub as it is now, and the chassis page writes it in once (leftSync).
+  // A hub's record made with another facing in Setup comes back marked stale (DeckLinks.leftOf): nothing is worked out from it.
+  const LK=()=>globalThis.DeckLinks||(typeof require==='function'?require('./sim-links.js'):null);
+  function leftFor(project,C,kind,name){const cal=project.calibration||{},mount=C?.hubMounting?.(project.robot||{})||{hubLogo:'up',hubUsb:'forward'},got=LK()?.leftOf(cal,name,kind==='hub'?mount:null);if(got)return got;
+    const prof=turnProfiles(cal.chassis),tuned=!!(prof.standard?.at||prof.aggressive?.at),at=prof.standard?.at||prof.aggressive?.at||'';
+    if(kind==='pinpoint')return tuned?{name,kind,axis:'heading',sign:prof.backwards?-1:1,from:'tuning',at}:null;
+    // Setup's reversed alone, never tuned, is not something a tuning found: no record.
+    const rev=project.robot?.odometry?.imu?.reversed===true;if(!tuned)return null;
+    const up=LK().setupUp(mount),d=(cal.hub?.readout||[]).find(x=>x?.name===name);
+    return {name,kind,axis:up.axis,sign:(rev?-1:1)*up.sign,where:LK().hubWords(d),mount:LK().mountOf(mount),from:'tuning',at};}
   // Everything the chassis needs, from the setup: names as the robot's configuration calls them.
   // project: the setup; C: DeckSimConfig; cpr: drive encoder counts a motor turn.
   function chassisOf(project,C,{cpr=537.7}={}){
@@ -31,10 +44,17 @@
     const sided=type==='mecanum'||type==='tank'||type==='tank2',motors=driveKeys(type).map(k=>({key:k,name:dev(k),reversed:typeof r.devices?.[k]?.reversed==='boolean'?r.devices[k].reversed:sided&&/left/i.test(k)}));
     const pods=({odometry:['par','perp'],odometry3:['par_left','par_right','perp']}[loc]||[]).map(k=>({key:k,name:dev(k),...odo.pods[k]}));
     const wheelIn=(r.wheelDiameterMm||104)/MM,alone=!!C?.pinpointAlone?.(r,loc,project.controller);
+    // The left turn of the sensor the robot turns by, and what it makes of each heading: imuSign the Control Hub IMU's yaw as
+    // the code reads it (told Setup's mounting), imuLive its yaw in the live readings (as the hub lies), pinSign a Pinpoint's.
+    // A turn that is out of date (imuStale), or about an axis Setup does not have up (imuFacing), sets neither: the heading
+    // then goes by Setup's robot.odometry.imu.reversed, as it did before.
+    const L=LK(),mount=C?.hubMounting?.(r)||{hubLogo:'up',hubUsb:'forward'},byHub=['encoders','gyro','odometry','odometry3'].includes(loc)&&!alone,byPin=loc==='fused'||alone;
+    const imuLeft=byHub?leftFor(project,C,'hub',dev('imu')):null,pinLeft=byPin?leftFor(project,C,'pinpoint',dev('pinpoint')):null,hs=imuLeft?L.headingSign(imuLeft,mount):null;
+    const left={...(imuLeft?{imuLeft,...(hs===1||hs===-1?{imuSign:hs}:{}),...(L.liveSign(imuLeft,mount)!==null?{imuLive:L.liveSign(imuLeft,mount)}:{}),...(hs===0?{imuFacing:true}:{}),...(imuLeft.stale?{imuStale:true}:{})}:{}),...(pinLeft?{pinLeft}:{}),pinSign:pinLeft?.sign===-1?-1:1};
     return {type,name:drive.name,holonomic:!!drive.holonomic,swerve:drive.engine==='swerve',loc,locName:C?.sensors?.[loc]?.name||loc,motors,pods,imu:dev('imu'),pinpoint:dev('pinpoint'),otos:dev('otos'),odo,
-      // A Pinpoint alone (no pods) is the IMU: the heading is its own, the way round IMU tuning found it (pinpointSign), and the
+      // A Pinpoint alone (no pods) is the IMU: the heading is its own, the way round its left turn found it (pinpointSign), and the
       // distance comes from the drive encoders, or from time.
-      ...(alone?{pinpointImu:true,pinpointSign:turnProfiles(project.calibration?.chassis).backwards?-1:1}:{}),
+      ...(alone?{pinpointImu:true,pinpointSign:left.pinSign}:{}),...left,mount,
       nominalTicksPerIn:cpr/(Math.PI*wheelIn),driveTicksPerIn:project.calibration?.chassis?.roll?.ticksPerIn||cpr/(Math.PI*wheelIn),podTicksPerIn:2000/(Math.PI*32/MM)};}
   // The robot's devices the chassis names that Electronics does not see on the robot.
   function missing(ch,devs){const has=n=>devs.actuators.some(a=>a.name===n)||devs.sensors.some(s=>s.name===n);const out=ch.motors.filter(m=>!has(m.name)).map(m=>m.name);
@@ -51,7 +71,27 @@
       .map(([id,label,cmd,deg,power,says])=>{const p=ch.swerve?ch.motors.map(()=>power):T.wheelPowers(ch.motors,{forward:0,left:0,turn:0,...cmd},kind);
         return {id,label,...(ch.swerve?{deg}:{}),wheels:ch.motors.map((m,i)=>({key:m.key,name:m.name,power:+p[i].toFixed(3),does:ch.swerve?says:does(p[i])}))};});}
   // The heading the code uses, from the Control Hub's IMU: its yaw, the way round Calibrate found it and by its measured scale.
-  const imuFactor=ch=>(ch.odo?.imu?.scale||1)*(ch.odo?.imu?.reversed?-1:1);
+  // The way round is the left turn's (imuSign); a chassis made without one goes by Setup's robot.odometry.imu.reversed.
+  const imuFactor=ch=>(ch.odo?.imu?.scale||1)*(ch.imuSign??(ch.odo?.imu?.reversed?-1:1));
+  // The same for the yaw in Torque Debug's live readings, which reads the hub as it lies: the left turn's sign on it where the
+  // turn was about the hub's Z, else as the code takes it.
+  const liveFactor=ch=>(ch.odo?.imu?.scale||1)*(ch.imuLive??(ch.imuSign??(ch.odo?.imu?.reversed?-1:1)));
+  // The left turn of the heading the robot turns by, or null where it has not been turned left yet.
+  // A turn that is out of date counts as none.
+  const headLeft=ch=>{const l=hubHeading(ch)?ch.imuLeft:pinHeading(ch)?ch.pinLeft:null;return l&&!l.stale?l:null;};
+  // Whether swapping the left and right drive motors can change which way the robot turns: every drive motor has one on the
+  // other side (a mecanum, a tank). A kiwi's front wheel has none, so a swap there only muddles it.
+  const MIRROR={Left:'Right',Right:'Left',left:'right',right:'left'},mirrorKey=k=>k.replace(/Left|Right|left|right/,x=>MIRROR[x]);
+  const canSwap=ch=>!ch.swerve&&ch.motors.length>1&&ch.motors.every(m=>mirrorKey(m.key)!==m.key&&ch.motors.some(x=>x.key===mirrorKey(m.key)));
+  // Which way is left, kept in its one record: a robot tuned before the left turn has what its tuning found written in, a
+  // Pinpoint's old turnTune.backwards goes, and Setup's copy of the Control Hub IMU's way round (robot.odometry.imu.reversed,
+  // which Simulate and every export read) is worked out from it. Changes project.calibration; returns {changed, reversed}:
+  // reversed is what Setup's copy has to be, or undefined where it is right already (or nothing says).
+  function leftSync(project,C){const c=chassisOf(project,C),L=LK(),cal=project.calibration||(project.calibration={});let changed=false;
+    for(const l of [c.imuLeft,c.pinLeft])if(l?.from==='tuning'&&!l.stale&&!L.leftOf(cal,l.name)){L.keepLeft(cal,l);changed=true;}
+    const prof=cal.chassis?.turnTune;if(prof&&typeof prof==='object'&&'backwards' in prof&&headLeft(c)){delete prof.backwards;changed=true;}
+    const want=hubHeading(c)&&(c.imuSign===1||c.imuSign===-1)&&(c.imuSign<0)!==!!c.odo?.imu?.reversed?c.imuSign<0:undefined;
+    return {changed,reversed:want};}
   // Whether this chassis takes its heading from the Control Hub's IMU (a Pinpoint, with its pods or alone, or an OTOS turns with its own).
   const hubHeading=ch=>['encoders','gyro','odometry','odometry3'].includes(ch.loc)&&!!ch.imu&&!ch.pinpointImu;
   // Whether its heading comes from a goBILDA Pinpoint's IMU: one with its two pods, or a Pinpoint alone.
@@ -70,7 +110,7 @@
   // Not tuned, it is gentle (a quarter power): it should never swing past on any robot. IMU tuning runs on the robot and sets them from what it did.
   const TURN_DEFAULT={top:.25,least:.07,slowFrom:60,brake:.002,done:1.5,lag:.02},TURN_WANTS=[1,1.5,2,3,5];
   // The tuning the robot's code turns by: rec.turnTune = {standard, aggressive: each {top, least, slowFrom, brake, done, rounds, at} as IMU tuning
-  // found it on the robot, or null where none of its powers landed; use: which of them the code turns by; backwards}. A record from before
+  // found it on the robot, or null where none of its powers landed; use: which of them the code turns by; backwards, only on a robot tuned before Electronics' left turn: see leftFor}. A record from before
   // the two tunings (one flat profile) counts as the standard one.
   const turnProfiles=rec=>{const t=rec?.turnTune;if(!t||typeof t!=='object')return {};if(t.standard||t.aggressive)return t;return Number.isFinite(t.top)&&t.at?{standard:t}:{};};
   // Whether IMU tuning has given the code something to turn by (the standard tuning landed), and the team has seen it turn by it
@@ -94,7 +134,7 @@
   function tracker(ch){
     let z=null,pose={x:0,y:0,h:0},last=null;
     // The heading: a Pinpoint alone's, the way round IMU tuning found it, else the Control Hub IMU's yaw as the code takes it.
-    const imuH=v=>{if(ch.pinpointImu){const h=v[`i:${ch.pinpoint}:h`];return Number.isFinite(h)?h*(ch.pinpointSign||1):NaN;}const y=v[`i:${ch.imu}:yaw`];return Number.isFinite(y)?y*imuFactor(ch):NaN;};
+    const imuH=v=>{if(ch.pinpointImu){const h=v[`i:${ch.pinpoint}:h`];return Number.isFinite(h)?h*(ch.pinSign||1):NaN;}const y=v[`i:${ch.imu}:yaw`];return Number.isFinite(y)?y*liveFactor(ch):NaN;};
     // An absolute sensor (Pinpoint, OTOS): its own x, y, h, made relative to the zero.
     const absolute=v=>{if(ch.loc==='fused'){const n=ch.pinpoint,x=v[`i:${n}:x`],y=v[`i:${n}:y`];return {x:x/MM,y:y/MM,h:v[`i:${n}:h`]};}const n=ch.otos;return {x:v[`i:${n}:x`],y:v[`i:${n}:y`],h:v[`i:${n}:h`]};};
     // A counting one (pods or drive encoders, with the IMU's heading): how far it went forward and sideways since last time.
@@ -347,7 +387,7 @@
     if(more?.mechs)out.push('','    // ---- Mechanisms: units are each mechanism\'s own (degrees or mm); gains are power per unit. ----',more.mechs);
     if(more?.lens)out.push('','    // ---- Cameras ----',more.lens);
     out.push('}');return out.join('\n');}
-  const api={chassisOf,togetherMoves,turnOf,imuDone,turnProfiles,turnGains,TURN_DEFAULT,quarterTurn,hubHeading,pinHeading,imuTuned,imuFactor,missing,measures,tracker,spotError,driveKeys,wheelSlots,rolls,rollOf,codeOf,podsOf,steerTarget,steerAngle,steerLoop,steerStep,steerState,steerGains,plantOf,gainsOf,stepStats,steady,oscillates,nextTry,bestTry,costOf,searchStart,searchStep,tolOf,TOLS,TOL_DEG,PASS_IN,PUSH_IN,DRIVE_KEYS};
+  const api={chassisOf,togetherMoves,turnOf,imuDone,turnProfiles,turnGains,TURN_DEFAULT,quarterTurn,hubHeading,pinHeading,imuTuned,imuFactor,liveFactor,headLeft,leftFor,leftSync,canSwap,missing,measures,tracker,spotError,driveKeys,wheelSlots,rolls,rollOf,codeOf,podsOf,steerTarget,steerAngle,steerLoop,steerStep,steerState,steerGains,plantOf,gainsOf,stepStats,steady,oscillates,nextTry,bestTry,costOf,searchStart,searchStep,tolOf,TOLS,TOL_DEG,PASS_IN,PUSH_IN,DRIVE_KEYS};
   if(typeof module==='object'&&module.exports){module.exports=api;return;}
 
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -356,7 +396,7 @@
   // steerEncoders() (each steering servo's absolute encoder), setSteerZero(zero), setReversed(driveKey, on), config()
   function create(opts){
     const {box,debug}=opts,p=()=>opts.project(),rec=()=>{const c=p().calibration||(p().calibration={});return c.chassis||(c.chassis={});};
-    let tuneRun=null,waitLive=null,handDlg=null,checkAsk=null,testAsk=null,testSaid='',tuneN=0,imuSaid='',turnRun=null,codeSending=false,codeSaid='',seenAt=0,track=null,trail=[],pose=null,off=null,queued=false,rollFrom=null,ready='',runs=new Map(),taps=new Map(),told='',sending=false,sent='',spotSaid='';
+    let tuneRun=null,waitLive=null,leftOpen=null,checkAsk=null,testAsk=null,testSaid='',tuneN=0,imuSaid='',turnRun=null,codeSending=false,codeSaid='',seenAt=0,track=null,trail=[],pose=null,off=null,queued=false,rollFrom=null,ready='',runs=new Map(),taps=new Map(),told='',sending=false,sent='',spotSaid='';
     const ch=()=>chassisOf(p(),opts.C,{cpr:opts.cpr?.()||537.7});
     const mapNow=()=>({...(rec().map||{}),field:p().robot?.driveStyle==='field'?'yes':'no'});
     const live=()=>!!debug?.running?.();
@@ -378,7 +418,9 @@
       const grid=Array.from({length:7},(_,i)=>-72+i*24).map(g=>`<line x1="${g}" y1="-72" x2="${g}" y2="72"/><line x1="-72" y1="${g}" x2="72" y2="${g}"/>`).join('');
       const bot=P&&Number.isFinite(P.x)?`<g transform="translate(${f(-P.y,2)} ${f(-P.x,2)}) rotate(${f(-P.h,2)})"><rect x="-9" y="-9" width="18" height="18" rx="2" class="cal-fieldmap-bot"/><path d="M0 -9L-5 -1H5z" class="cal-fieldmap-nose"/></g>`:'';
       return `<svg class="cal-fieldmap" viewBox="${-W/2-2} ${-W/2-2} ${W+4} ${W+4}" role="img" aria-label="The field from the zero point: robot ${P?`${f(P.x)} in forward, ${f(P.y)} in left, heading ${f(P.h)}°`:'not zeroed'}"><g class="cal-fieldmap-grid">${grid}</g><circle r="2" class="cal-fieldmap-zero"/>${trail.length>1?`<polyline points="${trailPts}" class="cal-fieldmap-trail"/>`:''}${bot}</svg>`;}
-    function paint(){if(!box)return;const c=ch(),devs=opts.devices(),{gone,s,steer,pods}=states(c,devs),r=rec(),what=measures(c),moving=!!track?.zeroed,now=debug?.values?.()||{};if(live())follow();
+    // Which way is left in its one record (leftSync), and Setup's copy for the exports written from it, before anything is drawn.
+    function syncLeft(){const r=leftSync(p(),opts.C);if(r.reversed!==undefined)opts.setImuReversed?.(r.reversed);if(r.changed||r.reversed!==undefined)setTimeout(()=>opts.save(),0);}
+    function paint(){if(!box)return;syncLeft();const c=ch(),devs=opts.devices(),{gone,s,steer,pods}=states(c,devs),r=rec(),what=measures(c),moving=!!track?.zeroed,now=debug?.values?.()||{};if(live())follow();
       const step=(n,title,state,body)=>`<li class="cal-chassis-step" data-chassis-step="${n}" data-state="${state}"><div class="cal-hub-head"><h4>${n} · ${esc(title)}</h4>${pill(state)}</div>${state==='locked'?'<p class="hint">Finish the step above first.</p>':body}</li>`;
       // Which part of the robot each missing name is, in words, so the fix is plain: a drive module, the IMU, a pod.
       const role=n=>{const m=c.motors.find(x=>x.name===n);if(m)return c.swerve?`${podName(m.key)} module’s drive motor`:`${podName(m.key)} wheel’s motor`;const q=c.pods.find(x=>x.name===n);if(q)return `${podName(q.key).replace(/^Par/,'Parallel').replace(/^Perp/,'Perpendicular')} odometry pod`;return n===c.imu?'IMU':n===c.pinpoint?'Pinpoint':n===c.otos?'OTOS':'Device';};
@@ -428,18 +470,35 @@
       const tt=turnOf(r),want=TURN_WANTS.includes(r.turnWant)?r.turnWant:2,prof=turnProfiles(r),canRun=live()&&!tuneRun&&!runs.size;
       const table=x=>x?.rounds?.length?`<table class="cal-elec-slots cal-hand-table"><thead><tr><th scope="col">Turn power</th><th scope="col"></th><th scope="col">Off at worst</th><th scope="col">Past at worst</th><th scope="col">Time to get there</th></tr></thead><tbody>${x.rounds.map(y=>`<tr${x.at&&Number.isFinite(x.top)&&Math.abs(y.power-x.top)<.001?' data-imu-best':''}><th scope="row">${Math.round(y.power*100)}%</th><td>${y.ok?'<span class="rs-pill ok">Good</span>':'<span class="rs-pill">No</span>'}</td><td>${f(y.worst,1)}°</td><td>${f(y.over,1)}°</td><td>${f(y.seconds,2)} s</td></tr>`).join('')}</tbody></table>`:'';
       const said=x=>!x?'':x.none?`<p class="cal-sense-note bad">No power stopped within ±${f(x.done,1)}° every time.${x.problem?' '+esc(x.problem):' Allow a few more degrees and run it again.'}</p>`:`<p class="cal-sense-result"><span class="rs-pill ok">Best: ${Math.round(x.top*100)}%</span> ${f(x.worst,1)}° off at worst over ${x.repeats||3} rounds, ${f(x.seconds,2)} s to get there.</p>`;
-      const doing=job=>job==='tune'&&tuneRun?.job==='watch'?handBody():tuneRun?.job===job?`<div class="button-row"><span class="hint" role="status" data-chassis-tune-state>${esc(tuneRun.state||'Starting…')}</span><button type="button" class="secondary" data-chassis="tune-stop">Stop</button></div>${tuneRun.rows?.length?`<ul class="cal-sense-rows" data-chassis-tune-rows>${tuneRun.rows.map(y=>`<li>${esc(y)}</li>`).join('')}</ul>`:''}`:'';
-      const handBody=()=>`<div class="button-row"><span class="hint" role="status">Turn the robot to its left by hand, as the window says.</span><button type="button" class="secondary" data-chassis="tune-stop">Cancel</button></div>`;
+      const doing=job=>job==='tune'&&leftOpen?handBody():tuneRun?.job===job?`<div class="button-row"><span class="hint" role="status" data-chassis-tune-state>${esc(tuneRun.state||'Starting…')}</span><button type="button" class="secondary" data-chassis="tune-stop">Stop</button></div>${tuneRun.rows?.length?`<ul class="cal-sense-rows" data-chassis-tune-rows>${tuneRun.rows.map(y=>`<li>${esc(y)}</li>`).join('')}</ul>`:''}`:'';
+      const handBody=()=>`<div class="button-row"><span class="hint" role="status">Turn the robot to its left by hand, as the pop-up says.</span><button type="button" class="secondary" data-chassis="tune-stop">Cancel</button></div>`;
       const starting=!live()&&(waitLive||ds.starting||ds.installing),startSaid=ds.installing?'Putting Torque Debug on the robot. This takes about a minute, once after each Torque update…':starting?(ds.text||'Connecting to the robot…'):!live()&&ds.kind==='error'&&ds.text?ds.text:'';
       const runRow=(mode,label)=>doing(mode)||`<div class="button-row"><button type="button" class="${prof.standard?'secondary':'primary'}" data-chassis="tune-${mode}"${!tuneRun&&!runs.size&&!starting?'':' disabled'}>${starting?'Connecting…':prof.standard?'Run test again':label}</button></div>${startSaid?`<p class="hint${ds.kind==='error'&&!starting?' cal-sense-note bad':''}" role="status">${esc(startSaid)}</p>`:''}`;
       const checkRes=prof.lastCheck,checkBody=doing('check')||(checkAsk?`<ul class="cal-sense-rows">${checkAsk.rows.map(y=>`<li>${esc(y)}</li>`).join('')}</ul><p><b>Its first turn should be to its left (counter-clockwise, seen from above). Did it turn left first, then a quarter turn each way, and stop each time without wobbling?</b></p><div class="button-row"><button type="button" class="primary" data-chassis="check-yes">Yes, left first, and it stops on target</button><button type="button" class="secondary" data-chassis="check-mirror">It turned right first</button><button type="button" class="secondary" data-chassis="check-no">It misses or wobbles</button></div>`
-        :`${prof.checked?`<p class="cal-sense-result"><span class="rs-pill ok">Checked</span> It turned with the ${esc(prof.checked.which||'standard')} tuning and stopped on target.</p>`:''}<div class="button-row"><button type="button" class="${prof.checked?'secondary':'primary'}" data-chassis="tune-check"${canRun&&tt.measured?'':' disabled'}>${prof.checked?'Check it again':'Check it'} · 4 quarter turns</button></div>`);
+        :held(prof)?`<p class="hint" data-chassis-check-held>${prof.turnedRight?'Check it waits until the robot turns left when asked. Do what it says above first.':'Check it waits until Run test has run again.'}</p>`:`${prof.checked?`<p class="cal-sense-result"><span class="rs-pill ok">Checked</span> It turned with the ${esc(prof.checked.which||'standard')} tuning and stopped on target.</p>`:''}<div class="button-row"><button type="button" class="${prof.checked?'secondary':'primary'}" data-chassis="tune-check"${canRun&&tt.measured?'':' disabled'}>${prof.checked?'Check it again':'Check it'} · 4 quarter turns</button></div>`);
+      const hl=headLeft(c),lw=globalThis.DeckLinks?.leftWords?.(hl,c.mount)||{said:'',note:''},where=pinHeading(c)?c.pinpoint:c.imu,stale=hubHeading(c)&&c.imuStale;
+      const leftSaid=hl?`<p class="hint" data-chassis-left>${esc(lw.said)}</p>${lw.note?`<p class="cal-sense-note bad">${esc(lw.note)}</p>`:''}`
+        :stale?`<p class="cal-sense-note bad" data-chassis-left="stale">${esc(globalThis.DeckLinks.leftWords(c.imuLeft,c.mount).said)} Run test asks for it first, or do it in Calibrate → Electronics → ${esc(where)}.</p><div class="button-row"><button type="button" class="secondary" data-chassis="left-again">Turn it left again</button></div>`
+        :`<p class="hint" data-chassis-left="none">Torque doesn’t know which way is left on this robot yet, so Run test first asks you to turn it left by hand. You can also do that in Calibrate → Electronics → ${esc(where)}.</p>`;
+      // Asked to turn left, it turned right (in a tuning, or the check): what Torque saw and what may cause it, and a button for each fix. Nothing is changed for the team.
+      const right=prof.turnedRight,swap=canSwap(c);
+      // What may cause it. A record carried over from an earlier tuning had no turn by hand, so that is not named. The check landing every
+      // turn but turning right first means the record of left and the motors are both the wrong way round: both fixes, in order.
+      // The Run test button reads Run test again once there is a tuning: the advice names it as it shows.
+      const RUN=prof.standard?'Run test again':'Run test',hand=!!hl&&hl.from!=='tuning',leftCause=hand?'the turn by hand in Calibrate → Electronics may have gone to the right':'the heading Torque took from an earlier IMU tuning may be the wrong way round';
+      const rightText=!right?null:right.check?{saw:'It stopped on every turn, but its first turn was to the right. So Torque’s record of which way is left and the drive motors are both the wrong way round.',
+          what:swap?`Press Turn it left again, then press Swap the left and right drive motors, then press ${RUN}.`:`Press Turn it left again, then check which motor is on each wheel in Calibrate → Electronics, then press ${RUN}.`}
+        :{saw:`${right.away?'Torque stopped a turn that drove the robot away from where it was asked to go.':'Asked to turn left, the robot turned right.'} ${swap?`The left and right drive motors may be swapped in Setup → Mechanisms, ${leftCause}, or the hub may have been turned round on the robot since then.`:`It may be that ${leftCause}, or that the hub has been turned round on the robot since then. Also check which motor is on each wheel in Calibrate → Electronics.`}`,
+          what:swap?`If the motors are swapped, press Swap the left and right drive motors, then press ${RUN}. Pressing it a second time puts them back. ${hand?'If the turn by hand went the wrong way':'To make sure of which way is left'}, press Turn it left again.`:`Press Turn it left again, then press ${RUN}.`};
+      const changedSaid=prof.leftChanged&&!prof.turnedRight&&!tuneRun?'<p class="cal-sense-note bad" data-chassis-left-changed>Which way is left changed since IMU tuning ran, so its check no longer counts. Press Run test again.</p>':'';
+      const rightSaid=changedSaid+(rightText&&!tuneRun?`<div data-chassis-right><p class="cal-sense-note bad">${esc(rightText.saw)}</p><p class="hint">${esc(rightText.what)}</p>
+        <div class="button-row"><button type="button" class="secondary" data-chassis="left-again">Turn it left again</button>${swap?'<button type="button" class="secondary" data-chassis="swap-sides">Swap the left and right drive motors</button>':''}</div></div>`:'');
       const bImu=`<p class="hint">Required. Your autonomous and the turn test turn with what this finds. Put the robot on the floor with room to spin.</p>
         <div class="cal-fields"><div class="cal-field"><label for="cal-turn-want">A turn has to end within</label><select id="cal-turn-want" data-chassis-turn-want${tuneRun?' disabled':''}>${TURN_WANTS.map(v=>`<option value="${v}"${v===want?' selected':''}>±${v}°</option>`).join('')}</select></div></div>
-        <p class="hint">First you turn the robot to its left by hand. Then it turns itself at full power. If a turn misses, it drops 5% and tries again, down to 50%, and keeps the first power that stops on target every time.</p>${runRow('tune','Run test')}${said(prof.standard)}${table(prof.standard)}
+        ${leftSaid}<p class="hint">It turns itself at full power. If a turn misses, it drops 5% and tries again, down to 50%, and keeps the first power that stops on target every time.</p>${runRow('tune','Run test')}${said(prof.standard)}${table(prof.standard)}${rightSaid}
         ${prof.standard&&!prof.standard.none?`        <h4 class="cal-group-title">Check it</h4><p class="hint">Torque makes four quarter turns (left, back, right, back) using the numbers your code will use. Watch, then say whether each turn stopped on target.</p>${checkBody}${checkRes?.rows?.length&&!checkAsk&&!tuneRun?`<ul class="cal-sense-rows">${checkRes.rows.map(y=>`<li>${esc(y)}</li>`).join('')}</ul>`:''}`:''}
         ${imuSaid?`<p class="hint" role="status" data-chassis-imu-said>${esc(imuSaid)}</p>`:''}
-        <p class="hint">${tt.measured?`Now: up to ${Math.round(tt.top*100)}% turn power, slowing down from ${f(tt.slowFrom,0)}° away and stopping within ±${f(tt.done,1)}°. ${prof.backwards?'The heading counted a left turn as a right turn, so the code flips it.':'The heading counts the right way.'}${Number.isFinite(tt.readMs)?` Reading the heading takes ${f(tt.readMs,1)} ms on the robot, and the turning allows for that.${tt.readMs>=6&&!pinHeading(c)?' The Control Hub’s IMU is slow to read over I2C, which is common in FTC. A goBILDA Pinpoint gives the heading much faster, which is why many teams use one.':''}`:''} After tuning, send your autonomous and TeleOp to the robot again.`:'Not tuned yet.'}</p>`;
+        <p class="hint">${tt.measured?`Now: up to ${Math.round(tt.top*100)}% turn power, slowing down from ${f(tt.slowFrom,0)}° away and stopping within ±${f(tt.done,1)}°.${Number.isFinite(tt.readMs)?` Reading the heading takes ${f(tt.readMs,1)} ms on the robot, and the turning allows for that.${tt.readMs>=6&&!pinHeading(c)?' The Control Hub’s IMU is slow to read over I2C, which is common in FTC. A goBILDA Pinpoint gives the heading much faster, which is why many teams use one.':''}`:''} After tuning, send your autonomous and TeleOp to the robot again.`:'Not tuned yet.'}</p>`;
       const rr=r.roll,rollRows=rr?.rows?`<ul class="cal-sense-rows">${rr.rows.map(x=>`<li>${x.weak||x.backwards?'<span class="rs-pill warn">Fix it</span>':'<span class="rs-pill ok">Good</span>'} <b>${esc(x.name)}</b>: ${x.ticks} ticks${x.weak?'. It hardly counted: check its encoder cable.':x.backwards?'. It counts backwards: reverse this motor in Setup → Mechanisms, or in your code.':''}</li>`).join('')}</ul>
         <p class="cal-sense-result"><b>${f(rr.ticksPerIn,2)}</b> ticks an inch. The motor and wheel size say ${f(rr.expected,2)}: ${f(Math.abs(rr.errorPct),1)}% ${rr.errorPct>=0?'more':'fewer'}${Math.abs(rr.errorPct)>15?'. That far apart, check the drive motor and wheel size in Setup → Mechanisms':''}.</p>`:rr?.problem?`<p class="cal-sense-note bad">${esc(rr.problem)}</p>`:'';
       const bRoll=`<p class="hint">Optional: without it Torque uses the motor’s and the wheel’s own numbers. Put the robot on the floor${c.swerve?' with its wheels pointing straight ahead':''}, its back on a tile seam. Press Start, push it straight forward ${PUSH_IN} in (two tiles), then press Done. Torque counts the encoder ticks in an inch of floor, which is what makes a distance in autonomous come out right.</p>${start}
@@ -633,18 +692,15 @@
     // What the robot wrote, into this robot's calibration: the turn power to use and what goes with it, the tolerance, and which way the heading counts.
     // The same result read twice changes nothing more (the way round is only turned over once for a run).
     // What a tuning found on the robot, into this robot's calibration as its standard or aggressive profile. Each run is written with the
-    // heading as it is now, so a run that says it counts backwards means the way round is turned over from what it is now.
-    function takeTurnResult(text,hand){const T=globalThis.DeckChassisTeleop,res=T.turnResultOf(text),r=rec(),c=ch();if(!res)return 'It finished without a result.';
-      // After the hand turn the IMU is known to be the right way round: a robot that turned right when asked to turn left has its left and right motors swapped.
-      let swapped=null;if(res.backwards&&hand){swapped=opts.swapSides?.()||'';res.backwards=false;}
-      if(res.backwards&&hubHeading(c))opts.setImuReversed?.(!c.odo?.imu?.reversed);
+    // heading as the left turn has it.
+    function takeTurnResult(text){syncLeft();const T=globalThis.DeckChassisTeleop,res=T.turnResultOf(text),r=rec();if(!res)return 'It finished without a result.';
+      // Which way is left is known before a tuning starts (the left turn). A tuning that saw a turn to the left counted as a turn to the right
+      // means the robot turned right when asked to turn left. That is kept (turnedRight) and the step says what may cause it; Setup is not changed.
       const b=res.best,at=new Date().toISOString(),tol=Number.isFinite(res.tolerance)?res.tolerance:2,prof={...turnProfiles(r)};
       const lag=Number.isFinite(res.readMs)?+((res.readMs+5)/1000).toFixed(4):undefined;
       prof[res.mode]=b?{top:b.power,least:res.least,slowFrom:b.slowFrom,brake:b.brake,done:tol,...(lag?{lag,readMs:res.readMs}:{}),rate:b.rate,coast:b.coast,worst:b.worst,seconds:b.seconds,repeats:res.repeats,rounds:res.rounds,at}:{done:tol,rounds:res.rounds,repeats:res.repeats,none:true,problem:res.problem,at};
-      if(res.mode==='standard'&&!b)delete prof.use;if(res.backwards)prof.backwards=!prof.backwards;prof.v2=true;delete prof.checked;delete prof.lastCheck;delete prof.lastTest;delete prof.testChecked;delete prof.aggressive;delete prof.use;r.turnTune=prof;
-      const pinBack=res.backwards&&!hubHeading(c)?' The Pinpoint counted a left turn as a right turn. Check how it is mounted.':'';
-      const mirror=swapped!==null?` Asked to turn left, it turned right: ${swapped?`its left and right drive motors were swapped in Setup (${swapped}). Torque has put them on their own sides.`:'its turning is the wrong way round. Check which motor is on which wheel in Electronics.'}`:'';
-      return (b?`Tuning: ${Math.round(b.power*100)}% is the quickest power that landed within ±${tol}° every time.`:res.problem||'Tuning: none of its powers landed every time.')+pinBack+mirror;}
+      if(res.mode==='standard'&&!b)delete prof.use;delete prof.backwards;if(res.backwards)prof.turnedRight={at};else delete prof.turnedRight;delete prof.leftChanged;prof.v2=true;delete prof.checked;delete prof.lastCheck;delete prof.lastTest;delete prof.testChecked;delete prof.aggressive;delete prof.use;r.turnTune=prof;
+      return (b?`Tuning: ${Math.round(b.power*100)}% is the quickest power that landed within ±${tol}° every time.`:res.problem||'Tuning: none of its powers landed every time.');}
     // IMU turning in Torque Debug (DeckChassisTeleop.turnLineOf): one U line, and the robot does the rest while the live readings
     // keep coming; each frame's "tt" says how it goes, and its result (a tuning, or the check's four turns) ends it.
     function turnLine(job){const c=ch(),r=rec(),T=globalThis.DeckChassisTeleop,want=TURN_WANTS.includes(r.turnWant)?r.turnWant:2,prof=turnProfiles(r),tn=turnOf(r);
@@ -653,61 +709,60 @@
       const setup=opts.C?.hubMounting?.(p().robot||{})||{},mount={logo:setup.hubLogo||'up',usb:setup.hubUsb||'forward'};
       const pin=pinHeading(c);
       const by=job==='check'||job==='test';
-      return T.turnLineOf({job,id:++tuneN,tolerance:by?tn.done:want,turn:by?tn:undefined,heading:pin?{kind:'pinpoint',name:c.pinpoint}:{kind:'hub',name:c.imu},mount,scale:pin?(prof.backwards?-1:1):imuFactor(c),
+      return T.turnLineOf({job,id:++tuneN,tolerance:by?tn.done:want,turn:by?tn:undefined,heading:pin?{kind:'pinpoint',name:c.pinpoint}:{kind:'hub',name:c.imu},mount,scale:pin?c.pinSign:imuFactor(c),
         motors:c.motors.map((m,i)=>({name:m.name,power:turn[i]*(m.reversed?-1:1)}))});}
     // The turn test (Calibrate → Autonomous) runs here too, as the test job: what it shows is told to that page (opts.onTurnTest).
     const testChanged=()=>{try{opts.onTurnTest?.();}catch{}};
-    function runTurn(job,{hand=false}={}){if(job==='tune'&&!hand)job='watch';if(tuneRun||runs.size||!live())return;told='';if(job==='test'){testSaid='';testAsk=null;}else{imuSaid='';checkAsk=null;}const t=turnLine(job);if(t.error){if(job==='test'){testSaid=t.error;return testChanged();}imuSaid=t.error;return paint();}
-      tuneRun={job,id:tuneN,state:'Starting on the robot…',rows:[],p:0,h:NaN,at:performance.now(),seen:false,hand};send(t.line);follow();if(job==='test')testChanged();if(job==='watch')handWindow(true);
+    // While the robot turns right when asked to turn left (turnedRight), nothing turns it by the numbers: each turn would drive away from its target.
+    // Which way is left changed since the tuning (leftChanged) holds it too, until Run test runs again.
+    const held=prof=>!!(prof.turnedRight||prof.leftChanged);
+    const HELD='IMU tuning has something to sort out first. See IMU tuning in Calibrate → Mechanisms.';
+    function runTurn(job){if(tuneRun||runs.size||leftOpen||!live())return;told='';if((job==='check'||job==='test')&&held(turnProfiles(rec()))){if(job==='test'){testSaid=HELD;return testChanged();}return paint();}if(job==='test'){testSaid='';testAsk=null;}else{imuSaid='';checkAsk=null;}const t=turnLine(job);if(t.error){if(job==='test'){testSaid=t.error;return testChanged();}imuSaid=t.error;return paint();}
+      tuneRun={job,id:tuneN,state:'Starting on the robot…',rows:[],p:0,h:NaN,at:performance.now(),seen:false};send(t.line);follow();if(job==='test')testChanged();
       // Live readings stopping, or the robot never taking it up (a Torque Debug from before IMU turning), ends it here.
       tuneRun.timer=setInterval(()=>{const run=tuneRun;if(!run){return;}if(!live())return endTurn('The live readings stopped, so the robot stopped turning.');
         if(!run.seen&&performance.now()-run.at>4000)endTurn('The robot did not start the turn. Stop live readings and start them again, so Torque can put its newest Torque Debug on the robot first.');},500);paint();}
-    // The hand turn: a turn to the left by hand counts up when the IMU is the right way round. Counting down, it is turned round now (whatever
-    // the motors do), and the tuning starts by itself, by the heading as it is now.
-    // Run test: live readings start by themselves when they are not running, then the hand turn opens.
-    function runTest(){if(tuneRun||runs.size||waitLive)return;if(live())return runTurn('tune');imuSaid='';debug?.start?.();const t0=performance.now();
-      waitLive=setInterval(()=>{const ds=debug?.state?.()||{};if(live()){clearInterval(waitLive);waitLive=null;return runTurn('tune');}
-        if(performance.now()-t0>3000&&!ds.starting&&!ds.installing||performance.now()-t0>150000){clearInterval(waitLive);waitLive=null;if(!ds.text)imuSaid='Torque could not reach the robot. Check that it is on and connected, then press Run test again.';paint();}},300);paint();}
-    // Which of the Control Hub's IMU axes points up on the robot, from how Setup → Mechanisms has the hub: the hub's X is to its right, Y out of its USB end, Z out of its logo (ui/sim-hub-mount.js).
-    // Its facings are named as Setup's pickers name them, after the view cube (Top, Front…: ui/sim-sensor-place.js).
-    function hubAxis(){const m=opts.C?.hubMounting?.(p().robot||{})||{hubLogo:'up',hubUsb:'forward'},v=d=>d==='up'||d==='down',SP=globalThis.DeckSensorPlace||(typeof require==='function'?require('./sim-sensor-place.js'):null),cube=d=>SP?.cubeName?.(d)||d;
-      return {axis:v(m.hubLogo)?'Z':v(m.hubUsb)?'Y':'X',logo:cube(m.hubLogo),usb:cube(m.hubUsb)};}
-    // The hand turn's window: stand behind the robot and turn it to the left.
-    function handWindow(open){if(!open){if(handDlg?.open)handDlg.close();return;}const c=ch(),pin=pinHeading(c),a=hubAxis();
-      if(!handDlg){handDlg=document.createElement('dialog');handDlg.className='cal-hand-dialog';handDlg.setAttribute('aria-labelledby','cal-hand-title');document.body.append(handDlg);
-        handDlg.addEventListener('cancel',e=>{e.preventDefault();if(tuneRun?.job==='watch'){send('X');endTurn('Stopped.');}});
-        handDlg.addEventListener('click',e=>{const b=e.target.closest('[data-hand]');if(!b)return;if(b.dataset.hand==='done')return handDone();send('X');endTurn('Stopped.');});}
-      const what=pin?'Torque reads the turn on the Pinpoint.':`Torque reads the turn on the Control Hub’s ${a.axis} axis, because Setup → Mechanisms has the hub with its logo facing ${a.logo} and its USB ports facing ${a.usb}.`;
-      handDlg.innerHTML=`<h2 id="cal-hand-title">Turn the robot to its left</h2><p>Stand behind the robot, facing the way it faces. Turn it about a quarter turn to your left, then press Done.</p><p class="hint">${esc(what)}</p><p class="cal-sense-result">Turned: <b data-chassis-handturn>${f(tuneRun?.h,1)}</b>°</p><p class="hint" role="status" data-hand-said></p><div class="button-row"><button type="button" class="primary" data-hand="done">Done</button><button type="button" class="secondary" data-hand="cancel">Cancel</button></div>`;
-      if(!handDlg.open)handDlg.showModal();}
-    function handDone(){const run=tuneRun;if(!run||run.job!=='watch')return;const h=run.h;
-      if(!(Math.abs(h)>=20)){const said=Number.isFinite(h)?Math.abs(h)<3?`It has hardly changed (${f(h,1)}°). Keep turning it to its left. If it still does not change, the Control Hub in Setup → Mechanisms is not facing the way it sits on the robot.`:`It has turned ${f(h,1)}° so far. Keep turning it to its left, about a quarter turn in all, then press Done.`:'No reading from the robot yet. Wait a moment, then turn it.';const el=handDlg?.querySelector('[data-hand-said]');if(el)el.textContent=said;return;}
-      const c=ch(),r=rec(),prof={...turnProfiles(r)};clearInterval(run.timer);tuneRun=null;handWindow(false);
-      if(h<0){if(pinHeading(c)){prof.backwards=!prof.backwards;r.turnTune=prof;}else opts.setImuReversed?.(!c.odo?.imu?.reversed);imuSaid='The IMU counted that left turn as a right turn, so Torque has flipped it. Tuning…';}else imuSaid='The IMU counts the right way. Tuning…';
-      opts.save();runTurn('tune',{hand:true});}
-    function endTurn(why){if(!tuneRun)return;if(tuneRun.job==='watch')handWindow(false);const test=tuneRun.job==='test';clearInterval(tuneRun.timer);tuneRun=null;if(why){if(test)testSaid=why;else imuSaid=why;}save();if(test)testChanged();}
+    // Run test: live readings start by themselves when they are not running. Which way is left comes from Electronics' left
+    // turn; a robot that has none is asked for it first, in the same pop-up, and the tuning starts once it is kept.
+    function runTest(){if(tuneRun||runs.size||waitLive||leftOpen)return;const go=()=>headLeft(ch())?tuneOrHold():askLeft(tuneOrHold);if(live())return go();imuSaid='';debug?.start?.();const t0=performance.now();
+      waitLive=setInterval(()=>{const ds=debug?.state?.()||{};if(live()){clearInterval(waitLive);waitLive=null;return go();}
+        if(performance.now()-t0>3000&&!ds.starting&&!ds.installing||performance.now()-t0>150000){clearInterval(waitLive);waitLive=null;if(!ds.text)imuSaid=`Torque could not reach the robot. Check that it is on and connected, then press ${turnProfiles(rec()).standard?'Run test again':'Run test'}.`;paint();}},300);paint();}
+    // A turn about another of the hub's axes than Setup has up (imuFacing): the tuning would read an axis that barely moves, so it
+    // does not start. The facing note above says what to change in Setup → Mechanisms.
+    const FACING='Run test waits until the hub’s facing in Setup → Mechanisms matches the turn, as the note above says.';
+    function tuneOrHold(){const c=ch();if(hubHeading(c)&&c.imuFacing){imuSaid=FACING;return paint();}runTurn('tune');}
+    // The left turn's pop-up (DeckLinks.leftDialog), for the sensor the robot turns by: what it finds is kept where Electronics keeps it.
+    function askLeft(then){const c=ch(),L=globalThis.DeckLinks,pin=pinHeading(c),name=pin?c.pinpoint:c.imu;
+      if(!L?.leftDialog||!debug?.listen){imuSaid=`Torque can’t watch the robot turn from here. Turn it left in Calibrate → Electronics → ${name}.`;return paint();}
+      if(!live()){debug?.start?.();imuSaid='Torque Debug isn’t running on the robot yet, so Torque can’t watch the turn. It is starting now. Press Turn it left again once it is running.';return paint();}
+      imuSaid='';const d=(p().calibration?.hub?.readout||[]).find(x=>x?.name===name);
+      leftOpen=L.leftDialog({listen:fn=>debug.listen(fn),kind:pin?'pinpoint':'hub',name,where:pin?'':L.hubWords(d),mount:pin?null:c.mount,alone:!!c.pinpointImu,
+        flips:x=>L.leftFlips(p().calibration,x,c.mount),done:(x,{flipped}={})=>{leftOpen=null;const cal=p().calibration||(p().calibration={});L.keepLeft(cal,x);if(flipped)L.leftChanged(cal);const prof=cal.chassis?.turnTune;if(prof)delete prof.backwards;opts.save();paint();then?.();},
+        cancel:()=>{leftOpen=null;paint();}});paint();}
+    // Torque Debug stopped a turn that drove away from its target: kept as turnedRight, so the step says what may cause it and holds Check it.
+    function endTurn(why){if(!tuneRun)return;const test=tuneRun.job==='test';clearInterval(tuneRun.timer);tuneRun=null;
+      // The step's own advice says it then, so it is not said twice; the turn test says it short and points here.
+      if(/^The robot turned away from where it was asked to go/.test(why||'')){const r=rec(),prof={...turnProfiles(r)};prof.turnedRight={at:new Date().toISOString(),away:true};delete prof.checked;r.turnTune=prof;why=test?'The robot turned away from where it was asked to go, so Torque stopped it. See IMU tuning in Calibrate → Mechanisms.':'';}if(why){if(test)testSaid=why;else imuSaid=why;}save();if(test)testChanged();}
     // A frame's "tt": the run this page started (by its id) going on, or done.
     function turnFrame(x){const run=tuneRun;if(!run||!x||x.id!==run.id)return;run.seen=true;run.state=/^problem: /.test(x.state||'')?x.state.slice(9):x.state==='starting'?'Starting on the robot…':x.state;run.rows=Array.isArray(x.rows)?x.rows:run.rows;run.p=x.p;run.h=x.h;
-      if(run.job==='watch'){const el=handDlg?.querySelector('[data-chassis-handturn]');if(el)el.textContent=f(run.h,1);if(x.fin)endTurn(/^problem: /.test(x.state||'')?x.state.slice(9):'');return;}
       if(run.job==='test'){if(!x.fin)return testChanged();if(!x.result)return endTurn(/^problem: /.test(x.state||'')?x.state.slice(9):x.state==='stopped'?'Stopped.':'It stopped before it finished.');
         let res=null;try{res=JSON.parse(x.result);}catch{}const r=rec(),prof={...turnProfiles(r)};prof.lastTest={rows:run.rows.slice(),turns:res?.turns||[],at:new Date().toISOString()};delete prof.testChecked;r.turnTune=prof;testAsk={rows:run.rows.slice()};return endTurn('');}
       if(!x.fin){const st=box.querySelector('[data-chassis-tune-state]');if(st&&st.textContent!==run.state)st.textContent=run.state;const pw=box.querySelector('[data-chassis-tpower]');if(pw)pw.textContent=f(run.p,2);
         const ul=box.querySelector('[data-chassis-tune-rows]');if(ul){const h=run.rows.map(y=>`<li>${esc(y)}</li>`).join('');if(ul.innerHTML!==h)ul.innerHTML=h;}else if(run.rows.length&&!queued){queued=true;requestAnimationFrame(()=>{queued=false;paint();});}return;}
       if(!x.result)return endTurn(/^problem: /.test(x.state||'')?x.state.slice(9):x.state==='stopped'?'Stopped.':'It stopped before it finished.');
       if(run.job==='check'){let res=null;try{res=JSON.parse(x.result);}catch{}const r=rec(),prof={...turnProfiles(r)};prof.lastCheck={rows:run.rows.slice(),turns:res?.turns||[],at:new Date().toISOString()};r.turnTune=prof;checkAsk={rows:run.rows.slice()};return endTurn('');}
-      imuSaid=takeTurnResult(x.result,run.hand);endTurn();}
-    // Asked to turn left, it turned right, yet landed every turn: the heading and the wheels agree with each other but not with the robot. The
-    // likely cause is the left and right drive motors swapped in Setup (forward still works that way, turning is mirrored), and the tuning
-    // then took the heading to count backwards. So the motors are put on their own sides and the heading is turned back round; then check it again.
-    function mirrored(){const r=rec(),c=ch(),prof={...turnProfiles(r)};checkAsk=null;delete prof.checked;
-      const swapped=opts.swapSides?.();if(pinHeading(c))prof.backwards=!prof.backwards;else if(hubHeading(c))opts.setImuReversed?.(!c.odo?.imu?.reversed);r.turnTune=prof;
-      imuSaid=swapped?`Its left and right drive motors were swapped in Setup (${swapped}). Torque has put them on their own sides and flipped the heading back. Press Check it again: it should turn left first. Afterwards, send your autonomous and TeleOp to the robot again.`:'Torque has flipped the heading. Press Check it again: it should turn left first.';save();}
+      imuSaid=takeTurnResult(x.result);endTurn();}
+    // Asked to turn left, it turned right first, yet landed every turn: the heading and the wheels agree with each other but not
+    // with the robot. Kept as turnedRight, like a tuning that saw it, and the step says what may cause it. Nothing is changed.
+    function mirrored(){const r=rec(),prof={...turnProfiles(r)};checkAsk=null;delete prof.checked;prof.turnedRight={at:new Date().toISOString(),check:true};r.turnTune=prof;imuSaid='';save();}
+    // The swap the step offers: the team's choice, and pressing it again puts them back.
+    function swapSides(){const names=opts.swapSides?.();imuSaid=names?`Torque swapped ${names} in Setup → Mechanisms. Press Run test again. If that was wrong, press Swap the left and right drive motors again to put them back.`:'There were no left and right drive motors to swap. Check which motor is on each wheel in Calibrate → Electronics.';save();}
     // The turn test's answer: yes, it faced each way and stopped there; no, and what to do next.
     function answerTest(yes){if(!testAsk)return;const r=rec(),prof={...turnProfiles(r)};testAsk=null;
       if(yes){prof.testChecked={at:new Date().toISOString()};testSaid='';}else{delete prof.testChecked;testSaid='Tune the IMU again in Calibrate → Mechanisms → the chassis → IMU tuning, then run the turn test again.';}
       r.turnTune=prof;save();testChanged();}
     function answerCheck(yes){const r=rec(),prof={...turnProfiles(r)};checkAsk=null;
-      if(yes)prof.checked={at:new Date().toISOString(),which:turnOf(r).which||'standard'};else{delete prof.checked;told='';imuSaid='Run the tuning again, then check it again. If it never stops on target, allow a degree or two more first.';}
+      if(yes){prof.checked={at:new Date().toISOString(),which:turnOf(r).which||'standard'};delete prof.turnedRight;}else{delete prof.checked;told='';imuSaid='Run the tuning again, then check it again. If it never stops on target, allow a degree or two more first.';}
       r.turnTune=prof;save();}
     // A short drive of the whole chassis, to see the heading follow: about a second at a quarter of its power, sent again before the robot's watchdog lets go.
     function nudge(kind){if(tuneRun||runs.size||!live())return;const c=ch(),T=globalThis.DeckChassisTeleop,k=c.type==='mecanum'?'mecanum':['tank','tank2'].includes(c.type)?'tank':c.type;
@@ -716,8 +771,8 @@
       mine.timer=setInterval(()=>{if(runs.get(key)!==mine){clearInterval(mine.timer);return;}if(++n<=8)return all(.25);clearInterval(mine.timer);all(0);runs.delete(key);paint();},120);paint();}
     // The heading now: a turning's own (it reads the sensor itself), else the live reading, the way round the code takes it.
     function headingText(v=debug?.values?.()||{}){if(tuneRun&&Number.isFinite(tuneRun.h))return f(tuneRun.h,1);const c=ch();
-      if(pinHeading(c)){const h=v[`i:${c.pinpoint}:h`];return f(Number.isFinite(h)?h*(turnProfiles(rec()).backwards?-1:1):NaN,1);}
-      const y=v[`i:${c.imu}:yaw`];return f(Number.isFinite(y)?y*imuFactor(c):NaN,1);}
+      if(pinHeading(c)){const h=v[`i:${c.pinpoint}:h`];return f(Number.isFinite(h)?h*c.pinSign:NaN,1);}
+      const y=v[`i:${c.imu}:yaw`];return f(Number.isFinite(y)?y*liveFactor(c):NaN,1);}
     function answer(yes,key){const run=runs.get(key),c=ch(),q=podsOf(c,steerOf(c)).find(x=>x.key===key);if(!q||!run)return;const x=podRec(q.key),kind=run.kind;
       if(kind==='drive'){if(yes){x.drive=true;x.enc=Number.isFinite(run.ticks)&&run.ticks<0?-1:1;opts.setReversed?.(q.motor.key,!!q.motor.reversed);}else{delete x.drive;opts.setReversed?.(q.motor.key,!q.motor.reversed);told=`${q.label}: ${q.motor.name} is reversed now. Spin it again to check.`;}}
       // Turned the other way: Torque had this pod's left and right swapped. Its sense is turned round and both turns are checked again.
@@ -727,7 +782,6 @@
       if(e.target.dataset?.chassisTurnUse!==undefined){const r=rec(),p={...turnProfiles(r)};if(e.target.value==='aggressive'&&p.aggressive?.at&&!p.aggressive.none)p.use='aggressive';else delete p.use;r.turnTune=p;save();return;}
       if(e.target.dataset?.chassisTurnWant!==undefined){const r=rec(),v=+e.target.value;if(TURN_WANTS.includes(v)){r.turnWant=v;save();}return;}
       const which=e.target.dataset?.chassisTol;if(!which)return;const r=rec();r.tol={...tolOf(r),[which]:+e.target.value};for(const x of Object.values(r.pods||{})){delete x.left;delete x.right;}save();});
-    document.addEventListener('keydown',e=>{if(e.key!=='Enter'||tuneRun?.job!=='watch'||!handDlg?.open||e.target?.closest?.('button'))return;e.preventDefault();handDone();});
     box?.addEventListener('input',e=>{const r=rec();if(e.target.id==='cal-spot-x')r.draftX=e.target.value;if(e.target.id==='cal-spot-y')r.draftY=e.target.value;});
     box?.addEventListener('click',e=>{const b=e.target.closest('[data-chassis]');if(!b)return;const r=rec(),a=b.dataset.chassis;
       if(a==='go'){const c=ch(),q=podsOf(c,steerOf(c)).find(x=>x.key===b.dataset.pod);return q?go(q,b.dataset.kind):undefined;}
@@ -745,8 +799,8 @@
       if(a==='placed'){r.placed=new Date().toISOString();return save();}
       if(a==='steer'){const v=debug.values(),zero={};for(const m of steerOf(ch())){if(!Number.isFinite(v['a:'+m.name]))return void(b.textContent='No readings yet. Try again');zero[m.name]=+v['a:'+m.name].toFixed(4);}
         r.steer={at:new Date().toISOString(),zero};for(const x of Object.values(r.pods||{})){delete x.left;delete x.right;}opts.setSteerZero?.(zero);return save();}
-      if(a==='tune-tune')return runTest();if(a==='tune-check')return runTurn('check');if(a==='tune-stop'){send('X');return endTurn('Stopped.');}
-      if(a==='check-yes'||a==='check-no')return answerCheck(a==='check-yes');if(a==='check-mirror')return mirrored();if(a==='hand-done')return handDone();if(a==='nudge')return nudge(b.dataset.nudge);
+      if(a==='tune-tune')return runTest();if(a==='tune-check')return runTurn('check');if(a==='tune-stop'){if(leftOpen){leftOpen.close();leftOpen=null;return paint();}send('X');return endTurn('Stopped.');}
+      if(a==='check-yes'||a==='check-no')return answerCheck(a==='check-yes');if(a==='check-mirror')return mirrored();if(a==='swap-sides')return swapSides();if(a==='left-again')return askLeft();if(a==='nudge')return nudge(b.dataset.nudge);
       if(a==='roll-start'){rollFrom={...debug.values()};follow();return paint();}
       if(a==='roll-cancel'){rollFrom=null;return paint();}
       if(a==='roll-done'){const c=chassisOf({...p(),calibration:{}},opts.C,{cpr:opts.cpr?.()||537.7});r.roll={...rollOf(c,rollFrom,debug.values()),at:new Date().toISOString()};rollFrom=null;return save();}

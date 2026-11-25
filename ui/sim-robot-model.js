@@ -538,26 +538,41 @@
     // Picking a point on the model (a click that did not orbit), in the robot frame (inches; x forward,
     // y left, z up), and coloured markers for placed parts.
     // hover: told what is under the pointer while picking (or null), so the page can light up what a click would take.
+    // What is picked lights up in the colour's accent (Settings → App colour), read from the page's own --accent each time.
+    // Colours come from the theme's tokens, resolved by the browser so any CSS colour a theme uses works (hex, rgb, oklch...):
+    // a hidden probe takes var(--token) as its colour and a one-pixel canvas turns that into RGB. The part being set up is
+    // drawn in --accent; what the pointer is over, in --ink, so the two never look alike.
+    const probe=document.createElement('span');probe.hidden=true;host.append(probe);const swatch=document.createElement('canvas').getContext('2d',{willReadFrequently:true});swatch.canvas.width=swatch.canvas.height=1;
+    const token=name=>{probe.style.color=`var(${name})`;const c=getComputedStyle(probe).color;swatch.clearRect(0,0,1,1);swatch.fillStyle='#808080';swatch.fillStyle=c;swatch.fillRect(0,0,1,1);const [r,g,b]=swatch.getImageData(0,0,1,1).data;return (r<<16)|(g<<8)|b;};
+    const accent=()=>token('--accent'),ink=()=>token('--ink');
+    // A kit's part (one of the kit's wheels, its Control Hub, Pinpoint or a pod: userData.deckWheel / deckPart) is a whole
+    // object of its own: the object a mesh belongs to, or null in a CAD imported as one mesh with numbered parts.
+    const kitPartOf=o=>{for(let q=o;q&&q!==body?.parent;q=q.parent)if(q.userData?.deckWheel||q.userData?.deckPart)return q;return null;};
+    const boxOf=o=>{const b=new T.Box3().setFromObject(o);return {lo:[b.min.x,b.min.y,b.min.z],hi:[b.max.x,b.max.y,b.max.z]};};
+    const kitInfo=o=>({kind:o.userData.deckWheel?'wheel':'part',key:o.userData.deckPart?.key||null,set:o.userData.deckWheel?.set??null,name:o.name,...boxOf(o)});
     let picker=null,hover=null,down=null,moved=null,moveRaf=0;const ray=new T.Raycaster(),markerGroup=new T.Group();scene.add(markerGroup);
     // A part's outline (its edges, drawn as lines) has no face and no part: the surface behind it is what was meant.
     function hitAt(e){const r=renderer.domElement.getBoundingClientRect();
       ray.setFromCamera(new T.Vector2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1),camera);const hits=ray.intersectObject(body,true).filter(h=>!h.object.userData.glow),hit=hits.find(h=>h.face&&h.object.isMesh)||hits[0],ids=hit?.object.geometry?.attributes._part;
       // local: the point in the CAD's own frame (the hit mesh's), for measuring the part there; face: its triangle's vertices.
-      const local=hit?hit.object.worldToLocal(hit.point.clone()):null;return hit?{x:hit.point.x,y:hit.point.y,z:hit.point.z,part:ids&&hit.face?ids.getX(hit.face.a):null,local:[local.x,local.y,local.z],face:hit.face?[hit.face.a,hit.face.b,hit.face.c]:null,shift:e.shiftKey}:null;}
+      // kit: the kit's whole part under the pointer, with its box in the robot frame (kitInfo), when the body is a kit's.
+      const local=hit?hit.object.worldToLocal(hit.point.clone()):null,own=hit&&!ids?kitPartOf(hit.object):null;
+      return hit?{x:hit.point.x,y:hit.point.y,z:hit.point.z,part:ids&&hit.face?ids.getX(hit.face.a):null,local:[local.x,local.y,local.z],face:hit.face?[hit.face.a,hit.face.b,hit.face.c]:null,shift:e.shiftKey,...(own?{kit:{...kitInfo(own),uuid:own.uuid}}:null)}:null;}
     renderer.domElement.addEventListener('pointerdown',e=>{down={x:e.clientX,y:e.clientY};});
     renderer.domElement.addEventListener('pointerup',e=>{
       if(!down||!body||e.button!==0||Math.hypot(e.clientX-down.x,e.clientY-down.y)>5)return;
-      if(!picker){if(exploring){const h=hitAt(e);choose(h&&Number.isFinite(h.part)?Math.round(h.part):null);}return;}hoverMark(null);picker(hitAt(e));});
+      if(!picker){if(exploring){const h=hitAt(e);choose(h&&Number.isFinite(h.part)?Math.round(h.part):null);}return;}hoverMark(null);kitMark(null,'hover');picker(hitAt(e));});
     // Once a frame at most, and not while dragging to turn the view.
     // While picking, what a click would take lights up: the page's hover says which parts (it calls hoverMark), or with
     // none the one part under the pointer does.
-    const hoverLeaf=hit=>hoverMark(hit&&Number.isFinite(hit.part)?new Set([Math.round(hit.part)]):null);
+    const hoverLeaf=hit=>{hoverMark(hit&&Number.isFinite(hit.part)?new Set([Math.round(hit.part)]):null);kitMark(hit?.kit?[hit.kit.uuid]:null,'hover');};
     renderer.domElement.addEventListener('pointermove',e=>{if(!picker||!body||e.buttons)return;moved=e;if(moveRaf)return;moveRaf=requestAnimationFrame(()=>{moveRaf=0;if(picker&&body&&moved)(hover||hoverLeaf)(hitAt(moved));});});
     renderer.domElement.addEventListener('pointerleave',()=>{moved=null;if(picker)(hover||hoverLeaf)(null);});
-    function pick(fn,opts={}){picker=fn||null;hover=fn&&opts.hover||null;if(picker)chosen=null;hoverMark(null);if(!picker)markChosen();box.classList.toggle('picking',!!picker);}
+    // The same picker given again (the page drawn again while a wheel is being placed) keeps what is lit under the pointer.
+    function pick(fn,opts={}){const same=!!fn&&fn===picker;picker=fn||null;hover=fn&&opts.hover||null;if(picker)chosen=null;if(!same){hoverMark(null);kitMark(null,'hover');}if(!picker)markChosen();box.classList.toggle('picking',!!picker);}
     // The chosen parts glow; a body split into links glows in each link's mesh, so the glow moves with it.
     let glow=[],glowKey=null,lastGlow=[null],lastSeen=null;
-    function highlight(meshes,color=0xffb224){lastGlow=[meshes,color];
+    function highlight(meshes,given){lastGlow=[meshes,given];const color=given??accent();
       const list=[];body?.traverse(o=>{if(o.isMesh&&o.geometry.attributes._part&&o.geometry.index&&!o.userData.glow)list.push(o);});const key=list.length&&meshes?.size?list.map(o=>o.uuid).join()+':'+color+':'+[...meshes].join(','):null;
       if(key===glowKey)return;glowKey=key;for(const g of glow){g.parent?.remove(g);g.geometry.dispose();g.material.dispose();}glow=[];
       if(!key){draw();return;}
@@ -568,7 +583,8 @@
     // The parts under the pointer while picking: bright and drawn over the rest of the model, so a wheel or pod under the
     // chassis shows too. A layer of its own, so the orange glow of what is being edited never wipes it.
     let hoverGlow=[],hoverKey=null;
-    function hoverMark(meshes,color=0x2ef2ff){
+    let lastHover=[null];
+    function hoverMark(meshes,given){lastHover=[meshes,given];const color=given??ink();
       const list=[];body?.traverse(o=>{if(o.isMesh&&o.geometry.attributes._part&&o.geometry.index&&!o.userData.glow)list.push(o);});const key=list.length&&meshes?.size?list.map(o=>o.uuid).join()+':'+color+':'+[...meshes].join(','):null;
       if(key===hoverKey)return;hoverKey=key;for(const g of hoverGlow){g.parent?.remove(g);g.geometry.dispose();g.material.dispose();}hoverGlow=[];
       if(!key){draw();return;}
@@ -580,7 +596,7 @@
     // drawn over the rest of the model, so a board or pod inside the chassis shows through it. groups: [{leaves, color}] or null.
     let seenGlow=[],seenKey=null;
     function seeThrough(groups){lastSeen=groups;
-      const list=[];body?.traverse(o=>{if(o.isMesh&&o.geometry.attributes._part&&o.geometry.index&&!o.userData.glow)list.push(o);});const use=(groups||[]).map(g=>({color:g.color,leaves:new Set(g.leaves)})).filter(g=>g.leaves.size);
+      const list=[];body?.traverse(o=>{if(o.isMesh&&o.geometry.attributes._part&&o.geometry.index&&!o.userData.glow)list.push(o);});const use=(groups||[]).map(g=>({color:g.color??accent(),leaves:new Set(g.leaves)})).filter(g=>g.leaves.size);
       const key=list.length&&use.length?list.map(o=>o.uuid).join()+'|'+use.map(g=>g.color+':'+[...g.leaves].join(',')).join('|'):null;
       if(key===seenKey)return;seenKey=key;for(const g of seenGlow){g.parent?.remove(g);g.geometry.dispose();g.material.dispose();}seenGlow=[];
       if(!key){draw();return;}
@@ -590,6 +606,34 @@
           const mark=new T.Mesh(geometry,new T.MeshBasicMaterial({color:grp.color,transparent:true,opacity:.55,depthTest:false,depthWrite:false,side:T.DoubleSide}));mark.userData.glow=true;mark.renderOrder=25;target.add(mark);seenGlow.push(mark);}}
       draw();
     }
+    // A kit's parts lit whole, in the accent, drawn over the rest of the model so a part under the chassis shows through it:
+    // each mesh of the part gets a tinted copy of itself. Two layers: 'hover', what a click would take, and 'seen', the part
+    // being set up, kept lit while it is. uuids: the kit parts' object uuids (kitParts, or a hit's kit.uuid), or null.
+    const kitGlow={hover:{key:null,marks:[]},seen:{key:null,marks:[]}};
+    // How light a mesh is drawn (its vertex colours, else its material), 0 to 1, worked out once for each geometry.
+    const lightOf=new WeakMap(),lum=(r,g,b)=>.2126*r+.7152*g+.0722*b;
+    function lightness(m){const g=m.geometry;if(lightOf.has(g))return lightOf.get(g);const c=g.attributes.color;let v;
+      if(c){let t=0;const step=Math.max(1,Math.floor(c.count/400));let n=0;for(let i=0;i<c.count;i+=step){t+=lum(c.getX(i),c.getY(i),c.getZ(i));n++;}v=t/n;}else{const k=m.material?.color;v=k?lum(k.r,k.g,k.b):.5;}
+      lightOf.set(g,v);return v;}
+    const hex=v=>v.toString(16).padStart(6,'0');
+    // 'seen': the part tinted in the accent. 'hover': the part washed in whichever of --ink and --on-ink stands out from it
+    // (the light one on a black wheel, the dark one on a yellow roller, in either theme) with a rim of the other round it, so what
+    // a click takes always shows, and never in the accent.
+    function kitMark(uuids,layer='seen'){const L=kitGlow[layer];if(!L)return;L.last=uuids;const want=(uuids||[]).map(u=>body?.getObjectByProperty('uuid',u)).filter(Boolean),hover=layer==='hover',a=accent(),dark=ink(),light=token('--on-ink');
+      const tone=v=>{const [r,g,b]=[16,8,0].map(k=>((v>>k)&255)/255);return lum(r,g,b);},ends=[dark,light].sort((x,y)=>tone(x)-tone(y));
+      const key=want.length?want.map(o=>o.uuid).join()+':'+(hover?hex(ends[0])+hex(ends[1]):hex(a)):null;
+      if(key===L.key)return;L.key=key;L.color=hover?{dark:ends[0],light:ends[1]}:a;for(const m of L.marks){m.parent?.remove(m);m.material.dispose();}L.marks=[];
+      for(const o of want)o.traverse(m=>{if(!m.isMesh||m.userData.glow)return;
+        if(!hover){const mark=new T.Mesh(m.geometry,new T.MeshBasicMaterial({color:a,transparent:true,opacity:.5,depthTest:false,depthWrite:false,side:T.DoubleSide}));mark.userData.glow=true;mark.renderOrder=25;m.add(mark);L.marks.push(mark);return;}
+        const shade=lightness(m)<.5,fill=shade?ends[1]:ends[0],line=shade?ends[0]:ends[1];
+        // The rim: the part's own shape a little bigger, drawn from behind, so only a band round its outline shows past the wash.
+        if(!m.geometry.boundingBox)m.geometry.computeBoundingBox();const mid=m.geometry.boundingBox.getCenter(new T.Vector3()),grow=1.07;
+        const rim=new T.Mesh(m.geometry,new T.MeshBasicMaterial({color:line,depthTest:false,depthWrite:false,side:T.BackSide}));rim.scale.setScalar(grow);rim.position.copy(mid).multiplyScalar(1-grow);
+        const wash=new T.Mesh(m.geometry,new T.MeshBasicMaterial({color:fill,transparent:true,opacity:.85,depthTest:false,depthWrite:false,side:T.FrontSide}));
+        rim.renderOrder=29;wash.renderOrder=30;for(const x of [rim,wash]){x.userData.glow=true;m.add(x);L.marks.push(x);}});
+      draw();}
+    // The kit's parts in the body now: [{uuid, kind: 'wheel'|'part', key, set, name, lo, hi}], boxes in the robot frame.
+    function kitParts(){const out=[];if(!body)return out;body.updateMatrixWorld(true);body.traverse(o=>{if((o.userData.deckWheel||o.userData.deckPart)&&!kitPartOf(o.parent))out.push({...kitInfo(o),uuid:o.uuid});});return out;}
     // Looking into a team's own CAD (never a kit robot's): zoom right in toward the pointer, move the view with a right-drag or
     // Shift-drag, click a part to select it and press V to hide it (Shift+V: its sub-assembly). Hiding is only for looking: nothing is saved, and the page
     // brings every part back (reveal) when another item is picked. Ctrl+Z (⌘Z) puts back the last part hidden and Ctrl+Shift+Z
@@ -597,7 +641,7 @@
     let chosen=null;const hidden=new Set(),hideUndo=[],hideRedo=[],cuts=new WeakMap();
     function zoomRange(){const on=!!exploring;controls.minDistance=on?.5:radius*1.2;controls.enablePan=on;controls.zoomToCursor=on;controls.screenSpacePanning=true;camera.near=on?.05:.5;camera.updateProjectionMatrix();}
     const said=()=>exploring?.onChange?.({part:chosen,hidden:hidden.size});
-    function markChosen(){if(picker)return;hoverMark(chosen===null?null:new Set([chosen]),0x2ef2ff);}
+    function markChosen(){if(picker)return;hoverMark(chosen===null?null:new Set([chosen]));}
     function choose(leaf){chosen=leaf;markChosen();said();}
     // A part's triangles leave the shown mesh (its own copy of the index; the CAD's geometry is shared and never changed), so a
     // hidden part is neither drawn nor clicked. The glows are drawn again from what is left.
@@ -657,7 +701,16 @@
         if(m.size){const edges=new T.LineSegments(new T.EdgesGeometry(shape),new T.LineBasicMaterial({color:m.color||0xffffff}));edges.position.copy(mark.position);edges.renderOrder=11;markerGroup.add(edges);}}
       draw();
     }
-    return {update(...a){glowKey=null;glow=[];hoverKey=null;hoverGlow=[];seenKey=null;seenGlow=[];const same=a[0]?.uuid===bodyKey;if(!same){hidden.clear();hideUndo.length=hideRedo.length=0;chosen=null;}const out=update(...a);if(same&&hidden.size)applyHidden();else if(chosen!==null)markChosen();return out;},explore,reveal,hide,hidden:()=>[...hidden],chosen:()=>chosen,look,pick,highlight,hoverMark,seeThrough,markers,gizmos,posed,body:()=>body,resize:draw,select(side){for(const f of cubeHost.querySelectorAll('.face'))f.classList.toggle('selected',f.dataset.side===side);},dispose(){window.removeEventListener('keydown',keys,true);sized.disconnect();cancelAnimationFrame(raf);navigator.dispose();controls.dispose();renderer.dispose();renderer.forceContextLoss();host.replaceChildren();}};
+    // A new colour or theme (ui/themes.js writes a stylesheet and data-look/data-theme on the page) repaints what is lit; each
+    // layer's key holds its colour, so only a layer whose colour changed is drawn again.
+    let tinted=0;const repaint=()=>{tinted=0;if(!host.isConnected)return;highlight(...lastGlow);hoverMark(...lastHover);seeThrough(lastSeen);kitMark(kitGlow.seen.last,'seen');kitMark(kitGlow.hover.last,'hover');};
+    const themeWatch=new MutationObserver(()=>{if(!tinted)tinted=requestAnimationFrame(repaint);});themeWatch.observe(document.documentElement,{attributes:true});themeWatch.observe(document.head,{childList:true,subtree:true,characterData:true});
+    const scheme=matchMedia('(prefers-color-scheme: light)'),schemeChange=()=>{if(!tinted)tinted=requestAnimationFrame(repaint);};scheme.addEventListener('change',schemeChange);
+    // For the page's checks (tests/hub-place-ui.cjs): what is lit now, and where a robot-frame point shows on screen.
+    const glowing=()=>({colors:{seen:kitGlow.seen.key?kitGlow.seen.color:null,hover:kitGlow.hover.key?kitGlow.hover.color:null,accent:accent(),ink:ink(),onInk:token('--on-ink')},seen:kitGlow.seen.key?kitGlow.seen.key.split(':')[0].split(','):[],hover:kitGlow.hover.key?kitGlow.hover.key.split(':')[0].split(','):[],leaves:(lastSeen||[]).map(g=>g.leaves.length),highlight:glowKey?lastGlow[0]?.size||0:0});
+    const screenAt=p=>{const v=new T.Vector3(...p).project(camera),r=renderer.domElement.getBoundingClientRect();return {x:r.left+(v.x+1)/2*r.width,y:r.top+(1-v.y)/2*r.height};};
+    const api={update(...a){glowKey=null;glow=[];hoverKey=null;hoverGlow=[];seenKey=null;seenGlow=[];for(const L of Object.values(kitGlow)){L.key=null;L.marks=[];}const same=a[0]?.uuid===bodyKey;if(!same){hidden.clear();hideUndo.length=hideRedo.length=0;chosen=null;}const out=update(...a);if(same&&hidden.size)applyHidden();else if(chosen!==null)markChosen();return out;},explore,reveal,hide,hidden:()=>[...hidden],chosen:()=>chosen,look,pick,highlight,hoverMark,seeThrough,kitMark,kitParts,markers,gizmos,posed,body:()=>body,resize:draw,select(side){for(const f of cubeHost.querySelectorAll('.face'))f.classList.toggle('selected',f.dataset.side===side);},dispose(){window.removeEventListener('keydown',keys,true);themeWatch.disconnect();scheme.removeEventListener('change',schemeChange);cancelAnimationFrame(tinted);sized.disconnect();cancelAnimationFrame(raf);navigator.dispose();controls.dispose();renderer.dispose();renderer.forceContextLoss();host.replaceChildren();},glowing,screenAt};
+    host.deckPreview=api;return api;
   }
   return {partTree,meshesBox,partBoxes,AXES,UNITS,SIDES,orientation,rows,modelAxisAt,setFront,setTop,assignSide,turnBetween,meta,bodyFromImport,toGlb,fromGlb,lighten,place,silhouette,preview,viewCube,cubeGeometry,orbitCamera,builtin,animate,rig,retune,pose,gameValues,linksOf,hitboxes};
 });

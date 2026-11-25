@@ -29,10 +29,14 @@
   const forwardPodY=(rolled,radians)=>-rolled/radians,strafePodX=(rolled,radians)=>rolled/radians;
   const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
   // The heading the robot's own code steers by: a Pinpoint's IMU (with its two pods), the OTOS's, or the Control Hub's. project: the setup; C: DeckSimConfig. null where nothing measures it.
+  // sign: what to multiply the live reading by so a turn to the left counts up, from the left turn in Calibrate → Electronics
+  // (DeckChassisCal.leftFor, which also reads a robot tuned before it); 1 where there is none.
+  const K=()=>globalThis.DeckChassisCal||(typeof require==='function'?require('./sim-chassis-cal.js'):null),LK=()=>globalThis.DeckLinks||(typeof require==='function'?require('./sim-links.js'):null);
+  const signOf=(project,C,kind,name)=>{const l=K()?.leftFor?.(project,C,kind,name);return LK()?.liveSign?.(l)??1;};
   function headingOf(project,C){const loc=project?.sensors?.localization,dev=k=>project?.robot?.devices?.[k]?.name;
-    if(loc==='fused')return {key:`i:${dev('pinpoint')||'pinpoint'}:h`,what:'the Pinpoint’s IMU',kind:'pinpoint'};
-    if(loc==='optical')return {key:`i:${dev('otos')||'sensor_otos'}:h`,what:'the OTOS’s IMU',kind:'otos'};
-    return C?.sensors?.[loc]?.imu===false?null:{key:`i:${dev('imu')||'imu'}:yaw`,what:'the Control Hub’s IMU',kind:'hub'};}
+    if(loc==='fused'){const n=dev('pinpoint')||'pinpoint';return {key:`i:${n}:h`,what:'the Pinpoint’s IMU',kind:'pinpoint',sign:signOf(project,C,'pinpoint',n)};}
+    if(loc==='optical')return {key:`i:${dev('otos')||'sensor_otos'}:h`,what:'the OTOS’s IMU',kind:'otos',sign:1};
+    if(C?.sensors?.[loc]?.imu===false)return null;const n=dev('imu')||'imu';return {key:`i:${n}:yaw`,what:'the Control Hub’s IMU',kind:'hub',sign:signOf(project,C,'hub',n)};}
   const api={TURNS,PUSH_IN,PASS,wrap,unwrapper,drift,headingScale,atRest,push,forwardPodY,strafePodX,headingOf};
   if(typeof module==='object'&&module.exports){module.exports=api;return;}
 
@@ -54,8 +58,9 @@
     const ppInches=(axis,ticks)=>{const o=opts.odometry().pinpoint;return ticks*(o[axis==='x'?'xReversed':'yReversed']?-1:1)/opts.podTypes[o.pods]/MM;};
     function snapshot(){const r=v(),out={};for(const d of pods())out[d.key]=r[`m:${d.name}:pos`];if(loc()==='fused'){const n=dev('pinpoint')||'pinpoint';out.ex=r[`i:${n}:ex`];out.ey=r[`i:${n}:ey`];}if(loc()==='optical'){const n=dev('otos')||'sensor_otos';out.ox=r[`i:${n}:x`];out.oy=r[`i:${n}:y`];}return out;}
     // ---- the tests: each records from Start to Done, following the heading through every reading
-    function begin(kind){const h=headingSource();if(!live())return;const u=unwrapper();const first=v()[h?.key];if(h)u.add(first);
-      const seen=[];test={kind,at:performance.now(),start:snapshot(),turn:u,off:debug.listen((_f,vals)=>{if(h)u.add(vals[h.key]);
+    // The heading is followed the way the left turn says, so a turn to the left counts up (the spin's pod places depend on it).
+    function begin(kind){const h=headingSource();if(!live())return;const u=unwrapper();const first=v()[h?.key];if(h)u.add(first*h.sign);
+      const seen=[];test={kind,at:performance.now(),start:snapshot(),turn:u,off:debug.listen((_f,vals)=>{if(h)u.add(vals[h.key]*h.sign);
         // The turn check ends itself once the robot has turned and is still again, flat against the wall.
         if(kind==='turns'){const now=performance.now();seen.push([now,u.total]);while(seen.length>2&&now-seen[0][0]>2500)seen.shift();if(atRest(seen))return finish();}
         if(kind==='still'&&performance.now()-test.at>=30000)finish();else paintTest();})};paint();}

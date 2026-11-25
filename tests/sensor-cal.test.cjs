@@ -40,7 +40,14 @@ test('the setup keeps a pod scale and the hub IMU heading scale, within sane lim
 // pods, the OTOS's, else the Control Hub's.
 test('the heading the checks read: the Pinpoint’s with its pods, else the Control Hub’s or the OTOS’s',()=>{
   const of=(robot,localization,controller)=>S.headingOf({robot,sensors:{localization},controller},C);
-  const pin={key:'i:pinpoint:h',what:'the Pinpoint’s IMU',kind:'pinpoint'},hub={key:'i:imu:yaw',what:'the Control Hub’s IMU',kind:'hub'};
+  const pin={key:'i:pinpoint:h',what:'the Pinpoint’s IMU',kind:'pinpoint',sign:1},hub={key:'i:imu:yaw',what:'the Control Hub’s IMU',kind:'hub',sign:1};
   assert.deepEqual(of({},'fused'),pin);assert.deepEqual(of({},'encoders'),hub);assert.deepEqual(of({},'gyro'),hub);assert.equal(of({},'optical').kind,'otos');assert.equal(of({},'none'),null);
   assert.deepEqual(of({devices:{pinpoint:{name:'GBPP'}}},'fused').key,'i:GBPP:h','by the robot’s own name for it');
   assert.deepEqual(of({pinpointImu:true},'encoders'),hub,'an old save’s Pinpoint alone turns with the hub’s IMU');});
+
+test('the spin in place follows the heading the way Electronics’ left turn says, so a pod’s place does not flip',()=>{
+  const p=cal=>({sensors:{localization:'odometry'},robot:{devices:{imu:{name:'imu'}}},calibration:cal});
+  assert.equal(S.headingOf(p({}),C).sign,1,'not turned left yet');
+  assert.equal(S.headingOf(p({electronics:{left:[{name:'imu',kind:'hub',axis:'Z',sign:-1}]}}),C).sign,-1);
+  assert.equal(S.headingOf(p({electronics:{left:[{name:'imu',kind:'hub',axis:'Y',sign:-1}]}}),C).sign,1,'the live yaw does not follow a turn about Y');
+  assert.equal(S.headingOf({...p({electronics:{left:[{name:'pinpoint',kind:'pinpoint',axis:'heading',sign:-1}]}}),sensors:{localization:'fused'}},C).sign,-1);});

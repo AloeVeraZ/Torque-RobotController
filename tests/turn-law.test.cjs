@@ -61,14 +61,14 @@ test('TorqueDebug’s IMU turning returns the reference law’s power, step for 
 // The whole tuning, as TorqueDebug runs it, against a simulated robot in simulated time.
 const SIM=['import java.util.*;','public class Sim implements TorqueDebugTurnRobot {',
   '  double th, w, t, p, vmax = 320, p0 = 0.05, ps = 0.15, tauUp = 0.14, brakeTau = 0.06, sign; long seed = 7; final ArrayDeque<double[]> pending = new ArrayDeque<>(); double sampleT, sample;',
-  '  Sim(double sign) { this.sign = sign; }',
+  '  Sim(double sign) { this.sign = sign; } int reads; boolean glitch, flip;',
   '  double rnd() { seed = (seed * 1664525 + 1013904223) % 4294967296L; return seed / 4294967296.0; }',
   '  void adv(double dt) { int n = (int) Math.ceil(dt / 0.001); for (int i = 0; i < n; i++) { double h = dt / n; t += h; while (!pending.isEmpty() && pending.peek()[0] <= t) p = pending.poll()[1];',
   '    double a = Math.abs(p); boolean stuck = Math.abs(w) < 2 && a < ps; double goal = !stuck && a > p0 ? Math.signum(p) * vmax * (a - p0) / (1 - p0) : 0;',
   '    if (stuck) w = 0; else if (goal == 0 || Math.signum(goal) != Math.signum(w) && Math.abs(w) > 1) w -= w * h / brakeTau; else w += (goal - w) * h / tauUp; th += w * h;',
   '    if (t - sampleT >= 0.02) { sampleT = t; sample = th; } } }',
   '  /** The yaw as the sensor gives it: wrapped, the way it counts (sign), late. */',
-  '  public double heading() { double v = sample * sign; adv(0.008); return v - 360 * Math.round(v / 360); }',
+  '  public double heading() { if (glitch && ++reads % 400 == 0) { adv(0.008); return 0; } double v = sample * sign * (flip && t > 2 ? -1 : 1); adv(0.008); return v - 360 * Math.round(v / 360); }',
   '  public void power(double turn) { pending.add(new double[]{t + 0.012 * (0.5 + rnd()), turn}); }',
   '  public boolean alive() { return t < 900; }',
   '  public void pause(long ms) { adv(ms / 1000.0); }',
@@ -77,8 +77,28 @@ const SIM=['import java.util.*;','public class Sim implements TorqueDebugTurnRob
   '  public void setUp() { } public void tearDown() { }',
   '  public static void main(String[] a) {',
   '    for (String job : a) { String[] f = job.split(":"); Sim s = new Sim(Double.parseDouble(f[1])); TorqueDebugTurn u = new TorqueDebugTurn(s, f[0], 1, 2);',
+  '      if (f.length > 2 && f[2].equals("fast")) { s.vmax = 1100; s.brakeTau = 0.8; } if (f.length > 2 && f[2].equals("glitch")) s.glitch = true; if (f.length > 2 && f[2].equals("flip")) s.flip = true;',
   '      if (f[0].equals("check") || f[0].equals("test")) { u.top = 0.6; u.least = 0.18; u.slowFrom = 60; u.brake = 0.0011; u.lag = 0.02; }',
   '      u.run(); System.out.println(u.result == null ? "none " + u.state : u.result); } } }'].join('\n');
+test('a turn that drives away from its target is stopped, not spun for 5 s: a check or turn test by a heading that counts the wrong way',t=>{
+  const dir=javaDir(t);if(!dir)return;
+  try{fs.writeFileSync(path.join(dir,'Sim.java'),SIM.replace('System.out.println(u.result == null ? "none " + u.state : u.result);','System.out.println("t=" + Math.round(s.t * 10) / 10.0 + " " + (u.result == null ? "none " + u.state : u.result));'));compile(dir,['Sim.java']);
+    const out=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Sim','check:-1','test:-1','check:1'],{encoding:'utf8',timeout:120000}).trim().split('\n');
+    for(const line of out.slice(0,2)){assert.match(line,/none problem: The robot turned away from where it was asked to go, so Torque stopped it\./,line);const secs=+/^t=([\d.]+)/.exec(line)[1];assert.ok(secs<4,`stopped in ${secs} s, not 20`);}
+    assert.match(out[2],/"check":true/,'the right way round, the check runs as before: '+out[2]);}
+  finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+test('no false stops in IMU tuning: a fast robot that coasts a long way, and a single bad heading reading of 0, still finish the tuning',t=>{
+  const dir=javaDir(t);if(!dir)return;
+  try{fs.writeFileSync(path.join(dir,'Sim.java'),SIM);compile(dir,['Sim.java']);
+    const out=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Sim','tune:1:fast','tune:1:glitch','check:1:glitch','tune:1:flip'],{encoding:'utf8',timeout:180000}).trim().split('\n');
+    for(const [i,name] of [[0,'fast'],[1,'glitch']]){assert.doesNotMatch(out[i],/^none/,`${name}: the tuning finished with a result: ${out[i]}`);const res=T.turnResultOf(out[i]);assert.ok(res,`${name}: ${out[i]}`);assert.doesNotMatch(out[i],/turned away/);}
+    assert.ok(T.turnResultOf(out[1]).best,'with one bad reading now and then, a power still lands');
+    assert.match(out[2],/"check":true/,'a check with a bad reading now and then is not stopped: '+out[2]);
+    // A heading that turns round after the tuning found its sign: every power's turns go the wrong way, and the tuning says that, not the hub's facing.
+    const flip=T.turnResultOf(out[3]);assert.ok(flip,out[3]);assert.match(flip.problem,/^At every power, a turn went the wrong way, so Torque kept none of them\..*the Control Hub’s IMU may count a turn the other way/,flip.problem);assert.equal(flip.best,null);}
+  finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
 test('IMU tuning runs in Torque Debug, start to end, on a simulated robot: from full power down by 5% until a power lands, a heading that counts backwards, the check and the turn test',t=>{
   const dir=javaDir(t);if(!dir)return;
   try{fs.writeFileSync(path.join(dir,'Sim.java'),SIM);compile(dir,['Sim.java']);

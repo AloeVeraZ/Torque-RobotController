@@ -1,6 +1,9 @@
 'use strict';
 window.DeckControllerMonitor={create({api,hardware,robot,syncOverlay,toast}){
   const $=selector=>document.querySelector(selector),dialog=$('#controller-dialog');
+  // A property written only when it changes: the controllers are read every second, and writing the same text, title or
+  // class again still changes the page, which kept every page busy while nothing happened.
+  const putIf=(el,prop,value)=>{if(el&&el[prop]!==value)el[prop]=value;};
   const names=['A / Cross','B / Circle','X / Square','Y / Triangle','LB / L1','RB / R1','LT / L2','RT / R2','Back / View','Start / Menu','Left stick click','Right stick click','D-pad up','D-pad down','D-pad left','D-pad right','Guide / Home',...Array.from({length:7},(_,i)=>'Extra button '+(17+i))];
   const number=v=>Number.isFinite(v)?Math.max(-1,Math.min(1,v)):0;
   let info={count:1,slots:[null,null],readings:[]},slot=1,lastCapture=null,lastAssignment=0,captureMessage='',lastKeyboardInput='';
@@ -58,13 +61,14 @@ window.DeckControllerMonitor={create({api,hardware,robot,syncOverlay,toast}){
     info=next;
     for(let i=0;i<2;i++){
       const pad=info.slots?.[i],identity=identify(pad),row=$('#controller-'+(i+1)),standby=i===1&&info.count===1;
-      row.hidden=false;row.classList.toggle('standby',standby);row.querySelector('small').textContent=pad?(pad.mapping!=='standard'?'Unmapped · ':standby?'Standby · ':'')+identity.name:standby?'Not connected':'Set up gamepad';
-      row.querySelector('.dot').className='dot'+(pad?(pad.mapping==='standard'?' live':' error'):'');row.title='Test or assign controller '+(i+1)+(standby?' · optional for this robot':'');
+      // Row 1 with an unmapped device and nothing assigned says so; its words are worked out once and written once.
+      const unmappedOnly=i===0&&!pad&&info.devices?.some(p=>p.mapping!=='standard');
+      putIf(row,'hidden',false);row.classList.toggle('standby',standby);putIf(row.querySelector('small'),'textContent',pad?(pad.mapping!=='standard'?'Unmapped · ':standby?'Standby · ':'')+identity.name:unmappedOnly?'Unmapped device · set up gamepad mode':standby?'Not connected':'Set up gamepad');
+      putIf(row.querySelector('.dot'),'className','dot'+(pad?(pad.mapping==='standard'?' live':' error'):''));putIf(row,'title','Test or assign controller '+(i+1)+(standby?' · optional for this robot':''));
     }
     const unmapped=info.devices?.some(p=>p.mapping!=='standard');
-    $('#input-notice').hidden=!((hardware().builtInController||unmapped)&&!info.slots?.[0]);
-    $('#input-notice>span').textContent=unmapped&&!info.slots?.[0]?'Controller layout not mapped. Select XInput or Steam Input Gamepad mode.':'Controller 1 is waiting for gamepad input.';
-    if(unmapped&&!info.slots?.[0])$('#controller-1 small').textContent='Unmapped device · set up gamepad mode';
+    putIf($('#input-notice'),'hidden',!((hardware().builtInController||unmapped)&&!info.slots?.[0]));
+    putIf($('#input-notice>span'),'textContent',unmapped&&!info.slots?.[0]?'Controller layout not mapped. Select XInput or Steam Input Gamepad mode.':'Controller 1 is waiting for gamepad input.');
     if(dialog.open&&lastCapture&&!info.capture){const assigned=(info.assignment?.serial||0)>lastAssignment;captureMessage=assigned?'Assigned. Release buttons and center sticks, then test below.':'Assignment ended. Your previous selection is kept.';}
     lastCapture=info.capture;lastAssignment=info.assignment?.serial||0;renderMonitor();
   }

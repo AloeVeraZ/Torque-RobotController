@@ -37,7 +37,7 @@
     const C=globalThis.DeckSimConfig||require('./sim-config.js'),odo=C.centredOdometry(robot),centre=C.turnCentre(robot);
     // Which IMU gives heading and where it sits (Setup: Configure marks it, Mechanisms → Chassis places it; ui/sim-sensor-place.js).
     // Every export reads heading through the SDK's IMU interface, which a navX2-Micro does not have.
-    const SP=globalThis.DeckSensorPlace||require('./sim-sensor-place.js'),place=SP.of(robot,C);if(SP.KINDS[place.imu.kind].sdkImu===false)throw Error('Torque’s exports read heading through the FTC SDK’s IMU, and the SDK reads a navX2-Micro as a gyroscope, not an IMU. Pick the Control Hub’s IMU in Setup → Mechanisms → Chassis.');
+    const SP=globalThis.DeckSensorPlace||require('./sim-sensor-place.js'),place=SP.of(robot,C);if(SP.KINDS[place.imu.kind].sdkImu===false)throw Error('Torque’s exports read heading through the FTC SDK’s IMU, and the SDK reads a navX2-Micro as a gyroscope, not an IMU. In Setup → Configure, open the Control Hub’s built-in IMU and set Robot uses it as to The robot’s IMU (which way it faces).');
     const imuPlace={kind:place.imu.kind,said:`${SP.KINDS[place.imu.kind].short}: ${SP.words(place.imu)}${place.imu.placed?`, ${SP.where(place.imu,centre)} of ${centre.words}`:''}`};
     // The Pinpoint as it is mounted. xForward and yLeft only say where a pod is drawn: setOffsets has no place for them.
     const {xForward,yLeft,...pin}=odo.pinpoint;

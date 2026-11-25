@@ -184,18 +184,11 @@
     const none=!st.wiring.sensors.some(s=>s.model==='motor-encoder'),implied=row.role==='drive'&&st.project?.sensors?.localization==='encoders'&&none,hasEnc=implied||st.wiring.sensors.some(s=>s.for===row.key&&s.model==='motor-encoder');
     const enc=row.role==='drive'?`<label class="check sim-chassis-enc" title="Tick this when the motor’s encoder cable is plugged into the hub. With an encoder on every drive motor, the robot follows its route by them; without, it drives by time."><input type="checkbox" data-wire-encoder="${esc(row.key)}"${hasEnc?' checked':''}> Encoder</label>`:'';
     return `<div data-wire-row="${esc(row.key)}" title="Its name in the robot configuration: ${esc(row.name)}">${port}${enc}${encoder}${problemLines(problemsOf(st,row.key).filter(x=>x.port&&row.wired&&x.keys.length>1))}</div>`;}).join('');}
-  // The hub's IMU on Chassis → Control Hub: the I2C bus it is on in the robot's configuration. The built-in one is on bus 0
-  // unless the team moved it; with the robot's configuration read, the choices are the IMUs it has.
-  function imuHtml(st,read,opts={}){const row=st.rows.find(r=>r.role==='imu');if(!row)return '';const id='wire-port-'+row.key,now=row.hub?`${row.hub}:${row.bus??0}`:'control:0';
-    const imus=(read||[]).filter(d=>d.hub&&d.kind==='imu'&&d.bus!==undefined),fromRead=imus.length>0;
-    const choices=fromRead?imus.map(d=>{const at=`${d.hub}:${d.bus}`;return {value:`${at}|${d.name}`,at,label:`${H().portLabel(d,'i2c',st.wiring)} · ${d.name}`};})
-      :[{value:'control:0',at:'control:0',label:`${H().portLabel({hub:'control',bus:0},'i2c',st.wiring)} · built in`},...portChoices('i2c',st,{skip:row.key}).map(o=>({...o,at:o.value}))];
-    if(!choices.some(o=>o.at===now))choices.unshift({value:fromRead?`${now}|${row.name}`:now,at:now,label:H().portLabel({hub:row.hub||'control',bus:row.bus??0},'i2c',st.wiring)});
-    const bus=now.split(':')[1];
-    return `<div class="sim-imu-port" data-wire-row="${esc(row.key)}"><div class="sim-chassis-module-head"><b>IMU</b><small><code>${esc(row.name)}</code></small></div><div class="start-xy"><div><label for="${esc(id)}">Plugged into</label><select id="${esc(id)}" ${fromRead?'data-wire-assign':'data-wire-port'}="${esc(row.key)}">${choices.map(o=>`<option value="${esc(o.value)}"${o.at===now?' selected':''}>${esc(o.label)}</option>`).join('')}</select></div></div><p class="hint">${fromRead?`The robot’s configuration has “${esc(row.name)}” on I2C bus ${esc(bus)}.`:bus==='0'?`The Control Hub’s IMU is built in. Its configuration calls it “${esc(row.name)}”, on I2C bus 0.`:`The robot’s configuration must also have “${esc(row.name)}” on I2C bus ${esc(bus)}.`}</p>${imuKindHtml(st)}${opts.find?`<div class="sim-chassis-find"><button type="button" class="text-button" data-sensors-find>Find the IMU and odometry in the CAD</button><span class="hint" role="status">${esc(opts.said||'')}</span></div>`:''}${boardHtml('imu',st,opts)}</div>`;}
-  // Which IMU it is: the Control Hub's own, an Expansion Hub's, a navX2-Micro or another IMU board. Configure sets it too.
-  function imuKindHtml(st){const P=SP(),now=P.of(st.project?.robot||{}).imu.kind;
-    return `<div class="start-xy"><div><label for="sense-imu-kind">Which IMU</label><select id="sense-imu-kind" data-sense-kind="imu">${P.IMU_KINDS.map(k=>`<option value="${k}"${k===now?' selected':''}>${esc(P.KINDS[k].name)}</option>`).join('')}</select></div></div>`;}
+  // The hub on Chassis → Control Hub: where it sits and which way it faces, nothing else. Which IMU the robot uses and the
+  // I2C bus it is on are set in Setup → Configure (a device marked as the robot's IMU, ui/sim-config-editor.js roleSelect),
+  // or come from the robot's configuration. opts.find: the button that finds it in the CAD, named opts.findLabel.
+  function imuHtml(st,read,opts={}){const row=st.rows.find(r=>r.role==='imu');if(!row)return '';
+    return `<div class="sim-imu-port" data-wire-row="${esc(row.key)}">${opts.find?`<div class="sim-chassis-find"><button type="button" class="text-button" data-sensors-find="imu">${esc(opts.findLabel||'Find the Control Hub in the CAD')}</button><span class="hint" role="status">${esc(opts.said||'')}</span></div>`:''}${boardHtml('imu',st,opts)}<p class="hint" data-imu-configure>To change which IMU this is, open it in Setup → Configure and set Robot uses it as.</p></div>`;}
   // A module's absolute encoder on an analog port. A model Setup already gave it stays.
   function setChassisEncoder(wiring,row,at,name){const D=H(),w=D.wiringOf({wiring}),own=w.sensors.find(s=>s.for===row.key&&D.SENSOR_MODELS[s.model]?.family==='analog');
     if(!at)return own?removeSensor(wiring,own.id):D.sanitizeWiring(w);

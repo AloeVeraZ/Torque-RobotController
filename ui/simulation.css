@@ -280,7 +280,7 @@
 .sim-mech-cad{margin:8px 0 0}.sim-mech-cad[hidden]{display:none}.sim-mech-cad .hint{margin:4px 0 0}.sim-demo-note[hidden],.sim-pinpoint-on[hidden]{display:none}
 .sim-demo-locked{pointer-events:none;opacity:.5}
 [data-demo] #sim-start-step,[data-demo] #sim-obstacle-step,[data-demo] #sim-route-step [inert],[data-field-page] .sim-setup-cols[inert]{opacity:.7}
-[data-setup-page=controller][data-demo] :is(.sim-ctl-choice,#sim-sensor-cards,#sim-imu-cards,#sim-ctl-sensors>h3,#sim-imu-note,#sim-sensor-note,#sim-hub-mount,#sim-odometry,.sim-wire-hubs,.sim-wire-grid[data-hub=expansion],.sim-wire-grid[data-hub=servoHub],.sim-wire-slot[data-fam=servo],#sim-ctl-ports details,#sim-config-summary,#sim-timed-settings,#ctl-preset){display:none!important}
+[data-setup-page=controller][data-demo] :is(.sim-ctl-choice,#sim-sensor-cards,#sim-imu-cards,#sim-ctl-sensors>h3,#sim-imu-note,#sim-sensor-note,#sim-odometry,.sim-wire-hubs,.sim-wire-grid[data-hub=expansion],.sim-wire-grid[data-hub=servoHub],.sim-wire-slot[data-fam=servo],#sim-ctl-ports details,#sim-config-summary,#sim-timed-settings,#ctl-preset){display:none!important}
 .sim-preset-about{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;margin:10px 0 4px;font-size:var(--text-md)}.sim-preset-about[hidden]{display:none}.sim-preset-about dt{font-weight:600}.sim-preset-about dd{margin:0}
 .driver-station .sim-pause{min-width:48px;padding:0 12px;display:inline-flex;align-items:center;justify-content:center}.sim-pause .ui-icon{width:20px;height:20px;fill:currentColor;stroke:none}
 .sim-presets{margin:8px 0}.sim-presets[hidden],#sim-robot-custom[hidden],.sim-mech-preset[hidden]{display:none}

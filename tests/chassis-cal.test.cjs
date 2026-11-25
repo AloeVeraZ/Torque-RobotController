@@ -211,6 +211,54 @@ test('the heading the code turns by: a quarter turn to the left by hand says whi
   const tr=K.tracker(ch);tr.zero({'i:imu:yaw':10,'m:frontLeft:pos':0,'m:frontRight:pos':0,'m:backLeft:pos':0,'m:backRight:pos':0});
   near(tr.update({'i:imu:yaw':-80,'m:frontLeft:pos':0,'m:frontRight:pos':0,'m:backLeft:pos':0,'m:backRight:pos':0}).h,91.8,.1,'a reading that falls is a turn to the left');});
 
+test('which way is left comes from Electronics’ left turn, read against Setup’s hub facing; a robot tuned before it keeps working',()=>{
+  const at=(robot,cal,loc='encoders')=>K.chassisOf({robot:C.robot({drivetrain:'mecanum',...robot},'ftc'),sensors:{localization:loc},calibration:cal},C);
+  const left=(sign,axis='Z',mount)=>({electronics:{left:[{name:'imu',kind:'hub',axis,sign,where:'Control Hub',at:'2026-11-24',...(mount?{mount}:{})}]}});
+  // Logo up in Setup: the left turn alone says the way round, whatever Setup's robot.odometry still says.
+  assert.equal(K.imuFactor(at({},left(1))),1);assert.equal(K.imuFactor(at({odometry:{imu:{reversed:true}}},left(1))),1,'the record wins over the old flag');
+  assert.equal(K.imuFactor(at({},left(-1))),-1);assert.equal(K.liveFactor(at({},left(-1))),-1);
+  // Logo down in Setup and the turn about Z counting up: the code reads the hub told it is upside down, so it counts the other way; the live yaw (the hub as it lies) does not.
+  const down=at({hubLogo:'down',hubUsb:'forward'},left(1));assert.equal(K.imuFactor(down),-1);assert.equal(K.liveFactor(down),1);
+  // Setup has another axis up: the record says so (imuFacing), and nothing is flipped.
+  const side=at({},left(1,'Y'));assert.equal(side.imuFacing,true);assert.equal(K.imuFactor(side),1);
+  assert.equal(K.imuFactor(at({odometry:{imu:{reversed:true}}},left(1,'Y'))),-1,'then it goes by Setup’s reversed, never a bare 1');
+  assert.equal(K.headLeft(at({},left(1))).sign,1);assert.equal(K.headLeft(at({},{})),null,'not turned left yet');
+  // Before the left turn: a robot whose tuning found the hub reversed, or that was tuned at all, reads the same as before.
+  const never=at({odometry:{imu:{reversed:true}}},{});assert.equal(K.imuFactor(never),-1,'Setup’s reversed still counts');assert.equal(K.headLeft(never),null,'but never tuned, it is not a tuning’s answer');
+  const old=at({odometry:{imu:{reversed:true}}},{chassis:{turnTune:{standard:{top:.8,at:'2026-11-20'}}}});assert.equal(K.imuFactor(old),-1);assert.deepEqual([K.headLeft(old).from,K.headLeft(old).axis,K.headLeft(old).sign],['tuning','Z',-1]);
+  const tuned=at({},{chassis:{turnTune:{standard:{top:.8,at:'2026-11-20'}}}});assert.equal(K.headLeft(tuned).sign,1);assert.equal(K.imuFactor(tuned),1);
+  // A Pinpoint alone: its own left turn, or a tuning's old backwards.
+  const pinDevs={devices:{pinpoint:{name:'pinpoint'}}};
+  const pin=(cal)=>K.chassisOf({robot:C.robot({drivetrain:'mecanum',...pinDevs},'ftc'),sensors:{localization:'gyro'},controller:'ftc',calibration:cal},{...C,pinpointAlone:()=>true});
+  assert.equal(pin({electronics:{left:[{name:'pinpoint',kind:'pinpoint',axis:'heading',sign:-1,alone:true}]}}).pinpointSign,-1);
+  assert.equal(pin({chassis:{turnTune:{backwards:true,standard:{top:.8,at:'x'}}}}).pinpointSign,-1,'an old tuning’s backwards');assert.equal(pin({}).pinpointSign,1);assert.equal(pin({chassis:{turnTune:{backwards:true}}}).pinLeft,undefined,'a backwards with no tuning is no record');
+  // The fused Pinpoint (with pods) turns by its own heading too.
+  assert.equal(at(pinDevs,{electronics:{left:[{name:'pinpoint',kind:'pinpoint',axis:'heading',sign:-1}]}},'fused').pinSign,-1);});
+
+test('a left turn made with another hub facing in Setup is out of date: the heading goes by Setup’s reversed, and Run test asks again',()=>{
+  const at=(robot,cal)=>K.chassisOf({robot:C.robot({drivetrain:'mecanum',...robot},'ftc'),sensors:{localization:'encoders'},calibration:cal},C);
+  const cal={electronics:{left:[{name:'imu',kind:'hub',axis:'Z',sign:1,where:'Control Hub',mount:{logo:'up',usb:'forward'}}]}};
+  // Turned left with the logo Top; the hub is then turned over on the robot and Setup told (logo Bottom).
+  const now=at({hubLogo:'down',hubUsb:'forward',odometry:{imu:{reversed:true}}},cal);assert.equal(now.imuStale,true);assert.equal(now.imuSign,undefined);assert.equal(now.imuLive,undefined);
+  assert.equal(K.imuFactor(now),-1,'Setup’s copy, untouched');assert.equal(K.headLeft(now),null,'Run test asks for the turn again');
+  assert.equal(K.leftSync({robot:C.robot({drivetrain:'mecanum',hubLogo:'down',hubUsb:'forward'},'ftc'),sensors:{localization:'encoders'},calibration:structuredClone(cal)},C).reversed,undefined,'and nothing is written from it');
+  assert.equal(at({},cal).imuStale,undefined,'the facing it was made with');});
+
+test('leftSync: an old tuning written into the one record, Setup’s reversed written from it, and a second pass changes nothing',()=>{
+  const project={robot:C.robot({drivetrain:'mecanum'},'ftc'),sensors:{localization:'encoders'},calibration:{chassis:{turnTune:{backwards:true,standard:{top:.8,at:'2026-11-20'}}},electronics:{left:[{name:'imu',kind:'hub',axis:'Z',sign:-1,mount:{logo:'up',usb:'forward'}}]}}};
+  const setReversed=on=>{project.robot=C.robot({...project.robot,odometry:on?{imu:{reversed:true}}:{}},'ftc');};
+  const first=K.leftSync(project,C);assert.equal(first.changed,true,'turnTune.backwards goes');assert.equal(first.reversed,true,'Setup’s copy has to say reversed');assert.equal('backwards' in project.calibration.chassis.turnTune,false);
+  setReversed(first.reversed);assert.deepEqual(K.leftSync(project,C),{changed:false,reversed:undefined},'settled after one pass');
+  // A robot tuned before the left turn: its tuning's answer becomes the record, with Setup's facing as it is now.
+  const old={robot:C.robot({drivetrain:'mecanum',odometry:{imu:{reversed:true}}},'ftc'),sensors:{localization:'encoders'},calibration:{chassis:{turnTune:{standard:{top:.8,at:'2026-11-20'}}},hub:{readout:[{name:'imu',kind:'imu',hub:'expansion2'}]}}};
+  assert.deepEqual(K.leftSync(old,C),{changed:true,reversed:undefined});const rec=L.leftOf(old.calibration,'imu');assert.deepEqual([rec.axis,rec.sign,rec.from,rec.where,rec.mount],['Z',-1,'tuning','Expansion Hub 2',{logo:'up',usb:'forward'}]);
+  assert.deepEqual(K.leftSync(old,C),{changed:false,reversed:undefined});});
+
+test('the swap is offered only where swapping the left and right drive motors can change the turn',()=>{
+  const of=type=>K.chassisOf({robot:C.robot({drivetrain:type},'ftc'),sensors:{localization:'encoders'}},C);
+  for(const t of ['mecanum','tank','tank2','xdrive'])assert.equal(K.canSwap(of(t)),true,t);
+  assert.equal(K.canSwap(of('kiwi')),false,'a kiwi’s front wheel has no other side');});
+
 test('turning on the spot: gentle until the robot is tuned, then the standard or the aggressive tuning, as the team picks',()=>{
   assert.deepEqual(K.turnOf({}),{top:.25,least:.07,slowFrom:60,brake:.002,done:1.5,lag:.02,readMs:NaN,measured:false,which:''});assert.deepEqual(K.turnOf(null),K.turnOf({}));assert.equal(K.imuDone({}),false);
   const std={top:.6,least:.08,slowFrom:70,brake:.0017,done:2,at:'2026-11-20'},hard={top:.9,least:.08,slowFrom:45,brake:.0016,done:2,at:'2026-11-20'};

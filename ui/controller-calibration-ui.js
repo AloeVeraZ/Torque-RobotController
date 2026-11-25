@@ -5,16 +5,19 @@ window.DeckCalibrationUI={create({api,selection,toast}){
   const plots=['Left stick','Right stick'].map((name,i)=>{const card=document.createElement('article');card.className='calibration-plot';card.innerHTML=`<h3>${name}</h3><svg viewBox="0 0 240 240" role="img" aria-label="${name} raw travel and deadzone"><circle class="calibration-unit" cx="120" cy="120" r="100"/><circle cx="120" cy="120" r="50"/><path d="M10 120h220M120 10v220"/><circle class="calibration-zone" cx="120" cy="120" r="0"/><polyline class="calibration-trail"/><circle class="calibration-dot" cx="120" cy="120" r="4"/></svg><output id="calibration-stick-${i}"></output><p class="hint calibration-travel"></p>`;$('#calibration-plots').append(card);return card;});
   function changeView(value){active=value;$('#controller-dialog').dataset.view=value?'calibration':'inputs';$('#controller-scroll').scrollTop=0;$('#controller-input-view').hidden=value;$('#controller-calibration-view').hidden=!value;$('#controller-input-tab').setAttribute('aria-pressed',String(!value));$('#controller-calibration-tab').setAttribute('aria-pressed',String(value));if(!value)cancel();}
   function cancel(){sample=null;deadline=0;}
+  // Written only when they change: render runs 20 times a second, and setting a control's disabled or a line's text to what it
+  // already is still changes the page (a mutation every time), which kept every page busy while nothing happened.
+  const setOff=(el,v)=>{if(el&&el.disabled!==v)el.disabled=v;},setText=(el,t)=>{if(el&&el.textContent!==t)el.textContent=t;};
   function reset(){cancel();recommendation=null;travel=new math.DriftSample();trails=[[],[]];for(const plot of plots){plot.querySelector('.calibration-dot').setAttribute('transform','translate(0 0)');plot.querySelector('polyline').setAttribute('points','');plot.querySelector('output').textContent='Waiting for stick readings';plot.querySelector('.calibration-travel').textContent='';}$('#calibration-suggest').disabled=true;$('#calibration-status').textContent='Release both sticks, then measure resting drift.';}
   function render(){
     const {pad,reading,zone=0}=selection(),next=pad?pad.index+':'+pad.id:'';
     if(key!==next){key=next;reset();saved=zone;$('#calibration-deadzone').value=String(Math.round(zone*100));}
     if(saved!==zone){saved=zone;$('#calibration-deadzone').value=String(Math.round(zone*100));}
     const usable=!!pad&&pad.mapping==='standard'&&!!reading;
-    for(const id of ['calibration-measure','calibration-clear','calibration-deadzone','calibration-apply','calibration-reset'])$('#'+id).disabled=!usable;
-    $('#calibration-suggest').disabled=!usable||recommendation===null;
-    $('#calibration-saved').textContent=usable?`Saved deadzone: ${Math.round(zone*100)}%. Raw input remains visible here.`:'Connect and assign a mapped controller to calibrate it.';
-    const zoneValue=Number($('#calibration-deadzone').value);$('#calibration-zone-value').textContent=zoneValue+'%';
+    for(const id of ['calibration-measure','calibration-clear','calibration-deadzone','calibration-apply','calibration-reset'])setOff($('#'+id),!usable);
+    setOff($('#calibration-suggest'),!usable||recommendation===null);
+    setText($('#calibration-saved'),usable?`Saved deadzone: ${Math.round(zone*100)}%. Raw input remains visible here.`:'Connect and assign a mapped controller to calibrate it.');
+    const zoneValue=Number($('#calibration-deadzone').value);setText($('#calibration-zone-value'),zoneValue+'%');
     if(!active||!$('#controller-dialog').open){cancel();return;}
     if(!usable){cancel();return;}
     const axes=math.axes(reading.axes),stats=travel.add(axes);

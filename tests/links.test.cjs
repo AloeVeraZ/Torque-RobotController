@@ -107,7 +107,8 @@ test('a skipped device, and one moved by hand, are checked off',()=>{
   const devs=L.devices([{name:'imu',kind:'imu'},{name:'lift',kind:'motor'},{name:'pp',kind:'pinpoint'}]);
   let pr=L.progress([],devs,{});assert.equal(pr.done,0);
   pr=L.progress([],devs,{skipped:['lift','pp'],moved:{imu:{ok:true}}});
-  assert.ok(pr.acts.find(a=>a.name==='lift').done);assert.ok(pr.sens.filter(s=>s.name==='pp').every(s=>s.done&&s.skipped));assert.ok(pr.sens.find(s=>s.name==='imu').done);
+  assert.ok(pr.acts.find(a=>a.name==='lift').done);assert.ok(pr.sens.filter(s=>s.name==='pp').every(s=>s.done&&s.skipped));assert.equal(pr.sens.find(s=>s.name==='imu').done,false,'the old watch while it was moved is not a turn to the left');
+  assert.ok(L.progress([],devs,{moved:{pp:{ok:true}}}).sens.filter(s=>s.name==='pp').every(s=>s.done),'a Pinpoint’s pods rolled by hand still count');
   assert.equal(L.progress([],devs,{moved:{imu:{ok:false}}}).sens.find(s=>s.name==='imu').done,false,'a failed watch does not count');});
 
 test('another robot’s picks do not stay: a swerve’s pods on a mecanum’s hub are guessed again, and its untried links go',()=>{
@@ -125,3 +126,89 @@ test('another robot’s picks do not stay: a swerve’s pods on a mecanum’s hu
   assert.equal(L.staleChassis({type:'kiwiSwerve',slots:{front:{motor:'frontPod',servo:'frontPodS',encoder:'otherE'}}},pods),true);
   assert.equal(L.staleChassis({type:'kiwiSwerve',slots:{front:{motor:'frontPod',servo:'gone',encoder:'frontPodE'}}},pods),true);
   const none=L.devices([],null);assert.equal(L.staleChassis(kept,none),false);assert.equal(L.hereLinks(links,none).length,links.length);});
+
+test('one turn to the left by hand: which of the hub’s axes it went about and which way, from the IMU’s own rates',()=>{
+  // A quarter turn over a second, 50 readings a second, about one axis: rate in degrees a second on the hub's X, Y or Z.
+  const turn=(k,rate,extra={})=>Array.from({length:51},(_,i)=>({t:i*20,v:{'i:imu:wx':0,'i:imu:wy':0,'i:imu:wz':0,'i:imu:yaw':0,[`i:imu:${k}`]:i&&i<50?rate:0,...extra}}));
+  const z=L.leftTurn('hub','imu',turn('wz',90));assert.equal(z.ok,true);assert.equal(z.axis,'Z');assert.equal(z.sign,1);assert.ok(Math.abs(z.turned-88.2)<1,`${z.turned}`);
+  const down=L.leftTurn('hub','imu',turn('wz',-90));assert.equal(down.sign,-1,'a hub logo down counts a left turn down');
+  const y=L.leftTurn('hub','imu',turn('wy',95));assert.equal(y.axis,'Y');assert.equal(y.sign,1,'a hub standing on its USB end');
+  const small=L.leftTurn('hub','imu',turn('wz',10));assert.equal(small.ok,false);assert.ok(small.turned>3&&small.turned<20);
+  // No rates (an IMU that gives none): its yaw, which is the hub's Z.
+  const yawOnly=Array.from({length:20},(_,i)=>({t:i*20,v:{'i:imu:yaw':S(i*-5)}}));function S(d){return ((d+180)%360+360)%360-180;}
+  const r=L.leftTurn('hub','imu',yawOnly);assert.equal(r.axis,'Z');assert.equal(r.sign,-1);assert.equal(r.turned,95);
+  assert.equal(L.leftTurn('hub','gone',turn('wz',90)).unread,true);
+  const pin=L.leftTurn('pinpoint','pp',[{t:0,v:{'i:pp:h':170}},{t:20,v:{'i:pp:h':-100}}]);assert.deepEqual([pin.axis,pin.sign,pin.ok],['heading',1,true],'170° to -100° is 90° to the left');});
+
+test('the left turn against Setup’s hub facing: one record, read the same way everywhere',()=>{
+  assert.deepEqual(L.setupUp({hubLogo:'up',hubUsb:'forward'}),{axis:'Z',sign:1});assert.deepEqual(L.setupUp({hubLogo:'down',hubUsb:'backward'}),{axis:'Z',sign:-1});
+  assert.deepEqual(L.setupUp({hubLogo:'forward',hubUsb:'up'}),{axis:'Y',sign:1});assert.deepEqual(L.setupUp({hubLogo:'left',hubUsb:'forward'}),{axis:'X',sign:1},'X = Y × Z: forward × left is up, so X points up');
+  const left={name:'imu',kind:'hub',axis:'Z',sign:1,where:'Control Hub'};
+  assert.equal(L.headingSign(left,{hubLogo:'up',hubUsb:'backward'}),1);assert.equal(L.headingSign(left,{hubLogo:'down',hubUsb:'forward'}),-1,'Setup has it upside down');assert.equal(L.headingSign(left,{hubLogo:'forward',hubUsb:'up'}),0,'Setup has another axis up');
+  assert.equal(L.headingSign({kind:'pinpoint',axis:'heading',sign:-1},null),-1);assert.equal(L.headingSign(null,{}),null);
+  assert.equal(L.liveSign(left),1);assert.equal(L.liveSign({...left,axis:'Y'}),null,'the live yaw is the hub’s Z');assert.equal(L.liveSign({...left,sign:-1}),-1);
+  const w=L.leftWords(left,{hubLogo:'up',hubUsb:'forward'});assert.equal(w.said,'Torque knows which way is left on this robot. On the Control Hub, its logo faces Top, so Torque reads its Z axis, which counts a turn to the left as positive and a turn to the right as negative.');assert.equal(w.note,'');
+  assert.match(L.leftWords({...left,axis:'Y'},{hubLogo:'up',hubUsb:'forward'}).note,/^Setup → Mechanisms has the hub with its logo facing Top and its USB ports facing Front, so Torque reads its Z axis, where this turn barely registered\. The hub’s facing in Setup is probably wrong: this turn says its USB ports face Top\./);
+  assert.match(L.leftWords(left,{hubLogo:'down',hubUsb:'forward'}).note,/this turn says its logo faces Top\. The hub’s facing in Setup is probably upside down/);
+  // Kept in calibration.electronics.left, one for each sensor, and through the calibration's sanitize.
+  const cal={};L.keepLeft(cal,left);L.keepLeft(cal,{...left,sign:-1});assert.equal(cal.electronics.left.length,1);assert.equal(L.leftOf(cal,'imu').sign,-1);assert.equal(L.leftOf(cal,'other'),null);
+  assert.deepEqual(T.sanitize({mechs:{},...cal}).electronics.left,[{...left,sign:-1}]);
+  // The X axis says what to set: the hub stands on its side.
+  assert.match(L.leftWords({...left,axis:'X'},{hubLogo:'up',hubUsb:'forward'}).note,/its logo and its USB ports both face sideways\. In Setup → Mechanisms, set its logo and its USB ports to the sides of the robot they face \(Front, Back, Left or Right\)\./);
+  // An Expansion Hub's IMU: named, and never checked against Setup's facing, which is the Control Hub's.
+  const ex={...left,where:'Expansion Hub 2',mount:{logo:'up',usb:'forward'}};assert.deepEqual(L.leftWords(ex,{hubLogo:'down',hubUsb:'forward'}),{said:'Torque knows which way is left on this robot. On the Expansion Hub 2, its logo faces Top, so Torque reads its Z axis, which counts a turn to the left as positive and a turn to the right as negative.',note:'',stale:false});
+  assert.equal(L.headingSign(ex,{hubLogo:'down'}),null);assert.equal(L.leftOf({electronics:{left:[ex]}},'imu',{hubLogo:'down'}).stale,undefined);assert.equal(L.hubWords({hub:'expansion2'}),'Expansion Hub 2');assert.equal(L.hubWords(null),'Control Hub');
+  // It checks the IMU off in Electronics; a Pinpoint only when it has no pods (otherwise its pods are its check).
+  const d=L.devices(READOUT,null),pr=L.progress([],d,cal.electronics);assert.equal(pr.sens.find(s=>s.key==='i:imu:yaw').done,true);
+  // One carried over from an earlier IMU tuning is not ticked: a turn by hand confirms it.
+  assert.equal(L.progress([],d,{left:[{...left,from:'tuning'}]}).sens.find(s=>s.key==='i:imu:yaw').done,false);});
+
+test('the left turn is measured from the turn alone: the gyro’s offset at rest, gaps filled from the yaw, one axis, and a yaw that agrees',()=>{
+  // Readings every 20 ms: still for `rest` ms, then a turn of `rate` °/s for `ms` ms, then still for `after` ms. bias on every rate; yaw follows the true turn.
+  function run({rate=90,ms=1000,rest=1000,after=0,bias={},axis='wz',also={},gap=null,yawWay=1}){const out=[];let yaw=0;
+    for(let t=0;t<=rest+ms+after;t+=20){const on=t>rest&&t<=rest+ms,v={'i:imu:wx':bias.wx||0,'i:imu:wy':bias.wy||0,'i:imu:wz':bias.wz||0};
+      if(on){v[`i:imu:${axis}`]+=rate;for(const [k,r] of Object.entries(also))v[`i:imu:${k}`]+=r;if(axis==='wz')yaw+=yawWay*rate*.02;}
+      v['i:imu:yaw']=((yaw+180)%360+360)%360-180;if(gap&&t>gap[0]&&t<gap[1])continue;out.push({t,v});}return out;}
+  const near=(a,b,tol,what)=>assert.ok(Math.abs(a-b)<=tol,`${what}: ${a} ≈ ${b}`);
+  near(L.leftTurn('hub','imu',run({})).turned,90,2,'a plain quarter turn');
+  // Drift: a gyro that reads 0.5°/s at rest, left a minute before and after, adds nothing; with no turn at all it is no turn.
+  const drift=L.leftTurn('hub','imu',run({rest:60000,after:60000,bias:{wz:.5}}));assert.equal(drift.ok,true);near(drift.turned,90,2,'offset taken off, waiting not added');
+  const idle=L.leftTurn('hub','imu',run({rate:0,rest:120000,bias:{wz:.5}}));assert.equal(idle.ok,false);assert.equal(idle.turned,0,'0.5°/s for two minutes is not a turn');
+  // A 600 ms gap in the middle of the turn: filled from the yaw.
+  near(L.leftTurn('hub','imu',run({gap:[1200,1800]})).turned,90,3,'a gap filled from the yaw');
+  // Most of the turn inside a gap (the rate before and after it is slow): only the yaw saw it.
+  {const out=[];let yaw=0;const at=(t,rate)=>out.push({t,v:{'i:imu:wx':0,'i:imu:wy':0,'i:imu:wz':rate,'i:imu:yaw':yaw}});
+    for(let t=0;t<=1000;t+=20)at(t,0);for(let t=1020;t<=1100;t+=20){yaw+=30*.02;at(t,30);}yaw+=60;for(let t=1700;t<=1800;t+=20){yaw+=30*.02;at(t,30);}for(let t=1820;t<=2400;t+=20)at(t,0);
+    near(L.leftTurn('hub','imu',out).turned,66,3,'the gap from the yaw, not a guess from the rates either side');}
+  // Slow turns: 2°/s and 4°/s, under the 5°/s a turn starts at, read from the yaw; a slow start and end are kept.
+  near(L.leftTurn('hub','imu',run({rate:2,ms:45000})).turned,90,2,'2°/s');near(L.leftTurn('hub','imu',run({rate:4,ms:22500})).turned,90,2,'4°/s');
+  {const out=[];let yaw=0;for(let t=0;t<=6000;t+=20){const r=t<1000||t>5000?0:t<2000?(t-1000)/1000*4:t<4000?60:(5000-t)/1000*4;yaw+=r*.02;out.push({t,v:{'i:imu:wx':0,'i:imu:wy':0,'i:imu:wz':r,'i:imu:yaw':yaw}});}
+    near(L.leftTurn('hub','imu',out).turned,124,1.5,'4°/s for a second at each end, 60°/s between: the slow ends count');}
+  // Tipped: 45°/s about X with 28°/s about Z is not one axis.
+  const tip=L.leftTurn('hub','imu',run({rate:45,axis:'wx',also:{wz:28}}));assert.equal(tip.ok,false);assert.equal(tip.tilted,true);
+  assert.equal(L.leftTurn('hub','imu',run({rate:90,axis:'wx',also:{wz:20}})).ok,true,'a little wobble on another axis is fine');
+  // The rate says left, the yaw says right: not kept.
+  const odd=L.leftTurn('hub','imu',run({yawWay:-1}));assert.equal(odd.ok,false);assert.equal(odd.disagree,true);});
+
+test('a hub’s left turn goes out of date when Setup’s facing of the hub changes, and nothing is worked out from it',()=>{
+  const left={name:'imu',kind:'hub',axis:'Z',sign:1,where:'Control Hub',mount:{logo:'up',usb:'backward'}},cal={electronics:{left:[left]}};
+  const same={hubLogo:'up',hubUsb:'backward'},flipped={hubLogo:'down',hubUsb:'backward'};
+  assert.equal(L.leftOf(cal,'imu',same).stale,undefined);assert.equal(L.headingSign(L.leftOf(cal,'imu',same),same),1);
+  const old=L.leftOf(cal,'imu',flipped);assert.equal(old.stale,true);assert.equal(L.headingSign(old,flipped),null,'no sign from it');assert.equal(L.liveSign(old),null);
+  assert.deepEqual(L.leftWords(old,flipped),{said:'The Control Hub’s facing in Setup → Mechanisms changed since you turned the robot left. Turn it left again.',note:'',stale:true},'no advice about the facing from it');
+  const d=L.devices(READOUT,null);assert.equal(L.progress([],d,cal.electronics,undefined,same).sens.find(s=>s.key==='i:imu:yaw').done,true);
+  assert.equal(L.progress([],d,cal.electronics,undefined,flipped).sens.find(s=>s.key==='i:imu:yaw').done,false,'not ticked once it is out of date');
+  // Made again, the stale mark is not kept.
+  const c2={};L.keepLeft(c2,{...old,mount:{logo:'down',usb:'backward'}});assert.equal('stale' in c2.electronics.left[0],false);
+  // A Pinpoint's, or one with no facing kept, never goes out of date.
+  assert.equal(L.leftOf({electronics:{left:[{name:'pp',kind:'pinpoint',axis:'heading',sign:1}]}},'pp',flipped).stale,undefined);});
+
+test('a second left turn that says the heading counts the other way, on a tuned robot, is asked about before it is kept, and un-ticks the check',()=>{
+  const mount={hubLogo:'up',hubUsb:'forward'},old={name:'imu',kind:'hub',axis:'Z',sign:1,where:'Control Hub',mount:{logo:'up',usb:'forward'}};
+  const cal={electronics:{left:[old]},chassis:{turnTune:{v2:true,standard:{top:.9,at:'2026-11-24'},checked:{at:'x',which:'standard'}}}};
+  assert.equal(L.leftFlips(cal,{...old,sign:-1},mount),true,'the other way: asked first');assert.equal(L.leftFlips(cal,{...old},mount),false,'the same way: kept as it is');
+  assert.equal(L.leftFlips({...cal,chassis:{}},{...old,sign:-1},mount),false,'not tuned yet: nothing to flip');
+  assert.equal(L.leftFlips({...cal,chassis:{turnTune:{standard:{at:'x',none:true}}}},{...old,sign:-1},mount),false,'a tuning that found no good power is not one Torque tuned with');
+  assert.equal(L.leftFlips(cal,{...old,axis:'Y'},mount),false,'about another axis: the facing note says so instead');
+  L.keepLeft(cal,{...old,sign:-1});L.leftChanged(cal);const t=cal.chassis.turnTune;assert.equal(t.checked,undefined);assert.ok(t.leftChanged.at);assert.equal(t.standard.top,.9,'the tuning’s numbers stay');
+  assert.equal(require('../ui/sim-chassis-cal.js').imuDone(cal.chassis),false,'IMU tuning is not done until it runs again');});

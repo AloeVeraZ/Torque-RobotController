@@ -138,12 +138,12 @@
   function cubeWords(p){const K=KINDS[p.kind]||KINDS.controlHub,cap=s=>s[0].toUpperCase()+s.slice(1);return `${cap(K.a.word)} toward ${cubeName(p.a)}${K.b.hidden?'':`, ${K.b.word} toward ${cubeName(p.b)}`}`;}
   // Where, in words: "3.25 in forward, 1.00 in left, 4.50 in up". centre: the point it is measured from (DeckSimConfig.turnCentre,
   // robot inches), else the chassis centre.
-  function where(p,centre){if(!finite(p.x)||!finite(p.y))return 'Not placed yet';if(centre&&(centre.x||centre.y))p={...p,x:p.x-centre.x,y:p.y-centre.y};const f=(v,pos,neg)=>`${Math.abs(v).toFixed(2)} in ${v>=0?pos:neg}`;return `${f(p.x,'forward','back')}, ${f(p.y,'left','right')}${finite(p.z)?`, ${p.z.toFixed(2)} in up`:''}`;}
+  function where(p,centre){if(!finite(p.x)||!finite(p.y))return 'Not placed yet';if(centre&&(centre.x||centre.y))p={...p,x:p.x-centre.x,y:p.y-centre.y};const f=(v,pos,neg)=>{const t=Math.abs(v).toFixed(2);return `${t} in ${v>=0||+t===0?pos:neg}`;};return `${f(p.x,'forward','back')}, ${f(p.y,'left','right')}${finite(p.z)?`, ${p.z.toFixed(2)} in up`:''}`;}
   // Which way the Pinpoint's heading counts: its IMU turns about its own Z, so a board label down counts a left turn as a right one.
   const pinpointYawSign=a=>a==='down'?-1:1;
   // What to tell the team about a pick: a mounting the maker does not support, an IMU the exports cannot read.
   function warnings(p){const out=[];if(p.kind==='pinpoint'&&p.a==='down')out.push('goBILDA says to mount the Pinpoint sticker side up. Upside down, its heading counts the wrong way: turn it over, or check the quarter turn in Calibrate.');
-    if(KINDS[p.kind]?.sdkImu===false)out.push('The FTC SDK reads a navX2-Micro as a gyroscope, not as an IMU, so Torque’s exports and Calibrate cannot use it for heading. Use the Control Hub’s IMU instead. The navX sets which way is up on the board itself (OmniMount).');
+    if(KINDS[p.kind]?.sdkImu===false)out.push('The FTC SDK reads a navX2-Micro as a gyroscope, not as an IMU, so Torque’s exports and Calibrate cannot use it for heading. To use the Control Hub’s built-in IMU instead, open it in Setup → Configure and set Robot uses it as to The robot’s IMU (which way it faces). The navX sets which way is up on the board itself (OmniMount).');
     if(p.kind==='expansionHub')out.push('Expansion Hubs bought after December 2021 have no IMU. The robot’s Manage page says whether this one has one.');return out;}
   // Said beside it, not as a warning: where the chip is taken to be when its maker does not say.
   const chipNote=p=>KINDS[p.kind]?.chipKnown===false?`${KINDS[p.kind].maker} does not publish where the IMU chip is, so Torque uses the board’s centre. That is close enough, because heading does not depend on it.`:'';
@@ -194,8 +194,9 @@
   // centre: the point the numbers are measured from (DeckSimConfig.turnCentre); the page adds it back to what is typed.
   function posHtml(key,p,{placing,pick,centre}={}){const own=key==='otos'?p:middle(p),c=centre||{x:0,y:0},at={...own,x:finite(own.x)?round(own.x-c.x):own.x,y:finite(own.y)?round(own.y-c.y):own.y},num=(n,label,min,max)=>`<label>${label}<input type="number" step="0.25" min="${min}" max="${max}" data-slider="off" data-sense-pos="${key}:${n}" value="${finite(at[n])?esc(at[n]):''}"></label>`;
     return `<div class="sim-chassis-pos">${num('x','Forward · in',-36,36)}${num('y','Left · in',-36,36)}${key==='otos'?num('z','Up · in',0,36):''}<small>${esc(p.from==='cad'&&p.part?`From the CAD: “${p.part}”`:p.from==='cad'?'From the CAD':'')}</small></div>${pick?`<div class="button-row"><button type="button" class="secondary sim-place" data-sense-place="${esc(key)}" aria-pressed="${!!placing}">${placing?'Click it on the model…':'Click it on the model'}</button></div>`:''}`;}
-  // Said under the boxes: where the IMU chip comes out, as the two offsets added.
-  function chipSaid(p,centre){if(!finite(p.x)||!finite(p.y))return '';const c=centre||{x:0,y:0,words:'the chassis centre'},m=middle(p),o=chipOffset(p),n=v=>(v<0?'−':'+')+Math.abs(v).toFixed(2);
-    return `IMU chip, measured from ${c.words||'the chassis centre'}: forward ${(m.x-c.x).toFixed(2)} ${n(o[0])} = ${(p.x-c.x).toFixed(2)} in, left ${(m.y-c.y).toFixed(2)} ${n(o[1])} = ${(p.y-c.y).toFixed(2)} in (the board’s centre plus where the chip sits on it).`;}
+  // Said under the boxes: where the IMU chip comes out, the board's centre plus where the chip sits on it, each a distance
+  // with its direction word (never a negative one).
+  function chipSaid(p,centre){if(!finite(p.x)||!finite(p.y))return '';const c=centre||{x:0,y:0,words:'the chassis centre'},m=middle(p),d=(v,pos,neg)=>{const t=Math.abs(v).toFixed(2);return `${t} in ${v<0&&+t!==0?neg:pos}`;};
+    return `The IMU chip is ${d(p.x-c.x,'forward','back')} and ${d(p.y-c.y,'left','right')} of ${c.words||'the chassis centre'}. That is the board’s centre, ${d(m.x-c.x,'forward','back')} and ${d(m.y-c.y,'left','right')}, plus where the chip sits on the board.`;}
   return {FACES,CUBE,cubeName,cubeWords,KINDS,IMU_KINDS,KEYS,kindOfTag,rolesOf,faces,matrix,sanitize,of,place,fromBox,boxFits,marker,words,where,otosHeading,otosArrow,pinpointYawSign,warnings,chipNote,chipOffset,middle,chipSaid,roadRunner,facesHtml,posHtml,esc};
 });
