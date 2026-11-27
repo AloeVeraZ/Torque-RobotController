@@ -3384,9 +3384,31 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // only what the pointer is over while placing lights up, in white (hoverWheel, hoverSensor). Earlier versions lit the
   // part being set up ('seen' on a kit, seeThrough on a team's CAD); both are put out here. A mechanism's parts still light
   // up while its item is open (mechGlow, a layer of its own).
-  // The one exception, asked for as an explanation: while an odometry pod's item is open, that pod lights up whole in the
-  // accent (podLit), seen from below (podView).
-  function itemGlow(){if(!mechPreview)return;const lit=podLit();mechPreview.kitMark?.(lit?.kit||null,'seen');mechPreview.seeThrough?.(lit?.leaves?[{leaves:lit.leaves}]:null);podViewSync();}
+  // The part an open item is about lights up whole in the accent, seen through the rest of the model (kitMark's 'seen' and
+  // seeThrough draw without depth testing): a wheel or module, the Control Hub (or the board the IMU is in), the Pinpoint, a
+  // pod, the OTOS; Chassis lights every one of them that is placed. A part not placed yet lights nothing. While Click it on the
+  // model is on, nothing is lit but what the pointer is over, in white; once a click places the part (or clicking stops), it
+  // lights again where it now is. On the kit (the Starter Mecanum's goBILDA CAD) each is a part of its own (kitParts); on a
+  // team's CAD it is the parts that make it (a whole wheel, the pod round its wheel, the board its names say). Drawn only when
+  // asked, so nothing redraws while idle. A mechanism's parts light up as before, a layer of their own (mechGlow).
+  function chassisLit(){const k=garagePick||'';if(!mechPreview||wheelPlacing||!model?.holder||project.controller!=='ftc'&&k!=='chassis'&&!/^chassis:\w+$/.test(k))return null;
+    if(k!=='chassis'&&!k.startsWith('chassis:'))return null;const item=k==='chassis'?null:k.slice(8),r=project.robot,P=SP(),kit=model.builtin&&!project.model,out={kit:[],leaves:[]};
+    const parts=kit?mechPreview.kitParts?.()||[]:[],mid=b=>({x:(b.lo[0]+b.hi[0])/2,y:(b.lo[1]+b.hi[1])/2}),near=(list,at,max)=>{let best=null,d=max;for(const q of list){const e=Math.hypot(q.x-at.x,q.y-at.y);if(e<=d){best=q;d=e;}}return best;};
+    // A wheel or module where it is placed.
+    const wheel=key=>{const at=r.wheelPos?.[key];if(!at)return;if(kit){const w=near(parts.filter(p=>p.kind==='wheel').map(p=>({...p,...mid(p)})),at,3);if(w)out.kit.push(w.uuid);return;}
+      const w=near(wheelGroupsNow().map(g=>{const o=joints.toRobot(g.origin);return {...g,x:o[0],y:o[1]};}),at,3);if(w)out.leaves.push(w.leaves);};
+    // A board where it is placed: the kit's part, or on a team's CAD the part its names say or the part it was found or clicked in.
+    const board=key=>{const p=P.of(r)[key];if(!p.placed&&key!=='otos'||key==='otos'&&project.sensors.localization!=='optical')return;
+      if(kit){const part=parts.find(x=>x.key===(key==='imu'?'hub':key));if(part)out.kit.push(part.uuid);return;}
+      const role=key==='imu'?'imu':key,named=cadSensors().find(f=>f.role===role);if(named){out.leaves.push(named.leaves);return;}
+      const tree=model.geometry?.userData?.parts,name=p.part;if(!tree||!name)return;const idx=window.DeckKinematics.partIndex(tree),n=idx.nodes.find(x=>x.name===name);if(n)out.leaves.push(idx.leavesUnder(n));};
+    const pod=p=>{const part=podPart(p);if(part?.kit)out.kit.push(...part.kit);else if(part?.leaves)out.leaves.push(part.leaves);};
+    if(!item){for(const key of wheelKeys())wheel(key);board('imu');if(project.sensors.localization==='fused')board('pinpoint');board('otos');for(const p of podPlaces())pod(p);}
+    else if(item==='controller')board('imu');else if(item==='pinpoint'||item==='otos')board(item);
+    else if(/^(pinpoint:|pod:)/.test(item)){const p=podPlaces().find(x=>x.key===item);if(p)pod(p);}
+    else wheel(item);
+    return out;}
+  function itemGlow(){if(!mechPreview)return;const lit=chassisLit();mechPreview.kitMark?.(lit?.kit?.length?lit.kit:null,'seen');mechPreview.seeThrough?.(lit?.leaves?.length?lit.leaves.map(leaves=>({leaves})):null);podViewSync();}
   // ---- the odometry, seen from below ----
   // A pod's item (Parallel wheel, Perpendicular wheel, Left or Right parallel wheel) or the Pinpoint's: the model turns to look
   // at the robot from below, its front at the top, as Road Runner's odometry picture does, and the view is labelled: the
@@ -3401,7 +3423,6 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function podPart(p){if(!p||!model?.holder)return null;
     if(model.builtin&&!project.model){const part=mechPreview?.kitParts?.().find(x=>x.key===(p.role==='x'?'podX':'podY'));return part?{kit:[part.uuid]}:null;}
     let pods=[];try{pods=joints.podsFromCad();}catch{}let best=null,d=3;for(const q of pods){const e=Math.hypot(q.x-p.rx,q.y-p.ry);if(e<=d){best=q;d=e;}}return best?{leaves:best.leaves}:null;}
-  function podLit(){const key=podItem();if(!key||key==='pinpoint')return null;return podPart(podPlaces().find(p=>p.key===key));}
   let podView=null;
   function podViewSync(){const key=podItem();if(!model?.holder&&setupStep==='mechanisms'&&$('#mech-model-box').hidden===!!key)return void mechModel();const on=!!key&&!!mechPreview?.fromBelow&&!$('#mech-model-box').hidden;
     if(podView&&podView.preview!==mechPreview)podView=null;
@@ -3629,13 +3650,15 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(best&&best.length>hub.length)return {leaves:best,name};
     // No assembly: every part inside the wheel-sized cylinder round the hub.
     const out=new Set(hub);for(const [k,b] of boxes)if(fits(b))out.add(k);return {leaves:[...out]};}
-  function wholeWheel(leaf){if(!Number.isFinite(leaf)||!model?.holder||model.builtin&&!project.model)return null;const id=model.holder.uuid;
+  // Every whole wheel of a team's CAD (worked out once for each placed model), each {name, origin, leaves, set}.
+  function wheelGroupsNow(){if(!model?.holder||model.builtin&&!project.model)return [];const id=model.holder.uuid;
     if(wheelGroups?.id!==id){let list=[];const tree=model.geometry?.userData?.parts;
       try{const idx=window.DeckKinematics.partIndex(tree),hubs=joints.cadWheels().map(w=>({name:w.name,origin:w.origin,leaves:w.parts.map(p=>+String(p).replace(/^#/,'')).filter(Number.isFinite)}));
         let boxes=null;const all=()=>boxes??=(tree?.leaf||[]).map((_,k)=>[k,boxOfLeaf(k)]).filter(([,b])=>b);
         list=hubs.map(h=>{const w=wheelOf(h.leaves,tree,idx,{[Symbol.iterator]:()=>all()[Symbol.iterator]()});return {...h,leaves:w.leaves,name:w.name||h.name};});}catch{}
       wheelGroups={id,list:list.map(g=>({...g,set:new Set(g.leaves)}))};}
-    const g=wheelGroups.list.find(x=>x.set.has(leaf));if(!g)return null;
+    return wheelGroups.list;}
+  function wholeWheel(leaf){if(!Number.isFinite(leaf))return null;const g=wheelGroupsNow().find(x=>x.set.has(leaf));if(!g)return null;
     if(!g.at){const got=window.DeckCadLocate?.wheel?tryLoc(()=>window.DeckCadLocate.wheel(partPoints(g.leaves))):null,o=joints.toRobot(g.origin);
       g.at=got&&[got.x,got.y,got.z,got.radius].every(Number.isFinite)?{x:got.x,y:got.y,z:got.z,radius:got.radius}:{x:o[0],y:o[1],z:o[2],radius:null};}
     const r=g.at.radius;return {x:+g.at.x.toFixed(3),y:+g.at.y.toFixed(3),z:+g.at.z.toFixed(3),...(Number.isFinite(r)?{radius:+r.toFixed(3),bottom:+(g.at.z-r).toFixed(3)}:{radius:0}),name:g.name||'wheel',box:false,leaves:g.leaves};}
