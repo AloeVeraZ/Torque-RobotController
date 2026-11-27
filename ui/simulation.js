@@ -3403,10 +3403,10 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // place for each, or null on any other robot.
   const kitPreset=()=>{const preset=MECH.PRESETS[project.robotPreset];return preset?.adjustable&&project.robot.appearance==='strafer'&&!project.model?preset:null;};
   // What the last Find or click said, kept with the item it was pressed on: 'imu' (the Control Hub's), 'pinpoint',
-  // 'pinpoint:pod1', 'pinpoint:pod2', 'otos', 'pod:<key>' or a wheel's key. Chassis's own Find all the wheels says wheelsSaid.
+  // 'pinpoint:x', 'pinpoint:y', 'otos', 'pod:<key>' or a wheel's key. Chassis's own Find all the wheels says wheelsSaid.
   let itemSaid={};
   const sayFor=(key,text)=>{itemSaid={...itemSaid,[key]:text};return text;};
-  const itemOpts=()=>({placing:wheelPlacing,pick:!!model?.holder,find:!!model?.holder,said:itemSaid});
+  const itemOpts=()=>({placing:wheelPlacing,pick:!!model?.holder,find:!!model?.holder,said:itemSaid,as:podAs,helpOpen:podHelpOpen});
   // ---- finding a part from its own shape (DeckCadLocate, ui/sim-cad-locate.js) ----
   // The locator works on a part's points (DeckRobotModel partPoints: robot-frame inches, x forward, y left, z up from the
   // CAD's 0). Without it, or with too few points, a part's box gives where it is (DeckSensorPlace.fromBox) and which way it
@@ -3449,62 +3449,59 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const patch=located?.patch||{...fromBoxAt(f,kind,fc.a,fc.b),from:'cad',part:f.name};if(key==='imu')patch.kind=kind;
     project.robot=C.robot(P.place(project.robot,key,patch),project.controller);
     return sayFor(key,boardWords(key,{sure:!!located?.got.sure,why:located?.got.why||''}));}
-  // A pod (key: 'pinpoint:pod1', 'pinpoint:pod2' or 'pod:<key>') among the pods the CAD names (joints.podsFromCad), each
-  // read by the locator where it can be (which way its wheel rolls, from its axle). A Pinpoint pod takes the one that rolls its
-  // way (pod 1 the X pod unless it is set to Y); one found rolling the other way makes it that pod, and the other pod the other.
+  // ---- odometry pods: fixed roles ----
+  // Each pod item is one wheel and stays that wheel: the Pinpoint's X pod (its parallel wheel) and Y pod (its perpendicular
+  // wheel), item keys 'pinpoint:x' and 'pinpoint:y'; pods on motor ports 'pod:par' and 'pod:perp', or 'pod:par_left',
+  // 'pod:par_right' and 'pod:perp' with three. A pod clicked or found that rolls the other way is not placed on the item:
+  // the item says which wheel it is and offers Place it as the … (podAs).
+  const roleOf=key=>key==='pinpoint:y'||key==='pod:perp'?'y':'x';
+  const podName=key=>key.startsWith('pinpoint:')?(roleOf(key)==='x'?'parallel wheel':'perpendicular wheel'):window.DeckWiring.podTitle(key.slice(4)).toLowerCase();
+  // The item a pod rolling `measures` belongs on: the Pinpoint's other pod, or the motor-port pod of that role (with three,
+  // the left or right parallel wheel by which side it is on).
+  function podItemFor(key,measures,at){const want=measures==='forward'?'x':'y';if(key.startsWith('pinpoint:'))return `pinpoint:${want}`;
+    if(want==='y')return 'pod:perp';return project.sensors.localization==='odometry3'?(at?.y>=0?'pod:par_left':'pod:par_right'):'pod:par';}
+  // Pods waiting on Place it as the …: {item key: {key: the item it belongs on, title, at}}.
+  let podAs={};
+  // Which How to tell which wheel is which disclosures are open, by item key, kept while the page is drawn again.
+  const podHelpOpen=new Set();
+  // In words, after a pod is placed: what was found (its numbers are in the boxes), which way its wheel rolls, and a warning
+  // when two pods roll the same way.
+  // Which way it rolls is the item's own sentence already (a pod rolling the other way is refused), so only a doubt is added.
+  function podWords(key,at,{warn=''}={}){const rolls=at.sure&&at.measures?'':at.why?` ${at.why}`:'';
+    return `Found ${at.name?`“${at.name}”`:'it'} in your CAD.${rolls}${warn?` ${warn}`:''}`;}
+  // Two pods found rolling the same way where the robot needs them to roll different ways: what to say, or ''.
+  function podClash(r){const rolls=SP().podRolls(r),loc=project.sensors.localization,keys=loc==='fused'?['x','y']:(SENSE_PLACING[loc]||[]).map(k=>k.slice(4)),got=keys.map(k=>rolls[k]).filter(Boolean);if(got.length<2)return '';
+    const side=got.filter(v=>v==='sideways').length,fwd=got.length-side,needFwd=keys.length-1;
+    if(keys.length===2&&got[0]===got[1])return got[0]==='forward'?'Both pods roll when the robot drives forward. One of them must roll sideways.':'Both pods roll when the robot drives sideways. One of them must roll forward.';
+    if(side>1)return `${side} pods roll when the robot drives sideways. Only one of them should, and the others must roll forward.`;
+    if(fwd>needFwd)return `${fwd} pods roll when the robot drives forward. One of them must roll sideways.`;return '';}
+  // One pod set where it was found or clicked (robot inches; at: {x, y, z, measures, sure, name}), on its own item only.
+  // Found rolling the other way (sure), it is not placed: returns {refused: the item key it belongs on}. Else {warn}.
+  function setPod(key,at,{force=false}={}){const P=SP(),h=v=>Number.isFinite(v)?+v.toFixed(2):v;at={...at,x:h(at.x),y:h(at.y),z:h(at.z)};
+    const measured=at.sure&&at.measures?at.measures:null,role=roleOf(key);
+    if(measured&&!force&&(measured==='forward'?'x':'y')!==role)return {refused:podItemFor(key,measured,at)};
+    let r=project.robot;const pod={...(Number.isFinite(at.z)?{z:at.z}:{}),...(measured?{rolls:measured}:{})},o=structuredClone(C.odometryOf(r));
+    if(key.startsWith('pinpoint:')){if(role==='x'){o.pinpoint.xForward=at.x;o.pinpoint.xOffset=at.y;}else{o.pinpoint.yOffset=at.x;o.pinpoint.yLeft=at.y;}r=P.placePod({...r,odometry:o},role,pod);}
+    else{const k=key.slice(4);o.pods[k]={...o.pods[k],x:at.x,y:at.y};r=P.placePod({...r,odometry:o},k,pod);}
+    delete podAs[key];project.robot=C.robot(r,project.controller);save();return {warn:podClash(project.robot)};}
+  // A pod placed, or refused with what it is and the button to place it as that pod. Returns what it said.
+  function placePodSaying(key,at){const res=setPod(key,at);
+    if(res.refused){podAs={...podAs,[key]:{key:res.refused,title:podName(res.refused),at}};return sayFor(key,`That pod’s wheel rolls when the robot drives ${at.measures==='forward'?'forward':'sideways'}, so it is the ${podName(res.refused)}.`);}
+    return sayFor(key,podWords(key,at,res));}
+  // A pod among the pods the CAD names (joints.podsFromCad), each read by the locator where it can be (which way its wheel
+  // rolls, from its axle): the one that rolls this item's way (with three, the left or right one as its key says).
   function findPod(key,{auto=false}={}){const kit=kitPreset();if(kit&&!auto)return findOnKit(kit,key);
     if(!model?.holder)return auto?'':sayFor(key,'Import the robot’s CAD first, or type where it is.');
     let pods=[];try{pods=joints.podsFromCad();}catch{}
     const list=pods.map(p=>{const got=podFound(partPoints(p.leaves));return {name:p.name,x:got?.x??p.x,y:got?.y??p.y,z:got?.z,measures:got?.measures||(p.forward?'forward':'sideways'),sure:!!got&&got.sure!==false,why:got?.why||''};});
     if(!list.length)return auto?'':sayFor(key,'Your CAD names no odometry pods. Press Click it on the model and click this pod there, or type where it is.');
-    const pin=key.startsWith('pinpoint:'),role=roleOf(key),want=role==='x'?'forward':'sideways';
-    const same=list.filter(p=>p.measures===want).sort((a,b)=>b.y-a.y),pick=(key==='pod:par_right'?same[1]:same[0])||(pin?list.find(p=>p.sure):null);
-    if(!pick)return auto?'':sayFor(key,`None of the pods in your CAD rolls ${want==='forward'?'forward and back':'sideways'}. Press Click it on the model and click this pod there, or type where it is.`);
-    const r=setPod(key,pick),said=sayFor(r.moved||key,podWords(key,pick,r));if(r.moved&&r.moved!==key)sayFor(key,said);return said;}
-  // In words, after a pod is placed: what was found (its numbers are in the boxes), which way its wheel rolls and so which pod
-  // it is, and a warning when two pods roll the same way.
-  function podWords(key,at,{flipped=false,moved=null,warn=''}={}){const role=roleOf(moved||key),pin=key.startsWith('pinpoint:');
-    const rolls=at.sure&&at.measures?(pin?` Its wheel rolls when the robot drives ${at.measures==='forward'?'forward':'sideways'}, so it is the ${role==='x'?'X':'Y'} pod${flipped?`, and the other pod is now the ${role==='x'?'Y':'X'} pod`:''}.`
-        :moved?` Its wheel rolls when the robot drives ${at.measures==='forward'?'forward':'sideways'}, so Torque set it as the ${POD_NAMES[moved.slice(4)]}.`:` Its wheel rolls when the robot drives ${at.measures==='forward'?'forward':'sideways'}.`)
-      :at.why?` ${at.why}`:'';
-    return `Found ${at.name?`“${at.name}”`:'it'} in your CAD.${rolls}${warn?` ${warn}`:''}`;}
-  const POD_NAMES={par:'forward pod',perp:'strafe pod',par_left:'left forward pod',par_right:'right forward pod'};
-  // The way a pod item measures: 'x' (its wheel rolls when the robot drives forward) or 'y'. A Pinpoint pod's is pod 1's
-  // choice; a pod on a motor port's is its key's.
-  const roleOf=key=>key.startsWith('pinpoint:')?podRoleOf(+key.slice(12)):key==='pod:perp'?'y':'x';
-  // Two pods found rolling the same way where the robot needs them to roll different ways: what to say, or ''.
-  function podClash(r){const rolls=SP().podRolls(r),loc=project.sensors.localization,keys=loc==='fused'?['x','y']:(SENSE_PLACING[loc]||[]).map(k=>k.slice(4)),got=keys.map(k=>rolls[k]).filter(Boolean);if(got.length<2)return '';
-    const side=got.filter(v=>v==='sideways').length,fwd=got.length-side,needSide=1,needFwd=keys.length-1;
-    if(keys.length===2&&got[0]===got[1])return got[0]==='forward'?'Both pods roll when the robot drives forward. One of them must roll sideways.':'Both pods roll when the robot drives sideways. One of them must roll forward.';
-    if(side>needSide)return `${side} pods roll when the robot drives sideways. Only one of them should, and the others must roll forward.`;
-    if(fwd>needFwd)return `${fwd} pods roll when the robot drives forward. One of them must roll sideways.`;return '';}
-  // The Pinpoint pod's role: 'x' or 'y'. Pod 1 is the X pod unless the team set it to Y.
-  const podRoleOf=n=>{const one=SP().podOne(project.robot);return n===1?one:one==='x'?'y':'x';};
-  // Where the kit's CAD has a Pinpoint pod (robot inches), else the centre line, as an untyped pod is drawn.
-  const kitRaw=(part,axis)=>project.robot.appearance==='strafer'&&!project.model?MECH.KIT?.[part]?.[axis]??0:0;
-  // The Pinpoint's two pods traded: the X pod's place goes to the Y pod and back, with their heights, and pod 1 changes role, so
-  // each pod keeps its own place and the X/Y fields the exports and Calibrate read stay one X and one Y.
-  function swapPods(r){const P=SP(),o=structuredClone(C.odometryOf(r)),p=o.pinpoint,X={x:Number.isFinite(p.xForward)?p.xForward:kitRaw('podX','x'),y:p.xOffset},Y={x:p.yOffset,y:Number.isFinite(p.yLeft)?p.yLeft:kitRaw('podY','y')};
-    p.xForward=Y.x;p.xOffset=Y.y;p.yOffset=X.x;p.yLeft=X.y;const z=P.podZ(r),w=P.podRolls(r);let out={...r,odometry:o};out=P.placePod(out,'x',{z:z.y??null,rolls:w.y??null});out=P.placePod(out,'y',{z:z.x??null,rolls:w.x??null});
-    return P.place(out,'pinpoint',{pod1:P.podOne(r)==='x'?'y':null});}
-  // One pod set where it was found or clicked (robot inches; at: {x, y, z, measures, sure}), with which way its wheel rolls.
-  // A Pinpoint pod found rolling the other pod's way becomes that pod, unless the other pod was found rolling that way too:
-  // then nothing is swapped and podClash says so. A pod on a motor port found rolling another pod's way is set as that pod.
-  // Returns {flipped, moved (the pod key it was set as, when not its own), warn}.
-  function setPod(key,at){const P=SP(),h=v=>Number.isFinite(v)?+v.toFixed(2):v;at={...at,x:h(at.x),y:h(at.y),z:h(at.z)};let r=project.robot,flipped=false,moved=null;
-    const measured=at.sure&&at.measures?at.measures:null,want=measured==='forward'?'x':measured==='sideways'?'y':null,rolls=P.podRolls(r),pod={...(Number.isFinite(at.z)?{z:at.z}:{}),...(measured?{rolls:measured}:{})};
-    if(key.startsWith('pinpoint:')){const n=+key.slice(12);let role=podRoleOf(n);
-      if(want&&want!==role&&rolls[want]!==measured){r=swapPods(r);role=want;flipped=true;}
-      const o=structuredClone(C.odometryOf(r));if(role==='x'){o.pinpoint.xForward=at.x;o.pinpoint.xOffset=at.y;}else{o.pinpoint.yOffset=at.x;o.pinpoint.yLeft=at.y;}r={...r,odometry:o};
-      r=P.placePod(r,role,pod);}
-    else{let k=key.slice(4);
-      if(want&&want!==roleOf(key)){const set=(SENSE_PLACING[project.sensors.localization]||[]).map(x=>x.slice(4)).filter(x=>(x==='perp'?'y':'x')===want),t=set.length>1?(at.y>=0?'par_left':'par_right'):set[0],there=t&&C.odometryOf(r).pods[t];
-        // Not over a pod already found rolling that way somewhere else: then this one stays on its own item, and podClash says two roll alike.
-        if(t&&t!==k&&!(rolls[t]===measured&&there&&Math.hypot(there.x-at.x,there.y-at.y)>.5)){k=t;moved='pod:'+t;}}
-      const o=structuredClone(C.odometryOf(r));o.pods[k]={...o.pods[k],x:at.x,y:at.y};r={...r,odometry:o};r=P.placePod(r,k,pod);}
-    project.robot=C.robot(r,project.controller);save();return {flipped,moved,warn:podClash(project.robot)};}
+    const want=roleOf(key)==='x'?'forward':'sideways',same=list.filter(p=>p.measures===want).sort((a,b)=>b.y-a.y),pick=key==='pod:par_right'?same[1]:same[0];
+    if(!pick)return auto?'':sayFor(key,`None of the pods in your CAD rolls when the robot drives ${want}. Press Click it on the model and click this pod there, or type where it is.`);
+    return placePodSaying(key,pick);}
+  // The Pinpoint's pods, both at once (Find on the Pinpoint): each found by which way its wheel rolls.
+  const findPinpointPods=()=>{for(const key of ['pinpoint:x','pinpoint:y'])findPod(key);};
   // Find, pressed on an item: its board or its pod. Then the model and the page are drawn again.
-  function findItem(key){const said=key.startsWith('pinpoint:')||key.startsWith('pod:')?findPod(key):findBoard(key);save();reload();robotPanel();mechanismsPanel();return said;}
+  function findItem(key){const said=key.startsWith('pinpoint:')||key.startsWith('pod:')?findPod(key):findBoard(key);if(key==='pinpoint'&&!kitPreset())findPinpointPods();save();reload();robotPanel();mechanismsPanel();return said;}
   // Torque looking through a team's own CAD by itself (autoFindSensors on a new CAD, or an item opened that nobody placed
   // yet): every board its names say, and the pods while nobody has moved them off Torque's defaults. Each item says what was found.
   function findSensors({auto=false}={}){if(!model?.holder||kitPreset())return '';const loc=project.sensors.localization,said=[];
@@ -3515,20 +3512,19 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     save();reload();mechanismsPanel();return said.join(' ');}
   // The kit's own places (its preset), for Find and for a click on the kit's part: the hub, the Pinpoint or a pod where goBILDA's
   // Strafer CAD has it. Which kind of IMU the robot uses stays as Configure says; the kit's CAD has only the Control Hub's.
-  // role: for a Pinpoint pod, which of the kit's pods it is ('x' or 'y'; Find takes pod 1 as the X pod, a click the pod clicked).
-  function findOnKit(kit,key,{role:as=null}={}){const P=SP(),K=kit.robot,r={...project.robot},sp={...(r.sensorPlace||{})},loc=project.sensors.localization,kind=P.of(r).imu.kind,centre=C.turnCentre(r);
+  function findOnKit(kit,key){const P=SP(),K=kit.robot,r={...project.robot},sp={...(r.sensorPlace||{})},loc=project.sensors.localization,kind=P.of(r).imu.kind,centre=C.turnCentre(r);
     const kitZ=part=>{const b=mechPreview?.kitParts?.().find(x=>x.key===part);return b?+((b.lo[2]+b.hi[2])/2).toFixed(3):null;};let said='';
     if(key==='imu'){if(kind==='controlHub'){sp.imu={...K.sensorPlace.imu};Object.assign(r,C.hubMounting({hubLogo:K.hubLogo,hubUsb:K.hubUsb}));r.sensorPlace=sp;project.robot=C.robot(r,project.controller);
         const p=P.of(project.robot).imu;said=`Placed where the kit’s CAD has it, with its logo facing ${P.cubeName(p.a)} and its USB ports facing ${P.cubeName(p.b)}.`;}
       else said=`The kit’s CAD has only the Control Hub, and Setup → Configure says this robot’s IMU is the ${P.KINDS[kind].short}, so type where it is.`;}
-    else if(key==='pinpoint'){sp.pinpoint={...K.sensorPlace.pinpoint,...(sp.pinpoint?.pod1?{pod1:sp.pinpoint.pod1}:{})};r.sensorPlace=sp;project.robot=C.robot(r,project.controller);
+    else if(key==='pinpoint'){sp.pinpoint={...K.sensorPlace.pinpoint};r.sensorPlace=sp;project.robot=C.robot(r,project.controller);
       const p=P.of(project.robot).pinpoint;said=`Placed where the kit’s CAD has it, with its sticker facing ${P.cubeName(p.a)}.`;}
-    else if(key.startsWith('pinpoint:')){const n=+key.slice(12),role=as||(n===1?'x':'y');let robot=r;if(podRoleOf(n)!==role)robot=swapPods(robot);
+    else if(key.startsWith('pinpoint:')){const role=roleOf(key);let robot=r;
       const o=structuredClone(C.odometryOf(robot)),pin=K.odometry.pinpoint;if(role==='x'){o.pinpoint.xOffset=pin.xOffset;o.pinpoint.xForward=null;}else{o.pinpoint.yOffset=pin.yOffset;o.pinpoint.yLeft=null;}robot={...robot,odometry:o};
       const z=kitZ(role==='x'?'podX':'podY');if(z!==null)robot=P.placePodZ(robot,role,z);project.robot=C.robot(robot,project.controller);
-      said=`Pod ${n} is the kit’s ${role.toUpperCase()} pod, placed where the kit’s CAD has it. Its wheel rolls when the robot drives ${role==='x'?'forward':'sideways'}.`;}
+      said='Placed where the kit’s CAD has it.';}
     else if(key.startsWith('pod:')&&loc==='odometry'&&K.odometry.pods?.[key.slice(4)]){const k=key.slice(4),o=structuredClone(C.odometryOf(r));o.pods[k]={...o.pods[k],...K.odometry.pods[k]};let robot={...r,odometry:o};const z=kitZ(k==='par'?'podX':'podY');if(z!==null)robot=P.placePodZ(robot,k,z);project.robot=C.robot(robot,project.controller);
-      said='Placed where the kit’s CAD has this pod.';}
+      said='Placed where the kit’s CAD has it.';}
     else said=`The kit’s CAD has no ${key==='otos'?'OTOS':'place for this pod'}, so type where it is.`;
     sayFor(key,said);save();reload();mechanismsPanel();return said;}
   // Opening the Control Hub's, the Pinpoint's or the OTOS's item finds it in a team's own CAD by its part name, when the CAD names
@@ -3600,24 +3596,27 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       sayFor(key,`${boardWords(key,{sure:false,point:!!b.point})}${b.point||P.boxFits(b,now.kind)?'':` That part is not the size of a ${P.KINDS[now.kind].short}, so check it is the right one.`}`);}
     save();reload();robotPanel();mechanismsPanel();}
   function placeWheel(hit){const k=wheelPlacing;if(!k||!hit)return;if(k.startsWith('sense:'))return placeSensor(hit);hovered=null;
-    // A kit's pod clicked: where the kit has that pod (findOnKit); the X pod's part makes a Pinpoint pod the X pod.
+    // A kit's pod clicked: where the kit has that pod (findOnKit). The kit's other pod is not placed on this item: it says
+    // which wheel that is and offers to place it as that one.
     if(/^(pod|pinpoint):/.test(k)&&kitPreset()&&/^pod/.test(hit.kit?.key||'')){const kit=kitPreset(),chain=SENSE_PLACING[project.sensors.localization]||[],next=chain[chain.indexOf(k)+1]||null,role=hit.kit.key==='podX'?'x':'y';
-      wheelPlacing=next;status('#mech-model-help',next?`Click ${wheelLabel(next).toLowerCase()} on the model.`:'');
-      findOnKit(kit,k,{role});if(next){garagePick=`chassis:${next}`;mechanismsPanel();}return;}const pos={...project.robot.wheelPos},wheel=!/^(pod|pinpoint):/.test(k),others=wheel?Object.entries(pos).filter(([key,p])=>key!==k&&Number.isFinite(p.bottom)).map(([,p])=>p.bottom):[];
+      if(role!==roleOf(k)){const to=podItemFor(k,role==='x'?'forward':'sideways',{y:role==='x'?1:0});wheelPlacing=null;status('#mech-model-help','');podAs={...podAs,[k]:{key:to,title:podName(to),kit:true}};sayFor(k,`That pod’s wheel rolls when the robot drives ${role==='x'?'forward':'sideways'}, so it is the ${podName(to)}.`);return mechanismsPanel();}
+      wheelPlacing=next;status('#mech-model-help',next?`Click the ${wheelLabel(next).toLowerCase()} on the model.`:'');
+      findOnKit(kit,k);if(next){garagePick=`chassis:${next}`;mechanismsPanel();}return;}const pos={...project.robot.wheelPos},wheel=!/^(pod|pinpoint):/.test(k),others=wheel?Object.entries(pos).filter(([key,p])=>key!==k&&Number.isFinite(p.bottom)).map(([,p])=>p.bottom):[];
     const w=(!wheel?joints.podAt?.(hit)||joints.wheelAt(hit,{bottoms:others}):wholeWheel(Number.isFinite(hit.part)?Math.round(hit.part):null)||asWhole(joints.wheelAt(hit,{bottoms:others})))||(wheel?kitWheel(hit):null)||(Number.isFinite(hit.x)?{x:+hit.x.toFixed(3),y:+hit.y.toFixed(3),box:true,name:'the point clicked',radius:0}:null);if(!w){sayFor(k,'Click a part of the model.');return mechanismsPanel();}
     const label=wheelLabel(k),what=`“${w.name}”${w.box?', the middle of that part, because there was no round part there':''}`;
     if(!wheel){const chain=SENSE_PLACING[project.sensors.localization]||[],next=chain[chain.indexOf(k)+1]||null;wheelPlacing=next;status('#mech-model-help',next?`Click the ${wheelLabel(next).toLowerCase()} on the model.`:'');
-      // Read from the pod's own shape where it can be: its wheel's centre, its height, and which way it rolls (a Pinpoint pod
-      // found rolling the other way becomes that pod). Without the locator, where the click found its wheel.
+      // Read from the pod's own shape where it can be: its wheel's centre, its height, and which way it rolls (one rolling the
+      // other way is not placed here: podAs). Without the locator, where the click found its wheel.
       const got=w.box?null:podFound(partPoints(w.leaves)),at=got?{name:w.name,x:got.x,y:got.y,z:got.z,measures:got.measures,sure:got.sure!==false,why:got.why||''}:{name:w.name,x:w.x,y:w.y,z:Number.isFinite(w.z)?w.z:undefined};
-      const r=setPod(k,at),then=next?` Now click ${wheelLabel(next).toLowerCase()}.`:'';sayFor(k,`${podWords(k,at,r)}${w.box?' There was no round part there, so it took the middle of that part.':''}${then}`);if(next){garagePick=`chassis:${next}`;sayFor(next,'');}
+      const said=placePodSaying(k,at);if(podAs[k]){wheelPlacing=null;status('#mech-model-help','');reload();return mechanismsPanel();}
+      sayFor(k,`${said}${w.box?' There was no round part there, so it took the middle of that part.':''}${next?` Now click the ${wheelLabel(next).toLowerCase()}.`:''}`);if(next){garagePick=`chassis:${next}`;sayFor(next,'');}
       reload();return mechanismsPanel();}
     pos[k]={x:+w.x.toFixed(2),y:+w.y.toFixed(2),from:'cad',...(w.box?{}:{bottom:w.bottom,r:w.radius})};const avg=others.length?others.reduce((a,b)=>a+b,0)/others.length:null;
     const off=avg!==null&&!w.box&&Math.abs(w.bottom-avg)>.5?` It stands ${Math.abs(w.bottom-avg).toFixed(2)} in ${w.bottom>avg?'higher':'lower'} than the other wheels. Check that it is a drive wheel.`:'';
     const next=wheelKeys().find(x=>x!==k&&!pos[x]);wheelPlacing=next||null;
     sayFor(k,`Took ${what}.${off}${next?` Now click the ${wheelLabel(next).toLowerCase()}.`:''}`);
     status('#mech-model-help',next?`Click the ${wheelLabel(next).toLowerCase()} on the model.`:'');setWheelPos(pos);}
-  const wheelLabel=k=>{if(k.startsWith('sense:')){const P=SP(),kind=P.of(project.robot)[k.slice(6)].kind;return HUB_NAMES[kind]||P.KINDS[kind].short;}const card=document.querySelector(`#mech-drive-ports [data-module="${CSS.escape(k)}"]`)?.dataset.moduleTitle;if(card&&!k.includes(":"))return card;const pod={par:'Forward odometry pod',perp:'Strafe odometry pod',par_left:'Left forward odometry pod',par_right:'Right forward odometry pod'};if(/^pinpoint:pod[12]$/.test(k))return `Odometry pod ${k.slice(12)}`;if(k.startsWith('pod:'))return pod[k.slice(4)]||'Odometry pod';
+  const wheelLabel=k=>{if(k.startsWith('sense:')){const P=SP(),kind=P.of(project.robot)[k.slice(6)].kind;return HUB_NAMES[kind]||P.KINDS[kind].short;}const card=document.querySelector(`#mech-drive-ports [data-module="${CSS.escape(k)}"]`)?.dataset.moduleTitle;if(card&&!k.includes(":"))return card;if(/^(pinpoint|pod):/.test(k)){const n=podName(k);return n[0].toUpperCase()+n.slice(1);}
     try{return (window.DeckWiring.state(project).rows.find(r=>r.key==='robot.'+k)?.label||k).replace(/ drive motor$/,'').replace(/, motor 1$/,'').replace(/ drive$/,'');}catch{return k;}};
   // + Add to Chassis: what tells the robot where it is, picked here as in Robot controller (the same setting). Each joins
   // the chassis as a part of its own, then its pods wait to be clicked on the model, one after the other.
@@ -3661,7 +3660,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const sec=$('#sim-ctl-sensors');if(!sec)return;openChassisAdd.home={parent:sec.parentNode,next:sec.nextSibling};d.querySelector('[data-dialog-body]').append(sec);$('#sim-odometry')?.setAttribute('open','');
     d.querySelector('[data-add-said]').textContent='';d.returnValue='';openChassisAdd.step(null);robotPanel();d.showModal();}
   // The pods to click one after the other once a sensor is added (and after one is placed).
-  const SENSE_PLACING={fused:['pinpoint:pod1','pinpoint:pod2'],odometry:['pod:par','pod:perp'],odometry3:['pod:par_left','pod:par_right','pod:perp']};
+  const SENSE_PLACING={fused:['pinpoint:x','pinpoint:y'],odometry:['pod:par','pod:perp'],odometry3:['pod:par_left','pod:par_right','pod:perp']};
   $('#mech-drive-ports').addEventListener('click',e=>{const b=e.target.closest('[data-chassis-sense]');if(!b)return;const v=b.dataset.chassisSense==='encoders'?withoutOdometry():b.dataset.chassisSense;chassisAdding=false;setLocalization(v);
     const first=SENSE_PLACING[v]?.[0],card=v==='fused'?'pinpoint':v==='optical'?'otos':first?.replace('pod:','pod:');
     if(card)garagePick=`chassis:${v==='fused'?'pinpoint':v==='optical'?'otos':first}`;wheelPlacing=model?.holder&&first?first:null;if(wheelPlacing){garagePick=`chassis:${wheelPlacing}`;joints.warmWheels();}
@@ -3718,13 +3717,16 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       else{const k=key.slice(4),kitAt=kit?.robot.odometry?.pods?.[k];o.pods[k]={...o.pods[k],...(kitAt||C.ODOMETRY.pods[k])};robot=SP().placePod({...r,odometry:o},k,null);}
       sayFor(key,'');project.robot=C.robot(robot,project.controller);save();reload();robotPanel();mechanismsPanel();return;}
     else{const sp={...(r.sensorPlace||{})},was=SP().of(r)[what],own=kit?.robot.sensorPlace?.[what];if(own&&(own.kind||what)===(was.kind||what))sp[what]={...own};else if(what==='imu'&&was.kind!=='controlHub')sp.imu={kind:was.kind};else delete sp[what];
-      // The Pinpoint's board goes back; which of its pods is pod 1 stays as picked.
-      if(what==='pinpoint'&&r.sensorPlace?.pinpoint?.pod1)sp.pinpoint={...(sp.pinpoint||{}),pod1:r.sensorPlace.pinpoint.pod1};r.sensorPlace=sp;
+
+r.sensorPlace=sp;
       if(what==='imu')Object.assign(r,C.hubMounting({hubLogo:kit?.robot.hubLogo||'up',hubUsb:kit?.robot.hubUsb||'forward'}));}
     project.robot=C.robot(r,project.controller);save();reload();robotPanel();mechanismsPanel();});
-  // Which of the Pinpoint's pods is X and which is Y: picking it for one pod trades the two, so each keeps its own place.
-  $('#mech-drive-ports').addEventListener('click',e=>{const b=e.target.closest('[data-pod-measures]');if(!b)return;const [n,role]=b.dataset.podMeasures.split(':');if(podRoleOf(+n)===role)return;
-    project.robot=C.robot(swapPods(project.robot),project.controller);sayFor(`pinpoint:pod${n}`,`Pod ${n} is the ${role.toUpperCase()} pod now, and pod ${n==='1'?2:1} is the ${role==='x'?'Y':'X'} pod.`);save();reload();mechanismsPanel();});
+  // Place it as the …: the pod refused on one item placed on the item it belongs on, which then opens.
+  $('#mech-drive-ports').addEventListener('click',e=>{const b=e.target.closest('[data-pod-as]');if(!b)return;const from=b.dataset.podAs,as=podAs[from];if(!as)return;delete podAs[from];sayFor(from,'');
+    if(as.kit)findOnKit(kitPreset(),as.key);else{const res=setPod(as.key,as.at,{force:true});sayFor(as.key,podWords(as.key,as.at,res));}
+    garagePick=`chassis:${as.key}`;save();reload();mechanismsPanel();});
+  // How to tell which wheel is which stays open or closed as it was left while the page is drawn again.
+  $('#mech-drive-ports').addEventListener('toggle',e=>{const d=e.target.closest?.('[data-pod-help]');if(!d)return;if(d.open)podHelpOpen.add(d.dataset.podHelp);else podHelpOpen.delete(d.dataset.podHelp);},true);
   $('#mech-drive-ports').addEventListener('change',e=>{const t=e.target.closest('[data-pod-z]');if(!t)return;e.stopPropagation();const v=parseFloat(t.value);
     project.robot=C.robot(SP().placePodZ(project.robot,t.dataset.podZ,Number.isFinite(v)?v:null),project.controller);save();mechanismsPanel();},true);
   $('#mech-drive-ports').addEventListener('change',e=>{const t=e.target.closest('[data-wheel-pos],[data-pod-pos],[data-pinpoint-pos]');if(!t)return;const axis=t.dataset.wheelAxis,v=parseFloat(t.value);
@@ -4167,7 +4169,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     addController();
     // The Pinpoint's odometry pod 1 and pod 2 sit under the Pinpoint, each saying which way it measures.
     if(!$('#mech-drive').hidden)for(const el of $$('#mech-drive-ports [data-module]')){const k=el.dataset.module,pos=k.startsWith('pod:')?null:project.robot.wheelPos?.[k],sense=SENSE_ITEM.test(k),pinPod=k.startsWith('pinpoint:');
-      add('chassis:'+k,el.dataset.moduleTitle||k,k.startsWith('pod:')||pinPod?'pod':k==='pinpoint'||k==='otos'?k:/ module$/.test(el.dataset.moduleTitle||'')?'swerve':/ wheel$/.test(el.dataset.moduleTitle||'')?'wheel':'board',$('#mech-drive'),{module:k,parent:pinPod?'chassis:pinpoint':'chassis',...(sense?{tint:'part'}:{}),line:()=>pinPod?(el.dataset.podRole==='y'?'Measures sideways (Y)':'Measures forward and back (X)'):sense?'Tells where the robot is':pos?'Placed':'Not placed yet'});}
+      add('chassis:'+k,el.dataset.moduleTitle||k,k.startsWith('pod:')||pinPod?'pod':k==='pinpoint'||k==='otos'?k:/ module$/.test(el.dataset.moduleTitle||'')?'swerve':/ wheel$/.test(el.dataset.moduleTitle||'')?'wheel':'board',$('#mech-drive'),{module:k,parent:pinPod?'chassis:pinpoint':'chassis',...(sense?{tint:'part'}:{}),line:()=>el.dataset.podRole?(el.dataset.podRole==='y'?'Y pod · rolls when driving sideways':'X pod · rolls when driving forward'):sense?'Tells where the robot is':pos?'Placed':'Not placed yet'});}
     addController();
     let num=1;for(const el of $$('#mech-intakes>.sim-mech-part')){const n=+el.dataset.part.split(':')[1],kind=m.intakes[n]?.kind;
       // A deployable ramp and its rollers are one intake: both tiles carry that intake's number.
@@ -4214,7 +4216,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(k==='chassis')tip=`Set the drivetrain and its numbers here. Each wheel and sensor has its own entry under Chassis on the left. Top speed is about ${Math.round(r.driveRpm/60*Math.PI*r.wheelDiameterMm/25.4)} in/s.`;
     else if(k==='group:intake')tip='Everything that takes pieces in. Open a part on the left to set it up on its own, or drag a mechanism onto Intake to add it.';
     else if(k==='chassis:controller')tip=!project.controllerSet?'What runs your robot, picked in Setup → Robot. Everything on the chassis plugs into it.':project.controller==='motionmodule'?'MotionModule runs this robot.':'Where the hub sits and which way it faces.';
-    else if(/^chassis:pinpoint:pod[12]$/.test(k))tip='Where this odometry pod sits, and which way its wheel rolls.';
+    else if(/^chassis:(pinpoint:|pod:)/.test(k))tip='';
     else if(k==='chassis:pinpoint')tip='Where the Pinpoint sits and which way its sticker faces. Its two odometry pods are under it on the left.';
     else if(k.startsWith('chassis:'))tip=model?.holder?'':'Type where it is.';
     else if(/^intake:\d+:0$/.test(k)||/^intake:\d+$/.test(k)&&SWINGS[m.intakes[+k.split(':')[1]]?.kind]){tip='Type a range and watch it turn on the model. A negative number turns it the other way.';}

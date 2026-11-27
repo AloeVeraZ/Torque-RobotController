@@ -76,10 +76,10 @@
   // The robot-from-device turn (rows): device X, Y, Z as robot vectors are its columns. Robot frame x forward, y left, z up.
   function matrix(a,b){const z=VEC[a],y=VEC[b],x=cross(y,z);return [[x[0],y[0],z[0]],[x[1],y[1],z[1]],[x[2],y[2],z[2]]];}
   const apply=(m,v)=>[0,1,2].map(i=>m[i][0]*v[0]+m[i][1]*v[1]+m[i][2]*v[2]);
-  // ---- what is kept: robot.sensorPlace {imu:{kind, x, y, z, from, part, q, off}, pinpoint:{x, y, z, from, part, a, b, q, off, pod1},
-  // otos:{z, from, part}, pods:{x:{z}, y:{z}, par:{z}, …}}. q: the exact robot-from-board turn found in the CAD, off: its
-  // degrees from the square facing a and b name. pod1: 'y' when the Pinpoint's odometry pod 1 is its Y pod (pod 1 is the X
-  // pod otherwise). pods: each pod's height over the floor, by the Pinpoint's X or Y pod or the motor-port pod's key; where
+  // ---- what is kept: robot.sensorPlace {imu:{kind, x, y, z, from, part, q, off}, pinpoint:{x, y, z, from, part, a, b, q, off},
+  // otos:{z, from, part}, pods:{x:{z, rolls}, y:{z, rolls}, par:{z, rolls}, …}}. q: the exact robot-from-board turn found in
+  // the CAD, off: its degrees from the square facing a and b name. pods: each pod's height over the floor and which way it was
+  // found rolling, by the Pinpoint's X pod (its parallel wheel) or Y pod (perpendicular wheel), or the motor-port pod's key; where
   // each pod is forward and left stays in robot.odometry, so the exports and Calibrate read it as before.
   // The IMU's two directions are the robot's hubLogo/hubUsb (as before: RevHubOrientationOnRobot); the OTOS's x, y and
   // which way it faces are its odometry offset (robot.odometry.otos x, y, heading). Neither is kept twice.
@@ -94,7 +94,8 @@
       if(v.from==='cad'||v.from==='typed')e.from=v.from;if(typeof v.part==='string'&&v.part.trim())e.part=v.part.trim().slice(0,80);
       if(key==='pinpoint'&&(FACES.includes(v.a)||FACES.includes(v.b))){const f=faces('pinpoint',v.a,v.b);e.a=f.a;e.b=f.b;}
       if(key!=='otos'){const q=unitQ(v.q);if(q&&finite(v.off)&&v.off>=0&&v.off<=180){e.q=q;e.off=+(+v.off).toFixed(1);}}
-      if(key==='pinpoint'&&v.pod1==='y')e.pod1='y';
+      // pod1 (an older save's "pod 1 is the Y pod") only named which pod was shown first: the X and Y pods' places were kept
+      // by their roles all along, so it is dropped and nothing moves.
       if(Object.keys(e).length)out[key]=e;}
     const pods=raw.pods;if(pods&&typeof pods==='object'){const e={};for(const k of POD_KEYS){const v=pods[k]||{},z=v.z,p={};if(finite(z)&&z>=-12&&z<=48)p.z=round(z);if(v.rolls==='forward'||v.rolls==='sideways')p.rolls=v.rolls;if(Object.keys(p).length)e[k]=p;}if(Object.keys(e).length)out.pods=e;}
     return out;}
@@ -112,8 +113,6 @@
       otos:{kind:'otos',x:odo.otos.x,y:odo.otos.y,...(finite(ot.z)?{z:ot.z}:{}),...(ot.from?{from:ot.from}:{}),...(ot.part?{part:ot.part}:{}),a:'up',b:otosArrow(odo.otos.heading),placed:true}};}
   const pick=v=>Object.fromEntries(['x','y','z','from','part'].filter(k=>v[k]!==undefined).map(k=>[k,v[k]]));
   const tilt=v=>v.q?{q:v.q,off:v.off}:{};
-  // Which of the Pinpoint's two pods odometry pod 1 is: 'x' (it rolls when the robot drives forward) or 'y'.
-  const podOne=robot=>sanitize(robot?.sensorPlace).pinpoint?.pod1==='y'?'y':'x';
   // Each pod's height over the floor (inches), by the Pinpoint's x or y pod or the motor-port pod's key; undefined when not given.
   const podZ=robot=>Object.fromEntries(Object.entries(sanitize(robot?.sensorPlace).pods||{}).map(([k,v])=>[k,v.z]));
   // Which way each pod's wheel was found rolling in the CAD ('forward' or 'sideways'), by the same keys; undefined when not found.
@@ -133,7 +132,7 @@
   // The IMU's a/b go to hubLogo/hubUsb and the OTOS's x, y, b to its odometry. Returns the new robot (C.robot not applied).
   function place(robot,key,patch,C){C=C||globalThis.DeckSimConfig||require('./sim-config.js');if(!KEYS.includes(key))return robot;
     const r={...robot},all=sanitize(r.sensorPlace),cur={...all[key]};
-    for(const [k,v] of Object.entries(patch||{})){if(v===null||v===undefined){delete cur[k];continue;}if(['x','y','z'].includes(k)&&finite(v))cur[k]=round(v);else if(k==='from'||k==='part'||k==='kind'||k==='pod1')cur[k]=v;else if(k==='off'&&finite(v))cur.off=v;else if(k==='q'){const q=unitQ(v);if(q)cur.q=q;else delete cur.q;}}
+    for(const [k,v] of Object.entries(patch||{})){if(v===null||v===undefined){delete cur[k];continue;}if(['x','y','z'].includes(k)&&finite(v))cur[k]=round(v);else if(k==='from'||k==='part'||k==='kind')cur[k]=v;else if(k==='off'&&finite(v))cur.off=v;else if(k==='q'){const q=unitQ(v);if(q)cur.q=q;else delete cur.q;}}
     // Another kind of board drops the exact turn found in the CAD; a facing picked by hand keeps its tilt (refaced, below).
     // Only Reset (which puts the board back as it started) clears it.
     if(patch?.kind&&patch.kind!==all[key]?.kind&&patch.q===undefined){delete cur.q;delete cur.off;}if(!cur.q)delete cur.off;
@@ -267,5 +266,5 @@
   // Nothing for a board whose chip is taken at its centre, or whose maker does not say where it is.
   function chipSaid(p,centre){if(!finite(p.x)||!finite(p.y))return '';const K=KINDS[p.kind]||KINDS.controlHub;if(K.chipKnown===false||K.chip.every(v=>!v))return '';const c=centre||{x:0,y:0,words:'the chassis centre'},m=middle(p),d=(v,pos,neg)=>{const t=Math.abs(v).toFixed(2);return `${t} in ${v<0&&+t!==0?neg:pos}`;};
     return `The IMU chip inside it is ${d(p.x-c.x,'forward','back')} and ${d(p.y-c.y,'left','right')} of ${c.words||'the chassis centre'}.`;}
-  return {toGravity,podRolls,placePod,refaced,turnOf,SQUARE_DEG,POD_KEYS,podOne,podZ,placePodZ,exactMount,tiltSaid,unitQ,FACES,CUBE,cubeName,cubeWords,KINDS,IMU_KINDS,KEYS,kindOfTag,rolesOf,faces,matrix,sanitize,of,place,fromBox,boxFits,marker,words,where,otosHeading,otosArrow,pinpointYawSign,warnings,chipNote,chipOffset,middle,chipSaid,roadRunner,facesHtml,posHtml,esc};
+  return {toGravity,podRolls,placePod,refaced,turnOf,SQUARE_DEG,POD_KEYS,podZ,placePodZ,exactMount,tiltSaid,unitQ,FACES,CUBE,cubeName,cubeWords,KINDS,IMU_KINDS,KEYS,kindOfTag,rolesOf,faces,matrix,sanitize,of,place,fromBox,boxFits,marker,words,where,otosHeading,otosArrow,pinpointYawSign,warnings,chipNote,chipOffset,middle,chipSaid,roadRunner,facesHtml,posHtml,esc};
 });

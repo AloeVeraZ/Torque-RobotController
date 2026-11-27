@@ -6,8 +6,9 @@
 //     nothing until the pointer is over the wheel, which lights up in the ink (white), not the accent.
 //  C. The Control Hub's item: Click it on the model first, then Find the Control Hub in the CAD, then one sentence, then
 //     Forward, Left and Height above the floor, then its facings. Find, and a click on the hub, both put it where the kit has it.
-//  D. The Pinpoint is an item with odometry pod 1 and pod 2 under it; each pod says which way it measures (X or Y), with a
-//     picture, and picking Y for pod 1 makes pod 2 the X pod, each keeping its own place.
+//  D. The Pinpoint is an item with its parallel wheel (X pod) and perpendicular wheel (Y pod) under it, fixed; How to tell
+//     which wheel is which holds Torque's diagram with each wheel's own numbers; a pod clicked that rolls the other way is
+//     not placed, and Place it as the … places it on its own item.
 //  Screenshots in both themes go to test-results/mechanisms-rebuild/.
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright node tests/mechanisms-chassis-ui.cjs
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
@@ -22,7 +23,10 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     const project=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')));
     const preview=fn=>page.evaluate(fn);
     const lit=()=>preview(()=>{const p=document.querySelector('#mech-model-preview').deckPreview,parts=p.kitParts(),g=p.glowing(),name=u=>{const x=parts.find(q=>q.uuid===u);return x&&(x.key||x.kind);};return {seen:g.seen.map(name),hover:g.hover.map(name),leaves:g.leaves.length,colors:g.colors};});
-    const shoot=async name=>{for(const theme of ['light','dark']){await page.evaluate(t=>{document.documentElement.dataset.theme=t;},theme);await page.waitForTimeout(350);await page.screenshot({path:path.join(out,`${name}-${theme}.png`)});}await page.evaluate(()=>{delete document.documentElement.dataset.theme;});await page.waitForTimeout(200);};
+    // An open How to tell which wheel is which is brought to the top of its pane first, so the picture shows the whole diagram.
+    const toWalkthrough=()=>page.evaluate(()=>{const d=[...document.querySelectorAll('#setup-view details[data-pod-help][open]')].find(x=>x.getClientRects().length);if(!d)return;
+      for(let e=d.parentElement;e;e=e.parentElement){const o=getComputedStyle(e).overflowY;if(/(auto|scroll)/.test(o)&&e.scrollHeight>e.clientHeight){e.scrollTop+=d.querySelector('summary').getBoundingClientRect().top-e.getBoundingClientRect().top-8;return;}}});
+    const shoot=async name=>{await page.waitForTimeout(400);for(const theme of ['light','dark']){await page.evaluate(t=>{document.documentElement.dataset.theme=t;},theme);await page.waitForTimeout(350);await toWalkthrough();await page.waitForTimeout(150);await page.screenshot({path:path.join(out,`${name}-${theme}.png`)});}await page.evaluate(()=>{delete document.documentElement.dataset.theme;});await page.waitForTimeout(200);};
     // B on a team's own CAD (the Test setup is one): what the pointer is over while placing a wheel is washed in the lighter of
     // the ink and the colour on it, with a rim of the darker, in both themes, as on the kit, and never in the accent.
     await page.evaluate(()=>window.deck.page('simulation'));await page.waitForFunction(()=>state.page==='simulation');
@@ -105,47 +109,82 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     // A facing picked by hand afterwards: the sentence about which way Find saw it facing goes, rather than saying Top still.
     await page.selectOption('#sense-face-imu-a','left');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.hubLogo==='left');
     await page.waitForFunction(()=>document.querySelector('#mech-controller-imu [data-item-said="imu"]').textContent==='');
-    // D. The Pinpoint and its two pods.
+    await page.selectOption('#sense-face-imu-a','up');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.hubLogo==='up');
+    // D. The Pinpoint and its two pods, each a fixed wheel: the parallel wheel (X pod) and the perpendicular wheel (Y pod).
     await page.evaluate(()=>{const s=document.querySelector('#sim-localization');s.value='fused';s.dispatchEvent(new Event('change'));});await page.waitForTimeout(500);
-    {const tiles=await page.$$eval('#mech-rail [data-garage^="chassis:pinpoint"]',l=>l.map(b=>({key:b.dataset.garage,deep:b.classList.contains('sim-tile-sub2'),line:b.querySelector('small')?.textContent})));
-      assert.deepEqual(tiles.map(t=>t.key),['chassis:pinpoint','chassis:pinpoint:pod1','chassis:pinpoint:pod2'],'the Pinpoint, then pod 1 and pod 2 under it');
-      assert.deepEqual(tiles.map(t=>t.deep),[false,true,true],'the pods sit one step further in');
-      assert.deepEqual(tiles.slice(1).map(t=>t.line),['Measures forward and back (X)','Measures sideways (Y)']);}
+    {const tiles=await page.$$eval('#mech-rail [data-garage^="chassis:pinpoint"]',l=>l.map(b=>({key:b.dataset.garage,title:b.querySelector('b')?.textContent,deep:b.classList.contains('sim-tile-sub2'),line:b.querySelector('small')?.textContent})));
+      assert.deepEqual(tiles.map(t=>t.key),['chassis:pinpoint','chassis:pinpoint:x','chassis:pinpoint:y'],'the Pinpoint, then its two wheels under it');
+      assert.deepEqual(tiles.slice(1).map(t=>t.title),['Parallel wheel','Perpendicular wheel']);
+      assert.deepEqual(tiles.map(t=>t.deep),[false,true,true],'the wheels sit one step further in');
+      assert.deepEqual(tiles.slice(1).map(t=>t.line),['X pod · rolls when driving forward','Y pod · rolls when driving sideways']);}
+    assert.equal(await page.locator('#setup-view [data-pod-measures]').count(),0,'no choice of which way a pod measures: each is what it is');
     await page.click('[data-garage="chassis:pinpoint"]');const pin='#mech-drive-ports [data-sense-board="pinpoint"]';await page.waitForSelector(pin);
     assert.deepEqual(await page.$$eval(`${pin} .sim-item-actions button`,l=>l.map(b=>[b.textContent.trim(),b.className])),[['Click it on the model','primary'],['Find the Pinpoint in the CAD','secondary'],['Reset','secondary']],'Reset is a button on the same row');
     assert.equal(await page.locator(`${pin} [data-sense-chip]`).count(),0,'no chip line for a board whose chip is at its centre');
-    assert.equal(await page.locator('#mech-drive-ports [data-module="pinpoint"] [data-pinpoint-pos]').count(),0,'the pods’ numbers are on their own items');
+    assert.equal(await page.locator('#mech-drive-ports [data-module="pinpoint"] [data-pinpoint-pos]').count(),0,'the wheels’ numbers are on their own items');
     await page.click(`${pin} [data-sensors-find="pinpoint"]`);await page.waitForFunction(()=>/^Placed where the kit’s CAD has it, with its sticker facing Top\.$/.test(document.querySelector('[data-item-said="pinpoint"]')?.textContent||''));
+    // How to tell which wheel is which: closed until opened, then the diagram and the steps; it stays open while the page is drawn again.
+    const help=sel=>`${sel} details[data-pod-help]`;
+    {const d=help('#mech-drive-ports [data-module="pinpoint"]');assert.equal(await page.$eval(d,x=>x.open),false,'closed by default');assert.equal((await page.textContent(`${d}>summary`)).trim(),'How to tell which wheel is which');
+      await page.click(`${d}>summary`);assert.equal(await page.$eval(d,x=>x.open),true);
+      assert.deepEqual(await page.$$eval(`${d} .sim-pod-steps li`,l=>l.map(x=>x.textContent)),['Stand behind the robot and look down at it.','The centre of rotation is where the drive wheels’ diagonals cross. It is (0, 0).','The parallel wheel runs the same way as the robot’s sides and rolls when the robot drives forward. It measures X.','The perpendicular wheel runs across the robot and rolls when it drives sideways. It measures Y.']);
+      assert.equal(await page.textContent(`${d}>.hint`),'Forward of the centre is +x, and to the robot’s left is +y. Press Click it on the model, or type each wheel’s distances below.');
+      assert.equal(await page.textContent(`${d} figcaption`),'Seen from above, standing behind the robot.');
+      const words=await page.$$eval(`${d} svg text`,l=>l.map(t=>t.textContent));for(const w of ['Front','X','Y','+','−'])assert.ok(words.includes(w),`the diagram says ${w}: ${words}`);
+      assert.ok(!words.some(w=>/wheel|Centre/.test(w)),'no words on the robot: names and numbers are in the key');
+      const key=await page.$$eval(`${d} .sim-pod-key li`,l=>l.map(x=>x.textContent));assert.ok(/^Parallel wheel \(/.test(key[0])&&/^Perpendicular wheel \(/.test(key[1])&&key[2]==='Centre of rotation (0, 0)',`the key: ${key}`);}
     await shoot('pinpoint');
-    const pod1='#mech-drive-ports [data-module="pinpoint:pod1"]';await page.click('[data-garage="chassis:pinpoint:pod1"]');await page.waitForSelector(`${pod1} [data-pod-measures]`);
-    assert.deepEqual(await page.$$eval(`${pod1} .sim-item-actions button`,l=>l.map(b=>b.textContent.trim())),['Click it on the model','Find it in the CAD','Reset']);
-    assert.deepEqual(await page.$$eval(`${pod1} [data-pod-measures]`,l=>l.map(b=>[b.textContent,b.getAttribute('aria-pressed')])),[['Measures forward and back (X)','true'],['Measures sideways (Y)','false']]);
-    assert.equal(await page.locator(`${pod1} svg.sim-pod-fig`).count(),1,'a picture of which way each pod rolls');
-    assert.equal(await page.textContent(`${pod1} .sim-pod-how .hint`),'Look at the pod’s wheel. If it rolls when the robot drives forward, it is the X pod, and it plugs into the Pinpoint’s X port. If it rolls when the robot drives sideways, it is the Y pod, and it plugs into the Y port.');
-    assert.deepEqual(await page.$$eval(`${pod1} .sim-chassis-pos label`,l=>l.map(x=>x.firstChild.textContent.trim())),['Forward · in','Left · in','Height above the floor · in']);
-    // Find on the demo: pod 1 is the kit's X pod.
-    await page.click(`${pod1} [data-sensors-find="pinpoint:pod1"]`);await page.waitForFunction(()=>/^Pod 1 is the kit’s X pod/.test(document.querySelector('[data-item-said="pinpoint:pod1"]')?.textContent||''));
+    // The diagram's numbers are the wheel's own boxes, two decimals, a minus sign for one behind or on the robot's right.
+    const label=async(item,title)=>{const v=await page.$$eval(`#mech-drive-ports [data-module="${item}"] [data-pinpoint-pos]`,l=>l.map(i=>+i.value)),f=n=>(n<0?'−':'')+Math.abs(n).toFixed(2);return `${title} (${f(v[0])}, ${f(v[1])})`;};
+    const xw='#mech-drive-ports [data-module="pinpoint:x"]';await page.click('[data-garage="chassis:pinpoint:x"]');await page.waitForSelector(`${xw} [data-pinpoint-pos]`);
+    assert.deepEqual(await page.$$eval(`${xw} .sim-item-actions button`,l=>l.map(b=>b.textContent.trim())),['Click it on the model','Find it in the CAD','Reset']);
+    assert.equal(await page.textContent(`${xw} .sim-pod-said`),'The parallel wheel runs the same way as the robot’s sides and rolls when the robot drives forward, and it plugs into the Pinpoint’s X port.');
+    assert.deepEqual(await page.$$eval(`${xw} .sim-chassis-pos label`,l=>l.map(x=>x.firstChild.textContent.trim())),['Forward · in','Left · in','Height above the floor · in']);
+    assert.deepEqual(await page.$$eval(`${xw} [data-pinpoint-pos]`,l=>l.map(i=>i.dataset.pinpointPos)),['xForward','xOffset'],'the parallel wheel is always the X pod’s numbers');
+    await page.click(`${xw} [data-sensors-find="pinpoint:x"]`);await page.waitForFunction(()=>/^Placed where the kit’s CAD has it\.$/.test(document.querySelector('[data-item-said="pinpoint:x"]')?.textContent||''));
     const kit=await page.evaluate(()=>window.DeckMechanisms.PRESETS.startermecanum.robot.odometry.pinpoint);
-    {const o=(await project()).robot.odometry.pinpoint;assert.equal(o.xOffset,kit.xOffset);assert.equal(o.yOffset,kit.yOffset);}
-    const before=await page.evaluate(()=>[...document.querySelectorAll('#mech-drive-ports [data-module="pinpoint:pod1"] [data-pinpoint-pos]')].map(i=>i.value));
-    await shoot('pod');
-    // Pod 1 measures sideways: it becomes the Y pod and pod 2 the X pod, each where it was.
-    await page.click(`${pod1} [data-pod-measures="1:y"]`);await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.sensorPlace?.pinpoint?.pod1==='y');
-    assert.deepEqual(await page.$$eval(`${pod1} [data-pod-measures]`,l=>l.map(b=>b.getAttribute('aria-pressed'))),['false','true']);
-    assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('#mech-drive-ports [data-module="pinpoint:pod1"] [data-pinpoint-pos]')].map(i=>i.value)),before,'pod 1 keeps its own place');
-    assert.deepEqual(await page.$$eval('#mech-drive-ports [data-module="pinpoint:pod1"] [data-pinpoint-pos]',l=>l.map(i=>i.dataset.pinpointPos)),['yOffset','yLeft'],'and is the Y pod’s numbers now');
-    assert.deepEqual(await page.$$eval('#mech-rail [data-garage^="chassis:pinpoint:"] small',l=>l.map(x=>x.textContent)),['Measures sideways (Y)','Measures forward and back (X)']);
-    {const o=(await project()).robot.odometry.pinpoint;assert.ok(Number.isFinite(o.xOffset)&&Number.isFinite(o.yOffset),'still one X pod and one Y pod for the exports');}
-    // And back.
-    await page.click(`${pod1} [data-pod-measures="1:x"]`);await page.waitForFunction(()=>!JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.sensorPlace?.pinpoint?.pod1);
-    {const o=(await project()).robot.odometry.pinpoint;assert.equal(o.xOffset,kit.xOffset);assert.equal(o.yOffset,kit.yOffset);}
-    // Reset on a pod resets that pod alone: its place and its height. The other pod, and which pod is pod 1, stay.
-    await page.click(`${pod1} [data-pod-measures="1:y"]`);await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.sensorPlace?.pinpoint?.pod1==='y');
-    for(const n of [1,2]){await page.click(`[data-garage="chassis:pinpoint:pod${n}"]`);const z=`#mech-drive-ports [data-module="pinpoint:pod${n}"] [data-pod-z]`;await page.fill(z,String(n+1));await page.press(z,'Tab');await page.waitForTimeout(250);}
-    await page.click('[data-garage="chassis:pinpoint:pod1"]');await page.fill(`${pod1} [data-pinpoint-pos="yLeft"]`,'-2');await page.press(`${pod1} [data-pinpoint-pos="yLeft"]`,'Tab');await page.waitForTimeout(250);
-    const pod2Before=(await project()).robot.odometry.pinpoint.xOffset;
-    await page.click(`${pod1} [data-sense-reset="pod:pinpoint:pod1"]`);await page.waitForFunction(()=>!JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.sensorPlace?.pods?.y);
-    {const r=(await project()).robot;assert.equal(r.sensorPlace.pinpoint.pod1,'y','pod 1 is still the Y pod');assert.equal(r.sensorPlace.pods.x.z,3,'pod 2 keeps its height');assert.equal(r.odometry.pinpoint.xOffset,pod2Before,'and its place');assert.notEqual(r.odometry.pinpoint.yLeft,-2,'pod 1 is back where it started');}
+    {const o=(await project()).robot.odometry.pinpoint;assert.equal(o.xOffset,kit.xOffset);}
+    await page.click(`${help(xw)}>summary`);assert.equal(await page.$eval(help(xw),x=>x.open),true,'opened');await page.waitForTimeout(150);
+    {const want=await label('pinpoint:x','Parallel wheel'),got=await page.textContent(`${help(xw)} [data-pod-key="pinpoint:x"]`);assert.equal(got,want,'the diagram shows the parallel wheel’s own numbers');
+      assert.equal(await page.$eval(`${help(xw)} [data-pod-fig="pinpoint:x"]`,g=>g.classList.contains('on')),true,'drawn in the accent on its own item');assert.equal(await page.$eval(`${help(xw)} [data-pod-key="pinpoint:x"]`,g=>g.classList.contains('on')),true);}
+    // A typed number redraws it.
+    await page.fill(`${xw} [data-pinpoint-pos="xOffset"]`,'-6');await page.press(`${xw} [data-pinpoint-pos="xOffset"]`,'Tab');await page.waitForTimeout(300);
+    assert.match(await page.textContent(`${help(xw)} [data-pod-key="pinpoint:x"]`),/^Parallel wheel \(−?\d+\.\d\d, −6\.00\)$/,'a wheel on the robot’s right has a negative y');
+    // Both wheels close together on the robot's right: no words cross the outline or each other, and the marks stay on the robot.
+    {const bad=await page.evaluate(sel=>{const svg=document.querySelector(sel+' svg.sim-pod-fig'),frame=svg.querySelector('.frame').getBoundingClientRect(),texts=[...svg.querySelectorAll('text')].map(t=>t.getBoundingClientRect()),marks=[...svg.querySelectorAll('.pod rect')].map(m=>m.getBoundingClientRect()),cross=(a,b)=>a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom,inFrame=a=>a.left>=frame.left-.5&&a.right<=frame.right+.5&&a.top>=frame.top-.5&&a.bottom<=frame.bottom+.5,out=[];
+      texts.forEach((t,i)=>{if(cross(t,frame))out.push('text on the robot');texts.forEach((u,j)=>{if(j>i&&cross(t,u))out.push('two words overlap');});});marks.forEach(m=>{if(!inFrame(m))out.push('a wheel off the robot');});return out;},help(xw));assert.deepEqual(bad,[]);}
+    assert.equal(await page.$eval(help(xw),x=>x.open),true,'and the walkthrough stays open');
+    await shoot('parallel-wheel');
+    // And in OpenDyslexic (Settings → Text), which stays wider than Inter: the key wraps, nothing overlaps.
+    await page.evaluate(()=>{document.documentElement.dataset.font='dyslexic';});await page.waitForTimeout(400);
+    {const over=await page.evaluate(sel=>{const l=[...document.querySelectorAll(sel+' .sim-pod-key li')].map(x=>x.getBoundingClientRect());return l.some((a,i)=>l.some((b,j)=>j>i&&a.top<b.bottom&&b.top<a.bottom));},help(xw));assert.equal(over,false,'the key’s lines do not overlap in OpenDyslexic');}
+    await shoot('parallel-wheel-dyslexic');await page.evaluate(()=>{delete document.documentElement.dataset.font;});
+    // Click it on the model, on the parallel wheel's item, on the kit's perpendicular wheel: not placed, said plainly, with a button.
+    await page.click(`${xw} [data-wheel-place="pinpoint:x"]`);await page.waitForTimeout(300);
+    await page.evaluate(()=>new Promise(done=>{const p=document.querySelector('#mech-model-preview').deckPreview,u=p.update;let last=performance.now();p.update=function(...a){last=performance.now();return u.apply(this,a);};
+      const end=performance.now()+20000,look=()=>{if(performance.now()-last>1000||performance.now()>end){p.update=u;done();}else setTimeout(look,100);};look();}));
+    const before=(await project()).robot.odometry.pinpoint;
+    // The pods sit under the chassis: look at the robot from below to reach one.
+    await preview(()=>document.querySelector('#mech-model-preview').deckPreview.look('bottom'));await page.waitForTimeout(600);
+    {const pts=await preview(()=>{const p=document.querySelector('#mech-model-preview').deckPreview,h=p.kitParts().find(x=>x.key==='podY');if(!h)return [];const c=[0,1,2].map(i=>(h.lo[i]+h.hi[i])/2);return [c,[c[0],c[1],h.lo[2]],[h.lo[0],c[1],c[2]],[c[0],h.lo[1],c[2]],[c[0],h.hi[1],c[2]]].map(q=>p.screenAt(q));});let on=null;
+      for(const q of pts){await page.mouse.move(q.x,q.y);await page.waitForTimeout(250);if((await lit()).hover.includes('podY')){on=q;break;}}
+      assert.ok(on,'the pointer finds the kit’s perpendicular wheel');await page.mouse.down();await page.mouse.up();}
+    await preview(()=>document.querySelector('#mech-model-preview').deckPreview.look());
+    await page.waitForFunction(()=>/^That pod’s wheel rolls when the robot drives sideways, so it is the perpendicular wheel\.$/.test(document.querySelector('[data-item-said="pinpoint:x"]')?.textContent||''));
+    {const o=(await project()).robot.odometry.pinpoint;assert.deepEqual([o.xOffset,o.xForward],[before.xOffset,before.xForward],'the parallel wheel did not move');}
+    assert.equal((await page.textContent(`${xw} [data-pod-as]`)).trim(),'Place it as the perpendicular wheel');
+    await page.click(`${xw} [data-pod-as]`);await page.waitForSelector('[data-garage="chassis:pinpoint:y"][aria-pressed="true"]');
+    const yw='#mech-drive-ports [data-module="pinpoint:y"]';await page.waitForFunction(()=>/^Placed where the kit’s CAD has it\.$/.test(document.querySelector('[data-item-said="pinpoint:y"]')?.textContent||''));
+    assert.equal(await page.textContent(`${yw} .sim-pod-said`),'The perpendicular wheel runs across the robot and rolls when the robot drives sideways, and it plugs into the Pinpoint’s Y port.');
+    assert.deepEqual(await page.$$eval(`${yw} [data-pinpoint-pos]`,l=>l.map(i=>i.dataset.pinpointPos)),['yOffset','yLeft']);
+    await page.click(`${help(yw)}>summary`);assert.equal(await page.textContent(`${help(yw)} [data-pod-key="pinpoint:y"]`),await label('pinpoint:y','Perpendicular wheel'));
+    await shoot('perpendicular-wheel');
+    // Reset on a wheel resets that wheel alone: its place and its height. The other wheel stays.
+    for(const [item,z] of [['pinpoint:x','2'],['pinpoint:y','3']]){await page.click(`[data-garage="chassis:${item}"]`);const sel=`#mech-drive-ports [data-module="${item}"] [data-pod-z]`;await page.fill(sel,z);await page.press(sel,'Tab');await page.waitForTimeout(250);}
+    await page.fill(`${yw} [data-pinpoint-pos="yLeft"]`,'-2');await page.press(`${yw} [data-pinpoint-pos="yLeft"]`,'Tab');await page.waitForTimeout(250);
+    const xBefore=(await project()).robot.odometry.pinpoint.xOffset;
+    await page.click(`${yw} [data-sense-reset="pod:pinpoint:y"]`);await page.waitForFunction(()=>!JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.sensorPlace?.pods?.y);
+    {const r=(await project()).robot;assert.equal(r.sensorPlace.pods.x.z,2,'the parallel wheel keeps its height');assert.equal(r.odometry.pinpoint.xOffset,xBefore,'and its place');assert.notEqual(r.odometry.pinpoint.yLeft,-2,'the perpendicular wheel is back where it started');}
     assert.deepEqual(errors,[]);console.log('mechanisms chassis UI: ok');
   }finally{await app.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

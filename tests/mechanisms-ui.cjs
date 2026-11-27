@@ -24,7 +24,8 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     // A. What is gone.
     assert.deepEqual(await page.locator('.sim-mech-toolbar button').allTextContents(),['+ Add mechanism','Configure from CAD']);
     for(const gone of ['#mech-from-setup','#mech-cad-details','#mech-hub-list','#mech-motion','#mech-fly-control','.sim-mech-devices'])assert.equal(await page.locator(gone).count(),0,`${gone} is gone`);
-    assert.equal(await page.locator('.sim-mech-main details:not(#mech-joints details):not(#mech-controller details)').count(),0,'nothing is folded away in a details section');
+    // The one exception the user asked for: How to tell which wheel is which on the odometry wheels, a walkthrough for when someone is unsure.
+    assert.equal(await page.locator('.sim-mech-main details:not(#mech-joints details):not(#mech-controller details):not([data-pod-help])').count(),0,'nothing is folded away in a details section');
     {const text=await page.locator('.sim-mech-main').innerText();for(const gone of ['What was found','Actuators','Range of motion','Flywheel and turret on the robot','Gear ratio after the motor','Set in Setup'])assert.ok(!text.includes(gone),`no “${gone}”`);}
     // Configure from CAD says one line, and no log appears.
     await page.click('#mech-from-cad');await page.waitForFunction(()=>/From your CAD|Nothing in your CAD/.test(document.querySelector('#mech-list-status').textContent),null,{timeout:60000});assert.ok((await page.locator('#mech-list-status').textContent()).length<220,'one line');
@@ -100,7 +101,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     if((await project()).sensors.localization!=='fused')await page.click('#mech-add-chassis [data-sensor-card="fused"]');await page.click('#mech-add-chassis [data-dialog-done]');assert.equal(await page.locator('#mech-add-chassis').getAttribute('open'),null);await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).sensors.localization==='fused');
     // The Pinpoint opens, or its pod 1 when Torque waits for it to be clicked on the model; its two pods are items under it.
     await page.waitForSelector('[data-garage^="chassis:pinpoint"][aria-pressed="true"]');assert.equal(await page.locator('[data-module^="pinpoint"]:visible').count(),1,'the Pinpoint or its pod 1 opens');
-    assert.deepEqual(await page.$$eval('#mech-rail [data-garage^="chassis:pinpoint"]',l=>l.map(b=>b.dataset.garage)),['chassis:pinpoint','chassis:pinpoint:pod1','chassis:pinpoint:pod2'],'with its two pods under it');
+    assert.deepEqual(await page.$$eval('#mech-rail [data-garage^="chassis:pinpoint"]',l=>l.map(b=>b.dataset.garage)),['chassis:pinpoint','chassis:pinpoint:x','chassis:pinpoint:y'],'with its two wheels under it');
     assert.equal(await page.inputValue('#sim-localization'),'fused','the same setting');assert.equal(await page.locator('#mech-controller #sim-ctl-sensors').count(),1,'its section went back under Chassis → Robot controller');await page.keyboard.press('Escape');
     // The robot controller is the chassis's first part; right-click Delete takes the Pinpoint off again, not the chassis.
     {const kids=await page.locator('#mech-rail [data-garage^="chassis:"]').evaluateAll(l=>l.map(b=>b.dataset.garage));assert.equal(kids[0],'chassis:controller','the robot controller on top');}

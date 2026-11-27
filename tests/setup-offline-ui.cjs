@@ -53,11 +53,11 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/setup-o
       assert.deepEqual(await pods(),want,'the demo starts with the kit’s pods');
       for(const w of [24,12]){await width(w);assert.deepEqual(await pods(),want,`at ${w} in wide the pods stay where the kit has them`);}
       // Pod 1 is the X pod: its numbers are on its own item, under the Pinpoint.
-      const pod='#mech-drive-ports [data-module="pinpoint:pod1"] [data-pinpoint-pos="xOffset"]';
-      await page.click('#sim-setup-step-mechanisms');await page.click('[data-garage="chassis:pinpoint:pod1"]');await page.waitForSelector(pod);
+      const pod='#mech-drive-ports [data-module="pinpoint:x"] [data-pinpoint-pos="xOffset"]';
+      await page.click('#sim-setup-step-mechanisms');await page.click('[data-garage="chassis:pinpoint:x"]');await page.waitForSelector(pod);
       await page.fill(pod,'-5');await page.press(pod,'Tab');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.odometry.pinpoint.xOffset===-5);
       await width(20);assert.deepEqual(await pods(),[-5,kit.yOffset],'a typed pod stays as typed when the size changes');
-      await page.click('#sim-setup-step-mechanisms');await page.click('[data-garage="chassis:pinpoint:pod1"]');await page.click('#mech-drive-ports [data-module="pinpoint:pod1"] [data-sense-reset="pod:pinpoint:pod1"]');
+      await page.click('#sim-setup-step-mechanisms');await page.click('[data-garage="chassis:pinpoint:x"]');await page.click('#mech-drive-ports [data-module="pinpoint:x"] [data-sense-reset="pod:pinpoint:x"]');
       await page.waitForFunction(x=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.odometry.pinpoint.xOffset===x,kit.xOffset);
       assert.deepEqual(await pods(),want,'Reset puts them back where the kit has them, at 20 in wide');}
     // E. Two odometry pods, offline.

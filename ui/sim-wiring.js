@@ -80,7 +80,7 @@
   const moduleEncoder=(row,st)=>row.role==='steer'||(/^diffSwerve/.test(st.project?.robot?.drivetrain||'')&&!/B$/.test(row.key)&&row.role==='drive');
   const encoderOf=(row,st)=>st.wiring.sensors.find(s=>s.for===row.key&&H().SENSOR_MODELS[s.model]?.family==='analog')||null;
   // Grouped by wheel or module: a drive motor, then what belongs to it (its steering, a differential module's second motor).
-  // opts: placing, the key (wheel, pod:<key>, pinpoint:pod1|pod2, sense:<board>) the next click on the model places; pick, a
+  // opts: placing, the key (wheel, pod:<key>, pinpoint:x|y, sense:<board>) the next click on the model places; pick, a
   // model to click on; find, a CAD (or the kit's) to find a part in; said, what the last find or click said, by item key.
   // Each part's item starts with its buttons: Click it on the model first, then Find … in the CAD, then the numbers.
   // A board's (sense:<key>) is data-sense-place, a wheel's or pod's data-wheel-place.
@@ -88,6 +88,9 @@
     return `<button type="button" class="primary" ${board?`data-sense-place="${esc(key.slice(6))}"`:`data-wheel-place="${esc(key)}"`} aria-pressed="${on}" aria-label="${on?'Stop clicking':'Click it on the model'}: ${esc(label)}">${on?'Stop clicking':'Click it on the model'}</button>`;};
   const findBtn=(key,label,{find})=>find?`<button type="button" class="secondary" data-sensors-find="${esc(key)}">${esc(label)}</button>`:'';
   const saidLine=(key,opts)=>`<p class="hint sim-item-said" role="status" data-item-said="${esc(key)}">${esc(opts.said?.[key]||'')}</p>`;
+  // A pod clicked or found that rolls the other way is not placed: the item says so, and offers to place it as the pod it is
+  // (opts.as: {key: the item it belongs on, by item key}).
+  const asButton=(key,opts)=>{const to=opts.as?.[key];return to?`<div class="button-row sim-item-actions"><button type="button" class="secondary" data-pod-as="${esc(key)}">Place it as the ${esc(to.title.toLowerCase())}</button></div>`:'';};
   const actions=(...b)=>{const on=b.filter(Boolean);return on.length?`<div class="button-row sim-item-actions">${on.join('')}</div>`:'';};
   function chassisHtml(rows,st,opts={}){const groups=[];for(const row of rows){if(row.role==='drive'&&!/B$/.test(row.key)||!groups.length)groups.push([]);groups[groups.length-1].push(row);}
     return groups.map(g=>{const title=g[0].label.replace(/ drive motor$/,'').replace(/, motor 1$/,'').replace(/ drive$/,''),module=g.length>1;
@@ -106,34 +109,67 @@
     const pod=what.startsWith('pod:'),label=pod?'Reset this odometry pod':`Reset the ${name} centre`,
       title=pod?`Put this odometry pod back ${kit?'where goBILDA’s Strafer kit has it':'where it started'}, with no height.`:`Put the ${name} back ${kit?'where goBILDA’s Strafer kit has it, facing the same way':'where it started, facing the way it did'}.`;
     return `<button type="button" class="secondary" data-sense-reset="${what}" aria-label="${esc(label)}" title="${esc(title)}">Reset</button>`;};
-  // The Pinpoint's two pods: which is X (rolls when the robot drives forward) and which is Y, and what each one's numbers are.
-  // Pod 1 is the X pod unless the team says it measures sideways (DeckSensorPlace.podOne).
-  const podRole=(st,n)=>{const one=SP().podOne(st.project?.robot);return n===1?one:one==='x'?'y':'x';};
-  // The robot from above, front at the top: the X pod's wheel rolls forward and back, the Y pod's sideways. The pod this item
-  // is about is drawn in the accent. Only theme colours, so every colour and theme draws it.
-  function podFigure(role){const on=r=>r===role?' on':'';
-    return `<svg class="sim-pod-fig" viewBox="0 0 176 150" role="img" aria-label="The robot seen from above, its front at the top. The X pod’s wheel rolls forward and back; the Y pod’s wheel rolls sideways.">
-      <text class="word" x="88" y="12" text-anchor="middle">Front</text><path class="front" d="M80 22l8-5 8 5"/><rect class="frame" x="28" y="28" width="120" height="114" rx="8"/>
-      <g class="pod${on('x')}"><rect x="56" y="64" width="14" height="32" rx="3"/><path d="M63 58V44m0 0-5 6m5-6 5 6M63 102v14m0 0-5-6m5 6 5-6"/><text x="80" y="85">X</text></g>
-      <g class="pod${on('y')}"><rect x="96" y="104" width="32" height="14" rx="3"/><path d="M90 111H76m0 0 6-5m-6 5 6 5M134 111h14m0 0-6-5m6 5-6 5"/><text x="108" y="97">Y</text></g></svg>`;}
+  // Odometry pods have fixed roles, named as Road Runner's diagram names them: a parallel wheel (the X pod: it runs the same
+  // way as the robot's sides, so it rolls when the robot drives forward) and a perpendicular wheel (the Y pod: across the robot,
+  // rolling when it drives sideways). Three pods on motor ports are a left and a right parallel wheel and a perpendicular one
+  // (odometry par_left, par_right and perp).
+  const POD_TITLES={par:'Parallel wheel',perp:'Perpendicular wheel',par_left:'Left parallel wheel',par_right:'Right parallel wheel'};
+  const podTitle=k=>POD_TITLES[k]||k;
+  const PIN_TITLES={x:'Parallel wheel',y:'Perpendicular wheel'};
+  // Every pod of the robot's odometry with its role and where it is (inches from the point the robot turns about), for the diagram.
+  function podsOf(st){const C=globalThis.DeckSimConfig||require('./sim-config.js'),robot=st.project?.robot||{},loc=st.project?.sensors?.localization,centre=C.turnCentre(robot),odo=C.centredOdometry(robot),kitAt=(key,axis)=>C.fromCentre(robot,axis,kitPod(key,axis,st),centre);
+    if(loc==='fused'){const p=odo.pinpoint;return [{key:'pinpoint:x',role:'x',title:PIN_TITLES.x,x:Number.isFinite(p.xForward)?p.xForward:kitAt('podX','x'),y:p.xOffset},{key:'pinpoint:y',role:'y',title:PIN_TITLES.y,x:p.yOffset,y:Number.isFinite(p.yLeft)?p.yLeft:kitAt('podY','y')}];}
+    const keys=loc==='odometry3'?['par_left','par_right','perp']:loc==='odometry'?['par','perp']:[];return keys.map(k=>({key:'pod:'+k,role:k==='perp'?'y':'x',title:podTitle(k),x:odo.pods[k]?.x,y:odo.pods[k]?.y}));}
+  // Torque's own drawing after Road Runner's odometry diagram, but seen from above as everything in Mechanisms is: the robot's
+  // outline, its centre of rotation at (0, 0), the X direction (+ forward, − back) and the Y direction (+ to the robot's left,
+  // − to its right), and each wheel at its own place, a dashed line from the centre to it (a wheel on the robot's right has
+  // a negative y). Wheels are drawn big enough to see, not to scale, as the reference does. Nothing is written on the robot:
+  // which mark is which wheel, with its numbers, and the centre of rotation are in a key under the drawing, so no words ever
+  // cross the outline, an axis or each other, whatever the numbers or the font. The wheel an item is about is in the accent.
+  // Theme colours only.
+  const num=v=>{const t=(+v||0).toFixed(2);return (+t<0?'−':'')+t.replace('-','');};
+  const LONG=34,THIN=13;
+  const wheelMark=(role,w,h)=>role==='x'?`<rect x="${(w-THIN)/2}" y="${(h-LONG)/2}" width="${THIN}" height="${LONG}" rx="3"/>`:`<rect x="${(w-LONG)/2}" y="${(h-THIN)/2}" width="${LONG}" height="${THIN}" rx="3"/>`;
+  function podDiagram(st,focus=null){const C=globalThis.DeckSimConfig||require('./sim-config.js'),robot=st.project?.robot||{},c=C.turnCentre(robot),pods=podsOf(st).filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y));
+    const L=+robot.length||18,W=+robot.width||18,s=230/Math.max(L,W,1),bw=W*s,bh=L*s,bx=34,by=30,VW=r(bx+bw+44),VH=r(by+bh+44);
+    function r(v){return +(+v).toFixed(1);}
+    // The robot's outline round the chassis's middle; the centre of rotation where the wheels put it.
+    const cx=bx+bw/2-c.y*s,cy=by+bh/2-c.x*s,at=(x,y)=>[cx-y*s,cy-x*s],inside=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+    const ax=r(bx+bw+20),ay=r(by+bh+20);
+    // Each direction's + and − sit beside its own arrow's ends: X's to the right of its arrow, Y's under its arrow.
+    const dirs=`<g class="axes"><path d="M${ax} ${r(by+bh)}V${by}m-5 8 5-8 5 8"/><text x="${ax+9}" y="${by+10}">+</text><text x="${ax+9}" y="${r(by+bh)}">−</text><text class="dir" x="${ax+9}" y="${r(by+bh/2+5)}">X</text>
+      <path d="M${r(bx+bw)} ${ay}H${bx}m8-5-8 5 8 5"/><text x="${bx}" y="${ay+17}" text-anchor="middle">+</text><text x="${r(bx+bw)}" y="${ay+17}" text-anchor="middle">−</text><text class="dir" x="${r(bx+bw/2)}" y="${ay+18}" text-anchor="middle">Y</text></g>`;
+    const mark=p=>{const [px0,py0]=at(p.x,p.y),w=p.role==='x'?THIN:LONG,h=p.role==='x'?LONG:THIN,px=inside(px0,bx+w/2+3,bx+bw-w/2-3),py=inside(py0,by+h/2+3,by+bh-h/2-3);
+      return `<g class="pod${p.key===focus?' on':''}" data-pod-fig="${esc(p.key)}"><path class="dim" d="M${r(cx)} ${r(cy)}${p.role==='x'?`H${r(px)}V${r(py)}`:`V${r(py)}H${r(px)}`}"/><rect x="${r(px-w/2)}" y="${r(py-h/2)}" width="${w}" height="${h}" rx="4"/></g>`;};
+    const key=`<ul class="sim-pod-key">${pods.map(p=>`<li class="${p.key===focus?'on':''}" data-pod-key="${esc(p.key)}"><svg class="sim-pod-mark" viewBox="0 0 40 40" aria-hidden="true">${wheelMark(p.role,40,40)}</svg><span>${esc(`${p.title} (${num(p.x)}, ${num(p.y)})`)}</span></li>`).join('')}<li data-pod-key="centre"><svg class="sim-pod-mark" viewBox="0 0 40 40" aria-hidden="true"><circle class="centre" cx="20" cy="20" r="6"/></svg><span>Centre of rotation (0, 0)</span></li></ul>`;
+    return `<figure class="sim-pod-diagram"><svg class="sim-pod-fig" viewBox="0 0 ${VW} ${VH}" role="img" aria-label="The robot seen from above, its front at the top: the centre of rotation at 0, 0, X forward and Y to its left, and each odometry wheel at its place.">
+      <text class="word" x="${r(bx+bw/2)}" y="${by-10}" text-anchor="middle">Front</text><rect class="frame" x="${bx}" y="${by}" width="${r(bw)}" height="${r(bh)}" rx="8"/>${dirs}
+      ${pods.map(mark).join('')}<circle class="centre" cx="${r(cx)}" cy="${r(cy)}" r="6"/></svg>${key}<figcaption class="hint">Seen from above, standing behind the robot.</figcaption></figure>`;}
+  // One sentence that is always shown; the walkthrough is in How to tell which wheel is which, closed until someone opens it.
+  const POD_SAID={x:'The parallel wheel runs the same way as the robot’s sides and rolls when the robot drives forward',y:'The perpendicular wheel runs across the robot and rolls when the robot drives sideways'};
+  const podSaid=(role,pin)=>`${POD_SAID[role]}${pin?`, and it plugs into the Pinpoint’s ${role.toUpperCase()} port`:''}.`;
+  function podHelp(st,key,opts){const open=opts.helpOpen?.has?.(key);
+    return `<details class="sim-pod-help" data-pod-help="${esc(key)}"${open?' open':''}><summary>How to tell which wheel is which</summary>${podDiagram(st,key==='pinpoint'?null:key)}
+      <ol class="sim-pod-steps"><li>Stand behind the robot and look down at it.</li><li>The centre of rotation is where the drive wheels’ diagonals cross. It is (0, 0).</li><li>The parallel wheel runs the same way as the robot’s sides and rolls when the robot drives forward. It measures X.</li><li>The perpendicular wheel runs across the robot and rolls when it drives sideways. It measures Y.</li></ol>
+      <p class="hint">Forward of the centre is +x, and to the robot’s left is +y. Press Click it on the model, or type each wheel’s distances below.</p></details>`;}
   // Pods and the Pinpoint's offsets are shown measured from the point the robot turns about (DeckSimConfig.turnCentre), as the
   // localizers take them; the page adds it back to what is typed (ui/simulation.js). Heights are over the floor.
   function senseHtml(rows,st,opts={}){const C=globalThis.DeckSimConfig||require('./sim-config.js'),robot=st.project?.robot||{},centre=C.turnCentre(robot),odo=C.centredOdometry(robot),kitAt=(key,axis)=>C.fromCentre(robot,axis,kitPod(key,axis,st),centre),heights=SP().podZ(robot);
     const field=(attr,key,axis,label,v)=>`<label>${label}<input type="number" step="0.25" min="-36" max="36" data-slider="off" ${attr}="${esc(key)}" data-wheel-axis="${axis}" value="${Number.isFinite(v)?esc(+v.toFixed(2)):''}"></label>`;
     const height=key=>`<label>Height above the floor · in<input type="number" step="0.25" min="0" max="36" data-slider="off" data-pod-z="${esc(key)}" value="${Number.isFinite(heights[key])?esc(+heights[key].toFixed(2)):''}"></label>`;
     return rows.map(row=>{const k=row.key.replace(/^robot./,'');
-      if(row.role==='pod'){const p=odo.pods[k]||{},title=`Odometry pod · ${{par:'forward',perp:'strafe',par_left:'left forward',par_right:'right forward'}[k]||k}`;
-        return `<div class="sim-chassis-module" data-module="pod:${esc(k)}" data-module-title="${esc(title)}" data-wire-row="${esc(row.key)}"><div class="sim-chassis-module-head"><b>${esc(title)}</b></div>
-          ${actions(placeBtn('pod:'+k,title,opts),findBtn('pod:'+k,'Find it in the CAD',opts),resetBtn('pod:pod:'+k,st))}${saidLine('pod:'+k,opts)}
-          <div class="sim-chassis-pos">${field('data-pod-pos',k,'x','Forward · in',p.x)}${field('data-pod-pos',k,'y','Left · in',p.y)}${height(k)}</div></div>`;}
+      if(row.role==='pod'){const p=odo.pods[k]||{},title=podTitle(k),role=k==='perp'?'y':'x';
+        return `<div class="sim-chassis-module" data-module="pod:${esc(k)}" data-module-title="${esc(title)}" data-pod-role="${role}" data-wire-row="${esc(row.key)}"><div class="sim-chassis-module-head"><b>${esc(title)}</b></div>
+          ${actions(placeBtn('pod:'+k,title,opts),findBtn('pod:'+k,'Find it in the CAD',opts),resetBtn('pod:pod:'+k,st))}${saidLine('pod:'+k,opts)}${asButton('pod:'+k,opts)}
+          <p class="hint sim-pod-said">${podSaid(role,false)}</p>
+          <div class="sim-chassis-pos">${field('data-pod-pos',k,'x','Forward · in',p.x)}${field('data-pod-pos',k,'y','Left · in',p.y)}${height(k)}</div>${podHelp(st,'pod:'+k,opts)}</div>`;}
       if(row.role==='pinpoint'){const p=odo.pinpoint;
-        const pod=n=>{const role=podRole(st,n),key=`pinpoint:pod${n}`,title=`Odometry pod ${n}`,x=role==='x'?['xForward',Number.isFinite(p.xForward)?p.xForward:kitAt('podX','x')]:['yOffset',p.yOffset],y=role==='x'?['xOffset',p.xOffset]:['yLeft',Number.isFinite(p.yLeft)?p.yLeft:kitAt('podY','y')];
+        const pod=role=>{const key=`pinpoint:${role}`,title=PIN_TITLES[role],x=role==='x'?['xForward',Number.isFinite(p.xForward)?p.xForward:kitAt('podX','x')]:['yOffset',p.yOffset],y=role==='x'?['xOffset',p.xOffset]:['yLeft',Number.isFinite(p.yLeft)?p.yLeft:kitAt('podY','y')];
           return `<div class="sim-chassis-module" data-module="${key}" data-module-title="${title}" data-pod-role="${role}"><div class="sim-chassis-module-head"><b>${title}</b></div>
-          ${actions(placeBtn(key,title,opts),findBtn(key,'Find it in the CAD',opts),resetBtn('pod:'+key,st))}${saidLine(key,opts)}
-          <div class="segmented sim-pod-measures" role="group" aria-label="Which way pod ${n} measures"><button type="button" data-pod-measures="${n}:x" aria-pressed="${role==='x'}">Measures forward and back (X)</button><button type="button" data-pod-measures="${n}:y" aria-pressed="${role==='y'}">Measures sideways (Y)</button></div>
-          <div class="sim-pod-how">${podFigure(role)}<p class="hint">Look at the pod’s wheel. If it rolls when the robot drives forward, it is the X pod, and it plugs into the Pinpoint’s X port. If it rolls when the robot drives sideways, it is the Y pod, and it plugs into the Y port.</p></div>
-          <div class="sim-chassis-pos">${field('data-pinpoint-pos',x[0],'x','Forward · in',x[1])}${field('data-pinpoint-pos',y[0],'y','Left · in',y[1])}${height(role)}</div></div>`;};
-        return `<div class="sim-chassis-module" data-module="pinpoint" data-module-title="goBILDA Pinpoint" data-wire-row="${esc(row.key)}"><div class="sim-chassis-module-head"><b>goBILDA Pinpoint</b></div>${boardHtml('pinpoint',st,opts)}</div>${pod(1)}${pod(2)}`;}
+          ${actions(placeBtn(key,title,opts),findBtn(key,'Find it in the CAD',opts),resetBtn('pod:'+key,st))}${saidLine(key,opts)}${asButton(key,opts)}
+          <p class="hint sim-pod-said">${podSaid(role,true)}</p>
+          <div class="sim-chassis-pos">${field('data-pinpoint-pos',x[0],'x','Forward · in',x[1])}${field('data-pinpoint-pos',y[0],'y','Left · in',y[1])}${height(role)}</div>${podHelp(st,key,opts)}</div>`;};
+        return `<div class="sim-chassis-module" data-module="pinpoint" data-module-title="goBILDA Pinpoint" data-wire-row="${esc(row.key)}"><div class="sim-chassis-module-head"><b>goBILDA Pinpoint</b></div>${boardHtml('pinpoint',st,opts)}${podHelp(st,'pinpoint',opts)}</div>${pod('x')}${pod('y')}`;}
       if(row.role==='otos')return `<div class="sim-chassis-module" data-module="otos" data-module-title="SparkFun OTOS" data-wire-row="${esc(row.key)}"><div class="sim-chassis-module-head"><b>SparkFun OTOS</b></div>${boardHtml('otos',st,opts)}</div>`;
       return `<div class="sim-chassis-module" data-module="${esc(k)}" data-module-title="${esc(row.label)}" data-wire-row="${esc(row.key)}"><div class="sim-chassis-module-head"><b>${esc(row.label)}</b></div></div>`;}).join('');}
   // Where a sensor board sits and which way it faces (ui/sim-sensor-place.js): a part clicked on the model or found in the CAD
@@ -339,5 +375,5 @@
       if(s){const D=H(),hubs=D.wiringOf({wiring:w}).hubs,kind=s.dataset.wireHubStep,dir=+s.dataset.step;apply(kind==='spm'?setSpmCount(w,(hubs.spm||0)+dir):setHubCount(w,kind,D.hubsOfKind(hubs,kind).length+dir));return;}
       const b=e.target.closest('[data-wire-sensor-remove]');if(b)apply(removeSensor(w,b.dataset.wireSensorRemove));});
     if(focus)host.addEventListener('focusin',e=>{const r=e.target.closest('[data-wire-row]');if(r)focus(r.dataset.wireRow);});}
-  return {centreOf,state,stepOf,focusRefs,sharedWith,shareable,TYPES,typeOf,red,problemsOf,modelChoices,portChoices,chassisHtml,senseHtml,imuHtml,setChassisEncoder,hubIdOf,portRoles,encoderRoles,unassigned,loosePortProblems,setupEncoder,encoderCable,encoderNotes,moduleEncoder,encoderOf,moduleLabel,mechRowHtml,linkHtml,linked,assignSensor,setMechSensor,scanHtml,readoutHtml,setModel,setRatio,setFrom,addSensor,setPort,setHub,setHubCount,setHubAddress,setHubLabel,setSpmCount,setSpm,setSensor,setSensorPort,removeSensor,bind,esc};
+  return {podsOf,podTitle,centreOf,state,stepOf,focusRefs,sharedWith,shareable,TYPES,typeOf,red,problemsOf,modelChoices,portChoices,chassisHtml,senseHtml,imuHtml,setChassisEncoder,hubIdOf,portRoles,encoderRoles,unassigned,loosePortProblems,setupEncoder,encoderCable,encoderNotes,moduleEncoder,encoderOf,moduleLabel,mechRowHtml,linkHtml,linked,assignSensor,setMechSensor,scanHtml,readoutHtml,setModel,setRatio,setFrom,addSensor,setPort,setHub,setHubCount,setHubAddress,setHubLabel,setSpmCount,setSpm,setSensor,setSensorPort,removeSensor,bind,esc};
 });
