@@ -457,7 +457,9 @@ public class ${o.opMode} extends LinearOpMode {
     const m=hardware.drive.motors,dir=x=>`DcMotorSimple.Direction.${x.mount<0?'REVERSE':'FORWARD'}`,loc=hardware.localization,pinpoint=loc==='fused',t=tuning;
     // Pods: Pedro's two-pod maths takes the forward pod's offset as minus its distance to the left of centre, and the
     // strafe pod's as its distance in front of centre; ticks per inch from the pod wheels Deck assumes (goBILDA 32 mm, 2000 counts).
-    const pods=hardware.pods||[],fwd=pods.filter(p=>p.axis==='forward'),side=pods.find(p=>p.axis==='strafe'),ticks=p=>(1/(p?.ticksPerInch||1)).toPrecision(6),hub=hardware.hub||{logo:'UP',usb:'FORWARD'},imuLine=`new RevHubIMU(new RevHubOrientationOnRobot(RevHubOrientationOnRobot.LogoFacingDirection.${hub.logo}, RevHubOrientationOnRobot.UsbFacingDirection.${hub.usb}))`;
+    const pods=hardware.pods||[],fwd=pods.filter(p=>p.axis==='forward'),side=pods.find(p=>p.axis==='strafe'),ticks=p=>(1/(p?.ticksPerInch||1)).toPrecision(6),hub=hardware.hub||{logo:'UP',usb:'FORWARD'},imuLine=`new RevHubIMU(${hardware.imuMount?.code||`new RevHubOrientationOnRobot(RevHubOrientationOnRobot.LogoFacingDirection.${hub.logo}, RevHubOrientationOnRobot.UsbFacingDirection.${hub.usb})`})`,
+      // A hub found tilted off square in the CAD (Setup → Mechanisms): its exact turn, as a Quaternion RevHubIMU takes like any orientation.
+      exactImu=!!hardware.imuMount?.code&&['odometry','odometry3'].includes(loc);
     if(loc==='odometry'&&(fwd.length!==1||!side))throw Error('Two-pod odometry needs one forward and one strafe pod.');if(loc==='odometry3'&&(fwd.length!==2||!side))throw Error('Three-pod odometry needs two forward pods and one strafe pod.');
     const left=fwd.slice().sort((a,b)=>b.y-a.y)[0],right=fwd.slice().sort((a,b)=>a.y-b.y)[0],encoder=p=>`Encoder.${p?.reversed?'REVERSE':'FORWARD'}`;
     const podLocalizer=loc!=='odometry'&&loc!=='odometry3'?'':loc==='odometry'?`    /** Two odometry pods ("${comment(fwd[0].name)}" forward, "${comment(side.name)}" sideways) and the hub IMU "${comment(hardware.imu)}": their offsets and directions as set up in Torque (the guided check TeleOp measures them). */
@@ -534,7 +536,7 @@ import com.pedropathing.revhub.drivetrains.Mecanum;
 import com.pedropathing.revhub.drivetrains.MecanumConfig;
 ${loc==='odometry'?'import com.pedropathing.revhub.localizers.Encoder;\nimport com.pedropathing.revhub.localizers.RevHubIMU;\nimport com.pedropathing.revhub.localizers.TwoWheelConfig;\nimport com.pedropathing.revhub.localizers.TwoWheelLocalizer;\nimport com.qualcomm.hardware.rev.RevHubOrientationOnRobot;':loc==='odometry3'?'import com.pedropathing.revhub.localizers.Encoder;\nimport com.pedropathing.revhub.localizers.RevHubIMU;\nimport com.pedropathing.revhub.localizers.ThreeWheelIMUConfig;\nimport com.pedropathing.revhub.localizers.ThreeWheelIMULocalizer;\nimport com.qualcomm.hardware.rev.RevHubOrientationOnRobot;':pinpoint?'import com.pedropathing.revhub.localizers.PinpointConfig;\nimport com.pedropathing.revhub.localizers.PinpointLocalizer;\nimport com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;':'import com.pedropathing.revhub.localizers.OTOSConfig;\nimport com.pedropathing.revhub.localizers.OTOSLocalizer;'}
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
-import com.qualcomm.robotcore.hardware.HardwareMap;${pinpoint||loc==='optical'?'\nimport org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;':''}
+import com.qualcomm.robotcore.hardware.HardwareMap;${pinpoint||loc==='optical'?'\nimport org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;':''}${exactImu?'\nimport org.firstinspires.ftc.robotcore.external.navigation.Quaternion;':''}
 
 /**
  * STARTING VALUES for Pedro Pathing ${PEDRO_VERSION}, estimated by Torque from the robot set up in its

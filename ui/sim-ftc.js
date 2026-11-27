@@ -38,10 +38,13 @@
     // Which IMU gives heading and where it sits (Setup: Configure marks it, Mechanisms → Chassis places it; ui/sim-sensor-place.js).
     // Every export reads heading through the SDK's IMU interface, which a navX2-Micro does not have.
     const SP=globalThis.DeckSensorPlace||require('./sim-sensor-place.js'),place=SP.of(robot,C);if(SP.KINDS[place.imu.kind].sdkImu===false)throw Error('Torque’s exports read heading through the FTC SDK’s IMU, and the SDK reads a navX2-Micro as a gyroscope, not an IMU. In Setup → Configure, open the Control Hub’s built-in IMU and set Robot uses it as to The robot’s IMU (which way it faces).');
+    // A hub found tilted off square in the CAD (Setup → Mechanisms keeps its exact turn): the robot's code takes that exact
+    // turn, unless Calibrate measured the mounting (a swerve's sw.imu.mount).
+    const HM=globalThis.DeckHubMount||require('./sim-hub-mount.js'),exact=SP.exactMount(robot,C),exactMount=exact?HM.javaOf(exact):null;
     const imuPlace={kind:place.imu.kind,said:`${SP.KINDS[place.imu.kind].short}: ${SP.words(place.imu)}${place.imu.placed?`, ${SP.where(place.imu,centre)} of ${centre.words}`:''}`};
     // The Pinpoint as it is mounted. xForward and yLeft only say where a pod is drawn: setOffsets has no place for them.
     const {xForward,yLeft,...pin}=odo.pinpoint;
-    return {localization,centre,imu:sw?.imu?.name||named('imu','imu'),imuPlace,imuScale:odo.imu.scale*(odo.imu.reversed?-1:1),hub:{logo:mount.hubLogo.toUpperCase(),usb:mount.hubUsb.toUpperCase()},...(sw?.imu?.mount?.code?{imuMount:sw.imu.mount}:{}),drive:{kind:sw?'swerve':tank?'tank':'mecanum',...(sw?{steered}:{}),ticksPerInch:robot.driveTicksPerIn>0?robot.driveTicksPerIn:ticksPerRev(rpm)/inches,ticksPerRev:ticksPerRev(rpm),halfLength:robot.length/2,halfWidth:robot.width/2,motors},
+    return {localization,centre,imu:sw?.imu?.name||named('imu','imu'),imuPlace,imuScale:odo.imu.scale*(odo.imu.reversed?-1:1),hub:{logo:mount.hubLogo.toUpperCase(),usb:mount.hubUsb.toUpperCase()},...(sw?.imu?.mount?.code?{imuMount:sw.imu.mount}:exactMount?{imuMount:exactMount}:{}),drive:{kind:sw?'swerve':tank?'tank':'mecanum',...(sw?{steered}:{}),ticksPerInch:robot.driveTicksPerIn>0?robot.driveTicksPerIn:ticksPerRev(rpm)/inches,ticksPerRev:ticksPerRev(rpm),halfLength:robot.length/2,halfWidth:robot.width/2,motors},
       pods:(PODS[localization]||[]).map(p=>{const m=odo.pods[p.name];return {...p,key:p.name,x:m.x,y:m.y,name:named(p.name,p.name),ticksPerInch:POD_TICKS_PER_INCH/(m.scale||1),...(m.reversed?{reversed:true}:{})};}),
       ...(localization==='fused'?{pinpoint:named('pinpoint','pinpoint'),pinpointMount:{...pin,ticksPerMm:C.POD_TYPES[pin.pods].ticksPerMm}}:{}),
       // A Pinpoint alone (no pods): it gives the heading; the drive encoders, or time, give the distance.
@@ -1339,7 +1342,7 @@ ${[...motorTurrets,...crTurrets.map(({x})=>x)].map(x=>`        ${x.field}.setPow
     const key=x=>`${x.setting.list}.${x.setting.index}.${REVERSED_FIELD[x.setting.field]}`,named=x=>`${x.label.toLowerCase()} ("${x.name}")`;
     const step=(title,body)=>steps.push(`        next(${say(title)});\n${body}`);
     if(h){
-      gets.push(`        IMU imu = hardwareMap.tryGet(IMU.class, ${say(h.imu)});`,`        if (imu != null) imu.initialize(new IMU.Parameters(new RevHubOrientationOnRobot(RevHubOrientationOnRobot.LogoFacingDirection.${h.hub.logo}, RevHubOrientationOnRobot.UsbFacingDirection.${h.hub.usb})));`);
+      gets.push(`        IMU imu = hardwareMap.tryGet(IMU.class, ${say(h.imu)});`,`        if (imu != null) imu.initialize(new IMU.Parameters(${h.imuMount?.code||`new RevHubOrientationOnRobot(RevHubOrientationOnRobot.LogoFacingDirection.${h.hub.logo}, RevHubOrientationOnRobot.UsbFacingDirection.${h.hub.usb})`}));`);
       step(`IMU ("${h.imu}")`,`        if (imu == null) result("imu", "?missing");
         else {
             YawPitchRollAngles level = imu.getRobotYawPitchRollAngles();
@@ -1676,7 +1679,8 @@ import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import java.util.Locale;${h?`
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;${odo==='optical'?`
-import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;`:''}
+import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;`:''}${h.imuMount?.code?`
+import org.firstinspires.ftc.robotcore.external.navigation.Quaternion;`:''}
 import org.firstinspires.ftc.robotcore.external.navigation.YawPitchRollAngles;`:''}
 
 /**

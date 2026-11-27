@@ -538,7 +538,9 @@
     // The chassis as the TeleOp needs it: each pod with what was checked on it, or each drive motor.
     // What the chassis TeleOp is written from (DeckChassisTeleop.teleopOf's input): the TeleOp tab adds the mechanisms to it.
     function teleopIn(c,steer){const r=rec(),robot=p().robot||{},L=robot.length||17,W=robot.width||17,at=k=>({x:/front/i.test(k)?L/2:/back/i.test(k)?-L/2:0,y:/left/i.test(k)?W/2:/right/i.test(k)?-W/2:0});
-      const measured=r.mount?.[c.imu],setup=opts.C?.hubMounting?.(p().robot||{}),found=measured&&(!setup||measured.logo===setup.hubLogo&&measured.usb===setup.hubUsb)?measured:null,common={robot,imu:{name:c.imu,scale:imuFactor(c),...(found&&globalThis.DeckHubMount?{mount:globalThis.DeckHubMount.javaOf(found)}:{})},...(c.pinpointImu&&!steer.length?{pinpoint:{name:c.pinpoint,scale:c.pinpointSign||1}}:{}),map:mapNow(),turn:turnOf(r),config:opts.config?.()||'',date:new Date().toLocaleDateString('en-CA')};
+      // Calibrate's measured mounting, else the exact turn Setup → Mechanisms found in the CAD for a hub off square (DeckSensorPlace.exactMount).
+      const exact=globalThis.DeckSensorPlace?.exactMount?.(p().robot||{},opts.C)||null;
+      const measured=r.mount?.[c.imu],setup=opts.C?.hubMounting?.(p().robot||{}),found=measured&&(!setup||measured.logo===setup.hubLogo&&measured.usb===setup.hubUsb)?measured:null,common={robot,imu:{name:c.imu,scale:imuFactor(c),...(globalThis.DeckHubMount&&(found||exact)?{mount:globalThis.DeckHubMount.javaOf(found||exact)}:{})},...(c.pinpointImu&&!steer.length?{pinpoint:{name:c.pinpoint,scale:c.pinpointSign||1}}:{}),map:mapNow(),turn:turnOf(r),config:opts.config?.()||'',date:new Date().toLocaleDateString('en-CA')};
       if(steer.length)return ({...common,kind:'swerve',tolerance:+(bandOf(r)*.6).toFixed(2),pods:podsOf(c,steer).map(q=>{const st=q.steer,x=(r.pods||{})[q.key]||{},per=(st?.volts||3.3)/360,k0=STEER_DEFAULT,pid=tuned(x)&&x.pid.leadP>0&&x.pid.rP>0?x.pid:{...k0,g:x.pid?.g,vP:k0.vP/3.3*(st?.volts||3.3),vN:k0.vN/3.3*(st?.volts||3.3),slope:k0.slope/3.3*(st?.volts||3.3),vmax:k0.vmax/3.3*(st?.volts||3.3),rP:80*per,rN:80*per,zone:8*per,ease:1*per,still:12*per},sense=x.sense||1;
         return {label:q.label,drive:q.motor.name,reversed:q.motor.reversed,servo:st?.servo,encoder:st?.name,...at(q.key),zero:r.steer?.zero?.[st?.name],encoderSign:sense,servoSign:(pid.g??(st?gOf(st):1))*sense,gain:pid.kP,leadP:pid.leadP,leadN:pid.leadN,creepP:pid.cP,creepN:pid.cN,creepSpeedP:+(pid.vP/per).toFixed(1),creepSpeedN:+(pid.vN/per).toFixed(1),
           slope:+(pid.slope/per).toFixed(1),top:+(pid.vmax/per).toFixed(1),pushP:+(pid.rP/per).toFixed(1),pushN:+(pid.rN/per).toFixed(1),zone:+(pid.zone/per).toFixed(2),ease:+((pid.ease||0)/per).toFixed(2),still:+(pid.still/per).toFixed(1),lag:pid.lag||.14,volts:st?.volts||3.3};})});
@@ -706,7 +708,8 @@
     function turnLine(job){const c=ch(),r=rec(),T=globalThis.DeckChassisTeleop,want=TURN_WANTS.includes(r.turnWant)?r.turnWant:2,prof=turnProfiles(r),tn=turnOf(r);
       const kind=c.type==='mecanum'?'mecanum':['tank','tank2'].includes(c.type)?'tank':c.type,turn=T.wheelPowers(c.motors,{forward:0,left:0,turn:1},kind);
       // Which way the Control Hub faces comes from Setup → Mechanisms (the hub as it is placed on the robot's CAD), so the turn is read on the hub's axis that points up on the robot.
-      const setup=opts.C?.hubMounting?.(p().robot||{})||{},mount={logo:setup.hubLogo||'up',usb:setup.hubUsb||'forward'};
+      // A hub found off square in the CAD sends its exact turn (DeckSensorPlace.exactMount), as the robot's code takes it.
+      const setup=opts.C?.hubMounting?.(p().robot||{})||{},exact=globalThis.DeckSensorPlace?.exactMount?.(p().robot||{},opts.C),mount=exact?{quaternion:exact.quaternion}:{logo:setup.hubLogo||'up',usb:setup.hubUsb||'forward'};
       const pin=pinHeading(c);
       const by=job==='check'||job==='test';
       return T.turnLineOf({job,id:++tuneN,tolerance:by?tn.done:want,turn:by?tn:undefined,heading:pin?{kind:'pinpoint',name:c.pinpoint}:{kind:'hub',name:c.imu},mount,scale:pin?c.pinSign:imuFactor(c),

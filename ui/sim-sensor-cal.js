@@ -137,6 +137,13 @@
     const SQUARE=['up','down','forward','backward','left','right'],axisOf=d=>Math.floor(SQUARE.indexOf(d)/2),FIT_DEG=12;
     const squares=()=>SQUARE.flatMap(logo=>SQUARE.filter(usb=>axisOf(usb)!==axisOf(logo)).map(usb=>({logo,usb})));
     const upIn=(logo,usb)=>{const m=HM().squareMatrix(logo,usb);return [m[2][0],m[2][1],m[2][2]];};
+    // Up through the hub for a robot-from-hub quaternion: the third row of its turn (ui/sim-hub-mount.js's frames).
+    const qUp=q=>[2*(q.x*q.z-q.w*q.y),2*(q.y*q.z+q.w*q.x),1-2*(q.x*q.x+q.y*q.y)],CAD_AGREE_DEG=4;
+    const keepExact=(n,m)=>{const all=mounts();all[n]={logo:m.logo,usb:m.usb,off:m.off,quaternion:m.quaternion,how:'gravity',at:new Date().toISOString()};};
+    // The CAD's exact turn brought to what gravity measured (DeckSensorPlace.toGravity).
+    const toGravity=(q,flat)=>globalThis.DeckSensorPlace.toGravity(q,flat);
+    // What gravity measured, kept against the CAD's: the robot's code and Setup → Mechanisms then use it.
+    const keepGravity=(n,m)=>{const all=mounts();all[n]={...m,how:'gravity',fromCad:true,at:new Date().toISOString()};if(n===(dev('imu')||'imu'))opts.setMount?.(n,all[n]);};
     const keep=(n,logo,usb,off)=>{const m=mounts();m[n]={logo,usb,off:+off.toFixed(1),quaternion:HM().quat(HM().squareMatrix(logo,usb)),how:'gravity',at:new Date().toISOString()};if(n===(dev('imu')||'imu'))opts.setMount?.(n,m[n]);};
     function mountStart(){if(mounting||!HM()||!live()||!debug?.listen)return;const names=imus(),t0=performance.now();mounting=Object.fromEntries(names.map(n=>[n,HM().start()]));choices={};mountSaid='Reading which way is up through the hub: leave the robot still a second…';
       mountOff=debug.listen((_f,vals)=>{if(!mounting)return;const ms=performance.now()-t0;let read=0;
@@ -146,12 +153,18 @@
         const setup=globalThis.DeckSimConfig?.hubMounting?.(p().robot||{})||{hubLogo:'up',hubUsb:'forward'},main=dev('imu')||'imu';
         for(const n of reading){const flat=mounting[n].flat,fits=squares().map(x=>({...x,off:HM().angle(upIn(x.logo,x.usb),flat)})).filter(x=>x.off<FIT_DEG).sort((x,y)=>x.off-y.off);
           const said=n===main?fits.find(x=>x.logo===setup.hubLogo&&x.usb===setup.hubUsb):null,known=mounts()[n],same=known&&fits.find(x=>x.logo===known.logo&&x.usb===known.usb);
-          if(said)keep(n,said.logo,said.usb,said.off);else if(same)keep(n,same.logo,same.usb,same.off);else if(fits.length===1)keep(n,fits[0].logo,fits[0].usb,fits[0].off);
+          // The exact turn Setup → Mechanisms found in the CAD for a hub off square is kept when gravity agrees with it.
+          const exact=n===main?globalThis.DeckSensorPlace?.exactMount?.(p().robot||{}):null;
+          const apart=exact?HM().angle(qUp(exact.quaternion),flat):0;
+          if(exact&&apart<=CAD_AGREE_DEG)keepExact(n,exact);
+          // Gravity and the CAD disagree: said plainly, with what gravity measured offered on a button.
+          else if(exact)choices[n]=[{problem:`Gravity and the CAD disagree about how this hub is tilted, by ${f(apart,0)}°. Setup → Mechanisms has it ${HM().words(exact)}, from the CAD. If the hub on the robot is mounted differently from the CAD, use what gravity measured.`,gravity:toGravity(exact.quaternion,flat)}];
+          else if(said)keep(n,said.logo,said.usb,said.off);else if(same)keep(n,same.logo,same.usb,same.off);else if(fits.length===1)keep(n,fits[0].logo,fits[0].usb,fits[0].off);
           else choices[n]=fits.length?fits:[{problem:`No square mounting matches gravity: this hub is tilted ${f(Math.min(...squares().map(x=>HM().angle(upIn(x.logo,x.usb),flat))),0)}° from square. Set its mounting in Setup → Mechanisms.`}];}
         mountStop();mountSaid='';opts.save();return paint();});}
     function mountHtml(){if(!HM())return '';const m=mounts(),names=imus(),have=names.filter(n=>m[n]&&!choices[n]),setup=globalThis.DeckSimConfig?.hubMounting?.(p().robot||{});
       const rows=have.map(n=>`<li><span class="rs-pill ok">${m[n].how==='gravity'?'Checked':'Read'}</span> <b>${esc(n)}</b>: ${esc(HM().words(m[n]))}${m[n].how==='gravity'?(setup&&m[n].logo===setup.hubLogo&&m[n].usb===setup.hubUsb?' · matches Setup':' · picked'):''}</li>`).join('');
-      const pick=Object.entries(choices).map(([n,list])=>list[0]?.problem?`<p class="cal-sense-note bad">${esc(list[0].problem)}</p>`:`<p class="cal-sense-note bad"><b>${esc(n)}</b>: gravity says the hub’s logo faces ${esc(globalThis.DeckSensorPlace?.cubeName?.(list[0].logo)||list[0].logo)}, which ${setup?`is not Setup’s “${esc(HM().words({logo:setup.hubLogo,usb:setup.hubUsb}))}”`:'Setup does not say'}. Which way does its USB end point?</p><div class="button-row">${list.map(x=>`<button type="button" class="secondary" data-sense-mount-pick="${esc(n)}|${x.logo}|${x.usb}">${esc(HM().words({logo:x.logo,usb:x.usb}))}</button>`).join('')}</div>`).join('');
+      const pick=Object.entries(choices).map(([n,list])=>list[0]?.gravity?`<p class="cal-sense-note bad">${esc(list[0].problem)}</p><div class="button-row"><button type="button" class="secondary" data-sense-mount-gravity="${esc(n)}">Use what gravity measured (${esc(HM().words(list[0].gravity))})</button></div>`:list[0]?.problem?`<p class="cal-sense-note bad">${esc(list[0].problem)}</p>`:`<p class="cal-sense-note bad"><b>${esc(n)}</b>: gravity says the hub’s logo faces ${esc(globalThis.DeckSensorPlace?.cubeName?.(list[0].logo)||list[0].logo)}, which ${setup?`is not Setup’s “${esc(HM().words({logo:setup.hubLogo,usb:setup.hubUsb}))}”`:'Setup does not say'}. Which way does its USB end point?</p><div class="button-row">${list.map(x=>`<button type="button" class="secondary" data-sense-mount-pick="${esc(n)}|${x.logo}|${x.usb}">${esc(HM().words({logo:x.logo,usb:x.usb}))}</button>`).join('')}</div>`).join('');
       const how=mounting?'':'Read from gravity with the robot sitting still, and checked against the mounting in Setup → Mechanisms. Nothing to lift or move.';
       return `<li class="cal-sense-step" data-sense-step="mount"><div><h4>How the hub is mounted</h4><p class="hint">${esc(how)}</p>${mounting?`<p class="cal-live" role="status" data-sense-mount-live>${esc(mountSaid)}</p>`:`${rows?`<ul class="cal-sense-rows">${rows}</ul>`:''}${pick}<div class="button-row"><button type="button" class="secondary" data-sense-mount${live()?'':' disabled'}>${have.length?'Check it again':'Check it'}</button></div>`}</div></li>`;}
     function paint(){if(!box)return;const h=headingSource(),odo=!!PODS[loc()]||loc()==='fused'||loc()==='optical';
@@ -166,6 +179,7 @@
     function paintTest(){const s=box?.querySelector('[data-sense-live]');if(!s||!test)return;const secs=(performance.now()-test.at)/1000;s.textContent=test.kind==='still'?`${Math.max(0,30-secs).toFixed(0)} s left · ${f(test.turn.total)}°`:test.kind==='turns'?`Turned ${f(test.turn.total,0)}° · push it flat against the wall and leave it; it finishes by itself`:`Turned ${f(test.turn.total,1)}°`;}
     box?.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;
       if(t.hasAttribute('data-sense-mount')){mountStop();mountStart();return paint();}if(t.dataset.senseMountPick){const [n,logo,usb]=t.dataset.senseMountPick.split('|');delete choices[n];keep(n,logo,usb,0);opts.save();return paint();}
+      if(t.dataset.senseMountGravity){const n=t.dataset.senseMountGravity,g=choices[n]?.[0]?.gravity;delete choices[n];if(g)keepGravity(n,g);opts.save();return paint();}
       if(t.dataset.senseGo){mountStop();begin(t.dataset.senseGo);}else if(t.hasAttribute('data-sense-done'))finish();else if(t.hasAttribute('data-sense-cancel'))cancel();else if(t.dataset.senseUse)use(t.dataset.senseUse);else if(t.hasAttribute('data-sense-start'))void debug?.start?.();});
     return {refresh:paint,stop:cancel};}
   root.DeckSensorCal={...api,create};

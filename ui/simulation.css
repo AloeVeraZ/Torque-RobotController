@@ -808,16 +808,28 @@
 /* Simulate → Mechanisms → Chassis: the drivetrain picker and a card for each wheel or module. */
 .sim-drive-pick{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}.sim-drive-pick>div[hidden]{display:none}.sim-drive-pick select{width:100%;margin:0}.sim-drive-parts{margin:8px 0 0;font-size:var(--text-md);color:var(--text)}.sim-drive-parts:empty{display:none}
 .sim-chassis-module{display:grid;gap:6px;padding:10px 12px;margin-top:8px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--raised)}.sim-chassis-module-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}.sim-chassis-module-head b{font-size:var(--text-md)}.sim-chassis-module-head small{font-size:var(--text-xs);color:var(--muted)}.sim-chassis-module-head code{font-size:var(--text-xs)}
-.sim-chassis-find{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0}.sim-chassis-find .hint{margin:0}.sim-chassis-pos{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}.sim-chassis-pos label{display:flex;flex-direction:column;gap:2px;margin:0;font-size:var(--text-xs);color:var(--muted)}.sim-chassis-pos input{width:110px;margin:0}.sim-chassis-pos small{font-size:var(--text-xs);color:var(--muted);padding-bottom:8px}
+/* Each chassis part's item opens with its buttons (Click it on the model, then Find … in the CAD), then what they found. */
+/* One row: a button too long for it wraps its words rather than pushing Reset onto a line of its own. */
+.driver-station .sim-item-actions.button-row{margin:0;gap:6px;flex-wrap:nowrap}.driver-station .sim-item-actions.button-row>button{flex:none;white-space:nowrap;padding-inline:10px}.driver-station .sim-item-actions.button-row>[data-sensors-find]{flex:0 1 auto;min-width:0;white-space:normal;overflow-wrap:normal}#mech-drive[data-part-of] .sim-chassis-module-head{display:none}.sim-item-said{margin:0;font-size:var(--text-sm)}.sim-item-said:empty{display:none}
+/* Chassis: Find all the wheels in the CAD under Wheel RPM, and how the wheels are named. */
+.sim-wheels-find{display:grid;gap:6px;margin:4px 0 12px}.sim-wheels-find .button-row{margin:0}.driver-station .sim-wheels-find .button-row>button{flex:0 1 auto;white-space:normal}.sim-wheels-find .hint{margin:0}.sim-wheels-find .hint:empty{display:none}.sim-robot-specs .sim-wheels-find{display:none}
+/* A Pinpoint pod: X or Y, and the robot from above showing which way each pod's wheel rolls. */
+.sim-pod-measures{align-self:start;max-width:100%}.sim-pod-how{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.sim-pod-how .hint{flex:1 1 220px;margin:0;font-size:var(--text-sm)}
+.sim-pod-fig{flex:none;width:176px;height:150px}.sim-pod-fig .frame{fill:var(--well);stroke:var(--line-strong);stroke-width:1.5}.sim-pod-fig .front{stroke:var(--muted);stroke-width:2;stroke-linecap:round}
+.sim-pod-fig text{font:600 13px/1 var(--font);fill:var(--muted)}.sim-pod-fig .word{font-weight:500;font-size:11px}
+.sim-pod-fig .pod rect{fill:var(--surface);stroke:var(--muted);stroke-width:1.5}.sim-pod-fig .pod path{fill:none;stroke:var(--muted);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.sim-pod-fig .pod.on rect{fill:var(--accent-soft);stroke:var(--accent)}.sim-pod-fig .pod.on path{stroke:var(--accent)}.sim-pod-fig .pod.on text{fill:var(--accent-text)}.sim-chassis-pos{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}.sim-chassis-pos label{display:flex;flex-direction:column;gap:2px;margin:0;font-size:var(--text-xs);color:var(--muted)}.sim-chassis-pos input{width:110px;margin:0}.sim-chassis-pos small{font-size:var(--text-xs);color:var(--muted);padding-bottom:8px}
 
 /* Chassis in Mechanisms: each wheel, swerve module and odometry pod is a part of it, a tile under Chassis that opens that
    part alone. Chassis itself shows the drivetrain and its settings. */
 .driver-station .sim-tile.sim-tile-sub{width:200px;min-height:44px;margin-left:16px;padding:6px 10px;position:relative}
 .driver-station .sim-tile.sim-tile-sub::before{content:"";position:absolute;left:-10px;top:-4px;bottom:50%;width:8px;border-left:1px solid var(--line-strong);border-bottom:1px solid var(--line-strong);border-bottom-left-radius:var(--r-tag)}
 .sim-tile-sub .sim-tile-icon{width:30px;height:24px}
+/* A part of a part (the Pinpoint's odometry pods) sits one step further in. */
+.driver-station .sim-tile.sim-tile-sub.sim-tile-sub2{width:184px;margin-left:32px}.driver-station .sim-tile.sim-tile-sub2::before{left:-10px}
 #mech-drive:not([data-part-of]) #mech-drive-ports{display:none}
 #mech-drive[data-part-of]>:not(.sim-mech-head):not(#mech-drive-ports){display:none!important}
-#mech-drive[data-part-of] #mech-drive-ports>:not(.sim-chassis-find):not([data-module]){display:none!important}
+#mech-drive[data-part-of] #mech-drive-ports>:not([data-module]){display:none!important}
 #mech-drive[data-part-of] #mech-drive-ports [data-module]:not([data-module-shown]){display:none!important}
 
 /* Electronics: Skip this check beside a device's title, and an IMU, Pinpoint or OTOS moved by hand, reading by reading. */
@@ -994,7 +1006,7 @@
 @keyframes mech-add-nudge{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb, var(--accent) 55%,transparent)}50%{box-shadow:0 0 0 8px color-mix(in srgb, var(--accent) 0%,transparent)}}
 #mech-add.nudge{animation:mech-add-nudge 1.2s ease-out infinite;outline:2px solid var(--accent);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){#mech-add.nudge{animation:none}}
-.sim-sense-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.sim-sense-head .sim-mech-label{margin-bottom:0}.sim-sense-head .text-button{min-width:var(--h-lg);text-align:right}.sim-sense-board{display:grid;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}.sim-sense-board .hint{margin:0;font-size:var(--text-sm)}.sim-sense-board .cal-sense-note{font-size:var(--text-sm)}.sim-sense-faces select{min-width:150px}.ce-role{grid-column:2/-1;display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;font-size:var(--text-md);color:var(--muted)}.ce-role label{margin:0}.ce-role select{width:auto;max-width:100%;min-width:0;margin:0;min-height:36px}
+.sim-sense-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.sim-sense-head .sim-mech-label{margin-bottom:0}.sim-sense-head .text-button{min-width:var(--h-lg);text-align:right}.sim-sense-board{display:grid;gap:8px;margin-top:4px}.sim-sense-board .hint{margin:0;font-size:var(--text-sm)}.sim-sense-board .cal-sense-note{font-size:var(--text-sm)}.sim-sense-faces select{min-width:150px}.ce-role{grid-column:2/-1;display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;font-size:var(--text-md);color:var(--muted)}.ce-role label{margin:0}.ce-role select{width:auto;max-width:100%;min-width:0;margin:0;min-height:36px}
 /* Configure: a port's problem under it, and what Setup has on no port yet under a hub's list. */
 .ce-port-note{grid-column:2/-1;margin:0}.ce-unplaced{margin:12px 0 0}
 /* A picker's width is the words in it, in whatever font Settings → Text has, and it wraps below its label before it would cut them. */

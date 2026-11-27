@@ -6,11 +6,12 @@
 //     the same element (the card is changed where it differs, not replaced under the pointer).
 //  C. The card has no IMU connection pickers (Configure sets those); Find the Control Hub in the CAD puts the hub where
 //     the kit has it, facing the way it is bolted there, and says so in one sentence.
-//  D. Which way the numbers run is said once on the page; the part being set up is lit on the model in the accent, a wheel
-//     whole, and what the pointer is over in the ink; clicking a wheel while placing takes that wheel. A new colour repaints
-//     what is lit, whatever CSS colour the theme gives.
+//  D. Which way the numbers run is said once on the page; nothing on the chassis stays lit while its item is open (the user
+//     asked for that on 2026-11-27); what the pointer is over while placing lights up whole in the ink; clicking a wheel while
+//     placing takes that wheel.
 //  E. Nothing follows from one robot to the next: on the Test setup (its own CAD) Find runs by itself and an intake is lit;
-//     opening the Control Hub there leaves only the hub lit, and on the demo the hub's card says nothing until Find is pressed.
+//     opening the Control Hub there puts the intake out and lights nothing, and on the demo the hub's item says nothing until
+//     Find is pressed.
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright node tests/hub-place-ui.cjs
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
 const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright');
@@ -30,13 +31,13 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/hub-pla
     await page.click('#sim-setup-step-robot');await page.click('#rs-control-card [data-controller="ftc"]');await page.waitForTimeout(250);await page.click('#sim-setup-step-mechanisms');
     {const glow=()=>page.evaluate(()=>document.querySelector('#mech-model-preview').deckPreview.glowing());
       await page.locator('#mech-rail [data-garage^="intake:"]').first().click();await page.waitForFunction(()=>document.querySelector('#mech-model-preview')?.deckPreview?.glowing().highlight>0,null,{timeout:30000});
-      await page.click('[data-garage="chassis:controller"]');await page.waitForFunction(()=>/Torque looked through your CAD/.test(document.querySelector('#mech-controller-imu .sim-chassis-find [role=status]')?.textContent||''),null,{timeout:30000});
-      await page.waitForTimeout(400);const g=await glow();assert.equal(g.highlight,0,'the intake opened before is no longer lit');assert.ok(g.leaves.length>0,'the hub is');}
+      await page.click('[data-garage="chassis:controller"]');await page.waitForFunction(()=>/Torque looked through your CAD/.test(document.querySelector('#mech-controller-imu [data-item-said="imu"]')?.textContent||''),null,{timeout:30000});
+      await page.waitForTimeout(400);const g=await glow();assert.equal(g.highlight,0,'the intake opened before is no longer lit');assert.equal(g.leaves.length,0,'and the hub is not lit either');}
     await page.click('#sim-setup');await page.locator('.sim-setup-option[data-setup-id="preset:startermecanum"]').click();
     await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).setupId==='preset:startermecanum');await page.waitForTimeout(1500);
     await page.click('#sim-setup-step-mechanisms');await page.click('[data-garage="chassis:controller"]');
     const card='#mech-controller-imu';await page.waitForSelector(`${card} [data-sense-board="imu"]`);
-    assert.equal(await page.textContent(`${card} .sim-chassis-find [role=status]`),'','the demo says nothing of the Test robot before Find is pressed');
+    assert.equal(await page.textContent(`${card} [data-item-said="imu"]`),'','the demo says nothing of the Test robot before Find is pressed');
     await page.waitForFunction(()=>document.querySelector('#mech-model-preview')?.deckPreview?.kitParts().length>0,null,{timeout:60000});await page.waitForTimeout(1500);
     // A. Quiet while nobody touches it.
     const quiet=()=>page.evaluate(()=>new Promise(done=>{let n=0;const o=new MutationObserver(l=>{n+=l.length;});o.observe(document.querySelector('#setup-view'),{subtree:true,childList:true,attributes:true,characterData:true});setTimeout(()=>{o.disconnect();done(n);},1500);}));
@@ -58,22 +59,17 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/hub-pla
     // C. Find the Control Hub in the CAD: the hub goes where the kit has it (4.25 in forward and 4.75 in left of the wheels' centre, USB ports Back).
     assert.equal((await page.textContent(`${card} [data-sensors-find]`)).trim(),'Find the Control Hub in the CAD');
     await page.fill(`${card} [data-sense-pos="imu:x"]`,'1');await page.press(`${card} [data-sense-pos="imu:x"]`,'Tab');await page.waitForTimeout(300);
-    await page.click(`${card} [data-sensors-find]`);await page.waitForFunction(()=>/kit’s CAD/.test(document.querySelector('#mech-controller-imu .sim-chassis-find [role=status]')?.textContent||''));
-    {const said=await page.textContent(`${card} .sim-chassis-find [role=status]`),r=await robot();
-      assert.equal(said,'The Control Hub in the kit’s CAD is 4.25 in forward and 4.75 in left of the centre of the wheels, with its logo facing Top and its USB ports facing Back.');
+    await page.click(`${card} [data-sensors-find]`);await page.waitForFunction(()=>/kit’s CAD/.test(document.querySelector('#mech-controller-imu [data-item-said="imu"]')?.textContent||''));
+    {const said=await page.textContent(`${card} [data-item-said="imu"]`),r=await robot();
+      assert.equal(said,'Placed where the kit’s CAD has it, with its logo facing Top and its USB ports facing Back.');
       assert.doesNotMatch(said,/no Control Hub|named in your CAD/i);assert.deepEqual([r.hubLogo,r.hubUsb],['up','backward']);
       assert.equal(await page.inputValue(`${card} [data-sense-pos="imu:x"]`),'4.25');assert.equal(await page.inputValue(`${card} [data-sense-pos="imu:y"]`),'4.75');}
     // D. Said once: where the numbers are measured from.
-    assert.equal(await page.locator('#setup-view [data-frame]:visible').count(),1);assert.match(await page.textContent('#mech-stats [data-frame]'),/^Every direction here is as you see it standing behind the robot: forward is away from you and left is your left\.$/);
-    // The hub being set up is lit on the model, whole.
+    assert.equal(await page.locator('#setup-view [data-frame]:visible').count(),1);assert.equal(await page.textContent('#mech-stats [data-frame]'),'Everything here is as you see the robot standing behind it. Forward and left are measured from the centre of the robot, where its wheels’ diagonals cross, and height from the floor.');
+    // The hub being set up is not lit on the model.
     const lit=()=>page.evaluate(()=>{const p=document.querySelector('#mech-model-preview').deckPreview,parts=p.kitParts(),g=p.glowing();return {seen:g.seen.map(u=>parts.find(x=>x.uuid===u)).map(x=>x&&(x.key||x.kind)),hover:g.hover.map(u=>parts.find(x=>x.uuid===u)).map(x=>x&&(x.key||x.kind))};});
-    await page.waitForTimeout(500);assert.deepEqual((await lit()).seen,['hub'],'the Control Hub is lit');
-    {const c=(await page.evaluate(()=>document.querySelector('#mech-model-preview').deckPreview.glowing())).colors;assert.equal(c.seen,c.accent,'in the accent');assert.notEqual(c.accent,c.ink);
-      // A new colour, written the way an imported theme might (oklch), repaints it.
-      await page.evaluate(()=>document.documentElement.style.setProperty('--accent','oklch(0.63 0.26 29)'));await page.waitForTimeout(300);
-      const red=(await page.evaluate(()=>document.querySelector('#mech-model-preview').deckPreview.glowing())).colors;assert.equal(red.seen,red.accent,'repainted in the new accent');assert.ok((red.seen>>16)>150&&((red.seen>>8)&255)<120,`a red, not a fallback: ${red.seen.toString(16)}`);
-      await page.evaluate(()=>document.documentElement.style.removeProperty('--accent'));await page.waitForTimeout(300);}await page.screenshot({path:path.join(out,'hub.png')});
-    await page.click('[data-garage="chassis:frontLeft"]');await page.waitForTimeout(800);assert.deepEqual((await lit()).seen,['wheel'],'its wheel is lit, whole');
+    await page.waitForTimeout(500);assert.deepEqual((await lit()).seen,[],'the Control Hub is not lit');await page.screenshot({path:path.join(out,'hub.png')});
+    await page.click('[data-garage="chassis:frontLeft"]');await page.waitForTimeout(800);assert.deepEqual((await lit()).seen,[],'nor is its wheel');
     // Placing a wheel: the wheel under the pointer lights up whole, and a click takes its centre.
     for(const axis of ['x','y']){const box=`#mech-drive-ports [data-wheel-pos="frontLeft"][data-wheel-axis="${axis}"]`;await page.fill(box,'0');await page.press(box,'Tab');}
     await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.wheelPos.frontLeft.x===0);

@@ -584,13 +584,18 @@
     // chassis shows too. A layer of its own, so the orange glow of what is being edited never wipes it.
     let hoverGlow=[],hoverKey=null;
     let lastHover=[null];
-    function hoverMark(meshes,given){lastHover=[meshes,given];const color=given??ink();
-      const list=[];body?.traverse(o=>{if(o.isMesh&&o.geometry.attributes._part&&o.geometry.index&&!o.userData.glow)list.push(o);});const key=list.length&&meshes?.size?list.map(o=>o.uuid).join()+':'+color+':'+[...meshes].join(','):null;
+    // What a click would take on a team's own CAD, as on a kit: washed in the lighter of --ink and --on-ink (white on a dark
+    // theme's ink and a light theme's paper alike) with a rim of the darker one round it, never the accent. given: a colour of the caller's, no rim.
+    function hoverMark(meshes,given){lastHover=[meshes,given];const tone=v=>{const [r,g,b]=[16,8,0].map(k=>((v>>k)&255)/255);return lum(r,g,b);},ends=[ink(),token('--on-ink')].sort((x,y)=>tone(x)-tone(y)),color=given??ends[1],rim=given===undefined?ends[0]:null;hoverMark.colors={fill:color,rim};hoverMark.lit=meshes?.size?[...meshes]:[];
+      const list=[];body?.traverse(o=>{if(o.isMesh&&o.geometry.attributes._part&&o.geometry.index&&!o.userData.glow)list.push(o);});const key=list.length&&meshes?.size?list.map(o=>o.uuid).join()+':'+color+':'+rim+':'+[...meshes].join(','):null;
       if(key===hoverKey)return;hoverKey=key;for(const g of hoverGlow){g.parent?.remove(g);g.geometry.dispose();g.material.dispose();}hoverGlow=[];
       if(!key){draw();return;}
       for(const target of list){const g=target.geometry,ids=g.attributes._part,src=g.index,out=[];for(let t=0;t<src.count;t+=3)if(meshes.has(Math.round(ids.getX(src.getX(t)))))out.push(src.getX(t),src.getX(t+1),src.getX(t+2));if(!out.length)continue;
         const geometry=new T.BufferGeometry();geometry.setAttribute('position',g.attributes.position);geometry.setIndex(out);
-        const mark=new T.Mesh(geometry,new T.MeshBasicMaterial({color,transparent:true,opacity:.85,depthTest:false,side:T.DoubleSide}));mark.userData.glow=true;mark.renderOrder=30;target.add(mark);hoverGlow.push(mark);}draw();
+        const mark=new T.Mesh(geometry,new T.MeshBasicMaterial({color,transparent:true,opacity:.85,depthTest:false,side:T.DoubleSide}));mark.userData.glow=true;mark.renderOrder=30;target.add(mark);hoverGlow.push(mark);
+        // The rim: the part a little bigger, drawn from behind, so only a band round its outline shows past the wash (as kitMark's).
+        if(rim!==null){const P=g.attributes.position,lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];for(const i of out){const v=[P.getX(i),P.getY(i),P.getZ(i)];for(let k=0;k<3;k++){if(v[k]<lo[k])lo[k]=v[k];if(v[k]>hi[k])hi[k]=v[k];}}
+          const grow=1.07,band=new T.Mesh(geometry,new T.MeshBasicMaterial({color:rim,depthTest:false,depthWrite:false,side:T.BackSide}));band.scale.setScalar(grow);band.position.set(...lo.map((v,k)=>(v+hi[k])/2*(1-grow)));band.userData.glow=true;band.renderOrder=29;target.add(band);hoverGlow.push(band);}}draw();
     }
     // Parts Torque found by their names (the Control Hub, the Pinpoint, each odometry pod), each group in its own colour and
     // drawn over the rest of the model, so a board or pod inside the chassis shows through it. groups: [{leaves, color}] or null.
@@ -634,6 +639,15 @@
       draw();}
     // The kit's parts in the body now: [{uuid, kind: 'wheel'|'part', key, set, name, lo, hi}], boxes in the robot frame.
     function kitParts(){const out=[];if(!body)return out;body.updateMatrixWorld(true);body.traverse(o=>{if((o.userData.deckWheel||o.userData.deckPart)&&!kitPartOf(o.parent))out.push({...kitInfo(o),uuid:o.uuid});});return out;}
+    // The vertices of parts, in the robot frame a click's point is in (the scene's world, as hitAt gives it: inches, x
+    // forward, y left, z up from the floor), for working out where a part sits and how it is turned (ui/sim-cad-locate.js).
+    // ids: kit parts' object uuids (kitParts, a hit's kit.uuid) and/or a CAD's numbered parts (a hit's part). Returns a flat
+    // Float32Array [x0,y0,z0, x1,y1,z1, ...]; the highlights drawn over parts are not parts and are left out.
+    function partPoints(ids){if(!body)return new Float32Array(0);body.updateMatrixWorld(true);const list=[].concat(ids??[]),out=[],v=new T.Vector3(),leaves=new Set(list.filter(Number.isInteger));
+      const take=(m,want)=>{const p=(cuts.get(m)?.full||m.geometry)?.attributes?.position;if(!p)return;for(let i=0;i<p.count;i++){if(want&&!want(i))continue;v.fromBufferAttribute(p,i).applyMatrix4(m.matrixWorld);out.push(v.x,v.y,v.z);}};
+      for(const id of list.filter(x=>typeof x==='string'))body.getObjectByProperty('uuid',id)?.traverse(m=>{if(m.isMesh&&!m.userData.glow)take(m);});
+      if(leaves.size)for(const m of partMeshes()){const ids=(cuts.get(m)?.full||m.geometry).attributes._part;take(m,i=>leaves.has(Math.round(ids.getX(i))));}
+      return new Float32Array(out);}
     // Looking into a team's own CAD (never a kit robot's): zoom right in toward the pointer, move the view with a right-drag or
     // Shift-drag, click a part to select it and press V to hide it (Shift+V: its sub-assembly). Hiding is only for looking: nothing is saved, and the page
     // brings every part back (reveal) when another item is picked. Ctrl+Z (⌘Z) puts back the last part hidden and Ctrl+Shift+Z
@@ -709,7 +723,7 @@
     // For the page's checks (tests/hub-place-ui.cjs): what is lit now, and where a robot-frame point shows on screen.
     const glowing=()=>({colors:{seen:kitGlow.seen.key?kitGlow.seen.color:null,hover:kitGlow.hover.key?kitGlow.hover.color:null,accent:accent(),ink:ink(),onInk:token('--on-ink')},seen:kitGlow.seen.key?kitGlow.seen.key.split(':')[0].split(','):[],hover:kitGlow.hover.key?kitGlow.hover.key.split(':')[0].split(','):[],leaves:(lastSeen||[]).map(g=>g.leaves.length),highlight:glowKey?lastGlow[0]?.size||0:0});
     const screenAt=p=>{const v=new T.Vector3(...p).project(camera),r=renderer.domElement.getBoundingClientRect();return {x:r.left+(v.x+1)/2*r.width,y:r.top+(1-v.y)/2*r.height};};
-    const api={update(...a){glowKey=null;glow=[];hoverKey=null;hoverGlow=[];seenKey=null;seenGlow=[];for(const L of Object.values(kitGlow)){L.key=null;L.marks=[];}const same=a[0]?.uuid===bodyKey;if(!same){hidden.clear();hideUndo.length=hideRedo.length=0;chosen=null;}const out=update(...a);if(same&&hidden.size)applyHidden();else if(chosen!==null)markChosen();return out;},explore,reveal,hide,hidden:()=>[...hidden],chosen:()=>chosen,look,pick,highlight,hoverMark,seeThrough,kitMark,kitParts,markers,gizmos,posed,body:()=>body,resize:draw,select(side){for(const f of cubeHost.querySelectorAll('.face'))f.classList.toggle('selected',f.dataset.side===side);},dispose(){window.removeEventListener('keydown',keys,true);themeWatch.disconnect();scheme.removeEventListener('change',schemeChange);cancelAnimationFrame(tinted);sized.disconnect();cancelAnimationFrame(raf);navigator.dispose();controls.dispose();renderer.dispose();renderer.forceContextLoss();host.replaceChildren();},glowing,screenAt};
+    const api={update(...a){glowKey=null;glow=[];hoverKey=null;hoverGlow=[];seenKey=null;seenGlow=[];for(const L of Object.values(kitGlow)){L.key=null;L.marks=[];}const same=a[0]?.uuid===bodyKey;if(!same){hidden.clear();hideUndo.length=hideRedo.length=0;chosen=null;}const out=update(...a);if(same&&hidden.size)applyHidden();else if(chosen!==null)markChosen();return out;},explore,reveal,hide,hidden:()=>[...hidden],chosen:()=>chosen,look,pick,highlight,hoverMark,seeThrough,kitMark,kitParts,partPoints,markers,gizmos,posed,body:()=>body,resize:draw,select(side){for(const f of cubeHost.querySelectorAll('.face'))f.classList.toggle('selected',f.dataset.side===side);},dispose(){window.removeEventListener('keydown',keys,true);themeWatch.disconnect();scheme.removeEventListener('change',schemeChange);cancelAnimationFrame(tinted);sized.disconnect();cancelAnimationFrame(raf);navigator.dispose();controls.dispose();renderer.dispose();renderer.forceContextLoss();host.replaceChildren();},glowing,screenAt};
     host.deckPreview=api;return api;
   }
   return {partTree,meshesBox,partBoxes,AXES,UNITS,SIDES,orientation,rows,modelAxisAt,setFront,setTop,assignSide,turnBetween,meta,bodyFromImport,toGlb,fromGlb,lighten,place,silhouette,preview,viewCube,cubeGeometry,orbitCamera,builtin,animate,rig,retune,pose,gameValues,linksOf,hitboxes};
