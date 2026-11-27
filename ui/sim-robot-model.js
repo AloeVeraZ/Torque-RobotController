@@ -516,7 +516,9 @@
     function frame(){raf=0;const w=Math.max(1,box.clientWidth),h=Math.max(1,box.clientHeight),size=renderer.getSize(new T.Vector2());if(size.x!==w||size.y!==h){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
       controls.update();renderer.render(scene,camera);
       // The cube shows the robot frame the way the camera sees it (CSS y points down).
-      navigator.update(camera);}
+      navigator.update(camera);for(const fn of framed)try{fn();}catch{}}
+    // Told after every frame drawn (the camera moved, the model changed, the box resized): the page's labels over the view follow.
+    const framed=new Set();const onFrame=fn=>{framed.add(fn);draw();return ()=>framed.delete(fn);};
     const draw=()=>{if(!raf)raf=requestAnimationFrame(frame);};controls.addEventListener('change',draw);
     // Shown after being hidden, or its window or panel resized: draw at the new size.
     const sized=new ResizeObserver(()=>draw());sized.observe(box);
@@ -524,6 +526,20 @@
     function look(side){const d=Array.isArray(side)?[...side]:side==='top'?[-.02,0,1]:side==='bottom'?[-.02,0,-1]:SIDES[side]||[1,-1,.8];if(!d[0]&&!d[1])d[0]=-.0001;const dir=new T.Vector3(...d).normalize();
       const aspect=Math.max(.1,box.clientWidth/Math.max(1,box.clientHeight)),halfAngle=Math.atan(Math.tan(camera.fov*Math.PI/360)*Math.min(1,aspect));
       camera.position.copy(dir.multiplyScalar(radius*1.12/Math.sin(halfAngle))).add(controls.target);controls.update();draw();}
+    // The view now, to put back later: where the camera is from what it looks at.
+    const viewNow=()=>({offset:camera.position.clone().sub(controls.target).toArray(),target:controls.target.toArray()});
+    // Turning the view to look from a direction (robot frame, from the target) or to a view kept by viewNow, the shortest
+    // way round, over the shared "page arriving" duration (--dur-3), easing out; at once under reduced motion.
+    let turning=0;
+    function turnTo(to){const from=camera.position.clone().sub(controls.target),start=from.clone().normalize(),r0=from.length();
+      const end=to.offset?new T.Vector3(...to.offset):new T.Vector3(...to.dir).normalize().multiplyScalar(r0),r1=end.length(),endDir=end.clone().normalize(),target0=controls.target.clone(),target1=to.target?new T.Vector3(...to.target):target0.clone();
+      cancelAnimationFrame(turning);const css=getComputedStyle(host),ms=matchMedia('(prefers-reduced-motion: reduce)').matches?0:(parseFloat(css.getPropertyValue('--dur-3'))||260);
+      const q=new T.Quaternion().setFromUnitVectors(start,endDir),t0=performance.now(),ease=t=>1-Math.pow(1-t,3);
+      const step=()=>{const t=ms?Math.min(1,(performance.now()-t0)/ms):1,k=ease(t),d=start.clone().applyQuaternion(new T.Quaternion().slerp(q,k)).multiplyScalar(r0+(r1-r0)*k);
+        controls.target.lerpVectors(target0,target1,k);camera.position.copy(controls.target).add(d);controls.update();draw();if(t<1)turning=requestAnimationFrame(step);else turning=0;};step();}
+    // Looking at the robot from below, its front at the top of the view (a hair behind straight under it, as top and bottom views tilt).
+    const fromBelow=()=>turnTo({dir:[.02,0,-1]});
+    const turned=()=>!!turning;
     function update(holder,footprint){
       if(body){scene.remove(body);}body=holder?holder.clone():null;if(body)scene.add(body);
       if(outline){scene.remove(outline);outline.geometry.dispose();}const f=footprint||{front:9,rear:9,half:9};
@@ -723,7 +739,7 @@
     // For the page's checks (tests/hub-place-ui.cjs): what is lit now, and where a robot-frame point shows on screen.
     const glowing=()=>({colors:{seen:kitGlow.seen.key?kitGlow.seen.color:null,hover:kitGlow.hover.key?kitGlow.hover.color:null,accent:accent(),ink:ink(),onInk:token('--on-ink')},seen:kitGlow.seen.key?kitGlow.seen.key.split(':')[0].split(','):[],hover:kitGlow.hover.key?kitGlow.hover.key.split(':')[0].split(','):[],leaves:(lastSeen||[]).map(g=>g.leaves.length),highlight:glowKey?lastGlow[0]?.size||0:0});
     const screenAt=p=>{const v=new T.Vector3(...p).project(camera),r=renderer.domElement.getBoundingClientRect();return {x:r.left+(v.x+1)/2*r.width,y:r.top+(1-v.y)/2*r.height};};
-    const api={update(...a){glowKey=null;glow=[];hoverKey=null;hoverGlow=[];seenKey=null;seenGlow=[];for(const L of Object.values(kitGlow)){L.key=null;L.marks=[];}const same=a[0]?.uuid===bodyKey;if(!same){hidden.clear();hideUndo.length=hideRedo.length=0;chosen=null;}const out=update(...a);if(same&&hidden.size)applyHidden();else if(chosen!==null)markChosen();return out;},explore,reveal,hide,hidden:()=>[...hidden],chosen:()=>chosen,look,pick,highlight,hoverMark,seeThrough,kitMark,kitParts,partPoints,markers,gizmos,posed,body:()=>body,resize:draw,select(side){for(const f of cubeHost.querySelectorAll('.face'))f.classList.toggle('selected',f.dataset.side===side);},dispose(){window.removeEventListener('keydown',keys,true);themeWatch.disconnect();scheme.removeEventListener('change',schemeChange);cancelAnimationFrame(tinted);sized.disconnect();cancelAnimationFrame(raf);navigator.dispose();controls.dispose();renderer.dispose();renderer.forceContextLoss();host.replaceChildren();},glowing,screenAt};
+    const api={onFrame,viewNow,turnTo,fromBelow,turned,camera:()=>camera.position.clone().sub(controls.target).toArray(),update(...a){glowKey=null;glow=[];hoverKey=null;hoverGlow=[];seenKey=null;seenGlow=[];for(const L of Object.values(kitGlow)){L.key=null;L.marks=[];}const same=a[0]?.uuid===bodyKey;if(!same){hidden.clear();hideUndo.length=hideRedo.length=0;chosen=null;}const out=update(...a);if(same&&hidden.size)applyHidden();else if(chosen!==null)markChosen();return out;},explore,reveal,hide,hidden:()=>[...hidden],chosen:()=>chosen,look,pick,highlight,hoverMark,seeThrough,kitMark,kitParts,partPoints,markers,gizmos,posed,body:()=>body,resize:draw,select(side){for(const f of cubeHost.querySelectorAll('.face'))f.classList.toggle('selected',f.dataset.side===side);},dispose(){window.removeEventListener('keydown',keys,true);themeWatch.disconnect();scheme.removeEventListener('change',schemeChange);cancelAnimationFrame(tinted);sized.disconnect();cancelAnimationFrame(raf);navigator.dispose();controls.dispose();renderer.dispose();renderer.forceContextLoss();host.replaceChildren();},glowing,screenAt};
     host.deckPreview=api;return api;
   }
   return {partTree,meshesBox,partBoxes,AXES,UNITS,SIDES,orientation,rows,modelAxisAt,setFront,setTop,assignSide,turnBetween,meta,bodyFromImport,toGlb,fromGlb,lighten,place,silhouette,preview,viewCube,cubeGeometry,orbitCamera,builtin,animate,rig,retune,pose,gameValues,linksOf,hitboxes};

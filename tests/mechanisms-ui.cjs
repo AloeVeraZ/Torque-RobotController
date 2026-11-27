@@ -24,8 +24,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     // A. What is gone.
     assert.deepEqual(await page.locator('.sim-mech-toolbar button').allTextContents(),['+ Add mechanism','Configure from CAD']);
     for(const gone of ['#mech-from-setup','#mech-cad-details','#mech-hub-list','#mech-motion','#mech-fly-control','.sim-mech-devices'])assert.equal(await page.locator(gone).count(),0,`${gone} is gone`);
-    // The one exception the user asked for: How to tell which wheel is which on the odometry wheels, a walkthrough for when someone is unsure.
-    assert.equal(await page.locator('.sim-mech-main details:not(#mech-joints details):not(#mech-controller details):not([data-pod-help])').count(),0,'nothing is folded away in a details section');
+    assert.equal(await page.locator('.sim-mech-main details:not(#mech-joints details):not(#mech-controller details)').count(),0,'nothing is folded away in a details section');
     {const text=await page.locator('.sim-mech-main').innerText();for(const gone of ['What was found','Actuators','Range of motion','Flywheel and turret on the robot','Gear ratio after the motor','Set in Setup'])assert.ok(!text.includes(gone),`no “${gone}”`);}
     // Configure from CAD says one line, and no log appears.
     await page.click('#mech-from-cad');await page.waitForFunction(()=>/From your CAD|Nothing in your CAD/.test(document.querySelector('#mech-list-status').textContent),null,{timeout:60000});assert.ok((await page.locator('#mech-list-status').textContent()).length<220,'one line');

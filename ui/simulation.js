@@ -3384,7 +3384,69 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // only what the pointer is over while placing lights up, in white (hoverWheel, hoverSensor). Earlier versions lit the
   // part being set up ('seen' on a kit, seeThrough on a team's CAD); both are put out here. A mechanism's parts still light
   // up while its item is open (mechGlow, a layer of its own).
-  function itemGlow(){if(!mechPreview)return;mechPreview.kitMark?.(null,'seen');mechPreview.seeThrough?.(null);}
+  // The one exception, asked for as an explanation: while an odometry pod's item is open, that pod lights up whole in the
+  // accent (podLit), seen from below (podView).
+  function itemGlow(){if(!mechPreview)return;const lit=podLit();mechPreview.kitMark?.(lit?.kit||null,'seen');mechPreview.seeThrough?.(lit?.leaves?[{leaves:lit.leaves}]:null);podViewSync();}
+  // ---- the odometry, seen from below ----
+  // A pod's item (Parallel wheel, Perpendicular wheel, Left or Right parallel wheel) or the Pinpoint's: the model turns to look
+  // at the robot from below, its front at the top, as Road Runner's odometry picture does, and the view is labelled: the
+  // centre of rotation (0, 0), X (+ toward the front) and Y (+ toward the robot's left, on the screen's right from below),
+  // and each pod at its place with its numbers. Leaving the pods puts the view back as it was.
+  const POD_ITEM=/^chassis:(pinpoint|pinpoint:[xy]|pod:\w+)$/;
+  const podItem=()=>POD_ITEM.test(garagePick||'')&&project.controller==='ftc'&&['fused','odometry','odometry3'].includes(project.sensors.localization)?garagePick.slice(8):null;
+  // Each pod in the robot frame (inches from the chassis's middle) and from the centre of rotation, with its item key and name.
+  function podPlaces(){const W=window.DeckWiring,c=C.turnCentre(project.robot);return W.podsOf({project}).filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)).map(p=>({...p,rx:p.x+c.x,ry:p.y+c.y}));}
+  // The open pod's own parts: on the kit its CAD part (kitParts podX or podY), on a team's CAD the pod nearest its place
+  // (joints.podsFromCad); null where the CAD has no pod there (then the view draws a marker for it).
+  function podPart(p){if(!p||!model?.holder)return null;
+    if(model.builtin&&!project.model){const part=mechPreview?.kitParts?.().find(x=>x.key===(p.role==='x'?'podX':'podY'));return part?{kit:[part.uuid]}:null;}
+    let pods=[];try{pods=joints.podsFromCad();}catch{}let best=null,d=3;for(const q of pods){const e=Math.hypot(q.x-p.rx,q.y-p.ry);if(e<=d){best=q;d=e;}}return best?{leaves:best.leaves}:null;}
+  function podLit(){const key=podItem();if(!key||key==='pinpoint')return null;return podPart(podPlaces().find(p=>p.key===key));}
+  let podView=null;
+  function podViewSync(){const key=podItem();if(!model?.holder&&setupStep==='mechanisms'&&$('#mech-model-box').hidden===!!key)return void mechModel();const on=!!key&&!!mechPreview?.fromBelow&&!$('#mech-model-box').hidden;
+    if(podView&&podView.preview!==mechPreview)podView=null;
+    if(on&&!podView){podView={preview:mechPreview,was:mechPreview.viewNow(),off:mechPreview.onFrame(podOverlay)};mechPreview.fromBelow();}
+    else if(!on&&podView){podView.off();podView.preview.turnTo(podView.was);podView=null;$('#mech-model-preview .sim-pod-view')?.remove();}
+    if(on)podOverlay();}
+  // The labels over the view, placed where the 3D points fall on the screen and kept apart and inside the view.
+  function podOverlay(){if(!podView)return;const host=$('#mech-model-preview .model-view');if(!host)return;let el=host.querySelector('.sim-pod-view');
+    if(!el){el=document.createElement('div');el.className='sim-pod-view';el.setAttribute('aria-hidden','true');el.innerHTML='<svg class="sim-pod-arrows"></svg><div class="sim-pod-marks"></div><div class="sim-pod-labels"></div><p class="sim-pod-caption">Seen from below: the robot’s front is at the top and its left is on your right.</p>';host.append(el);}
+    const box=el.getBoundingClientRect(),W=box.width,H=box.height;if(!W||!H)return;const at=(x,y,z=0)=>{const q=mechPreview.screenAt([x,y,z]);return [q.x-box.left,q.y-box.top];};
+    const c=C.turnCentre(project.robot),key=podItem(),pods=podPlaces(),N=window.DeckWiring.podNum,[ox,oy]=at(c.x,c.y);
+    // The axes run along the red outline's edges, just outside it, so no line crosses the robot (a pod on the centre of
+    // rotation stays in sight): X along the robot's right side (the screen's left from below, clear of the view cube), from its
+    // back to its front;
+    // Y along its back edge, from its right to its left. Each has +X/−X or +Y/−Y at its ends. They follow each robot's own size.
+    const f=chassisFootprint(),gap=1.6,inset=Math.min(1.5,f.half*.3),ends={xp:at(f.front,-f.half-gap),xm:at(-f.rear,-f.half-gap),yp:at(-f.rear-gap,f.half-inset),ym:at(-f.rear-gap,-f.half+inset)},head=(a,b)=>{const dx=b[0]-a[0],dy=b[1]-a[1],n=Math.hypot(dx,dy)||1,ux=dx/n,uy=dy/n;return `M${b[0]} ${b[1]}l${-ux*9+uy*5} ${-uy*9-ux*5}M${b[0]} ${b[1]}l${-ux*9-uy*5} ${-uy*9+ux*5}`;};
+    // Where a mark sits beyond an arrow's end, along the arrow (the Y arrow's marks sit under its ends instead, list below).
+    const beyond=(a,b,d=16)=>{const dx=b[0]-a[0],dy=b[1]-a[1],n=Math.hypot(dx,dy)||1;return [b[0]+dx/n*d,b[1]+dy/n*d];};
+    const svg=el.querySelector('.sim-pod-arrows');svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+    // The centre of rotation is a ring, drawn over everything, so it shows round a pod that sits on it.
+    const arrows=`<path class="axis" data-axis="x" d="M${ends.xm[0]} ${ends.xm[1]}L${ends.xp[0]} ${ends.xp[1]}${head(ends.xm,ends.xp)}"/><path class="axis" data-axis="y" d="M${ends.ym[0]} ${ends.ym[1]}L${ends.yp[0]} ${ends.yp[1]}${head(ends.ym,ends.yp)}"/>`,ring=`<circle class="halo" cx="${ox}" cy="${oy}" r="10"/><circle class="centre" data-ring cx="${ox}" cy="${oy}" r="10"/>`;
+    // Pods the CAD has no part for: a pod-shaped mark at the stored place, the open one in the accent.
+    // Placed through the CSS object model: the page's content security policy allows no inline style attributes.
+    {const marks=el.querySelector('.sim-pod-marks'),want=pods.filter(p=>!podPart(p));while(marks.children.length>want.length)marks.lastChild.remove();while(marks.children.length<want.length)marks.append(document.createElement('span'));
+      want.forEach((p,i)=>{const n=marks.children[i],[px,py]=at(p.rx,p.ry);n.className=`sim-pod-mark-3d${p.role==='y'?' across':''}${p.key===key?' on':''}`;n.dataset.podMark=p.key;n.style.left=`${px}px`;n.style.top=`${py}px`;});}
+    // The labels: the + and − at the arrows' ends stay put; the others start beside their point and move clear of every
+    // label before them, then stay inside the view above the caption.
+    // +X and −X beyond the X arrow's ends; +Y and −Y under the Y arrow's ends (it stops short of the corners), so the marks at
+    // the back corner stay apart.
+    const list=[{text:'+X',at:beyond(ends.xm,ends.xp),fixed:true,cls:'sign',name:'x+'},{text:'−X',at:beyond(ends.xp,ends.xm),fixed:true,cls:'sign',name:'x-'},{text:'+Y',at:at(-f.rear-gap-1.6,f.half-inset),fixed:true,cls:'sign',name:'y+'},{text:'−Y',at:at(-f.rear-gap-1.6,-f.half+inset),fixed:true,cls:'sign',name:'y-'},
+      {text:'Centre of rotation (0, 0)',at:[ox,oy],name:'centre'},...pods.map(p=>({text:`${p.title} · ${p.role.toUpperCase()} (${N(p.x)}, ${N(p.y)})`,at:at(p.rx,p.ry),cls:p.key===key?'on':'',pod:p.key}))];
+    const layer=el.querySelector('.sim-pod-labels'),html=list.map((l,i)=>`<span class="sim-pod-label ${l.cls||''}" data-pod-label="${escText(l.pod||l.name)}" data-i="${i}">${escText(l.text)}</span>`).join('');if(layer.dataset.html!==html){layer.innerHTML=html;layer.dataset.html=html;
+      // A label that changes size (another font in Settings → Text, the theme's font loading) is placed again.
+      el.sized??=new ResizeObserver(()=>requestAnimationFrame(podOverlay));el.sized.disconnect();for(const n of layer.children)el.sized.observe(n);}
+    // The pods and the centre themselves are kept clear too, so no label covers what it names; a label moved off its point
+    // gets a short line back to it.
+    const capH=el.querySelector('.sim-pod-caption').getBoundingClientRect().height+10,hit=(a,b)=>a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h,leaders=[];
+    const placed=[[ox,oy,12],...pods.map(p=>[...at(p.rx,p.ry),18])].map(([x,y,r])=>({x:x-r,y:y-r,w:2*r,h:2*r}));
+    [...layer.children].forEach((node,i)=>{const l=list[i],w=node.offsetWidth,h=node.offsetHeight;let x=l.fixed?l.at[0]-w/2:l.at[0]+10,y=l.fixed?l.at[1]-h/2:l.at[1]-h-6;
+      const fit=()=>{x=Math.max(4,Math.min(W-w-4,x));y=Math.max(4,Math.min(H-capH-h,y));};fit();
+      if(!l.fixed){for(let n=0;n<40&&placed.some(b=>hit({x,y,w,h},b));n++){y+=h+2;if(y>H-capH-h){y=4+((n*(h+2))%Math.max(1,H-capH-h));x=Math.max(4,W-w-4-((n>>3)*40));}fit();}}
+      placed.push({x,y,w,h});node.style.transform=`translate(${Math.round(x)}px,${Math.round(y)}px)`;
+      if(!l.fixed){const lx=Math.max(x,Math.min(x+w,l.at[0])),ly=Math.max(y,Math.min(y+h,l.at[1]));if(Math.hypot(lx-l.at[0],ly-l.at[1])>8)leaders.push(`M${l.at[0]} ${l.at[1]}L${lx} ${ly}`);}});
+    svg.innerHTML=`${arrows}${leaders.length?`<path class="leader" d="${leaders.join('')}"/>`:''}${ring}`;}
+
   const sensorGlow=itemGlow;
   // A kit's wheel under the pointer (DeckRobotModel's hit.kit): its middle, how big it is and where it meets the floor, as joints.wheelAt answers.
   const kitWheel=hit=>{const w=hit?.kit;if(w?.kind!=='wheel')return null;const c=i=>+((w.lo[i]+w.hi[i])/2).toFixed(3),radius=+((w.hi[2]-w.lo[2])/2).toFixed(3);
@@ -3406,7 +3468,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // 'pinpoint:x', 'pinpoint:y', 'otos', 'pod:<key>' or a wheel's key. Chassis's own Find all the wheels says wheelsSaid.
   let itemSaid={};
   const sayFor=(key,text)=>{itemSaid={...itemSaid,[key]:text};return text;};
-  const itemOpts=()=>({placing:wheelPlacing,pick:!!model?.holder,find:!!model?.holder,said:itemSaid,as:podAs,helpOpen:podHelpOpen});
+  const itemOpts=()=>({placing:wheelPlacing,pick:!!model?.holder,find:!!model?.holder,said:itemSaid,as:podAs});
   // ---- finding a part from its own shape (DeckCadLocate, ui/sim-cad-locate.js) ----
   // The locator works on a part's points (DeckRobotModel partPoints: robot-frame inches, x forward, y left, z up from the
   // CAD's 0). Without it, or with too few points, a part's box gives where it is (DeckSensorPlace.fromBox) and which way it
@@ -3462,8 +3524,6 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(want==='y')return 'pod:perp';return project.sensors.localization==='odometry3'?(at?.y>=0?'pod:par_left':'pod:par_right'):'pod:par';}
   // Pods waiting on Place it as the …: {item key: {key: the item it belongs on, title, at}}.
   let podAs={};
-  // Which How to tell which wheel is which disclosures are open, by item key, kept while the page is drawn again.
-  const podHelpOpen=new Set();
   // In words, after a pod is placed: what was found (its numbers are in the boxes), which way its wheel rolls, and a warning
   // when two pods roll the same way.
   // Which way it rolls is the item's own sentence already (a pod rolling the other way is refused), so only a doubt is added.
@@ -3490,13 +3550,33 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     return sayFor(key,podWords(key,at,res));}
   // A pod among the pods the CAD names (joints.podsFromCad), each read by the locator where it can be (which way its wheel
   // rolls, from its axle): the one that rolls this item's way (with three, the left or right one as its key says).
-  function findPod(key,{auto=false}={}){const kit=kitPreset();if(kit&&!auto)return findOnKit(kit,key);
+  // Every odometry pod in a team's CAD, found once for each placed model: those its names say (joints.podsFromCad), and
+  // anything pod-shaped they do not: a small round part standing on the floor that is not part of a drive wheel, read by
+  // DeckCadLocate.pod (a wheel 0.5 to 1.2 in in radius, sure of its axle). Each with its wheel's centre and which way it
+  // rolls, measured in the robot's frame, so it follows how Setup → Robot turned the CAD (its front, its top).
+  let podCache=null;
+  function cadPods(){const id=model?.holder?.uuid;if(!id||model.builtin&&!project.model)return [];if(podCache?.id===id)return podCache.list;const L=window.DeckCadLocate,list=[];
+    const read=(name,leaves,fallback)=>{const got=podFound(partPoints(leaves));return {name,leaves,x:got?.x??fallback?.x,y:got?.y??fallback?.y,z:got?.z,measures:got?.measures||(fallback?.forward?'forward':'sideways'),sure:!!got&&got.sure!==false,why:got?.why||''};};
+    try{for(const p of joints.podsFromCad())list.push(read(p.name,p.leaves,p));}catch{}
+    if(L?.pod){const tree=model.geometry?.userData?.parts,idx=tree?window.DeckKinematics.partIndex(tree):null,n=Math.min((tree?.leaf||[]).length,4000),taken=new Set(list.flatMap(p=>p.leaves));
+      for(let k=0;k<n;k++){if(taken.has(k))continue;const b=boxOfLeaf(k);if(!b)continue;const size=[0,1,2].map(i=>b.hi[i]-b.lo[i]);if(Math.max(...size)>2.6||Math.max(...size)<.6||b.lo[2]>.5||wholeWheel(k))continue;
+        const got=tryLoc(()=>L.pod(partPoints([k])));if(!got||got.sure===false||!(got.radius>=.5&&got.radius<=1.2))continue;
+        if(list.some(p=>Math.hypot(p.x-got.x,p.y-got.y)<1.2))continue;list.push({name:idx?.nodes[tree.leaf[k]]?.name||'pod wheel',leaves:[k],x:got.x,y:got.y,z:got.z,measures:got.measures,sure:true,why:''});}}
+    podCache={id,list};return list;}
+  // A pod (Find on its item) among the CAD's pods: the one that rolls this item's way (with three, the left or right one as its
+  // key says). When the CAD makes every pod's role plain (as many rolling forward and sideways as the robot's pods need), the
+  // others are placed too, in the same sentence. On the kit, its own places.
+  function findPod(key,{auto=false}={}){const kit=kitPreset(),keys=SENSE_PLACING[project.sensors.localization]||[key];
+    if(kit&&!auto){const said=findOnKit(kit,key),others=keys.filter(k=>k!==key);for(const k of others)findOnKit(kit,k);for(const k of others)sayFor(k,'');
+      return others.length?sayFor(key,`Placed ${keys.length>2?'every pod':'both pods'} where the kit’s CAD has them.`):said;}
     if(!model?.holder)return auto?'':sayFor(key,'Import the robot’s CAD first, or type where it is.');
-    let pods=[];try{pods=joints.podsFromCad();}catch{}
-    const list=pods.map(p=>{const got=podFound(partPoints(p.leaves));return {name:p.name,x:got?.x??p.x,y:got?.y??p.y,z:got?.z,measures:got?.measures||(p.forward?'forward':'sideways'),sure:!!got&&got.sure!==false,why:got?.why||''};});
-    if(!list.length)return auto?'':sayFor(key,'Your CAD names no odometry pods. Press Click it on the model and click this pod there, or type where it is.');
-    const want=roleOf(key)==='x'?'forward':'sideways',same=list.filter(p=>p.measures===want).sort((a,b)=>b.y-a.y),pick=key==='pod:par_right'?same[1]:same[0];
+    const list=cadPods();
+    if(!list.length)return auto?'':sayFor(key,'Your CAD has no odometry pods Torque can find. Press Click it on the model and click this pod there, or type where it is.');
+    const by=m=>list.filter(p=>p.measures===m).sort((a,b)=>b.y-a.y),fwd=by('forward'),side=by('sideways'),want=roleOf(key)==='x'?'forward':'sideways',same=want==='forward'?fwd:side,pick=key==='pod:par_right'?same[1]:same[0];
     if(!pick)return auto?'':sayFor(key,`None of the pods in your CAD rolls when the robot drives ${want}. Press Click it on the model and click this pod there, or type where it is.`);
+    const needX=keys.filter(k=>roleOf(k)==='x').length,needY=keys.length-needX;
+    if(!auto&&keys.length>1&&fwd.length===needX&&side.length===needY){const at=k=>roleOf(k)==='y'?side[0]:k==='pod:par_right'?fwd[1]:fwd[0];let warn='';for(const k of keys){const r=setPod(k,at(k));warn=r.warn||warn;sayFor(k,'');}
+      const names=keys.length>2?'both parallel wheels and the perpendicular wheel':'the parallel wheel and the perpendicular wheel';return sayFor(key,`Found ${names} in your CAD, each by which way its wheel rolls.${warn?` ${warn}`:''}`);}
     return placePodSaying(key,pick);}
   // The Pinpoint's pods, both at once (Find on the Pinpoint): each found by which way its wheel rolls.
   const findPinpointPods=()=>{for(const key of ['pinpoint:x','pinpoint:y'])findPod(key);};
@@ -3725,8 +3805,6 @@ r.sensorPlace=sp;
   $('#mech-drive-ports').addEventListener('click',e=>{const b=e.target.closest('[data-pod-as]');if(!b)return;const from=b.dataset.podAs,as=podAs[from];if(!as)return;delete podAs[from];sayFor(from,'');
     if(as.kit)findOnKit(kitPreset(),as.key);else{const res=setPod(as.key,as.at,{force:true});sayFor(as.key,podWords(as.key,as.at,res));}
     garagePick=`chassis:${as.key}`;save();reload();mechanismsPanel();});
-  // How to tell which wheel is which stays open or closed as it was left while the page is drawn again.
-  $('#mech-drive-ports').addEventListener('toggle',e=>{const d=e.target.closest?.('[data-pod-help]');if(!d)return;if(d.open)podHelpOpen.add(d.dataset.podHelp);else podHelpOpen.delete(d.dataset.podHelp);},true);
   $('#mech-drive-ports').addEventListener('change',e=>{const t=e.target.closest('[data-pod-z]');if(!t)return;e.stopPropagation();const v=parseFloat(t.value);
     project.robot=C.robot(SP().placePodZ(project.robot,t.dataset.podZ,Number.isFinite(v)?v:null),project.controller);save();mechanismsPanel();},true);
   $('#mech-drive-ports').addEventListener('change',e=>{const t=e.target.closest('[data-wheel-pos],[data-pod-pos],[data-pinpoint-pos]');if(!t)return;const axis=t.dataset.wheelAxis,v=parseFloat(t.value);
@@ -3766,9 +3844,12 @@ r.sensorPlace=sp;
     status('#mech-model-help',part!==null?`“${lookName(part)}” is selected. Press V to hide it, or Shift+V to hide its sub-assembly.${gone?' '+gone:''}`:gone||'Click a part to select it, then press V to hide it or Shift+V to hide its sub-assembly. Scroll to zoom in, and right-drag or Shift-drag to move the view.');}
   // The robot model with each part marked; "Place on model" picks a part's position by clicking it.
   function mechModel(){
-    const game=L().field==='biobuzz',show=!!model?.holder&&setupStep==='mechanisms';$('#mech-model-box').hidden=!show;
+    const game=L().field==='biobuzz',show=(!!model?.holder||!!podItem())&&setupStep==='mechanisms';$('#mech-model-box').hidden=!show;
     if(!show){mechPreview?.pick(null);joints.hide();return;}
     if(!mechPreview)mechPreview=M().preview($('#mech-model-preview'));
+    // A robot with no CAD still shows its odometry seen from below while a pod's item is open: the outline, the axes, the
+    // centre of rotation and a mark for each pod (podOverlay).
+    if(!model?.holder){mechPreview.pick(null);mechPreview.update(null,chassisFootprint());podViewSync();return;}
     // The model is fitted to the chassis (not the intakes), so parts are placed from the chassis edges.
     const f=chassisFootprint(),m=game&&project.mechanisms.enabled?project.mechanisms:{intakes:[],shooters:[]},r=project.robot,cx=(f.front-f.rear)/2,hl=r.length/2,hw=r.width/2,h=(model.holder.userData.size?.height||12)*.7;
     mechPreview.update(mechRig(),chassisFootprint());mechPreview.explore?.(ownCad(),{onChange:lookSaid,group:lookGroup});
@@ -4231,7 +4312,7 @@ r.sensorPlace=sp;
     // A wheel is measured from the chassis's middle; everything else from the point the robot turns about (DeckSimConfig.turnCentre),
     // where a four-wheel robot's wheel diagonals cross, and its height from the floor (the CAD's 0).
     let frame='';if(project.controller==='ftc'&&k.startsWith('chassis:')&&(k!=='chassis:controller'||project.controllerSet)){const c=C.turnCentre(r),four=(C.WHEELS_OF[r.drivetrain]||[]).length===4;
-      frame=item.module&&!SENSE_ITEM.test(item.module)?'Everything here is as you see the robot standing behind it. A wheel’s forward and left are measured from the middle of the chassis, as Setup → Robot places the CAD.'
+      frame=/^(pinpoint:|pod:)/.test(item.module||'')?'Forward and left are measured from the centre of rotation, where the drive wheels’ diagonals cross.':item.module&&!SENSE_ITEM.test(item.module)?'Everything here is as you see the robot standing behind it. A wheel’s forward and left are measured from the middle of the chassis, as Setup → Robot places the CAD.'
         :`Everything here is as you see the robot standing behind it. Forward and left are measured from ${c.wheels&&four?'the centre of the robot, where its wheels’ diagonals cross':c.wheels?c.words:'the middle of the chassis, until every wheel is placed'}, and height from the floor.`;}
     const box=$('#mech-stats'),off=item.el?.querySelector?.(':scope>.sim-mech-head [data-mech-remove],:scope>.sim-mech-head .icon-button:not([data-fold])'),inGroup=item.parent==='group:intake',canGroup=GROUPABLE.test(item.key)&&intakeKind(item.key)&&!(inGroup&&/^kin:/.test(garageItems().find(i=>i.key===item.key)?.parent||'')),
       html=`<div class="sim-hero"><span class="sim-hero-art">${garageArt(item)}</span><div class="sim-hero-text"><h3>${escText(item.title)}</h3>${tip?`<p>${escText(tip)}</p>`:''}${frame?`<p data-frame>${escText(frame)}</p>`:''}${canGroup?`<button type="button" class="text-button" data-hero-group="${inGroup?'out':'in'}">${inGroup?'Take it out of the Intake':'Make it part of the Intake'}</button>`:''}</div>${off?`<button type="button" class="icon-button" data-hero-remove aria-label="${escText(off.getAttribute('aria-label')||'Remove')}" title="Remove">×</button>`:''}</div>`;box.hidden=false;if(box.dataset.html!==html){box.innerHTML=html;window.DeckPartPicker?.dress?.(box);box.dataset.html=html;}}
@@ -4268,7 +4349,7 @@ r.sensorPlace=sp;
   function garage(){const items=garageItems(),keys=new Set(items.map(i=>i.key)),picking=garagePick==='picker'&&!$('#mech-picker').hidden;
     // A part just added opens by itself.
     const fresh=garageKeys?items.find(i=>!garageKeys.has(i.key)):null;garageKeys=keys;if(fresh&&garagePick==='picker')garagePick=fresh.key;
-    if(!picking&&!keys.has(garagePick))garagePick=items[0]?.key||null;if(garage.looked!==garagePick){garage.looked=garagePick;mechPreview?.reveal?.();findOpened(garagePick);}if(garagePick&&garagePick!=='picker'&&project.garageTile!==garagePick){project.garageTile=garagePick;clearTimeout(garage.saving);garage.saving=setTimeout(save,400);}
+    if(!picking&&!keys.has(garagePick))garagePick=items[0]?.key||null;if(garage.looked!==garagePick){garage.looked=garagePick;mechPreview?.reveal?.();findOpened(garagePick);itemGlow();}if(garagePick&&garagePick!=='picker'&&project.garageTile!==garagePick){project.garageTile=garagePick;clearTimeout(garage.saving);garage.saving=setTimeout(save,400);}
     const now=picking?{key:'picker',el:$('#mech-picker'),title:'Add a mechanism',icon:'part',tint:'part'}:items.find(i=>i.key===garagePick),rail=$('#mech-rail'),folded=new Set(project.railFolded||[]),parents=new Set(items.map(i=>i.parent).filter(Boolean)),under=i=>{let x=i;for(let n=0;n<8&&x?.parent;n++){if(folded.has(x.parent))return true;x=items.find(y=>y.key===x.parent);}return false;},html=items.map(i=>{if(under(i))return '';const line=i.line?i.line():garageLine(i.sub===undefined?i.el:i.el.querySelectorAll('.sim-mech-sub')[i.sub]||i.el);const [st,why]=tileState(i,items),fam=parents.has(i.key),drag=GROUPABLE.test(i.key);
       const deep=i.parent&&items.find(x=>x.key===i.parent)?.parent;
       const tile=`<button type="button" class="sim-tile${i.parent?' sim-tile-sub':''}${deep?' sim-tile-sub2':''}${fam?' sim-tile-parent':''}" data-garage="${escText(i.key)}" aria-pressed="${i.key===garagePick&&!picking}"${drag?' draggable="true"':''}${st?` data-state="${st}" title="${escText(why)}"`:''}><span class="sim-tile-icon">${garageArt(i)}</span><span class="sim-tile-text"><b>${escText(i.title)}</b><small>${line}</small></span></button>`;
