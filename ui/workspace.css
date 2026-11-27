@@ -108,7 +108,6 @@
   .sim-tile:is([aria-pressed=true], [aria-selected=true]) .sim-tile-text b { font-weight: 600; }
   .sim-tile .sim-tile-text small { color: var(--quiet); overflow-wrap: break-word; }
   .sim-tile-sub .sim-tile-text small { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-  .sim-tile-text small > em[data-wired] { display: block; margin: 1px 0 0; }
   /* How finished a part is, as a mark at the row's end: a green tick done, an amber dot works here but is not finished,
      a red dot must be fixed. The row itself is not tinted. */
   .sim-tile:is([data-state=done], [data-state=warn], [data-state=bad])::after { content: ""; flex: none; margin-left: auto; }

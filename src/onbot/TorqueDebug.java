@@ -1064,7 +1064,7 @@ final class TorqueDebugTurn implements Runnable {
     /** Whether the heading comes from a goBILDA Pinpoint (else the Control Hub's IMU): what the tuning's last words name. */
     boolean pinpoint;
     /** What a job says when a turn ran away, as the page shows it. */
-    static final String RUNAWAY = "problem: The robot turned away from where it was asked to go, so Torque stopped it. Its left and right drive motors may be swapped in Setup → Mechanisms, or its heading may count a left turn as a right one. See IMU tuning in Calibrate → Mechanisms.";
+    static final String RUNAWAY = "problem: The robot turned away from where it was asked to go, so Torque stopped it. Its left and right drive motors may be swapped in Setup → Configure, or its heading may count a left turn as a right one. See IMU tuning in Calibrate → Mechanisms.";
     /** Its thread, and the one before it, which has to finish (and let the IMU go) before this one sets it up. */
     Thread thread, after;
     volatile String state = "starting", result;

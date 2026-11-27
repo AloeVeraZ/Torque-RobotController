@@ -213,10 +213,10 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     {const p=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2'))),t=p.calibration.chassis.turnTune;assert.equal(t.standard.top,.9);assert.equal(t.standard.done,3);assert.equal(t.standard.rounds.length,3);assert.equal(!!t.backwards,false);assert.equal(p.robot.odometry?.imu?.reversed,true,'Setup’s copy, written from the left turn');
       // It found a turn to the left counted backwards, after the IMU was known right: Torque says what it saw and what may cause it, and
       // changes nothing in Setup until the team presses the swap.
-      assert.deepEqual(p.robot.devices,devsBefore,'Setup untouched');assert.match(await page.textContent('[data-chassis-right]'),/Asked to turn left, the robot turned right\. The left and right drive motors may be swapped in Setup → Mechanisms, the turn by hand in Calibrate → Electronics may have gone to the right, or the hub may have been turned round on the robot since then\./);}
+      assert.deepEqual(p.robot.devices,devsBefore,'Setup untouched');assert.match(await page.textContent('[data-chassis-right]'),/Asked to turn left, the robot turned right\. The left and right drive motors may be swapped in Setup → Configure, the turn by hand in Calibrate → Electronics may have gone to the right, or the hub may have been turned round on the robot since then\./);}
     await page.click('[data-chassis=swap-sides]');
     await soon('swapped when asked',async()=>(await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.devices)).frontLeft.name===devsBefore.frontRight.name);
-    assert.match(await page.textContent('[data-chassis-imu-said]'),/^Torque swapped .* in Setup → Mechanisms\. Press Run test again\. If that was wrong, press Swap the left and right drive motors again to put them back\./);
+    assert.match(await page.textContent('[data-chassis-imu-said]'),/^Torque swapped .* in Setup → Configure\. Press Run test again\. If that was wrong, press Swap the left and right drive motors again to put them back\./);
     assert.equal(await page.locator('[data-chassis-step="2"] [data-imu-best]').count(),1);
     // Check it is not offered while the robot turns right when asked to turn left: each turn would drive it away from its target.
     assert.equal(await page.locator('[data-chassis=tune-check]').count(),0);assert.equal((await page.textContent('[data-chassis-check-held]')).trim(),'Check it waits until the robot turns left when asked. Do what it says above first.');
@@ -226,7 +226,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     await tuneAgain('tuned again');
     assert.doesNotMatch(await page.textContent('#cal-chassis .cal-chassis>.cal-hub-head'),/Good to use|Calibrated/,'not good to use until it is checked');
     // A check whose turns drive away from their targets: Torque Debug stops it, and the page says so plainly and holds Check it again.
-    turnNext={problem:'The robot turned away from where it was asked to go, so Torque stopped it. Its left and right drive motors may be swapped in Setup → Mechanisms, or its heading may count a left turn as a right one. See IMU tuning in Calibrate → Mechanisms.'};await page.click('[data-chassis=tune-check]');
+    turnNext={problem:'The robot turned away from where it was asked to go, so Torque stopped it. Its left and right drive motors may be swapped in Setup → Configure, or its heading may count a left turn as a right one. See IMU tuning in Calibrate → Mechanisms.'};await page.click('[data-chassis=tune-check]');
     await soon('stopped',async()=>/^Torque stopped a turn that drove the robot away from where it was asked to go\./.test(await page.textContent('[data-chassis-right]').catch(()=>'')),20000);
     assert.equal(await page.locator('[data-chassis-imu-said]').count(),0,'said once, not twice');assert.equal(await page.locator('[data-chassis=tune-check]').count(),0);
     await tuneAgain('tuned once more');

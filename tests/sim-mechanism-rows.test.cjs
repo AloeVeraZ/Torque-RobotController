@@ -5,18 +5,18 @@ const H=require('../ui/sim-hardware.js'),W=require('../ui/sim-wiring.js'),M=requ
 const mech=extra=>M.sanitize({enabled:true,intakes:[{kind:'ramp',sides:['front'],...extra?.intake}],shooters:[{type:'turret',pieces:'pollen',mount:'back',parts:['POLLEN V2','turret final'],...extra?.shooter},{type:'turret',pieces:'nectar',mount:'front',parts:['NECTAR V2','turret final']}],turret:{kind:'servo',...extra?.turret}});
 const project=(m,wiring,kinematics)=>({controller:'ftc',robot:{drivetrain:'mecanum',...(wiring?{wiring}:{})},sensors:{},mechanisms:m,kinematics:kinematics||{joints:[],actuators:[]},model:{parts:[{name:'POLLEN V2',key:'a/POLLEN V2'},{name:'NECTAR V2',key:'a/NECTAR V2'},{name:'turret final',key:'a/turret final'}]}});
 
-test('a device row is its type, model, port, power and sensor, with no sentences',()=>{
+test('a device row is its type, model and sensor, with no sentences, port or name: those are Setup → Configure’s',()=>{
   const st=W.state(project(mech())),row=st.rows.find(r=>r.key==='intakes.0.motor'),html=W.mechRowHtml(row,st);
-  for(const want of ['data-wire-kind','data-wire-model','data-wire-port','data-wire-sensor-add'])assert.ok(html.includes(want),want);
-  for(const gone of ['sim-wire-explain','sim-wire-why','<code','data-wire-ratio','data-wire-spm'])assert.ok(!html.includes(gone),gone);
+  for(const want of ['data-wire-kind','data-wire-model','data-wire-sensor-add'])assert.ok(html.includes(want),want);
+  for(const gone of ['sim-wire-explain','sim-wire-why','<code','data-wire-ratio','data-wire-spm','data-wire-port','data-wire-assign','data-wire-linked','Plugged into','Link it in Calibrate','configuration'])assert.ok(!html.includes(gone),gone);
   assert.match(html,/<option value="">No sensor · \+ Add one…<\/option>/);for(const g of ['Analog','Digital','I2C'])assert.ok(html.includes(`<optgroup label="${g}">`),g);assert.doesNotMatch(html,/tells/i);
 });
 
-test('Simulate lists what a mechanism runs on and its feedback sensor, and no ports',()=>{
-  const st=W.state(project(mech())),row=st.rows.find(r=>r.key==='intakes.0.motor'),w=W.addSensor(st.wiring,row,'rev-color-v3'),shown=W.state(project(mech(),w)),html=W.mechRowHtml(shown.rows.find(r=>r.key===row.key),shown,{ports:false});
-  for(const gone of ['data-wire-port','data-wire-assign','data-wire-sensor-port','plugged into'])assert.ok(!html.includes(gone),gone);
-  for(const want of ['data-wire-kind','data-wire-model','data-wire-sensor-add','REV Color Sensor V3','data-wire-linked="off"','Link it in Calibrate'])assert.ok(html.includes(want),want);
-  assert.match(W.mechRowHtml(st.rows.find(r=>r.key===row.key),st,{ports:false}),/Feedback sensor/);
+test('Mechanisms lists what a mechanism runs on and its feedback sensor, and no ports',()=>{
+  const st=W.state(project(mech())),row=st.rows.find(r=>r.key==='intakes.0.motor'),w=W.addSensor(st.wiring,row,'rev-color-v3'),shown=W.state(project(mech(),w)),html=W.mechRowHtml(shown.rows.find(r=>r.key===row.key),shown);
+  for(const gone of ['data-wire-port','data-wire-assign','data-wire-sensor-port','plugged into','data-wire-linked'])assert.ok(!html.includes(gone),gone);
+  for(const want of ['data-wire-kind','data-wire-model','data-wire-sensor-add','REV Color Sensor V3'])assert.ok(html.includes(want),want);
+  assert.match(W.mechRowHtml(st.rows.find(r=>r.key===row.key),st),/Feedback sensor/);
 });
 
 test('Calibrate links each part Simulate lists to a device of the robot’s configuration',()=>{
@@ -31,28 +31,29 @@ test('Calibrate links each part Simulate lists to a device of the robot’s conf
   assert.equal(W.linked(now.rows.find(r=>r.key==='intakes.0.motor'),now,read),false,'its sensor is not');
   w=W.assignSensor(w,id,'control:2|pieceSeen');now=W.state(project(M.sanitize(m),w));const done=now.rows.find(r=>r.key==='intakes.0.motor');
   assert.deepEqual((({name,hub,bus})=>({name,hub,bus}))(now.rows.find(r=>r.key==='sensor.'+id)),{name:'pieceSeen',hub:'control',bus:2});assert.equal(W.linked(done,now,read),true);
-  assert.match(W.linkHtml(done,now,read),/data-wire-assign="intakes\.0\.motor" data-link-state="on"/);assert.match(W.mechRowHtml(done,now,{ports:false}),/data-wire-linked="on">intakeMotor · Control Hub motor port 2</);
+  assert.match(W.linkHtml(done,now,read),/data-wire-assign="intakes\.0\.motor" data-link-state="on"/);assert.equal(W.portRoles(now,{family:'motor',name:'intakeMotor',hub:'control',port:2}).now,'intakes.0.motor','Configure says the same');
   assert.match(W.linkHtml(done,now,[]),/data-link-none/,'a configuration without one says so');
   assert.match(W.linkHtml(st.rows.find(r=>r.key==='intakes.0.servo'),st,read),/data-link-nosensor/);
 });
 
-test('a port left unset says nothing; two devices put on one port do',()=>{
+test('a port left unset says nothing; two devices put on one port say so in Configure, not Mechanisms',()=>{
   const st=W.state(project(mech()));assert.doesNotMatch(st.rows.filter(r=>r.key.startsWith('intakes')).map(r=>W.mechRowHtml(r,st)).join(''),/sim-wire-problem/);
   const base=W.state(project(mech())).wiring,w=W.setPort(W.setPort(base,'intakes.0.motor','control:0','motor'),'shooters.0.motor','control:0','motor'),two=W.state(project(mech(),w));
-  assert.match(W.mechRowHtml(two.rows.find(r=>r.key==='intakes.0.motor'),two),/sim-wire-problem/);
+  assert.doesNotMatch(W.mechRowHtml(two.rows.find(r=>r.key==='intakes.0.motor'),two),/sim-wire-problem/);
+  const row=two.rows.find(r=>r.key==='intakes.0.motor');assert.match(W.portRoles(two,{family:'motor',name:row.name,hub:'control',port:0}).problems.join(' '),/Control Hub motor port 0 is used by/);
 });
 
 test('the game limit is not repeated on every device',()=>{
   const m=mech({shooter:{turretMotor2:'turretb'}}),st=W.state(project(m));for(const r of st.rows.filter(x=>x.key.includes('turret')))assert.doesNotMatch(W.mechRowHtml(r,st),/R503/);
 });
 
-test('several sensors on one part, of any kind, each with its port',()=>{
+test('several sensors on one part, of any kind, each with what it tells',()=>{
   {const st=W.state(project(mech())),row=st.rows.find(r=>r.key==='intakes.0.motor');let w=W.addSensor(st.wiring,row,'rev-color-v3');w=W.addSensor(w,row,'digital-sensor');w=W.addSensor(w,row,'axon-feedback');
     assert.deepEqual(H.wiringOf({wiring:w}).sensors.filter(s=>s.for===row.key).map(s=>s.model),['rev-color-v3','digital-sensor','axon-feedback']);const shown=W.state(project(mech(),w)),html=W.mechRowHtml(shown.rows.find(r=>r.key===row.key),shown);
-    for(const t of ['REV Color Sensor V3 plugged into','Digital sensor plugged into','Axon feedback wire plugged into','+ Add another…'])assert.ok(html.includes(t),t);assert.equal((html.match(/data-wire-sensor-remove/g)||[]).length,3);}
+    for(const t of ['REV Color Sensor V3','Digital sensor','Axon feedback wire','+ Add another…'])assert.ok(html.includes(t),t);assert.doesNotMatch(html,/plugged into/);assert.equal((html.match(/data-wire-sensor-remove/g)||[]).length,3);}
   const st=W.state(project(mech())),row=st.rows.find(r=>r.key==='intakes.0.servo');let w=W.setMechSensor(st.wiring,row,'rev-touch');let on=H.wiringOf({wiring:w}).sensors.filter(s=>s.for===row.key);assert.equal(on.length,1);assert.equal(on[0].model,'rev-touch');
   w=W.setMechSensor(w,row,'axon-feedback');on=H.wiringOf({wiring:w}).sensors.filter(s=>s.for===row.key);assert.equal(on.length,1,'replaced');assert.equal(on[0].model,'axon-feedback');
-  const shown=W.state(project(mech(),w));assert.match(W.mechRowHtml(shown.rows.find(r=>r.key===row.key),shown),/Axon feedback wire plugged into/);
+  const shown=W.state(project(mech(),w));assert.match(W.mechRowHtml(shown.rows.find(r=>r.key===row.key),shown),/Axon feedback wire/);
   assert.equal(H.wiringOf({wiring:W.setMechSensor(w,row,'')}).sensors.filter(s=>s.for===row.key).length,0);
 });
 

@@ -26,6 +26,9 @@ const MOST=12;
     for(const p of ['drive','setup','calibrate','simulation','settings']){await page.evaluate(n=>window.deck.page(n),p);await check(p);}
     // Setup → Mechanisms on the Starter Mecanum demo (its Control Hub), where the loop was.
     await page.evaluate(()=>window.deck.page('setup'));await page.click('#sim-setup-step-mechanisms');await page.click('[data-garage="chassis:controller"]');await check('Setup → Mechanisms → Control Hub');
+    // Setup → Configure with no robot: the hub's list, then its Motors with Robot uses it as on each port.
+    await page.click('#setup-view .setup-flow [data-flow="configure"]');await page.waitForSelector('#rs-step-configure [data-ce-family="motor"]');await check('Setup → Configure');
+    await page.click('#rs-step-configure [data-ce-family="motor"]');await page.waitForSelector('#rs-step-configure [data-ce-use]');await check('Setup → Configure → Motors');
     // The Driver Station, on a robot that is not there.
     await page.evaluate(()=>window.deck.page('drive'));await page.evaluate(()=>window.deck.open({url:'10.9.9.9',name:'Practice bot',kind:'ftc'}));await page.waitForFunction(()=>state.kind==='ftc'&&!state.loading,null,{timeout:20000});await check('the Driver Station');
     // A controller the OS does not map, with nothing in slot 1: the bar says so, and says it once.

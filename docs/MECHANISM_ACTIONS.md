@@ -246,7 +246,7 @@ send** (or **Upload and build**) then does steps 5 to 7.
 | Piece | Where |
 | --- | --- |
 | Hardware settings for every part, stored only when they differ from the plain setup, so older saves load unchanged | `ui/sim-mechanisms.js`, Setup → Mechanisms → Robot hardware, `deck-sim mech` flags |
-| Device names and directions for the drive motors and sensors | `ui/sim-config.js`, Setup → Mechanisms → Chassis (motor names), `deck-sim robot --names --reversed` |
+| Device names and directions for the drive motors and sensors | `ui/sim-config.js`, Setup → Configure → Robot uses it as (names), `deck-sim robot --names --reversed` |
 | `Mechanisms.java` written device by device, with every direction set in `init`, PIDF when set, power control without an encoder, pushers that push once per feed cycle, gates, and servo turrets tracked to 2° | `ui/sim-ftc.js` (`mechanismDevices`, `mechanismsSource`) |
 | The check TeleOp for TeamCode, OnBot Java and Pedro (made a guided check in phase 2) | `ui/sim-ftc.js` (`checkOpMode`) |
 | `RobotActions` shows how to replace a built-in action | `ui/sim-ftc.js` (`robotActions`) |
@@ -372,10 +372,9 @@ port, and the sensors on each mechanism. The export is generated from it.
 
 | Piece | Where |
 | --- | --- |
-| **Robot → Control Hub wiring**: the drivetrain from the CAD's wheel names (or chosen), the Expansion Hub and Servo Hub with their addresses, and each drive motor, odometry pod, Pinpoint, OTOS and IMU with its model and port. A port left to Deck shows the one it planned. Four drive motors of one model set the wheel RPM. | `ui/sim-wiring.js`, `ui/simulation.js` (`wiringPanel`) |
-| **Setup → Mechanisms → Control Hub → Ports → Everything plugged in, as a list**: every port in use, hub by hub. | `DeckWiring.summaryHtml` |
-| **Mechanisms → Hardware** on each card: every motor and servo with its model, its port and its sensors (motor encoder, Through Bore, Axon feedback wire, potentiometer, limit or touch switch, colour or distance), each with its port and a line on what it tells. A shooter can have a hood servo. | `DeckWiring.deviceHtml`, `sensorsHtml` |
-| Two devices on one port are kept as set and shown red; red wiring holds the next steps like a red value. | `DeckHardware.sanitizeWiring`, `conflicts`; `ui/simulation.js` (`wiringRed`) |
+| **Robot → Control Hub wiring**: the drivetrain from the CAD's wheel names (or chosen), the Expansion Hub and Servo Hub with their addresses, and each drive motor, odometry pod, Pinpoint, OTOS and IMU with its model. Each one's port and name are set in Setup → Configure; a port left to Torque is the one it planned. Four drive motors of one model set the wheel RPM. | `ui/sim-wiring.js`, `ui/simulation.js` (`wiringPanel`) |
+| **Mechanisms → Hardware** on each card: every motor and servo with what it runs on, its model and its sensors (motor encoder, Through Bore, Axon feedback wire, potentiometer, limit or touch switch, colour or distance), each with what it tells. A shooter can have a hood servo. Ports and names are set in **Setup → Configure → Robot uses it as**. | `DeckWiring.mechRowHtml`, `portRoles` |
+| Two devices on one port are kept as set and shown red under that port in Setup → Configure; they never hold a Setup step. | `DeckHardware.sanitizeWiring`, `conflicts`; `DeckWiring.portRoles`, `loosePortProblems` |
 | The CAD parts of the row being edited glow on the model (click, focus, open, or scroll its card to the middle). | `DeckWiring.focusRefs`, `ui/simulation.js` (`mechGlow`) |
 | **The robot configuration** from the wiring, written without a scan (Export → Robot configuration (.xml)). | `DeckSimFtc.robotConfiguration`, `DeckRobotConfig.configurationFor` |
 | **Mechanisms.java** sets a hood servo for Spin up and Shoot (its rest position holds the CAD pose). A ramp with a position sensor is down or up once the sensor says so; without one, or if it never gets there, after its time (plus 0.5 s). | `DeckSimFtc.mechanismsSource`, `hoodPositions` |

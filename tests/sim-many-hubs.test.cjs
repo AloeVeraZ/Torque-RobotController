@@ -28,7 +28,6 @@ test('a device can be wired to any of them, and a removed hub sends it back to D
   assert.equal(W.setHubCount(w,'expansion',1).devices['kin.a'],undefined);
   const list=[0,1,2,3,4].map(i=>({key:'kin.m'+i,name:'m'+i,label:'M'+i,family:'motor',role:'kin-motor',kind:'dcmotor'}));
   const plan=D.plan(list,W.setHubCount(null,'expansion',2)),hubs=new Set(Object.values(plan.assign).map(a=>a.hub));assert.ok(hubs.has('expansion')&&hubs.has('expansion2'),'motors fill the next hub');
-  assert.ok(W.hubsHtml({wiring:w,rows:[]}).includes('data-hub="servoHub2"'),'each hub shows its ports');
 });
 
 test('hubs of a kind stay numbered by address, and their devices follow an address change',()=>{
@@ -74,7 +73,6 @@ test('the name a team gives a hub is one number per hub, and survives an address
   let w=W.setHubCount(null,'expansion',2);w=W.setHubLabel(w,'expansion2',1);assert.equal(D.hubName('expansion2',w),'Expansion Hub 1');
   w=W.setHubLabel(w,'expansion',1);assert.equal(w.hubs.expansion.label,1);assert.equal(w.hubs.expansion2.label,undefined,'the number moves over');
   assert.equal(W.setHubAddress(w,'expansion',9).hubs.expansion2.label,1,'the hub keeps its name when renumbered by address');
-  const html=W.hubsHtml({wiring:W.setHubCount(null,'expansion',2),rows:[]},{ids:'x-'});assert.match(html,/id="x-wire-more-expansion" data-wire-hub-step="expansion" data-step="1"/);assert.match(html,/id="x-wire-less-servoHub"[^>]* disabled/,'none to take away');assert.ok(html.includes('<output>2</output>'));
 });
 
 test('more than one Expansion Hub is a warning under R701, and works',()=>{
@@ -208,9 +206,7 @@ test('Configure edits the configuration itself: every port of every hub, legal p
   const f=CE.load('lunala',xml,[{serial:'(embedded)',modules:[{address:173,parent:true},{address:2,parent:false},{address:4,parent:false}],servoHubs:[{address:3}]}]);assert.ok(f.hubs.some(h=>h.address===4));assert.equal(f.dirty,true);
 });
 
-test('in Simulate a device takes a port from the configuration, by port and not by name, and asks for Setup without one',()=>{
-  const st={wiring:W.setHubCount(null,'expansion',1),rows:[],problems:[]},row={key:'robot.frontLeft',label:'Front left drive motor',name:'front_left',family:'motor',role:'drive',kind:'dcmotor',model:'gobilda-5203-435',planned:true,wired:false};
-  const none=W.deviceHtml(row,st,{model:false,noPort:true,assign:null});assert.ok(none.includes('Set in Setup'));assert.doesNotMatch(none,/Torque picks/);
-  const read=[{name:'leftRear',kind:'motor',tag:'goBILDA5202SeriesMotor',hub:'control',port:0},{name:'claw',kind:'servo',tag:'Servo',hub:'control',port:0}];
-  const some=W.deviceHtml(row,st,{model:false,noPort:true,assign:read}),select=some.split('data-wire-assign')[1].split('</select>')[0];assert.ok(select.includes('value="control:0|leftRear"'));assert.ok(select.includes('Control Hub motor port 0'));assert.doesNotMatch(select,/>[^<]*leftRear/,'the name is not shown');assert.doesNotMatch(select,/claw/,'motors only');
+test('Configure numbers a configuration’s hubs as Setup does: the Control Hub, then Expansion Hubs and Servo Hubs by address',()=>{
+  const hubs=[{tag:'LynxModule',address:173,parent:true,portal:'(embedded)'},{tag:'LynxModule',address:5,portal:'(embedded)'},{tag:'LynxModule',address:2,portal:'(embedded)'},{tag:'ServoHub',address:7,portal:'(embedded)'},{tag:'ServoHub',address:3,portal:'(embedded)'}];
+  assert.deepEqual(hubs.map(h=>W.hubIdOf(h,hubs)),['control','expansion2','expansion','servoHub2','servoHub']);
 });

@@ -281,6 +281,8 @@
   .lines > div { padding-block: 2px; }
   .lines.monospace { font-family: var(--mono); font-size: var(--text-md); }
   .lines:empty { display: none; }
+  /* Connected with no telemetry: a sentence in its place, not an empty pane. */
+  .telemetry-empty { margin-top: var(--space-3); }
   .lines :is(h1, h2, h3, h4, h5, h6) { margin: 0; font: 600 var(--text-base)/1.6 var(--font); letter-spacing: 0; }
   .lines :is(p, pre, blockquote) { margin: 0; color: inherit; }
   .lines :is(ul, ol) { margin: 0; padding-left: 20px; }

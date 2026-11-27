@@ -154,7 +154,8 @@
       const other=[...live.motor.map(n=>['motor',n]),...live.servo.map(n=>['servo',n]),...live.crservo.map(n=>['crservo',n]),...live.analog.map(n=>['analog',n]),...live.digital.map(n=>['digital',n]),...live.light.map(n=>['light',n])].filter(([f,n])=>!used.has(`${f}:${n}`));
       const otherI2c=(m.i2c||[]).filter(d=>!used.has(`i2c:${d.n}`));
       if(other.length||otherI2c.length)cards.push(`<section class="cal-hub"><h3>On the robot</h3>${other.length?`<div class="cal-ports">${other.map(([f,n])=>tile(f,n,'')).join('')}</div>`:''}${otherI2c.length?`<div class="cal-port-group"><h4>I2C</h4><div class="cal-buses">${otherI2c.map(d=>`<div class="cal-port cal-bus"><div class="cal-port-head"><span class="cal-port-who"><b>${d.b===undefined?'I2C':`Bus ${d.b}`}</b></span></div>${onBus(d.n,'')}</div>`).join('')}</div></div>`:''}</section>`);
-      q('[data-debug-hubs]').innerHTML=`${cards.join('')}`;
+      // Live, but neither the read configuration nor the robot names a device: a sentence, not an empty page.
+      q('[data-debug-hubs]').innerHTML=cards.length?cards.join(''):'<p class="hint">The robot’s active configuration has no devices in it, so there is nothing to show. Make one with Configure Robot in the Driver Station’s menu, then press Set up from the Control Hub in Calibrate → Mechanisms.</p>';
       q('[data-debug-tools]').hidden=true;
       for(const k of plot)host.querySelector(`[data-plot-key="${CSS.escape(k)}"]`)?.classList.add('plotted');
       paint(true);}

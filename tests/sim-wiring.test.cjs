@@ -7,8 +7,8 @@ test('the Test setup is wired with nothing red; the Robot step owns the drivetra
   const p=testSetup(),st=W.state(p);assert.equal(st.error,null);assert.deepEqual(st.problems,[]);
   assert.deepEqual(st.rows.filter(r=>W.stepOf(r.key)==='robot').map(r=>r.name),['front_left','front_right','back_left','back_right','imu','pinpoint']);
   assert.ok(W.state(p)===st,'the same project gives the same state');
-  const html=W.summaryHtml(st);assert.match(html,/Expansion Hub</);assert.match(html,/<code>shooter<\/code>/);
-  const fl=W.deviceHtml(st.rows[0],st);assert.match(fl,/data-wire-model="robot.frontLeft"/);assert.match(fl,/<option value="gobilda-5203-435" selected>/);assert.match(fl,/<option value="control:0" selected>/);
+  assert.ok(st.rows.some(r=>r.hub==='expansion'),'something is on the Expansion Hub');assert.ok(st.rows.some(r=>r.name==='shooter'));
+  assert.equal(st.rows[0].model,'gobilda-5203-435');assert.equal(st.rows[0].hub,'control');assert.equal(st.rows[0].port,0);
   assert.ok(W.modelChoices(st.rows[0]).every(m=>m.kind==='dcmotor'),'a drive motor picks from motors only');
   assert.ok(W.modelChoices(st.rows.find(r=>r.role==='hood')).every(m=>m.kind==='servo'||m.kind==='linear'));
 });
@@ -16,7 +16,7 @@ test('the Test setup is wired with nothing red; the Robot step owns the drivetra
 test('two devices on one port are kept and shown red on their step; Deck picks the port again when it is cleared',()=>{
   const p=testSetup();p.robot.wiring=W.setPort(p.robot.wiring,'robot.backLeft','control:0','motor');
   const st=W.state(p),red=W.red(st,k=>W.stepOf(k)==='robot');assert.equal(red.length,1);assert.match(red[0].text,/Control Hub motor port 0 is used by Front left drive motor and Back left drive motor/);
-  assert.equal(W.red(st,k=>W.stepOf(k)==='mechanisms').length,0);assert.match(W.deviceHtml(st.rows.find(r=>r.key==='robot.backLeft'),st),/sim-wire-row red/);
+  assert.equal(W.red(st,k=>W.stepOf(k)==='mechanisms').length,0);assert.deepEqual(W.portRoles(st,{family:'motor',name:'back_left',hub:'control',port:0}).problems,[red[0].text],'Configure shows it on that port');
   p.robot.wiring=W.setPort(p.robot.wiring,'robot.backLeft','','motor');const again=W.state(p);assert.deepEqual(again.problems,[]);
   const bl=again.rows.find(r=>r.key==='robot.backLeft');assert.equal(bl.planned,true);assert.equal(bl.portLabel,'Control Hub motor port 2');
 });

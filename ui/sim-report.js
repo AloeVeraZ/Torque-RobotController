@@ -102,7 +102,8 @@
   // onExport and onOutput open the Export view and the run's step-by-step output; onSetting(key) opens a setting a tip names; onSelect(leg) is told which
   // path's breakdown is shown, and selected (a leg index) keeps that choice when the report is drawn again.
   function render(host,report,{onEdit,onSeek,onExport,onOutput,onSelect,onSetting,selected=null}={}){
-    if(!report){host.replaceChildren();return;}
+    // A run that stopped before its route ended has no report; a sentence under its heading says so.
+    if(!report){host.replaceChildren(el('p',{class:'hint',text:'This run stopped before the robot finished its route, so there is nothing to report yet. Run it again and let it reach the end.'}));return;}
     const icon={ok:'✓',warn:'!',bad:'×'}[report.level];
     const head=el('div',{class:'sim-report-verdict '+report.level},[el('span',{class:'sim-report-icon','aria-hidden':'true',text:icon}),el('strong',{text:report.title})]);
     const facts=el('dl',{class:'sim-analysis-list sim-report-facts'},report.facts.flatMap(([k,v,l,about])=>[el('dt',about?{text:k,title:about}:{text:k}),el('dd',{text:v,class:l||''})]));

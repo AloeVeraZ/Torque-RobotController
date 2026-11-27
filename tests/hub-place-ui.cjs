@@ -43,7 +43,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/hub-pla
     assert.equal(await quiet(),0,'Setup is not drawn again while nobody touches it');
     // C. Placement only: the connection pickers are gone, and Configure is named as where they are.
     for(const gone of ['#sense-imu-kind','[id="wire-port-robot.imu"]','[data-sense-kind]'])assert.equal(await page.locator(`${card} ${gone}`).count(),0,`${gone} is not on the card`);
-    assert.doesNotMatch(await page.locator(card).innerText(),/Plugged into|Which IMU/);assert.match(await page.locator(card).innerText(),/To change which IMU this is, open it in Setup → Configure and set Robot uses it as\./);
+    assert.doesNotMatch(await page.locator(card).innerText(),/Plugged into|Which IMU/);assert.match(await page.textContent('[data-setup-page=mechanisms] h2+.hint'),/Which port each part is plugged into, its name in the robot’s configuration and which IMU the robot uses are set in Setup → Configure\./,'the page says where, once');
     // B. Every facing, by both pairs of pickers.
     assert.deepEqual(await page.$$eval('#setup-view select',l=>l.filter(s=>s.offsetParent&&[...s.options].some(o=>o.value==='backward')).map(s=>s.id)),['sense-face-imu-a','sense-face-imu-b'],'one pair of facing pickers on the page');
     assert.equal(await page.locator('#sim-hub-logo, #sim-hub-usb, #sim-hub-mount').count(),0,'the second pair is gone');

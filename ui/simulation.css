@@ -280,7 +280,7 @@
 .sim-mech-cad{margin:8px 0 0}.sim-mech-cad[hidden]{display:none}.sim-mech-cad .hint{margin:4px 0 0}.sim-demo-note[hidden],.sim-pinpoint-on[hidden]{display:none}
 .sim-demo-locked{pointer-events:none;opacity:.5}
 [data-demo] #sim-start-step,[data-demo] #sim-obstacle-step,[data-demo] #sim-route-step [inert],[data-field-page] .sim-setup-cols[inert]{opacity:.7}
-[data-setup-page=controller][data-demo] :is(.sim-ctl-choice,#sim-sensor-cards,#sim-imu-cards,#sim-ctl-sensors>h3,#sim-imu-note,#sim-sensor-note,#sim-odometry,.sim-wire-hubs,.sim-wire-grid[data-hub=expansion],.sim-wire-grid[data-hub=servoHub],.sim-wire-slot[data-fam=servo],#sim-ctl-ports details,#sim-config-summary,#sim-timed-settings,#ctl-preset){display:none!important}
+[data-setup-page=controller][data-demo] :is(.sim-ctl-choice,#sim-sensor-cards,#sim-imu-cards,#sim-ctl-sensors>h3,#sim-imu-note,#sim-sensor-note,#sim-odometry,.sim-wire-hubs,#sim-ctl-ports details,#sim-config-summary,#sim-timed-settings,#ctl-preset){display:none!important}
 .sim-preset-about{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;margin:10px 0 4px;font-size:var(--text-md)}.sim-preset-about[hidden]{display:none}.sim-preset-about dt{font-weight:600}.sim-preset-about dd{margin:0}
 .driver-station .sim-pause{min-width:48px;padding:0 12px;display:inline-flex;align-items:center;justify-content:center}.sim-pause .ui-icon{width:20px;height:20px;fill:currentColor;stroke:none}
 .sim-presets{margin:8px 0}.sim-presets[hidden],#sim-robot-custom[hidden],.sim-mech-preset[hidden]{display:none}
@@ -492,21 +492,18 @@
 .sim-wire-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.sim-wire-head code{font:var(--text-sm) var(--mono);color:var(--muted)}.sim-wire-head .icon-button{margin-left:auto}
 .sim-wire-explain{margin:6px 0 0;font-size:var(--text-md)}.sim-wire-fixed{margin:4px 0 0;font-size:var(--text-md)}.sim-wire-why{margin:4px 0 0}
 .sim-wire-problem{margin:6px 0 0;font-size:var(--text-md)}.sim-wire-problem.red,.sim-wire-problem.limit{color:var(--danger)}.sim-wire-problem.limit{font-weight:600}.sim-wire-problem.amber{color:var(--warning)}
-.sim-wire-sensors ul{list-style:none;margin:0;padding:0}.sim-wire-sensor{border:1px solid var(--line);border-radius:var(--r-box);padding:8px 10px;margin:6px 0}
 .sim-wire-table{width:100%;border-collapse:collapse;font-size:var(--text-md)}.sim-wire-table th,.sim-wire-table td{text-align:left;padding:4px 8px 4px 0;border-bottom:1px solid var(--line)}.sim-wire-table tr.red td{color:var(--danger)}
 .sim-wire-row.highlight,.sim-wire-row:focus-within{outline:2px solid var(--accent,var(--line-strong));outline-offset:1px}
 .sim-wire-hub>label:not(.check){display:inline-block;margin:0 0 0 28px;font-size:var(--text-sm)}.sim-wire-hub .hint{margin:2px 0 0}
 .sim-wire-block{margin:8px 0}.sim-wire-block:empty{display:none}
-.sim-wire-grid{margin:10px 0}.sim-wire-slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px 12px}.sim-wire-slot label{display:block;font-size:var(--text-sm);margin:0 0 2px}
+
 .sim-robot-read{margin:8px 0 14px}.sim-robot-table code{font:var(--text-sm) var(--mono);white-space:nowrap}.sim-robot-table td:last-child{white-space:nowrap}
 .sim-robot-table input,.sim-robot-table select{min-width:0;width:100%}.sim-robot-save{margin:10px 0}
 
 /* Set up from the Control Hub, and a preset's chassis (Mechanisms) */
-.sim-hub-setup{margin:4px 0 10px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--surface)}.sim-hub-setup[hidden],.sim-chassis[hidden]{display:none}.sim-hub-setup .hint{margin:6px 0 0}
+.sim-hub-setup{margin:4px 0 10px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--surface)}.sim-hub-setup[hidden]{display:none}.sim-hub-setup .hint{margin:6px 0 0}
 .sim-hub-result{margin:8px 0 0;padding:0;list-style:none;display:grid;gap:3px;font-size:var(--text-md)}.sim-hub-result li{padding-left:16px;position:relative}.sim-hub-result li::before{content:'';position:absolute;left:2px;top:.5em;width:7px;height:7px;border-radius:50%;background:var(--muted)}
 .sim-hub-result .sim-hub-ok::before{background:#49cbb3}.sim-hub-result .sim-hub-guess::before{background:#f2d14b}.sim-hub-result .sim-hub-missing::before{background:#f2994a}.sim-hub-result .sim-hub-unused{color:var(--muted)}
-.sim-chassis-check{flex:1 1 100%;font-size:var(--text-md)}.sim-chassis{display:grid;gap:10px;margin:0 0 10px}.sim-chassis-row{display:grid;gap:4px}.sim-chassis-row input{max-width:320px}
-.sim-setup-page[data-chassis] :is(#mech-intakes,#mech-shooters,#mech-parts,#mech-flywheel,#mech-preloads,#mech-cad,#mech-count,#mech-empty,#mech-cad-note,#mech-field-note){display:none!important}
 /* Setup, made plain to read: what can be pressed looks pressable, and what is on looks on. */
 #sim-panel-setup .segmented>button{color:var(--text)}#sim-panel-setup .segmented>button:hover:not(:where([data-touch] *)):not([aria-pressed=true]){background:var(--surface)}
 #sim-panel-setup .segmented>button[aria-pressed=true]{background:var(--accent);color:var(--on-accent);box-shadow:none}
@@ -840,7 +837,6 @@
 .driver-station dialog.sim-add-dialog{width:min(1040px,calc(100% - 32px));max-height:88vh;overflow:auto}
 .sim-add-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}.sim-add-dialog-head h2{margin:0}
 .sim-add-dialog .sim-ctl-section{border:0;padding:0;margin:0;background:transparent}.sim-add-dialog .button-row{justify-content:flex-end;margin-top:12px}
-.sim-chassis-enc{align-self:end;margin:0 0 6px}
 
 /* Add to Chassis: what kind first, then its choices; the drive encoders are each wheel's own tick, not a choice here. */
 #mech-add-chassis [data-sensor-card="encoders"],#mech-add-chassis #sim-odometry-note{display:none}
@@ -998,5 +994,9 @@
 @keyframes mech-add-nudge{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb, var(--accent) 55%,transparent)}50%{box-shadow:0 0 0 8px color-mix(in srgb, var(--accent) 0%,transparent)}}
 #mech-add.nudge{animation:mech-add-nudge 1.2s ease-out infinite;outline:2px solid var(--accent);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){#mech-add.nudge{animation:none}}
-.sim-sense-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.sim-sense-head .sim-mech-label{margin-bottom:0}.sim-sense-head .text-button{min-width:var(--h-lg);text-align:right}.sim-sense-board{display:grid;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}.sim-sense-board .hint{margin:0;font-size:var(--text-sm)}.sim-sense-board .cal-sense-note{font-size:var(--text-sm)}.sim-sense-faces select{min-width:150px}.ce-role{grid-column:2/-1;display:flex;align-items:center;gap:10px;font-size:var(--text-md);color:var(--muted)}.ce-role label{margin:0}.ce-role select{width:auto;margin:0;min-height:36px}
+.sim-sense-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.sim-sense-head .sim-mech-label{margin-bottom:0}.sim-sense-head .text-button{min-width:var(--h-lg);text-align:right}.sim-sense-board{display:grid;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}.sim-sense-board .hint{margin:0;font-size:var(--text-sm)}.sim-sense-board .cal-sense-note{font-size:var(--text-sm)}.sim-sense-faces select{min-width:150px}.ce-role{grid-column:2/-1;display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;font-size:var(--text-md);color:var(--muted)}.ce-role label{margin:0}.ce-role select{width:auto;max-width:100%;min-width:0;margin:0;min-height:36px}
+/* Configure: a port's problem under it, and what Setup has on no port yet under a hub's list. */
+.ce-port-note{grid-column:2/-1;margin:0}.ce-unplaced{margin:12px 0 0}
+/* A picker's width is the words in it, in whatever font Settings → Text has, and it wraps below its label before it would cut them. */
+.ce-details select,.ce-role select{field-sizing:content;max-width:100%}.ce-details label{flex-wrap:wrap;min-width:0;max-width:100%}
 }

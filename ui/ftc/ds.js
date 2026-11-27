@@ -69,6 +69,9 @@ function render(){
   const act=$('#system-action'),rcOld=/Robot Controller (app )?is obsolete|apps are obsolete|update the Robot Controller/i.test(message)&&!!host.updateRobotController;act.hidden=!rcOld;if(rcOld&&!act.disabled)act.textContent='Update Robot Controller';
   renderGame(connected);
   if(s.telemetry.updated!==lastTelemetry)renderTelemetry(s.telemetry);
+  // Connected and nothing sent yet: the pane says what fills it, instead of standing empty.
+  const quiet=connected&&!s.telemetry.lines.length&&$('#camera').hidden,quietText=!quiet?'':state==='stopped'?'Telemetry from the robot shows here while an op mode runs. Pick one from Auto or TeleOp, then press INIT.':'This op mode hasn’t sent any telemetry yet.';
+  const te=$('#telemetry-empty');te.hidden=!quiet;if(te.textContent!==quietText)te.textContent=quietText;
   renderPractice();watchTransitions(s);fitLooksLabel();
 }
 // "Wi-Fi Direct: 9999-C-RC", "Access point: FTC-zWL4" and the like: the name a team knows its robot by.
@@ -210,8 +213,8 @@ async function rumble(effect){
 
 // ---- Robot messages, menu, and camera -----------------------------------------------------------
 function showFrame(bytes){const url=URL.createObjectURL(new Blob([bytes],{type:'image/jpeg'}));$('#camera-image').src=url;if(cameraUrl)URL.revokeObjectURL(cameraUrl);cameraUrl=url;}
-function openCamera(){if(!session.state.streamAvailable){toast('No camera stream is available. Initialize an op mode that streams a camera, then try again.',4500);return;}$('#camera').hidden=false;$('#telemetry').hidden=true;$('#camera-close').hidden=false;session.requestFrame();}
-function closeCamera(){$('#camera').hidden=true;$('#telemetry').hidden=false;$('#camera-close').hidden=true;}
+function openCamera(){if(!session.state.streamAvailable){toast('No camera stream is available. Initialize an op mode that streams a camera, then try again.',4500);return;}$('#camera').hidden=false;$('#telemetry').hidden=true;$('#camera-close').hidden=false;session.requestFrame();queueRender();}
+function closeCamera(){$('#camera').hidden=true;$('#telemetry').hidden=false;$('#camera-close').hidden=true;queueRender();}
 function setMenu(open){if(open)setLooks(false,false);$('#ds-menu').hidden=!open;$('#ds-more').setAttribute('aria-expanded',String(open));menusChanged();}
 function menu(action){setMenu(false);action();}
 $('#ds-more').onclick=()=>setMenu($('#ds-menu').hidden);

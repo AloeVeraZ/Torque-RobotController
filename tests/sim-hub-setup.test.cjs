@@ -50,10 +50,9 @@ test('Calibrate shows ports only as the Control Hub reported them: its read-out,
   const cfg=hub('<goBILDA5202SeriesMotor name="frontLeft" port="2" /><Servo name="mystery" port="4" />'),p0=testSetup(),p=HS.apply(p0,HS.plan(p0,cfg)),read=HS.readout(cfg),st=W.state(p);
   assert.deepEqual(read.find(d=>d.name==='frontLeft'),{name:'frontLeft',kind:'motor',tag:'goBILDA5202SeriesMotor',hub:'control',port:2});
   const table=W.readoutHtml(read,st);assert.match(table,/<tr data-read-row="frontLeft"><td>Motor port 2<\/td>/);assert.match(table,/<tr data-read-row="mystery"><td>Servo port 4<\/td>/);
-  const row=k=>st.rows.find(r=>r.key===k),on=W.deviceHtml(row('robot.frontLeft'),st,{sensors:true,read});
-  assert.match(on,/data-wire-read="on">Control Hub motor port 2</);assert.doesNotMatch(on,/data-wire-port|Torque picks/);
-  const off=W.deviceHtml(row('robot.frontRight'),st,{sensors:true,read});
-  assert.match(off,/data-wire-read="off">Not on the Control Hub</);assert.doesNotMatch(off,/data-wire-port|Deck picks|motor port \d/);
+  // Configure shows the same: the configuration's frontLeft is Setup's Front left drive motor, and mystery is none of Setup's.
+  const row=k=>st.rows.find(r=>r.key===k);assert.equal(row('robot.frontLeft').wired,true);
+  assert.equal(W.portRoles(st,{family:'motor',name:'frontLeft',hub:'control',port:2}).now,'robot.frontLeft');assert.equal(W.portRoles(st,{family:'servo',name:'mystery',hub:'control',port:4}).now,'');
 });
 
 test('a moving part takes motor or servo from the robot: a ramp set as continuous runs as the set-position servo the configuration has',()=>{
