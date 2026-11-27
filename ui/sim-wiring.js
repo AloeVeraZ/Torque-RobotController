@@ -8,10 +8,35 @@
   const ORDER=['motor','encoder','servo','analog','digital','i2c'];
   // Rows (with planned ports), problems and the stored wiring for one project; the same inputs give the same object.
   let memo={key:'',value:null};
+  // ---- two chassis items on one part ----
+  // Each wheel or module, pod and board is a part of its own: two items placed on the same spot (a wheel clicked for another
+  // wheel's item, typed numbers, an old setup, a CAD imported again) are a clash. Wheels within half an inch of each other,
+  // pods or boards within a quarter. Positions in the robot frame. Returns [{kind, noun, a:{item, title}, b:{item, title}}];
+  // item is the Mechanisms item's key under chassis: (frontLeft, pinpoint:x, pod:perp, controller, pinpoint, otos).
+  const CLASH_IN={wheel:.5,pod:.25,board:.25};
+  function placedParts(p,given=null){const C=globalThis.DeckSimConfig||require('./sim-config.js'),P=SP(),r=p?.robot||{},loc=p?.sensors?.localization,out=[];if(p?.controller&&p.controller!=='ftc')return out;
+    let rows=given||[];if(!given)try{rows=state(p).rows;}catch{}const module=rows.some(x=>x.role==='steer'),c=C.turnCentre(r);
+    for(const row of rows.filter(x=>x.role==='drive'&&!/B$/.test(x.key))){const k=row.key.replace(/^robot\./,''),at=r.wheelPos?.[k];if(!at||!Number.isFinite(at.x)||!Number.isFinite(at.y))continue;
+      out.push({kind:'wheel',item:k,title:`${row.label.replace(/ drive motor$/,'').replace(/, motor 1$/,'').replace(/ drive$/,'')} ${module?'module':'wheel'}`,x:at.x,y:at.y});}
+    for(const q of podsOf({project:p}))if(Number.isFinite(q.x)&&Number.isFinite(q.y))out.push({kind:'pod',item:q.key,title:q.title,x:q.x+c.x,y:q.y+c.y});
+    const b=P.of(r,C),boardAt=(key,item,title)=>{const q=b[key];if(!q.placed)return;const m=P.middle(q);if(Number.isFinite(m.x)&&Number.isFinite(m.y))out.push({kind:'board',item,title,x:m.x,y:m.y});};
+    boardAt('imu','controller',{controlHub:'Control Hub',expansionHub:'Expansion Hub'}[b.imu.kind]||P.KINDS[b.imu.kind].short);if(loc==='fused')boardAt('pinpoint','pinpoint','goBILDA Pinpoint');
+    if(loc==='optical'&&(r.odometry?.otos||r.sensorPlace?.otos))out.push({kind:'board',item:'otos',title:'SparkFun OTOS',x:b.otos.x,y:b.otos.y});
+    return out;}
+  function clashes(p,rows=null){const parts=placedParts(p,rows),out=[];
+    for(let i=0;i<parts.length;i++)for(let j=i+1;j<parts.length;j++){const a=parts[i],q=parts[j];if(a.kind!==q.kind||Math.hypot(a.x-q.x,a.y-q.y)>CLASH_IN[a.kind])continue;
+      out.push({kind:a.kind,noun:a.kind==='wheel'?(/module$/.test(a.title)?'module':'wheel'):a.kind==='pod'?'pod':'board',a:{item:a.item,title:a.title},b:{item:q.item,title:q.title}});}
+    return out;}
+  // What an item in a clash says, one plain sentence each.
+  const clashSaid=c=>c.kind==='board'?`${c.a.title} and ${c.b.title} are both in the same place. Each needs its own, so click this board on the model, or type where it is.`:`${c.a.title} and ${c.b.title} are both on the same ${c.noun}. Each needs its own, so click this ${c.noun} on the model, or type where it is.`;
+  // The item already placed on the part at (x, y) (robot inches), of that kind, other than the one being placed, or null.
+  function placedAt(p,kind,x,y,but){if(!Number.isFinite(x)||!Number.isFinite(y))return null;const tol=kind==='wheel'?1:.6;return placedParts(p).find(q=>q.kind===kind&&q.item!==but&&Math.hypot(q.x-x,q.y-y)<=tol)||null;}
   function state(project){
     const p=project||{},key=JSON.stringify([p.controller,p.robot,p.sensors,p.mechanisms,p.kinematics?.joints,p.kinematics?.actuators]);if(memo.key===key)return memo.value;
     const D=H();let value;
-    try{const wiring=D.wiringOf(p.robot),raw=p.controller==='motionmodule'?[]:D.rows(p),rows=D.placed(raw,wiring),problems=D.conflicts(raw,wiring,p.mechanisms?.enabled?p.mechanisms:{});value={wiring,rows,problems,error:null};}
+    try{const wiring=D.wiringOf(p.robot),raw=p.controller==='motionmodule'?[]:D.rows(p),rows=D.placed(raw,wiring),problems=D.conflicts(raw,wiring,p.mechanisms?.enabled?p.mechanisms:{});value={wiring,rows,problems,error:null};
+      // Two chassis items on one part are red too, so what waits on Setup's red values waits on them.
+      try{for(const c of clashes(p,rows))problems.push({level:'red',keys:[c.a.item,c.b.item].map(k=>'chassis:'+k),text:clashSaid(c),clash:c});}catch{}}
     catch(e){value={wiring:D.wiringOf(p.robot),rows:[],problems:[],error:e.message};}
     value.project=p;memo={key,value};return value;}
   const problemsOf=(st,key)=>st.problems.filter(x=>x.keys.includes(key));
@@ -87,7 +112,7 @@
   const placeBtn=(key,label,{placing,pick})=>{if(!pick)return '';const board=key.startsWith('sense:'),on=placing===key;
     return `<button type="button" class="primary" ${board?`data-sense-place="${esc(key.slice(6))}"`:`data-wheel-place="${esc(key)}"`} aria-pressed="${on}" aria-label="${on?'Stop clicking':'Click it on the model'}: ${esc(label)}">${on?'Stop clicking':'Click it on the model'}</button>`;};
   const findBtn=(key,label,{find})=>find?`<button type="button" class="secondary" data-sensors-find="${esc(key)}">${esc(label)}</button>`:'';
-  const saidLine=(key,opts)=>`<p class="hint sim-item-said" role="status" data-item-said="${esc(key)}">${esc(opts.said?.[key]||'')}</p>`;
+  const saidLine=(key,opts)=>`${opts.clash?.[key]?`<p class="cal-sense-note bad" data-clash="${esc(key)}">${esc(opts.clash[key])}</p>`:''}<p class="hint sim-item-said" role="status" data-item-said="${esc(key)}">${esc(opts.said?.[key]||'')}</p>`;
   // A pod clicked or found that rolls the other way is not placed: the item says so, and offers to place it as the pod it is
   // (opts.as: {key: the item it belongs on, by item key}).
   const asButton=(key,opts)=>{const to=opts.as?.[key];return to?`<div class="button-row sim-item-actions"><button type="button" class="secondary" data-pod-as="${esc(key)}">Place it as the ${esc(to.title.toLowerCase())}</button></div>`:'';};
@@ -155,7 +180,7 @@
   const centreOf=robot=>{const C=globalThis.DeckSimConfig||require('./sim-config.js'),c=C.turnCentre(robot),four=(C.WHEELS_OF[robot?.drivetrain||'mecanum']||[]).length===4;return {...c,words:!c.wheels?'the middle of the chassis':four?'the centre of the robot':c.words};};
   function boardHtml(key,st,opts={}){const P=SP(),robot=st.project?.robot||{},p=P.of(robot)[key],K=P.KINDS[p.kind],name=K.short.replace(/ Hub IMU$/,' Hub'),centre=centreOf(robot);
     const tilt=P.tiltSaid(p);
-    return `<div class="sim-sense-board" data-sense-board="${esc(key)}">${actions(placeBtn('sense:'+key,name,opts),findBtn(key,`Find the ${boardName(p.kind)} in the CAD`,opts),key==='otos'?'':resetBtn(key,st,name,p.kind))}${saidLine(key,opts)}${P.posHtml(key,p,{centre})}${P.facesHtml(key,p,{fixed:key==='pinpoint'&&st.project?.robotPreset==='startermecanum'})}${tilt?`<p class="hint" data-sense-tilt>${esc(tilt)}</p>`:''}${key!=='otos'&&P.chipSaid(p,centre)?`<p class="hint" data-sense-chip>${esc(P.chipSaid(p,centre))}</p>`:''}${P.warnings(p).map(t=>`<p class="cal-sense-note bad">${esc(t)}</p>`).join('')}</div>`;}
+    return `<div class="sim-sense-board" data-sense-board="${esc(key)}">${actions(placeBtn('sense:'+key,name,opts),findBtn(key,`Find the ${boardName(p.kind)} in the CAD`,opts),key==='otos'?'':resetBtn(key,st,name,p.kind))}${saidLine(key,{...opts,clash:opts.clash&&{[key]:opts.clash[key==='imu'?'controller':key]}})}${P.posHtml(key,p,{centre})}${P.facesHtml(key,p,{fixed:key==='pinpoint'&&st.project?.robotPreset==='startermecanum'})}${tilt?`<p class="hint" data-sense-tilt>${esc(tilt)}</p>`:''}${key!=='otos'&&P.chipSaid(p,centre)?`<p class="hint" data-sense-chip>${esc(P.chipSaid(p,centre))}</p>`:''}${P.warnings(p).map(t=>`<p class="cal-sense-note bad">${esc(t)}</p>`).join('')}</div>`;}
   // The hub on Chassis → Control Hub: where it sits and which way it faces, nothing else. Which IMU the robot uses and the
   // I2C bus it is on are set in Setup → Configure (a device marked as the robot's IMU, ui/sim-config-editor.js roleSelect),
   // or come from the robot's configuration.
@@ -348,5 +373,5 @@
       if(s){const D=H(),hubs=D.wiringOf({wiring:w}).hubs,kind=s.dataset.wireHubStep,dir=+s.dataset.step;apply(kind==='spm'?setSpmCount(w,(hubs.spm||0)+dir):setHubCount(w,kind,D.hubsOfKind(hubs,kind).length+dir));return;}
       const b=e.target.closest('[data-wire-sensor-remove]');if(b)apply(removeSensor(w,b.dataset.wireSensorRemove));});
     if(focus)host.addEventListener('focusin',e=>{const r=e.target.closest('[data-wire-row]');if(r)focus(r.dataset.wireRow);});}
-  return {podsOf,podTitle,podNum:num,centreOf,state,stepOf,focusRefs,sharedWith,shareable,TYPES,typeOf,red,problemsOf,modelChoices,portChoices,chassisHtml,senseHtml,imuHtml,setChassisEncoder,hubIdOf,portRoles,encoderRoles,unassigned,loosePortProblems,setupEncoder,encoderCable,encoderNotes,moduleEncoder,encoderOf,moduleLabel,mechRowHtml,linkHtml,linked,assignSensor,setMechSensor,scanHtml,readoutHtml,setModel,setRatio,setFrom,addSensor,setPort,setHub,setHubCount,setHubAddress,setHubLabel,setSpmCount,setSpm,setSensor,setSensorPort,removeSensor,bind,esc};
+  return {clashes,clashSaid,placedAt,placedParts,podsOf,podTitle,podNum:num,centreOf,state,stepOf,focusRefs,sharedWith,shareable,TYPES,typeOf,red,problemsOf,modelChoices,portChoices,chassisHtml,senseHtml,imuHtml,setChassisEncoder,hubIdOf,portRoles,encoderRoles,unassigned,loosePortProblems,setupEncoder,encoderCable,encoderNotes,moduleEncoder,encoderOf,moduleLabel,mechRowHtml,linkHtml,linked,assignSensor,setMechSensor,scanHtml,readoutHtml,setModel,setRatio,setFrom,addSensor,setPort,setHub,setHubCount,setHubAddress,setHubLabel,setSpmCount,setSpm,setSensor,setSensorPort,removeSensor,bind,esc};
 });

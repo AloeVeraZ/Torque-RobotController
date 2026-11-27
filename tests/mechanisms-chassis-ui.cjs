@@ -97,6 +97,8 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     assert.equal(await page.locator('#setup-view :is(.text-button)').filter({hasText:/Find every wheel/}).count(),0,'the old underlined Find every wheel is gone');
     await page.click(find);await page.waitForFunction(()=>/^Found \d+ wheels? for/.test(document.querySelector('#mech-wheels-find [data-wheels-said]')?.textContent||''));
     assert.match(await page.textContent('#mech-wheels-find [data-wheels-said]'),/^Found 4 wheels for 4 of the 4 places\.$/);
+    const clashes=()=>page.evaluate(()=>window.DeckWiring.clashes(JSON.parse(localStorage.getItem('deck-simulation-project-v2'))).map(c=>`${c.a.title} / ${c.b.title}`));
+    assert.deepEqual(await clashes(),[],'Find all the wheels gives each wheel its own');
     {const w=(await project()).robot.wheelPos;assert.ok(w.frontLeft.x>0&&w.frontLeft.y>0&&w.backLeft.x<0&&w.backLeft.y>0,`front left is ahead and left, back left behind and left: ${JSON.stringify(w)}`);}
     const materialsBefore=await materials();
     // Chassis lights every placed part, in the accent, seen through the rest of the model: the four wheels, the hub, the Pinpoint and its pods.
@@ -119,6 +121,27 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     await page.mouse.down();await page.mouse.up();await page.waitForTimeout(500);
     {const l=await lit();assert.deepEqual(l.seen,['wheel'],'placed, the wheel lights up again');assert.deepEqual(await preview(()=>document.querySelector('#mech-model-preview').deckPreview.glowing().seen),[await backRight()],'at its new place');}
     await page.mouse.move(5,5);await page.keyboard.press('Escape');await page.waitForTimeout(300);
+    // B2. One part, one item. On Front left wheel, the front right wheel is refused, before and on the click, and clicking stays on.
+    await page.click('[data-garage="chassis:frontLeft"]');await page.waitForTimeout(400);const fl='#mech-drive-ports [data-module="frontLeft"]';
+    const wasFL=(await project()).robot.wheelPos.frontLeft;await page.click(`${fl} [data-wheel-place="frontLeft"]`);await page.waitForTimeout(400);
+    {const pt=await preview(()=>{const p=document.querySelector('#mech-model-preview').deckPreview,w=p.kitParts().filter(x=>x.kind==='wheel').sort((a,b)=>((b.lo[0]+b.hi[0])-(b.lo[1]+b.hi[1]))-((a.lo[0]+a.hi[0])-(a.lo[1]+a.hi[1])))[0],c=[0,1,2].map(i=>(w.lo[i]+w.hi[i])/2);return p.screenAt([c[0],w.lo[1],c[2]]);});
+      await page.mouse.move(pt.x,pt.y);await page.waitForTimeout(400);assert.equal(await page.textContent('#mech-model-help'),'That is the Front right wheel’s part.','said before the click');
+      await shoot('refused-click-hover');await page.mouse.down();await page.mouse.up();await page.waitForTimeout(400);}
+    assert.equal(await page.textContent('[data-item-said="frontLeft"]'),'That is the Front right wheel. Click the front left wheel, or open Front right wheel to move it.');
+    assert.equal((await page.textContent(`${fl} [data-wheel-place="frontLeft"]`)).trim(),'Stop clicking','clicking stays on');assert.deepEqual((await project()).robot.wheelPos.frontLeft,wasFL,'the front left wheel did not move');
+    await page.mouse.move(5,5);await shoot('refused-click');await page.keyboard.press('Escape');await page.waitForTimeout(300);
+    // Typed onto the front right wheel: both items red, each with one plain sentence; Chassis says it once at the top, and no centre note.
+    const fr=(await project()).robot.wheelPos.frontRight;
+    for(const [a,v] of [['x',fr.x],['y',fr.y]]){const sel=`${fl} [data-wheel-pos="frontLeft"][data-wheel-axis="${a}"]`;await page.fill(sel,String(v));await page.press(sel,'Tab');await page.waitForTimeout(250);}
+    await page.waitForFunction(()=>document.querySelector('[data-garage="chassis:frontLeft"]')?.dataset.state==='bad');
+    assert.deepEqual(await page.$$eval('[data-garage="chassis:frontLeft"],[data-garage="chassis:frontRight"],[data-garage="chassis"]',l=>l.map(b=>b.dataset.state)),['bad','bad','bad'],'both wheels red, and so Chassis');
+    const dupSaid='Front left wheel and Front right wheel are both on the same wheel. Each needs its own, so click this wheel on the model, or type where it is.';
+    assert.equal(await page.textContent(`${fl} [data-clash]`),dupSaid);await shoot('duplicate-wheel');
+    await page.click('[data-garage="chassis:frontRight"]');assert.equal(await page.textContent('#mech-drive-ports [data-module="frontRight"] [data-clash]'),dupSaid);
+    await page.click('[data-garage="chassis"]');await page.waitForTimeout(300);
+    assert.deepEqual(await page.$$eval('#mech-chassis-clash [data-chassis-clash]',l=>l.map(x=>x.textContent)),['Front left wheel and Front right wheel are both on the same wheel. Each needs its own, so open either one under Chassis to fix it.'],'Chassis says it once, at the top');
+    assert.equal(await page.locator('#mech-wheels-find [data-wheel-centre]').count(),0,'and not the centre note the clash caused');await shoot('duplicate-chassis');
+    await page.click('#mech-wheels-find [data-wheels-find]');await page.waitForFunction(()=>!document.querySelector('[data-garage="chassis:frontLeft"]')?.dataset.state||document.querySelector('[data-garage="chassis:frontLeft"]').dataset.state!=='bad');assert.deepEqual(await clashes(),[]);
     // C. The Control Hub's item.
     await page.click('[data-garage="chassis:controller"]');const hub='#mech-controller-imu [data-sense-board="imu"]';await page.waitForSelector(hub);
     {const buttons=await page.$$eval(`${hub} .sim-item-actions button`,l=>l.map(b=>({text:b.textContent.trim(),cls:b.className,place:b.dataset.sensePlace||null,find:b.dataset.sensorsFind||null})));
@@ -223,6 +246,19 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     await page.waitForTimeout(400);{const l=await lit();assert.deepEqual(l.seen,['podY'],'now the perpendicular wheel is lit');const g=await geometry();assert.equal(g.labels.find(l=>l.name==='pinpoint:y').text,await label('pinpoint:y','Perpendicular wheel','Y'));}
     await shoot('perpendicular-wheel');
     await page.evaluate(()=>{document.documentElement.dataset.font='dyslexic';});await page.waitForTimeout(500);await shoot('perpendicular-wheel-dyslexic');await page.evaluate(()=>{delete document.documentElement.dataset.font;});
+    // Two pods on one place: both wheels red; and clicking a pod while placing the Pinpoint is refused.
+    {const pin=await page.evaluate(()=>window.DeckSimConfig.centredOdometry(JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot).pinpoint);
+      for(const [a,v] of [['yOffset',-1.95],['yLeft',pin.xOffset]]){await page.fill(`${yw} [data-pinpoint-pos="${a}"]`,String(v));await page.press(`${yw} [data-pinpoint-pos="${a}"]`,'Tab');await page.waitForTimeout(250);}
+      await page.waitForFunction(()=>document.querySelector('[data-garage="chassis:pinpoint:y"]')?.dataset.state==='bad');assert.equal(await page.getAttribute('[data-garage="chassis:pinpoint:x"]','data-state'),'bad');
+      assert.equal(await page.textContent(`${yw} [data-clash]`),'Parallel wheel and Perpendicular wheel are both on the same pod. Each needs its own, so click this pod on the model, or type where it is.');
+      await page.click(`${yw} [data-sense-reset="pod:pinpoint:y"]`);await page.waitForFunction(()=>document.querySelector('[data-garage="chassis:pinpoint:y"]')?.dataset.state!=='bad');}
+    // A pod clicked while placing the Pinpoint is refused: it is the parallel or perpendicular wheel's.
+    {await page.click('[data-garage="chassis:pinpoint"]');await settled();const board=(await project()).robot.sensorPlace?.pinpoint;await page.click('#mech-drive-ports [data-sense-place="pinpoint"]');await page.waitForTimeout(400);
+      const pts=await preview(()=>{const p=document.querySelector('#mech-model-preview').deckPreview,h=p.kitParts().find(x=>x.key==='podX'),c=[0,1,2].map(i=>(h.lo[i]+h.hi[i])/2);return [[c[0],c[1],h.lo[2]],c,[h.lo[0]+.2,c[1],h.lo[2]],[c[0],h.lo[1]+.2,h.lo[2]],[c[0],h.hi[1]-.2,h.lo[2]]].map(q=>p.screenAt(q));});let on=false;
+      for(const q of pts){await page.mouse.move(q.x,q.y);await page.waitForTimeout(250);if((await lit()).hover.includes('podX')){on=true;break;}}assert.ok(on,'the pointer finds the parallel wheel');
+      await page.mouse.down();await page.mouse.up();await page.waitForTimeout(400);
+      assert.equal(await page.textContent('[data-item-said="pinpoint"]'),'That is the Parallel wheel. Click the Pinpoint, or open Parallel wheel to move it.');assert.deepEqual((await project()).robot.sensorPlace?.pinpoint,board,'the Pinpoint did not move');
+      await page.keyboard.press('Escape');await page.click('[data-garage="chassis:pinpoint:y"]');await settled();}
     // Reset on a wheel resets that wheel alone.
     await page.fill(`${yw} [data-pinpoint-pos="yLeft"]`,'-2');await page.press(`${yw} [data-pinpoint-pos="yLeft"]`,'Tab');await page.waitForTimeout(250);
     const xBefore=(await project()).robot.odometry.pinpoint.xOffset;
