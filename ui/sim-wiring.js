@@ -112,7 +112,7 @@
   const placeBtn=(key,label,{placing,pick})=>{if(!pick)return '';const board=key.startsWith('sense:'),on=placing===key;
     return `<button type="button" class="primary" ${board?`data-sense-place="${esc(key.slice(6))}"`:`data-wheel-place="${esc(key)}"`} aria-pressed="${on}" aria-label="${on?'Stop clicking':'Click it on the model'}: ${esc(label)}">${on?'Stop clicking':'Click it on the model'}</button>`;};
   const findBtn=(key,label,{find})=>find?`<button type="button" class="secondary" data-sensors-find="${esc(key)}">${esc(label)}</button>`:'';
-  const saidLine=(key,opts)=>`${opts.clash?.[key]?`<p class="cal-sense-note bad" data-clash="${esc(key)}">${esc(opts.clash[key])}</p>`:''}<p class="hint sim-item-said" role="status" data-item-said="${esc(key)}">${esc(opts.said?.[key]||'')}</p>`;
+  const saidLine=(key,opts)=>`${opts.clash?.[key]?`<p class="notice bad sim-clash" data-clash="${esc(key)}">${esc(opts.clash[key])}</p>`:''}<p class="hint sim-item-said" role="status" data-item-said="${esc(key)}">${esc(opts.said?.[key]||'')}</p>`;
   // A pod clicked or found that rolls the other way is not placed: the item says so, and offers to place it as the pod it is
   // (opts.as: {key: the item it belongs on, by item key}).
   const asButton=(key,opts)=>{const to=opts.as?.[key];return to?`<div class="button-row sim-item-actions"><button type="button" class="secondary" data-pod-as="${esc(key)}">Place it as the ${esc(to.title.toLowerCase())}</button></div>`:'';};

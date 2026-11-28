@@ -888,6 +888,10 @@
 .driver-station .sim-tile-fold{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:28px;height:28px;min-height:0;padding:0;margin:0;display:grid;place-items:center;border:0;border-radius:var(--r-ctl);background:transparent;color:var(--muted)}
 .driver-station .sim-tile-fold:hover:not(:where([data-touch] *)){background:var(--well);color:var(--text)}.sim-tile-fold svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s ease}.sim-tile-fold[aria-expanded=false] svg{transform:rotate(-90deg)}
 /* Dragging a mechanism: Intake lights up where it can be dropped. */
+/* "Your robot": the cards reach the same left and right edges as + Add mechanism and Configure from CAD under them, and
+   the card selected (its parts lit on the model) is outlined in the text colour, inside its edge. */
+#mech-rail{padding:0}.sim-clash{margin:0 0 6px}.driver-station #mech-rail .sim-tile{width:auto;max-width:none}#mech-rail .sim-tile-fam>.sim-tile{flex:1}
+.driver-station #mech-rail .sim-tile:focus-visible{outline-offset:-2px}.driver-station #mech-rail .sim-tile[data-selected]{outline:2px solid var(--text);outline-offset:-2px}
 .sim-garage-rail.sim-dragging [data-garage="group:intake"]{outline:2px dashed var(--accent);outline-offset:2px}.driver-station .sim-tile.sim-drop-on{outline:2px solid var(--accent);}.sim-tile[draggable=true]{cursor:grab}
 .sim-mech-type-art.photo{height:104px}
 .sim-mech-srcs-label{align-self:center;margin-right:4px;font-size:var(--text-sm);color:var(--muted)}

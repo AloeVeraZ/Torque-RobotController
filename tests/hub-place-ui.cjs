@@ -67,7 +67,9 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/hub-pla
     assert.equal(await page.locator('#setup-view [data-frame]:visible').count(),1);assert.equal(await page.textContent('#mech-stats [data-frame]'),'Everything here is as you see the robot standing behind it. Forward and left are measured from the centre of the robot, where its wheels’ diagonals cross, and height from the floor.');
     // The part an open item is about is lit on the model, whole: the hub, then the wheel.
     const lit=()=>page.evaluate(()=>{const p=document.querySelector('#mech-model-preview').deckPreview,parts=p.kitParts(),g=p.glowing();return {seen:g.seen.map(u=>parts.find(x=>x.uuid===u)).map(x=>x&&(x.key||x.kind)),hover:g.hover.map(u=>parts.find(x=>x.uuid===u)).map(x=>x&&(x.key||x.kind))};});
-    await page.waitForTimeout(500);assert.deepEqual((await lit()).seen,['hub'],'the Control Hub is lit');await page.screenshot({path:path.join(out,'hub.png')});
+    // A press in the pane (Find) left the card open but not selected, and the model plain; selecting the card lights the hub.
+    await page.waitForTimeout(500);assert.deepEqual((await lit()).seen,[],'the model is plain while no card is selected');
+    await page.click('[data-garage="chassis:controller"]');await page.waitForTimeout(400);assert.deepEqual((await lit()).seen,['hub'],'the Control Hub is lit');await page.screenshot({path:path.join(out,'hub.png')});
     await page.click('[data-garage="chassis:frontLeft"]');await page.waitForTimeout(800);assert.deepEqual((await lit()).seen,['wheel'],'and its wheel');
     // Placing a wheel: the wheel under the pointer lights up whole, and a click takes its centre.
     for(const axis of ['x','y']){const box=`#mech-drive-ports [data-wheel-pos="frontLeft"][data-wheel-axis="${axis}"]`;await page.fill(box,'0');await page.press(box,'Tab');}

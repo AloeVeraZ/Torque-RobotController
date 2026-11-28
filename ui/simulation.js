@@ -3294,7 +3294,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // The robot's parts, edited like DSIM's robot builder: option cards, side chips and a 3×3 position
   // grid, with the robot model (when there is one) updating as you choose.
   // Every change goes through the shared sanitizer, so this page, the engine and the exports agree.
-  let mechPreview=null,mechPlacing=null,mechList=null,garagePick=project.garageTile||null,garageKeys=null;
+  let mechPreview=null,mechPlacing=null,mechList=null,garagePick=project.garageTile||null,garageKeys=null,railSelected=false;
   const GRID=Object.keys(MECH.MOUNT_AT),title=s=>s[0].toUpperCase()+s.slice(1);
   const chip=(field,value,label,on,disabled=false)=>`<button type="button" class="sim-chip" data-field="${field}" data-value="${value}" aria-pressed="${on}"${disabled?' disabled':''}>${label}</button>`;
   const choiceCards=(field,list,notes,value)=>`<div class="sim-choice-cards">${Object.entries(list).map(([k,v])=>`<button type="button" class="sim-choice" data-field="${field}" data-value="${k}" aria-pressed="${k===value}"><strong>${v}</strong><span>${notes[k]}</span></button>`).join('')}</div>`;
@@ -3391,7 +3391,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // lights again where it now is. On the kit (the Starter Mecanum's goBILDA CAD) each is a part of its own (kitParts); on a
   // team's CAD it is the parts that make it (a whole wheel, the pod round its wheel, the board its names say). Drawn only when
   // asked, so nothing redraws while idle. A mechanism's parts light up as before, a layer of their own (mechGlow).
-  function chassisLit(){const k=garagePick||'';if(!mechPreview||wheelPlacing||!model?.holder||project.controller!=='ftc'&&k!=='chassis'&&!/^chassis:\w+$/.test(k))return null;
+  function chassisLit(){const k=garagePick||'';if(!mechPreview||!railSelected||wheelPlacing||!model?.holder||project.controller!=='ftc'&&k!=='chassis'&&!/^chassis:\w+$/.test(k))return null;
     if(k!=='chassis'&&!k.startsWith('chassis:'))return null;const item=k==='chassis'?null:k.slice(8),r=project.robot,P=SP(),kit=model.builtin&&!project.model,out={kit:[],leaves:[]};
     const parts=kit?mechPreview.kitParts?.()||[]:[],mid=b=>({x:(b.lo[0]+b.hi[0])/2,y:(b.lo[1]+b.hi[1])/2}),near=(list,at,max)=>{let best=null,d=max;for(const q of list){const e=Math.hypot(q.x-at.x,q.y-at.y);if(e<=d){best=q;d=e;}}return best;};
     // A wheel or module where it is placed.
@@ -3967,7 +3967,7 @@ r.sensorPlace=sp;
       const html=rows.length?`${W.chassisHtml(rows,st,opts)}${sense.length?W.senseHtml(sense,st,opts):''}`:'';box.hidden=!html;drawCard(box,html);drivePicker();
       // Chassis itself: under Wheel RPM, the button that finds every wheel, and how Torque names them.
       // Two items on one part, listed once at the top of Chassis.
-      {const list=chassisClashes(),el=$('#mech-chassis-clash'),h=list.map(c=>`<p class="cal-sense-note bad" data-chassis-clash>${W.esc(W.clashSaid(c).replace(/ Each needs its own, so .*$/,' Each needs its own, so open either one under Chassis to fix it.'))}</p>`).join('');el.hidden=!h;drawCard(el,h);}
+      {const list=chassisClashes(),el=$('#mech-chassis-clash'),h=list.map(c=>`<p class="notice bad sim-clash" data-chassis-clash>${W.esc(W.clashSaid(c).replace(/ Each needs its own, so .*$/,' Each needs its own, so open either one under Chassis to fix it.'))}</p>`).join('');el.hidden=!h;drawCard(el,h);}
       const find=$('#mech-wheels-find'),fhtml=rows.length?`<div class="button-row"><button type="button" class="secondary" data-wheels-find>Find all the wheels in the CAD</button></div><p class="hint" data-wheels-naming>${W.esc(wheelNaming())}</p><p class="hint" data-wheels-said role="status">${W.esc(wheelsSaid)}</p>${wheelCentre()}`:'';find.hidden=!fhtml;drawCard(find,fhtml);}
     // The Control Hub (or the board the robot's IMU is in): where it sits and which way it faces.
     {const box=$('#mech-controller-imu'),html=ftc?W.imuHtml(st,null,itemOpts()):'';drawCard(box,html);}
@@ -3976,10 +3976,15 @@ r.sensorPlace=sp;
   // What is being edited (a device or sensor row, a game part intake:N / shooter:N, or kin:<joint id>) glows on the
   // preview: on a click, focus or open in its card, or when its card scrolls to the middle of the page.
   let mechFocus=null,glowFrame=0;
+  // Put out in place, without drawing the rail again: a press that deselects may be landing on another control in the rail
+  // (+ Add to Chassis, a fold), which must still get its click.
+  function setRailSelected(on){if(railSelected===on)return;railSelected=on;if(on)garage();else{const t=$('#mech-rail [data-selected]');if(t){t.removeAttribute('data-selected');$('#mech-rail').dataset.html='';}}railLit();}
+  // The model's accent follows the selection: the chassis part or parts (itemGlow) and a mechanism's (mechGlow).
+  function railLit(){itemGlow();cancelAnimationFrame(glowFrame);glowFrame=requestAnimationFrame(mechGlow);}
   function mechGlow(){
     if(!mechPreview||joints.opened?.())return;const g=model?.geometry,ok=g&&!g.isObject3D&&g.userData?.parts&&project.kinematics.model===project.model?.id;let set=null;
     if(mechFocus&&ok){model.partIdx??=window.DeckKinematics.partIndex(g.userData.parts);set=model.partIdx.expand([...new Set([mechFocus].flat().flatMap(t=>window.DeckWiring.focusRefs(project,t)))]);}
-    mechPreview.highlight(set?.size?set:null);}
+    mechPreview.highlight(set?.size&&railSelected?set:null);}
   // target: one part, or a list (a parent tile lights itself and every part under it).
   function focusMech(target){if(!target||(Array.isArray(target)?!target.length:false)||JSON.stringify(target)===JSON.stringify(mechFocus))return;mechFocus=target;cancelAnimationFrame(glowFrame);glowFrame=requestAnimationFrame(mechGlow);}
   const focusOf=el=>el?.closest?.('[data-wire-row]')?.dataset.wireRow||el?.closest?.('[data-part]')?.dataset.part||(el?.closest?.('[data-mech]')?`kin:${el.closest('[data-mech]').dataset.mech}`:null);
@@ -4395,7 +4400,7 @@ r.sensorPlace=sp;
     if(!picking&&!keys.has(garagePick))garagePick=items[0]?.key||null;if(garage.looked!==garagePick){garage.looked=garagePick;mechPreview?.reveal?.();findOpened(garagePick);itemGlow();}if(garagePick&&garagePick!=='picker'&&project.garageTile!==garagePick){project.garageTile=garagePick;clearTimeout(garage.saving);garage.saving=setTimeout(save,400);}
     const now=picking?{key:'picker',el:$('#mech-picker'),title:'Add a mechanism',icon:'part',tint:'part'}:items.find(i=>i.key===garagePick),rail=$('#mech-rail'),folded=new Set(project.railFolded||[]),parents=new Set(items.map(i=>i.parent).filter(Boolean)),under=i=>{let x=i;for(let n=0;n<8&&x?.parent;n++){if(folded.has(x.parent))return true;x=items.find(y=>y.key===x.parent);}return false;},html=items.map(i=>{if(under(i))return '';const line=i.line?i.line():garageLine(i.sub===undefined?i.el:i.el.querySelectorAll('.sim-mech-sub')[i.sub]||i.el);const [st,why]=tileState(i,items),fam=parents.has(i.key),drag=GROUPABLE.test(i.key);
       const deep=i.parent&&items.find(x=>x.key===i.parent)?.parent;
-      const tile=`<button type="button" class="sim-tile${i.parent?' sim-tile-sub':''}${deep?' sim-tile-sub2':''}${fam?' sim-tile-parent':''}" data-garage="${escText(i.key)}" aria-pressed="${i.key===garagePick&&!picking}"${drag?' draggable="true"':''}${st?` data-state="${st}" title="${escText(why)}"`:''}><span class="sim-tile-icon">${garageArt(i)}</span><span class="sim-tile-text"><b>${escText(i.title)}</b><small>${line}</small></span></button>`;
+      const tile=`<button type="button" class="sim-tile${i.parent?' sim-tile-sub':''}${deep?' sim-tile-sub2':''}${fam?' sim-tile-parent':''}" data-garage="${escText(i.key)}" aria-pressed="${i.key===garagePick&&!picking}"${i.key===garagePick&&!picking&&railSelected?' data-selected':''}${drag?' draggable="true"':''}${st?` data-state="${st}" title="${escText(why)}"`:''}><span class="sim-tile-icon">${garageArt(i)}</span><span class="sim-tile-text"><b>${escText(i.title)}</b><small>${line}</small></span></button>`;
       return `${addTileBefore(i,items)}${fam?`<div class="sim-tile-fam${i.parent?' sim-tile-fam-sub':''}">${tile}<button type="button" class="sim-tile-fold" data-garage-fold="${escText(i.key)}" aria-expanded="${!folded.has(i.key)}" aria-label="${folded.has(i.key)?'Show':'Hide'} the parts of ${escText(i.title)}" title="${folded.has(i.key)?'Show':'Hide'} its parts"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button></div>`:tile}`;}).join('');
     const tail=addTileBefore(null,items),full=html+tail;if(rail.dataset.html!==full){rail.innerHTML=full;window.DeckPartPicker?.dress?.(rail);rail.dataset.html=full;}
     for(const el of [$('#mech-drive'),...$$('#mech-intakes>.sim-mech-part'),$('#mech-feeder'),...$$('#mech-shooters>.sim-mech-part'),$('#mech-turret'),...$$('#mech-parts [data-mech]'),$('#mech-flywheel'),$('#mech-preloads'),$('#mech-joints'),$('#mech-picker'),$('#mech-controller')]){el.toggleAttribute('data-garage-off',!(now?.els||[now?.el]).includes(el)&&!(el.id==='mech-flywheel'&&/^shooter:/.test(now?.key||'')));if(now?.els&&now.els.includes(el)){el.toggleAttribute('data-garage-second',false);[...el.querySelectorAll(':scope>.sim-mech-sub')].forEach(c=>c.toggleAttribute('data-garage-off',false));}if(el===now?.el){const part=now.sub;el.toggleAttribute('data-garage-second',part===1);[...el.querySelectorAll(':scope>.sim-mech-sub')].forEach((c,n)=>c.toggleAttribute('data-garage-off',part!==undefined&&n!==part));}}
@@ -4487,7 +4492,12 @@ r.sensorPlace=sp;
   $('#mech-rail').addEventListener('click',e=>{const a=e.target.closest('[data-garage-add]');if(a){const fam=a.dataset.garageAdd;
       if(fam==='chassis'){mechList.close();openChassisAdd();return;}
       mechList.open({parent:fam.slice(4)});garagePick='picker';garage();return;}});
-  $('#mech-rail').addEventListener('click',e=>{const b=e.target.closest('[data-garage]');if(b)chassisAdding=false;if(!b)return;garagePick=b.dataset.garage;mechList.close();garage();$('.sim-mech-main').scrollTop=0;});
+  $('#mech-rail').addEventListener('click',e=>{const b=e.target.closest('[data-garage]');if(b)chassisAdding=false;if(!b)return;garagePick=b.dataset.garage;mechList.close();railSelected=true;garage();railLit();$('.sim-mech-main').scrollTop=0;});
+  // A card clicked in "Your robot" is selected: outlined in the text colour, and its parts lit on the model in the accent.
+  // A press anywhere else (the page, the model, the pane, another control) or Escape leaves it open but not selected: the
+  // card goes back to its grey open look and the model to plain. The accent shows only while a card is selected.
+  document.addEventListener('pointerdown',e=>{if(!railSelected)return;const on=e.target.closest?.('#mech-rail [data-garage]');if(on&&on.dataset.garage===garagePick)return;if(on)return;setRailSelected(false);},true);
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&railSelected&&!document.querySelector('dialog[open]'))setRailSelected(false);});
   mechanismsPanel();presetPanel();
   // Setup runs in order: 1 Robot, 2 Mechanisms (what the robot has and where it sits), 3 Hubs, 4 Configure (where each part
   // is plugged in and what the robot's configuration calls it). A later step advises; it never holds an earlier one.
