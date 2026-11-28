@@ -31,14 +31,15 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/hub-pla
     {const glow=()=>page.evaluate(()=>document.querySelector('#mech-model-preview').deckPreview.glowing());
       await page.locator('#mech-rail [data-garage^="intake:"]').first().click();await page.waitForFunction(()=>document.querySelector('#mech-model-preview')?.deckPreview?.glowing().highlight>0,null,{timeout:30000});
       await page.click('[data-garage="chassis:controller"]');await page.waitForFunction(()=>/Torque looked through your CAD/.test(document.querySelector('#mech-controller-imu [data-item-said="imu"]')?.textContent||''),null,{timeout:30000});
-      await page.waitForTimeout(400);const g=await glow();assert.equal(g.highlight,0,'the intake opened before is no longer lit');assert.ok(g.leaves.length>0&&g.leaves[0]>0,'the hub is lit, in the accent, through the model');}
+      await page.waitForTimeout(400);const g=await glow();assert.equal(g.highlight,0,'the intake opened before is no longer lit');assert.ok(g.flash.groups.length>0&&g.flash.groups[0].length>0&&g.flash.color===g.colors.accent&&g.flash.xray,'the hub, found, flashes in the accent, through the model');}
     await page.click('#sim-setup');await page.locator('.sim-setup-option[data-setup-id="preset:startermecanum"]').click();
     await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).setupId==='preset:startermecanum');await page.waitForTimeout(1500);
     await page.click('#sim-setup-step-mechanisms');await page.click('[data-garage="chassis:controller"]');
     const card='#mech-controller-imu';await page.waitForSelector(`${card} [data-sense-board="imu"]`);
     assert.equal(await page.textContent(`${card} [data-item-said="imu"]`),'','the demo says nothing of the Test robot before Find is pressed');
     await page.waitForFunction(()=>document.querySelector('#mech-model-preview')?.deckPreview?.kitParts().length>0,null,{timeout:60000});await page.waitForTimeout(1500);
-    // A. Quiet while nobody touches it.
+    // A. Quiet while nobody touches it, once the card's flash has faded.
+    await page.waitForFunction(()=>{const f=document.querySelector('#mech-model-preview').deckPreview.glowing().flash;return !f.on&&!f.running;},null,{timeout:5000});await page.waitForTimeout(300);
     const quiet=()=>page.evaluate(()=>new Promise(done=>{let n=0;const o=new MutationObserver(l=>{n+=l.length;});o.observe(document.querySelector('#setup-view'),{subtree:true,childList:true,attributes:true,characterData:true});setTimeout(()=>{o.disconnect();done(n);},1500);}));
     assert.equal(await quiet(),0,'Setup is not drawn again while nobody touches it');
     // C. Placement only: the connection pickers are gone, and Configure is named as where they are.
@@ -66,7 +67,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/hub-pla
     // D. Said once: where the numbers are measured from.
     assert.equal(await page.locator('#setup-view [data-frame]:visible').count(),1);assert.equal(await page.textContent('#mech-stats [data-frame]'),'Everything here is as you see the robot standing behind it. Forward and left are measured from the centre of the robot, where its wheels’ diagonals cross, and height from the floor.');
     // The part an open item is about is lit on the model, whole: the hub, then the wheel.
-    const lit=()=>page.evaluate(()=>{const p=document.querySelector('#mech-model-preview').deckPreview,parts=p.kitParts(),g=p.glowing();return {seen:g.seen.map(u=>parts.find(x=>x.uuid===u)).map(x=>x&&(x.key||x.kind)),hover:g.hover.map(u=>parts.find(x=>x.uuid===u)).map(x=>x&&(x.key||x.kind))};});
+    const lit=()=>page.evaluate(()=>{const p=document.querySelector('#mech-model-preview').deckPreview,parts=p.kitParts(),g=p.glowing();return {seen:g.flash.kitIds.map(u=>parts.find(x=>x.uuid===u)).map(x=>x&&(x.key||x.kind)),hover:g.hover.map(u=>parts.find(x=>x.uuid===u)).map(x=>x&&(x.key||x.kind))};});
     // A press in the pane (Find) left the card open but not selected, and the model plain; selecting the card lights the hub.
     await page.waitForTimeout(500);assert.deepEqual((await lit()).seen,[],'the model is plain while no card is selected');
     await page.click('[data-garage="chassis:controller"]');await page.waitForTimeout(400);assert.deepEqual((await lit()).seen,['hub'],'the Control Hub is lit');await page.screenshot({path:path.join(out,'hub.png')});

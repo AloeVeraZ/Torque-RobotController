@@ -4,11 +4,26 @@
   // room. The <select> stays as it is, so the keyboard, its change event and everything reading its value work as before.
   const A=()=>window.DeckDeviceArt,H=()=>window.DeckHardware,esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const SELECTS='select[data-wire-model],select[data-m-f="model"],select[data-wire-sensor-pick]',tagOf=value=>H()?.pictureTag?.(value)||'';
-  function install({photo}){let menu=null,tip=null;const photos=new Map();
-    const picture=tag=>{const key=A().photoKey(tag);if(!photo||!A().photoOf(key))return Promise.resolve(null);if(!photos.has(key))photos.set(key,Promise.resolve(photo(key)).catch(()=>null).then(u=>{if(!u)photos.delete(key);return u;}));return photos.get(key);};
-    const figure=(tag,cls)=>tag?`<span class="ce-fig ${cls}" data-fig="${esc(tag)}">${A().svg(tag,{title:false})}</span>`:`<span class="ce-fig empty ${cls}"></span>`;
-    const dress=root=>{for(const f of root.querySelectorAll('[data-fig]'))void picture(f.dataset.fig).then(url=>{if(!url||!f.isConnected)return;const img=document.createElement('img'),o=A().photoOf(f.dataset.fig);img.alt='';img.src=url;if(o?.caption)img.title=`${o.caption} · ${o.site}`;if(o?.kind==='component-photo'){const tag=document.createElement('span');tag.className='sim-photo-kind';tag.textContent=o.shows?`Part it uses: ${o.shows}`:'Part it uses';tag.title=img.title;f.append(tag);}f.replaceChildren(img);f.classList.add('photo');});};
-    window.DeckPartPicker.dress=dress;
+  // A part's real photo in place of its drawing ([data-fig] holds the drawing). A photo already read is put in at once, in
+  // the same task as the figure is drawn, so the drawing never paints; one still being read (from this computer's folder, or
+  // fetched once online) leaves the figure blank until it arrives (data-wait hides the drawing). The drawing shows only for a
+  // kind with no photo at all, or when its photo cannot be had (never fetched, and offline). This works from the first draw:
+  // figures dressed before install have their photos read as soon as it runs (it dresses the page again), and preload reads
+  // the photos a page is about to show at start-up, so they are there by its first draw.
+  let photo=null;const photos=new Map(),ready=new Map();
+  const picture=tag=>{const key=A().photoKey(tag);if(!photo||!A().photoOf(key))return Promise.resolve(null);if(!photos.has(key))photos.set(key,Promise.resolve(photo(key)).catch(()=>null).then(u=>{if(u)ready.set(key,u);else photos.delete(key);return u;}));return photos.get(key);};
+  const figure=(tag,cls)=>tag?`<span class="ce-fig ${cls}" data-fig="${esc(tag)}">${A().svg(tag,{title:false})}</span>`:`<span class="ce-fig empty ${cls}"></span>`;
+  function put(f,url){const img=document.createElement('img'),o=A().photoOf(f.dataset.fig);img.alt='';img.src=url;if(o?.caption)img.title=`${o.caption} · ${o.site}`;f.replaceChildren(img);
+    if(o?.kind==='component-photo'){const tag=document.createElement('span');tag.className='sim-photo-kind';tag.textContent=o.shows?`Part it uses: ${o.shows}`:'Part it uses';tag.title=img.title;f.append(tag);}
+    f.classList.add('photo');delete f.dataset.wait;}
+  const dress=root=>{if(!root||!A())return;for(const f of root.querySelectorAll('[data-fig]')){if(f.classList.contains('photo'))continue;const tag=f.dataset.fig,key=A().photoKey(tag);if(!A().photoOf(key))continue;
+    const url=ready.get(key);if(url){put(f,url);continue;}f.dataset.wait='';
+    // install has not run yet: the figure waits, and install dresses it.
+    if(!photo)continue;void picture(tag).then(u=>{if(!f.isConnected)return;if(u)put(f,u);else delete f.dataset.wait;});}};
+  const preload=tags=>Promise.all([...new Set(tags||[])].filter(Boolean).map(picture));
+  function install(o){let menu=null,tip=null;photo=o.photo||null;
+    // Nothing to read photos with (a browser preview): every figure keeps its drawing.
+    if(!photo)for(const f of document.querySelectorAll('[data-fig][data-wait]'))delete f.dataset.wait;else dress(document);
     const hideTip=()=>{tip?.remove();tip=null;};
     // Beside what it describes, on the side with room, and level with the row under the pointer.
     function showTip(tag,beside,row){if(!tag)return hideTip();if(tip?.dataset.tag!==tag){hideTip();tip=document.createElement('div');tip.className='ce-tip';tip.dataset.tag=tag;tip.innerHTML=figure(tag,'big');document.body.append(tip);dress(tip);}
@@ -26,5 +41,5 @@
     document.addEventListener('mousedown',e=>{const s=e.button===0&&e.target.closest?.(SELECTS);if(!s||s.disabled)return;e.preventDefault();s.focus();open(s);},true);
     // Hovering the closed list shows the model it has.
     document.addEventListener('pointermove',e=>{if(menu)return;const s=e.target.closest?.(SELECTS),card=e.target.closest?.('[data-tip-tag]');if(s&&tagOf(s.value))showTip(tagOf(s.value),s,s);else if(card)showTip(card.dataset.tipTag,card,card);else if(tip)hideTip();});}
-  window.DeckPartPicker={install};
+  window.DeckPartPicker={install,dress,preload,photoNow:tag=>A()?ready.get(A().photoKey(tag))||null:null};
 })();

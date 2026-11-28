@@ -256,7 +256,10 @@
     // Near the best the fit is as good a degree or two either way (a knurled tread, a mesh of few sides): the middle of
     // that dip is the axle.
     const fine=[];{for(let th=best.th-6;th<=best.th+6.001;th+=.25)fine.push(view(th));const low=Math.min(...fine.map(t=>t.err)),dip=fine.filter(t=>t.err<=low*1.6+5e-4),mid=dip.reduce((a,t)=>a+t.th,0)/dip.length;
-      best={...view(mid),err:low};}
+      // The dip's middle can land where no circle fits (a dip of one view, or none): then the best view that fits stands.
+      const at=Number.isFinite(mid)?view(mid):null,fitted=[...fine,...coarse].filter(t=>t.ax).sort((p,q)=>p.err-q.err)[0];
+      best=at?.ax?{...at,err:Number.isFinite(low)?low:at.err}:fitted||best;}
+    if(!best?.ax)return null;
     const {ax,uDir,cu,cz,R}=best;
     // Along the axle: the middle of its tread, the points on the wheel's rim in its lower half.
     let a0=Infinity,a1=-Infinity;{const tol=Math.max(.02,R*.05);for(let i=0;i<P.length;i+=3){const u=uDir[0]*P[i]+uDir[1]*P[i+1],z=P[i+2];if(z>cz-.3*R)continue;const d=Math.hypot(u-cu,z-cz);if(Math.abs(d-R)>=tol)continue;const s=ax[0]*P[i]+ax[1]*P[i+1];a0=Math.min(a0,s);a1=Math.max(a1,s);}}
@@ -267,12 +270,16 @@
   // How far from a circle a wheel's underside may be (a fraction of its radius) and still be a wheel.
   const WHEEL_ERR=.03;
   // A drive wheel: its middle, radius and axle. Returns {x, y, z, radius, axle, sure} or null.
-  function wheel(pts){const w=findWheel(pts);if(!w)return null;return {x:r3(w.centre[0]),y:r3(w.centre[1]),z:r3(w.centre[2]),radius:r3(w.radius),axle:w.axle.map(v=>+v.toFixed(4)),sure:w.err<WHEEL_ERR};}
+  // Points it cannot read at all (not a list of numbers, an error inside): a clear answer rather than an error.
+  const unread=why=>({x:null,y:null,z:null,radius:null,axle:null,sure:false,why});
+  const UNREAD='Torque could not read a wheel from this part’s shape. Click the wheel itself, or type where it is.';
+  function safeWheel(pts){try{return findWheel(pts);}catch{return undefined;}}
+  function wheel(pts){const w=safeWheel(pts);if(w===undefined)return unread(UNREAD);if(!w)return null;return {x:r3(w.centre[0]),y:r3(w.centre[1]),z:r3(w.centre[2]),radius:r3(w.radius),axle:w.axle.map(v=>+v.toFixed(4)),sure:w.err<WHEEL_ERR};}
   // An odometry pod: its wheel's middle and axle, and which way it measures. A wheel that rolls as the robot drives
   // forward has its axle left and right, and measures forward (X); one turned a quarter turn measures sideways (Y).
   // off: degrees the axle is from straight left-right or straight forward-back. Returns {x, y, z, axle, measures, off,
   // sure, why, radius} or null. x, y, z: the wheel's middle; axle: a unit vector, its largest part positive.
-  function pod(pts){const w=findWheel(pts);if(!w)return null;const [ax,ay]=w.axle,measures=Math.abs(ay)>=Math.abs(ax)?'forward':'sideways';
+  function pod(pts){const w=safeWheel(pts);if(w===undefined)return {...unread(UNREAD),measures:null,off:null};if(!w)return null;const [ax,ay]=w.axle,measures=Math.abs(ay)>=Math.abs(ax)?'forward':'sideways';
     const off=r1(deg(Math.atan2(Math.min(Math.abs(ax),Math.abs(ay)),Math.max(Math.abs(ax),Math.abs(ay)))));let why='';
     // Its rival: the best fit with the axle the other way round (measuring the other way), at least 20° from this one.
     const other=w.views.filter(t=>(Math.abs(Math.sin(rad(t.th)))>=Math.abs(Math.cos(rad(t.th)))?'forward':'sideways')!==measures&&Math.abs(((t.th-w.th+90+360)%180)-90)>=20),rival=Math.min(Infinity,...other.map(t=>t.err));

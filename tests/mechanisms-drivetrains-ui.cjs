@@ -65,7 +65,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     assert.deepEqual(await items(),[['front','Front module'],['backLeft','Back left module'],['backRight','Back right module']]);
     assert.match(await findAll(),/^Found 3 wheels for 3 of the 3 places\.$/);
     await page.click('[data-garage="chassis:front"]');await page.waitForTimeout(400);
-    {const lit=await preview(()=>document.querySelector('#mech-model-preview').deckPreview.glowing().leaves);assert.deepEqual(lit,[1],'the selected front module lights its wheel alone, not the housing or servo');}
+    {const lit=await preview(()=>document.querySelector('#mech-model-preview').deckPreview.glowing().flash.groups.map(x=>x.length));assert.deepEqual(lit,[1],'the selected front module lights its wheel alone, not the housing or servo');}
     await shoot('swerve-front-module');
     // Click it on the model, from below (the plate covers the wheels from above): the wheel alone lights, and its tread's centre is stored.
     await page.click('#mech-drive-ports [data-wheel-place="front"]');await page.waitForTimeout(400);await preview(()=>document.querySelector('#mech-model-preview').deckPreview.look('bottom'));await page.waitForTimeout(600);
@@ -105,11 +105,26 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
       await flashed({name:'pod',again:async()=>{await page.click('[data-garage="chassis:pinpoint:x"]');await page.waitForTimeout(600);await page.click('#mech-drive-ports [data-wheel-place="pinpoint:x"]');await page.waitForTimeout(600);await page.mouse.move(spot[0]+1,spot[1]);await page.waitForTimeout(150);await page.mouse.move(spot[0],spot[1]);await page.waitForTimeout(400);},
         leaves:async f=>{assert.equal(f.groups.length,1,'one pod flashes');}});
       await page.keyboard.press('Escape');await page.waitForTimeout(300);}
+    // On a team's CAD a part another item has is refused whatever its kind: a drive module's wheel offered as a pod is the
+    // Front module's, said on hover and on the click. Where the CAD has no pod part, a click places the pod at that point.
+    {await page.click('[data-garage="chassis:pinpoint:x"]');await page.waitForFunction(()=>!document.querySelector('#mech-model-preview').deckPreview.turned());await page.click('#mech-drive-ports [data-wheel-place="pinpoint:x"]');await page.waitForTimeout(600);
+      const before=(await project()).robot.odometry.pinpoint,front=(await project()).robot.wheelPos.front,fp=await preview(([x,y])=>document.querySelector('#mech-model-preview').deckPreview.screenAt([x,y,0]),[front.x,front.y]);let said='';
+      for(const [dx,dy] of [[0,0],[0,3],[0,-3],[3,0],[-3,0],[0,6],[0,-6]]){await page.mouse.move(fp.x+dx,fp.y+dy);await page.waitForTimeout(250);said=await page.textContent('#mech-model-help');if(/^That is the/.test(said))break;}
+      assert.equal(said,'That is the Front module’s part.','a drive module’s wheel is said to be its, while placing a pod');
+      await page.mouse.down();await page.mouse.up();await page.waitForTimeout(400);
+      assert.equal(await page.textContent('[data-item-said="pinpoint:x"]'),'That is the Front module. Click the parallel wheel, or open Front module to move it.','and refused on the click');
+      assert.deepEqual((await project()).robot.odometry.pinpoint,before,'the pod did not move');
+      const pt=await preview(()=>document.querySelector('#mech-model-preview').deckPreview.screenAt([2,-3,3.5]));await page.mouse.move(pt.x,pt.y);await page.waitForTimeout(300);
+      assert.match(await page.textContent('#mech-model-help'),/^Parallel wheel: your CAD has no odometry pod here\. Click to place it at this point, /);
+      await page.mouse.down();await page.mouse.up();await page.waitForTimeout(500);
+      assert.equal(await page.textContent('[data-item-said="pinpoint:x"]'),'Your CAD has no odometry pod here, so Torque placed it where you clicked. Now click the perpendicular wheel.');
+      const o=(await project()).robot.odometry.pinpoint;assert.ok(Math.hypot(o.xForward-2,o.xOffset+3)<.6,`stored where clicked: ${o.xForward}, ${o.xOffset}`);
+      await page.keyboard.press('Escape');await page.waitForTimeout(300);}
     // A press elsewhere puts a flash out at once.
     {await page.click('[data-garage="chassis:front"]');await page.waitForTimeout(400);await page.click('#mech-drive-ports [data-wheel-place="front"]');await page.waitForTimeout(600);await page.waitForFunction(()=>!document.querySelector('#mech-model-preview').deckPreview.turned());await preview(()=>document.querySelector('#mech-model-preview').deckPreview.look('bottom'));await page.waitForTimeout(500);
       const at=(await project()).robot.wheelPos.front,pt=await preview(([x,y])=>document.querySelector('#mech-model-preview').deckPreview.screenAt([x,y,0]),[at.x,at.y]);await page.mouse.move(pt.x,pt.y);await page.waitForTimeout(400);
-      await page.mouse.down();await page.mouse.up();assert.equal((await flashNow()).on,true,'the module flashes');await page.click('[data-garage="chassis"]');
-      const f=await flashNow();assert.ok(!f.on&&!f.running&&f.marks===0,'a press on another item puts the flash out at once, with nothing left');}
+      await page.mouse.down();await page.mouse.up();assert.equal((await flashNow()).on,true,'the module flashes');await page.mouse.click(300,775);
+      const f=await flashNow();assert.ok(!f.on&&!f.running&&f.marks===0,'a press elsewhere puts the flash out at once, with nothing left');}
     assert.deepEqual(errors,[]);console.log('mechanisms drivetrains UI: ok');
   }finally{await app.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

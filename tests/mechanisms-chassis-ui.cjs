@@ -23,7 +23,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);await page.setViewportSize({width:1280,height:800});
     const project=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')));
     const preview=fn=>page.evaluate(fn);
-    const lit=()=>preview(()=>{const p=document.querySelector('#mech-model-preview').deckPreview,parts=p.kitParts(),g=p.glowing(),name=u=>{const x=parts.find(q=>q.uuid===u);return x&&(x.key||x.kind);};return {seen:g.seen.map(name),hover:g.hover.map(name),leaves:g.leaves.length,colors:g.colors,xray:g.xray};});
+    const lit=()=>preview(()=>{const p=document.querySelector('#mech-model-preview').deckPreview,parts=p.kitParts(),g=p.glowing(),name=u=>{const x=parts.find(q=>q.uuid===u);return x&&(x.key||x.kind);};return {seen:g.flash.kitIds.map(name),hover:g.hover.map(name),leaves:g.flash.groups.length,colors:{...g.colors,seen:g.flash.color},xray:g.flash.xray,steady:g.seen.length+g.leaves.length};});
     // Every mesh's own material (colour, glow, opacity, depth test): a highlight adds marks of its own and never changes these,
     // which the model's other views (Simulate, the CAD tab, Run & review) share.
     const materials=()=>preview(()=>document.querySelector('#mech-model-preview').deckPreview.glowing().materials());
@@ -71,11 +71,12 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     await page.click('#sim-setup-step-robot');await page.click('#rs-control-card [data-controller="ftc"]');await page.waitForTimeout(250);await page.click('#sim-setup-step-mechanisms');
     await page.click('[data-garage="chassis:frontLeft"]');await page.click('#mech-drive-ports [data-wheel-place="frontLeft"]');await page.waitForTimeout(800);
     {const c=await page.locator('#mech-model-preview canvas').boundingBox();let over=false;
-      // The pointer on any part of a wheel (its roller, hub, bore or spacer) lights that whole wheel: the Test robot's wheels are
-      // assemblies of four parts each ("Mecanum wheel FL" and so on), and the line names the wheel, not the part.
+      // The pointer on a wheel lights that wheel and only the wheel: the Test robot's wheels are assemblies ("Mecanum wheel FL"
+      // and so on) of a hub, rollers, a hex bore and a spacer on the axle; the bore and the spacer are hardware, not the wheel.
       const lit=()=>page.evaluate(()=>document.querySelector('#mech-model-preview').deckPreview.hoverMark.lit||[]);
       for(let i=0;i<120&&!over;i++){await page.mouse.move(c.x+c.width*(.15+(i%12)*.06),c.y+c.height*(.3+Math.floor(i/12)*.06));await page.waitForTimeout(100);over=/click to take “Mecanum wheel (FL|FR|BL|BR)”/.test(await page.textContent('#mech-model-help'));}
-      assert.ok(over,'the pointer finds a wheel of the Test robot');assert.equal((await lit()).length,4,'all four parts of that wheel are lit, its roller among them');
+      assert.ok(over,'the pointer finds a wheel of the Test robot');{const names=await page.evaluate(l=>{const p=document.querySelector('#mech-model-preview').deckPreview;let tree=null;p.body().traverse(o=>{if(!tree&&o.geometry?.userData?.parts)tree=o.geometry.userData.parts;});const idx=window.DeckKinematics.partIndex(tree);return l.map(k=>String(idx.nodes[tree.leaf[k]].name)).sort();},await lit());
+        assert.deepEqual(names,['Roller','Wheel hub'],'only the wheel lights: its rollers and hub, not the hex bore or the spacer on its axle');}
       for(const theme of ['light','dark']){await page.evaluate(t=>{document.documentElement.dataset.theme=t;},theme);await page.waitForTimeout(400);
         const h=await page.evaluate(()=>{const p=document.querySelector('#mech-model-preview').deckPreview,g=p.glowing().colors,tone=v=>{const [r,gg,b]=[16,8,0].map(k=>((v>>k)&255)/255);return .2126*r+.7152*gg+.0722*b;};return {fill:p.hoverMark.colors?.fill,rim:p.hoverMark.colors?.rim,light:[g.ink,g.onInk].sort((a,b)=>tone(b)-tone(a))[0],dark:[g.ink,g.onInk].sort((a,b)=>tone(a)-tone(b))[0],accent:g.accent};});
         assert.equal(h.fill,h.light,`${theme}: washed in the light one`);assert.equal(h.rim,h.dark,`${theme}: with a rim of the dark one`);assert.notEqual(h.fill,h.accent);
@@ -92,9 +93,9 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     await page.click('#mech-drive-ports [data-sensors-find="pinpoint:x"]');await page.waitForFunction(()=>/^Found the parallel wheel and the perpendicular wheel in your CAD, each by which way its wheel rolls\./.test(document.querySelector('[data-item-said="pinpoint:x"]')?.textContent||''));
     await page.waitForTimeout(400);await offRobot('Test setup');
     // Pressing Find in the pane put the selection out; selecting the card again lights its wheel.
-    assert.deepEqual(await preview(()=>document.querySelector('#mech-model-preview').deckPreview.glowing().leaves),[],'a press in the pane leaves the model plain');
+    assert.deepEqual(await preview(()=>document.querySelector('#mech-model-preview').deckPreview.glowing().flash.groups.map(x=>x.length)),[],'a press in the pane leaves the model plain');
     await page.click('[data-garage="chassis:pinpoint:x"]');await page.waitForTimeout(300);
-    {const lit=await preview(()=>document.querySelector('#mech-model-preview').deckPreview.glowing().leaves);assert.ok(lit.length===1&&lit[0]>0,'the parallel wheel lights up in the team’s CAD');}
+    {const lit=await preview(()=>document.querySelector('#mech-model-preview').deckPreview.glowing().flash.groups.map(x=>x.length));assert.ok(lit.length===1&&lit[0]>0,'the parallel wheel lights up in the team’s CAD');}
     await shoot('parallel-wheel-test-setup');
     // Click it on the model, on the parallel wheel from below: it stores the wheel's centre, as DeckCadLocate.pod reads it.
     {const o=await page.evaluate(()=>window.DeckSimConfig.odometryOf(JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot).pinpoint),pt=await page.evaluate(([x,y])=>document.querySelector('#mech-model-preview').deckPreview.screenAt([x,y,.2]),[o.xForward,o.xOffset]);
@@ -121,6 +122,14 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     assert.match(await page.textContent('#mech-wheels-find [data-wheels-said]'),/^Found 4 wheels for 4 of the 4 places\.$/);
     const clashes=()=>page.evaluate(()=>window.DeckWiring.clashes(JSON.parse(localStorage.getItem('deck-simulation-project-v2'))).map(c=>`${c.a.title} / ${c.b.title}`));
     assert.deepEqual(await clashes(),[],'Find all the wheels gives each wheel its own');
+    // Where the wheels' centre is, is information: a centre off the CAD's middle is no warning. Only wheels out of the
+    // drivetrain's shape are (here, the front left wheel moved 2 in back of the front right one), and Chassis turns amber.
+    {const chassisState=()=>page.evaluate(()=>document.querySelector('#mech-rail [data-garage="chassis"]').dataset.state||'');
+      assert.equal(await page.locator('#mech-wheels-find [data-wheel-centre].bad').count(),0,'the centre note is plain');assert.equal(await page.locator('#mech-wheels-find [data-wheel-shape]').count(),0);assert.notEqual(await chassisState(),'warn','Chassis is not amber');
+      const fl0=(await project()).robot.wheelPos.frontLeft;await page.click('[data-garage="chassis:frontLeft"]');const sel='#mech-drive-ports [data-wheel-pos="frontLeft"][data-wheel-axis="x"]';await page.fill(sel,String(+(fl0.x-2).toFixed(2)));await page.press(sel,'Tab');await page.waitForTimeout(300);
+      await page.click('[data-garage="chassis"]');await page.waitForTimeout(300);assert.match(await page.textContent('#mech-wheels-find [data-wheel-shape]'),/^The front left wheel and the front right wheel are [12]\.\d\d in out of line, so one of them may be on the wrong part\./);
+      assert.equal(await chassisState(),'warn','out of shape, Chassis is amber');
+      await page.click(find);await page.waitForFunction(()=>!document.querySelector('#mech-wheels-find [data-wheel-shape]'));assert.notEqual(await chassisState(),'warn');}
     {const w=(await project()).robot.wheelPos;assert.ok(w.frontLeft.x>0&&w.frontLeft.y>0&&w.backLeft.x<0&&w.backLeft.y>0,`front left is ahead and left, back left behind and left: ${JSON.stringify(w)}`);}
     const materialsBefore=await materials();
     // A card is selected by clicking it: outlined in the text colour, its parts lit. Find was a press in the pane, so Chassis
@@ -133,6 +142,17 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     // Chassis lights every placed part, in the accent, seen through the rest of the model: the four wheels, the hub, the Pinpoint and its pods.
     {const l=await lit();assert.deepEqual([...l.seen].sort(),['hub','pinpoint','podX','podY','wheel','wheel','wheel','wheel'],`Chassis lights all its placed parts: ${l.seen}`);assert.equal(l.colors.seen,l.colors.accent,'in the accent');assert.equal(l.xray,true,'drawn without depth testing, so it shows through');}
     await shoot('chassis-selected');
+    // A card's click flashes its parts and they fade back by themselves; nothing stays lit while it is selected, and clicking it
+    // again shows them again. The card keeps its outline.
+    {await page.click('[data-garage="chassis:frontLeft"]');const t0=Date.now(),a=await lit();assert.equal(a.seen.length,1,`Front left wheel flashes its wheel: ${a.seen}`);assert.equal(a.colors.seen,a.colors.accent);
+      await page.screenshot({path:path.join(out,'front-left-card-flash-light.png')});
+      await page.waitForFunction(()=>{const f=document.querySelector('#mech-model-preview').deckPreview.glowing().flash;return !f.on&&!f.running;},null,{timeout:2600});
+      const end=await flashNow();assert.ok(Date.now()-t0<=2600);assert.ok(end.log.filter(v=>v>0&&v<1).length>=3,'it fades');const l=await lit();assert.deepEqual([l.seen,l.steady],[[],0],'and then nothing is lit');
+      assert.equal((await card('chassis:frontLeft')).selected,true,'the card stays outlined');await page.screenshot({path:path.join(out,'front-left-card-faded-light.png')});
+      await page.click('[data-garage="chassis:frontLeft"]');const b=await lit();assert.equal(b.seen.length,1,'clicked again, it flashes again');assert.equal((await flashNow()).on,true);
+      await page.emulateMedia({reducedMotion:'reduce'});await page.click('[data-garage="chassis:frontLeft"]');assert.equal((await flashNow()).on,true);
+      await page.waitForFunction(()=>!document.querySelector('#mech-model-preview').deckPreview.glowing().flash.on,null,{timeout:2600});assert.deepEqual((await flashNow()).log,[1,0],'under reduced motion it goes in one step');await page.emulateMedia({reducedMotion:null});
+      await page.click('[data-garage="chassis"]');}
     // A press anywhere else puts the selection and the accent out; Chassis stays open. Escape does the same.
     await page.mouse.click(300,775);await page.waitForTimeout(300);
     {const c=await card('chassis');assert.deepEqual([c.open,c.selected,c.outline],['true',false,null]);assert.deepEqual((await lit()).seen,[],'the model is plain again');assert.equal(await page.locator('#mech-wheels-find').isVisible(),true,'and Chassis’s pane stays');}
@@ -148,7 +168,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     // B. A wheel's item lights that wheel; Click it on the model puts it out, so only the white hover shows; placing it lights it again.
     await page.click('[data-garage="chassis:backRight"]');await page.waitForTimeout(800);
     const backRight=()=>preview(()=>{const p=document.querySelector('#mech-model-preview').deckPreview,w=p.kitParts().filter(x=>x.kind==='wheel').sort((a,b)=>(a.lo[0]+a.hi[0])+(a.lo[1]+a.hi[1])-(b.lo[0]+b.hi[0])-(b.lo[1]+b.hi[1]))[0];return w.uuid;});
-    {const l=await lit(),g=await preview(()=>document.querySelector('#mech-model-preview').deckPreview.glowing().seen);assert.deepEqual(l.seen,['wheel'],'the back right wheel lights up');assert.deepEqual(g,[await backRight()],'that wheel, the back right one');assert.equal(l.xray,true);}
+    {const l=await lit(),g=await preview(()=>document.querySelector('#mech-model-preview').deckPreview.glowing().flash.kitIds);assert.deepEqual(l.seen,['wheel'],'the back right wheel lights up');assert.deepEqual(g,[await backRight()],'that wheel, the back right one');assert.equal(l.xray,true);}
     await shoot('back-right-wheel');
     assert.equal(await page.locator('#mech-drive-ports [data-module="backRight"] .sim-item-actions button').first().getAttribute('data-wheel-place'),'backRight','Click it on the model is at the top of the wheel');
     await page.click('#mech-drive-ports [data-wheel-place="backRight"]');await page.waitForTimeout(300);
@@ -163,8 +183,8 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     // about two seconds, the model's materials untouched; in the dark theme too, and under reduced motion with no fade at all.
     await flashed({name:'back-right-wheel',kit:true,again:async()=>{await page.click('#mech-drive-ports [data-wheel-place="backRight"]');await page.waitForTimeout(600);await page.mouse.move(at.x,at.y);await page.waitForTimeout(400);}});
     // Pressing Click it on the model put the selection out; selecting the card again lights the wheel at its new place.
-    assert.deepEqual((await lit()).seen,[],'placed, the model stays plain until the card is selected again');await page.mouse.move(5,5);await page.click('[data-garage="chassis:backRight"]');await page.waitForTimeout(300);
-    {const l=await lit();assert.deepEqual(l.seen,['wheel'],'selected again, the wheel lights up');assert.deepEqual(await preview(()=>document.querySelector('#mech-model-preview').deckPreview.glowing().seen),[await backRight()],'at its new place');}
+    await page.waitForFunction(()=>!document.querySelector('#mech-model-preview').deckPreview.glowing().flash.on,null,{timeout:2600});assert.deepEqual((await lit()).seen,[],'placed, it flashed and the model is plain again');await page.mouse.move(5,5);await page.click('[data-garage="chassis:backRight"]');await page.waitForTimeout(300);
+    {const l=await lit();assert.deepEqual(l.seen,['wheel'],'selected again, the wheel lights up');assert.deepEqual(await preview(()=>document.querySelector('#mech-model-preview').deckPreview.glowing().flash.kitIds),[await backRight()],'at its new place');}
     await page.mouse.move(5,5);await page.keyboard.press('Escape');await page.waitForTimeout(300);
     // B2. One part, one item. On Front left wheel, the front right wheel is refused, before and on the click, and clicking stays on.
     await page.click('[data-garage="chassis:frontLeft"]');await page.waitForTimeout(400);const fl='#mech-drive-ports [data-module="frontLeft"]';
@@ -204,6 +224,10 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     const placed=async how=>{const r=(await project()).robot;assert.equal(await page.textContent('#mech-controller-imu [data-item-said="imu"]'),kitSaid,how);assert.deepEqual([r.hubLogo,r.hubUsb],['up','backward'],how);
       assert.equal(await page.inputValue(`${hub} [data-sense-pos="imu:x"]`),'4.25',how);assert.equal(await page.inputValue(`${hub} [data-sense-pos="imu:y"]`),'4.75',how);};
     await placed('Find puts it where the kit has it');
+    // Reset takes back the place and what was said of it: no sentence about where Find found it stays behind.
+    await page.click(`${hub} [data-sense-reset="imu"]`);await page.waitForTimeout(600);
+    assert.equal(await page.textContent('#mech-controller-imu [data-item-said="imu"]'),'','Reset clears the found sentence');
+    await page.click(`${hub} [data-sensors-find="imu"]`);await page.waitForFunction(()=>/kit’s CAD/.test(document.querySelector('#mech-controller-imu [data-item-said="imu"]')?.textContent||''));
     await page.click('[data-garage="chassis:controller"]');await page.waitForTimeout(300);
     {const l=await lit();assert.deepEqual(l.seen,['hub'],'the Control Hub item lights the hub');assert.equal(l.xray,true);}
     await shoot('control-hub');
@@ -282,7 +306,13 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     assert.ok((await view()).cam[2]<0,'still from below while clicking');
     {const pts=await preview(()=>{const p=document.querySelector('#mech-model-preview').deckPreview,h=p.kitParts().find(x=>x.key==='podY');if(!h)return [];const c=[0,1,2].map(i=>(h.lo[i]+h.hi[i])/2);return [[c[0],c[1],h.lo[2]],c,[h.lo[0]+.2,c[1],h.lo[2]],[h.hi[0]-.2,c[1],h.lo[2]],[c[0],h.lo[1]+.2,h.lo[2]],[c[0],h.hi[1]-.2,h.lo[2]]].map(q=>p.screenAt(q));});let on=null;
       for(const q of pts){await page.mouse.move(q.x,q.y);await page.waitForTimeout(250);if((await lit()).hover.includes('podY')){on=q;break;}}
-      assert.ok(on,'the pointer finds the kit’s perpendicular wheel from below, lit in the ink');await page.mouse.down();await page.mouse.up();}
+      assert.ok(on,'the pointer finds the kit’s perpendicular wheel from below, lit in the ink');
+      // The line says what the click does: this pod is the other one, so it is not placed here.
+      assert.equal(await page.textContent('#mech-model-help'),'That is the kit’s perpendicular wheel: it rolls when the robot drives sideways.');
+      // The locator reads the kit's own pods without an error: a result, or sure:false with a why.
+      {let n=0;for(const key of ['podX','podY']){const got=await page.evaluate(k=>{const p=document.querySelector('#mech-model-preview').deckPreview,q=p.kitParts().find(x=>x.key===k);if(!q)return {sure:true,none:true};const u=q.uuid;try{return window.DeckCadLocate.pod(p.partPoints(u));}catch(e){return {threw:e.message};}},key);
+        assert.ok(got&&!got.threw&&(got.sure===true||typeof got.why==='string'&&got.why),`${key}: ${JSON.stringify(got)}`);if(!got.none)n++;}assert.ok(n>=1,'a kit pod was read');}
+      await page.mouse.down();await page.mouse.up();}
     await page.waitForFunction(()=>/^That pod’s wheel rolls when the robot drives sideways, so it is the perpendicular wheel\.$/.test(document.querySelector('[data-item-said="pinpoint:x"]')?.textContent||''));
     {const o=(await project()).robot.odometry.pinpoint;assert.deepEqual([o.xOffset,o.xForward],[before.xOffset,before.xForward],'the parallel wheel did not move');}
     assert.equal((await page.textContent(`${xw} [data-pod-as]`)).trim(),'Place it as the perpendicular wheel');

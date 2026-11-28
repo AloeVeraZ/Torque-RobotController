@@ -146,3 +146,12 @@ test('when only the facing is in doubt the tilt is still known, and the team’s
   // A sure result named the way it already is comes back the same; a pair on one axis cannot be.
   const sure=L.board(mounted(boardPts('hub'),m,[0,0,3]),{kind:'controlHub'}),same=L.withFacing(sure,{logo:sure.logo,usb:sure.usb});assert.ok(between(same.quaternion,sure.quaternion)<1e-3);
   assert.equal(L.withFacing(sure,{logo:'up',usb:'down'}),null);assert.equal(L.withFacing({x:0},{logo:'up',usb:'left'}),null);});
+test('pod and wheel never throw: any points give a result, null, or sure:false with a why',()=>{
+  // Points it cannot read (an error inside, as the kit's own pod's 40 000 points once gave): sure:false and a plain why.
+  const bad=new Proxy([0,0,0,1,1,1],{get(t,k){if(k==='length')return 300;if(/^\d+$/.test(String(k)))throw new Error('unreadable');return t[k];}});
+  for(const fn of [L.pod,L.wheel]){const got=fn(bad);assert.equal(got.sure,false);assert.match(got.why,/could not read a wheel/);assert.equal(got.x,null);}
+  for(const pts of [null,undefined,[],new Float32Array(0),new Float32Array([1,2,3]),new Float32Array([NaN,NaN,NaN,1,1,1]),'points',{length:6}])
+    for(const fn of [L.pod,L.wheel]){let got;assert.doesNotThrow(()=>{got=fn(pts);});assert.ok(got===null||got.sure===false||Number.isFinite(got.x));}
+  // A real pod wheel still reads as one: a 0.7 in wheel rolling forward.
+  const cyl=[];for(let i=0;i<400;i++){const t=i/400*2*Math.PI;for(const y of [-.25,.25])cyl.push(.7*Math.cos(t),y,.7*Math.sin(t)+.7);}
+  const p=L.pod(new Float32Array(cyl));assert.equal(p.measures,'forward');assert.ok(Math.abs(p.radius-.7)<.01&&p.sure);});
