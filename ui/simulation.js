@@ -3397,7 +3397,9 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // team's CAD it is the parts that make it (a whole wheel, the pod round its wheel, the board its names say). Drawn only when
   // asked, so nothing redraws while idle. A mechanism's parts light up as before, a layer of their own (mechGlow).
   function chassisLit(){const k=garagePick||'';if(!mechPreview||!railSelected||wheelPlacing||!model?.holder||project.controller!=='ftc'&&k!=='chassis'&&!/^chassis:\w+$/.test(k))return null;
-    if(k!=='chassis'&&!k.startsWith('chassis:'))return null;const item=k==='chassis'?null:k.slice(8),r=project.robot,P=SP(),kit=model.builtin&&!project.model,out={kit:[],leaves:[]};
+    if(k!=='chassis'&&!k.startsWith('chassis:'))return null;return litOf(k==='chassis'?null:k.slice(8));}
+  // The parts of one chassis item (or with no item, every one) where it is placed: {kit: [kit part uuids], leaves: [[CAD leaves], ...]}.
+  function litOf(item){if(!mechPreview||!model?.holder)return null;const r=project.robot,P=SP(),kit=model.builtin&&!project.model,out={kit:[],leaves:[]};
     const parts=kit?mechPreview.kitParts?.()||[]:[],mid=b=>({x:(b.lo[0]+b.hi[0])/2,y:(b.lo[1]+b.hi[1])/2}),near=(list,at,max)=>{let best=null,d=max;for(const q of list){const e=Math.hypot(q.x-at.x,q.y-at.y);if(e<=d){best=q;d=e;}}return best;};
     // A wheel or module where it is placed.
     const wheel=key=>{const at=r.wheelPos?.[key];if(!at)return;if(kit){const w=near(parts.filter(p=>p.kind==='wheel').map(p=>({...p,...mid(p)})),at,3);if(w)out.kit.push(w.uuid);return;}
@@ -3413,6 +3415,10 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     else if(/^(pinpoint:|pod:)/.test(item)){const p=podPlaces().find(x=>x.key===item);if(p)pod(p);}
     else wheel(item);
     return out;}
+  // A part placed by a click flashes in the accent and fades back to its own colours (the model's flash), lit where it now
+  // is: asked again each time the model is drawn anew. item: a chassis item's key (a wheel's, a pod's, controller, pinpoint, otos).
+  function flashPlaced(item){if(!mechPreview?.flash)return;const get=()=>{const lit=litOf(item);return lit&&(lit.kit.length||lit.leaves.length)?lit:null;};if(get())mechPreview.flash(get);}
+  const flashOff=()=>mechPreview?.flash?.(null);
   function itemGlow(){if(!mechPreview)return;const lit=chassisLit();mechPreview.kitMark?.(lit?.kit?.length?lit.kit:null,'seen');mechPreview.seeThrough?.(lit?.leaves?.length?lit.leaves.map(leaves=>({leaves})):null);podViewSync();}
   // ---- the odometry, seen from below ----
   // A pod's item (Parallel wheel, Perpendicular wheel, Left or Right parallel wheel) or the Pinpoint's: the model turns to look
@@ -3723,7 +3729,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     status('#mech-model-help',hit?.kit?`${wheelLabel(wheelPlacing)}: click to take the kit’s ${hit.kit.name||'part'}.`:b?`${wheelLabel(wheelPlacing)}: click to take “${b.name}”.`:`Click the ${wheelLabel(wheelPlacing)} on the model.`);}
   function placeSensor(hit){const key=wheelPlacing.slice(6),P=SP(),now=P.of(project.robot)[key],label=wheelLabel(wheelPlacing),kit=kitPreset();hovered=null;
     if(kit&&hit?.kit){const pod=/^pod[XY]$/.test(hit.kit.key||'')?{title:hit.kit.key==='podX'?'Parallel wheel':'Perpendicular wheel'}:null;if(pod)return refuse(wheelPlacing,pod);if(hit.kit.key!==KIT_PART[key]){sayFor(key,`That is not the ${HUB_NAMES[now.kind]||P.KINDS[now.kind].short}. Click it on the model, or press Click it on the model again to stop.`);return mechanismsPanel();}
-      wheelPlacing=null;status('#mech-model-help','');return void findOnKit(kit,key);}
+      wheelPlacing=null;status('#mech-model-help','');findOnKit(kit,key);return flashPlaced(key==='imu'?'controller':key);}
     const pt=hit&&[hit.x,hit.y,hit.z].every(Number.isFinite)?[hit.x,hit.y,hit.z]:null,b=(hit?joints.partBoxAt(hit):null)||(pt?{lo:pt,hi:pt,name:'the point clicked',point:true}:null);
     if(!b){sayFor(key,'Click a part of the model.');return mechanismsPanel();}
     {const mx=(b.lo[0]+b.hi[0])/2,my=(b.lo[1]+b.hi[1])/2,t=b.point?null:takenBy(wheelPlacing,'board',mx,my)||takenBy(wheelPlacing,'pod',mx,my);if(t)return refuse(wheelPlacing,t);}
@@ -3732,14 +3738,14 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(located){project.robot=C.robot(P.place(project.robot,key,located.patch),project.controller);sayFor(key,boardWords(key,{sure:!!located.got.sure,why:located.got.why||''}));}
     else{const at=fromBoxAt(b,now.kind,now.a,now.b);project.robot=C.robot(P.place(project.robot,key,{...at,from:'cad',part:b.point?null:b.name}),project.controller);
       sayFor(key,`${boardWords(key,{sure:false,point:!!b.point})}${b.point||P.boxFits(b,now.kind)?'':` That part is not the size of a ${P.KINDS[now.kind].short}, so check it is the right one.`}`);}
-    save();reload();robotPanel();mechanismsPanel();}
-  function placeWheel(hit){const k=wheelPlacing;if(!k||!hit)return;if(k.startsWith('sense:'))return placeSensor(hit);hovered=null;
+    save();reload();robotPanel();mechanismsPanel();flashPlaced(key==='imu'?'controller':key);}
+  function placeWheel(hit){const k=wheelPlacing;if(!k||!hit)return;flashOff();if(k.startsWith('sense:'))return placeSensor(hit);hovered=null;
     // A kit's pod clicked: where the kit has that pod (findOnKit). The kit's other pod is not placed on this item: it says
     // which wheel that is and offers to place it as that one.
     if(/^(pod|pinpoint):/.test(k)&&kitPreset()&&/^pod/.test(hit.kit?.key||'')){const kit=kitPreset(),chain=SENSE_PLACING[project.sensors.localization]||[],next=chain[chain.indexOf(k)+1]||null,role=hit.kit.key==='podX'?'x':'y';
       if(role!==roleOf(k)){const to=podItemFor(k,role==='x'?'forward':'sideways',{y:role==='x'?1:0});wheelPlacing=null;status('#mech-model-help','');podAs={...podAs,[k]:{key:to,title:podName(to),kit:true}};sayFor(k,`That pod’s wheel rolls when the robot drives ${role==='x'?'forward':'sideways'}, so it is the ${podName(to)}.`);return mechanismsPanel();}
       wheelPlacing=next;status('#mech-model-help',next?`Click the ${wheelLabel(next).toLowerCase()} on the model.`:'');
-      findOnKit(kit,k);if(next){garagePick=`chassis:${next}`;mechanismsPanel();}return;}const pos={...project.robot.wheelPos},wheel=!/^(pod|pinpoint):/.test(k),others=wheel?Object.entries(pos).filter(([key,p])=>key!==k&&Number.isFinite(p.bottom)).map(([,p])=>p.bottom):[];
+      findOnKit(kit,k);if(next){garagePick=`chassis:${next}`;mechanismsPanel();}return flashPlaced(k);}const pos={...project.robot.wheelPos},wheel=!/^(pod|pinpoint):/.test(k),others=wheel?Object.entries(pos).filter(([key,p])=>key!==k&&Number.isFinite(p.bottom)).map(([,p])=>p.bottom):[];
     const w=(!wheel?joints.podAt?.(hit)||joints.wheelAt(hit,{bottoms:others}):wholeWheel(Number.isFinite(hit.part)?Math.round(hit.part):null)||asWhole(joints.wheelAt(hit,{bottoms:others})))||(wheel?kitWheel(hit):null)||(Number.isFinite(hit.x)?{x:+hit.x.toFixed(3),y:+hit.y.toFixed(3),box:true,name:'the point clicked',radius:0}:null);if(!w){sayFor(k,'Click a part of the model.');return mechanismsPanel();}
     {const t=w.box?null:takenBy(k,wheel?'wheel':'pod',w.x,w.y);if(t)return refuse(k,t);}
     const label=wheelLabel(k),what=`“${w.name}”${w.box?', the middle of that part, because there was no round part there':''}`;
@@ -3749,12 +3755,12 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       const got=w.box?null:podFound(partPoints(w.leaves)),at=got?{name:w.name,x:got.x,y:got.y,z:got.z,measures:got.measures,sure:got.sure!==false,why:got.why||''}:{name:w.name,x:w.x,y:w.y,z:Number.isFinite(w.z)?w.z:undefined};
       const said=placePodSaying(k,at);if(podAs[k]){wheelPlacing=null;status('#mech-model-help','');reload();return mechanismsPanel();}
       sayFor(k,`${said}${w.box?' There was no round part there, so it took the middle of that part.':''}${next?` Now click the ${wheelLabel(next).toLowerCase()}.`:''}`);if(next){garagePick=`chassis:${next}`;sayFor(next,'');}
-      reload();return mechanismsPanel();}
+      reload();mechanismsPanel();return flashPlaced(k);}
     pos[k]={x:+w.x.toFixed(2),y:+w.y.toFixed(2),from:'cad',...(w.box?{}:{bottom:w.bottom,r:w.radius})};const avg=others.length?others.reduce((a,b)=>a+b,0)/others.length:null;
     const off=avg!==null&&!w.box&&Math.abs(w.bottom-avg)>.5?` It stands ${Math.abs(w.bottom-avg).toFixed(2)} in ${w.bottom>avg?'higher':'lower'} than the other wheels. Check that it is a drive wheel.`:'';
     const next=wheelKeys().find(x=>x!==k&&!pos[x]);wheelPlacing=next||null;
     sayFor(k,`Took ${what}.${off}${next?` Now click the ${wheelLabel(next).toLowerCase()}.`:''}`);
-    status('#mech-model-help',next?`Click the ${wheelLabel(next).toLowerCase()} on the model.`:'');setWheelPos(pos);}
+    status('#mech-model-help',next?`Click the ${wheelLabel(next).toLowerCase()} on the model.`:'');setWheelPos(pos);flashPlaced(k);}
   const wheelLabel=k=>{if(k.startsWith('sense:')){const P=SP(),kind=P.of(project.robot)[k.slice(6)].kind;return HUB_NAMES[kind]||P.KINDS[kind].short;}const card=document.querySelector(`#mech-drive-ports [data-module="${CSS.escape(k)}"]`)?.dataset.moduleTitle;if(card&&!k.includes(":"))return card;if(/^(pinpoint|pod):/.test(k)){const n=podName(k);return n[0].toUpperCase()+n.slice(1);}
     try{return (window.DeckWiring.state(project).rows.find(r=>r.key==='robot.'+k)?.label||k).replace(/ drive motor$/,'').replace(/, motor 1$/,'').replace(/ drive$/,'');}catch{return k;}};
   // + Add to Chassis: what tells the robot where it is, picked here as in Robot controller (the same setting). Each joins
@@ -4515,10 +4521,12 @@ r.sensorPlace=sp;
   $('#mech-rail').addEventListener('click',e=>{const a=e.target.closest('[data-garage-add]');if(a){const fam=a.dataset.garageAdd;
       if(fam==='chassis'){mechList.close();openChassisAdd();return;}
       mechList.open({parent:fam.slice(4)});garagePick='picker';garage();return;}});
-  $('#mech-rail').addEventListener('click',e=>{const b=e.target.closest('[data-garage]');if(b)chassisAdding=false;if(!b)return;garagePick=b.dataset.garage;mechList.close();railSelected=true;garage();railLit();$('.sim-mech-main').scrollTop=0;});
+  $('#mech-rail').addEventListener('click',e=>{const b=e.target.closest('[data-garage]');if(b)chassisAdding=false;if(!b)return;if(b.dataset.garage!==garagePick)flashOff();garagePick=b.dataset.garage;mechList.close();railSelected=true;garage();railLit();$('.sim-mech-main').scrollTop=0;});
   // A card clicked in "Your robot" is selected: outlined in the text colour, and its parts lit on the model in the accent.
   // A press anywhere else (the page, the model, the pane, another control) or Escape leaves it open but not selected: the
   // card goes back to its grey open look and the model to plain. The accent shows only while a card is selected.
+  // A press anywhere but the model puts out a part's flash at once (the model itself may be turned while it shows).
+  document.addEventListener('pointerdown',e=>{if(!e.target.closest?.('#mech-model-preview'))flashOff();},true);
   document.addEventListener('pointerdown',e=>{if(!railSelected)return;const on=e.target.closest?.('#mech-rail [data-garage]');if(on&&on.dataset.garage===garagePick)return;if(on)return;setRailSelected(false);},true);
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&railSelected&&!document.querySelector('dialog[open]'))setRailSelected(false);});
   mechanismsPanel();presetPanel();

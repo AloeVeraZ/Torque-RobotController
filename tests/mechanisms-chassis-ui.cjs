@@ -43,6 +43,25 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     // The axes and their marks are off the robot, and the centre of rotation is a ring.
     const offRobot=async(what)=>{const g=await geometry();assert.equal(g.axes,2,`${what}: two axes`);assert.equal(g.axesOnRobot,0,`${what}: no axis line crosses the robot`);assert.deepEqual(g.signsOnRobot,[],`${what}: +X, −X, +Y and −Y outside the outline`);
       for(const t of ['+X','−X','+Y','−Y'])assert.ok(g.labels.some(l=>l.text===t),`${what}: ${t}`);assert.ok(g.ring,`${what}: the centre of rotation is a ring`);assert.deepEqual(g.over,[],`${what}: no label on another`);assert.deepEqual(g.outside,[],`${what}: every label inside the view`);return g;};
+    // A part placed by a click flashes (the model's flash layer): right after the click it is lit in the accent, drawn through
+    // the model; it fades out with opacities between, and is gone within 2.5 s of the click, the materials as they were. The
+    // first run is in the light theme; again() starts placing the same part once more, for the dark theme and then for reduced
+    // motion, where it goes in one step. Screenshots: <name>-flash-<theme> (right after the click) and <name>-faded-<theme>.
+    const flashNow=()=>preview(()=>{const g=document.querySelector('#mech-model-preview').deckPreview.glowing();return {...g.flash,accent:g.colors.accent};});
+    const flashed=async({name,kit,again,leaves})=>{const before=await materials();
+      for(const run of ['light','dark','still']){if(run!=='light'){await page.evaluate(t=>{document.documentElement.dataset.theme=t;},run==='still'?'light':run);if(run==='still')await page.emulateMedia({reducedMotion:'reduce'});await again();}
+        else await page.evaluate(()=>{document.documentElement.dataset.theme='light';});
+        const t0=Date.now();await page.mouse.down();await page.mouse.up();const f=await flashNow();
+        assert.ok(f.on&&f.marks>0,`${name} (${run}): the placed part flashes at once`);assert.equal(f.color,f.accent,`${name} (${run}): in the accent`);assert.equal(f.xray,true,`${name} (${run}): drawn through the model`);
+        if(kit)assert.ok(f.kit>0,`${name} (${run}): the kit's part itself`);if(leaves)await leaves(f);
+        if(run!=='still')await page.screenshot({path:path.join(out,`${name}-flash-${run}.png`)});
+        await page.waitForFunction(()=>{const f=document.querySelector('#mech-model-preview').deckPreview.glowing().flash;return !f.on&&!f.running;},null,{timeout:2600});
+        const took=Date.now()-t0,end=await flashNow();assert.ok(took<=2600,`${name} (${run}): gone within about 2.5 s (${took} ms)`);assert.equal(end.marks,0,`${name} (${run}): no glow is left`);
+        if(run==='still')assert.deepEqual(end.log,[1,0],`${name}: under reduced motion it goes in one step`);
+        else{const mid=end.log.filter(v=>v>0&&v<1);assert.ok(mid.length>=3,`${name} (${run}): it fades through opacities between (${end.log.join(' ')})`);assert.ok(end.log.every((v,i,a)=>!i||v<=a[i-1]),`${name} (${run}): only ever fainter`);
+          await page.waitForTimeout(150);await page.screenshot({path:path.join(out,`${name}-faded-${run}.png`)});}
+        assert.deepEqual(await materials(),before,`${name} (${run}): the model's own materials are untouched`);}
+      await page.emulateMedia({reducedMotion:null});await page.evaluate(()=>{delete document.documentElement.dataset.theme;});await page.waitForTimeout(200);};
     const shoot=async name=>{await page.waitForTimeout(400);for(const theme of ['light','dark']){await page.evaluate(t=>{document.documentElement.dataset.theme=t;},theme);await page.waitForTimeout(350);await toWalkthrough();await page.waitForTimeout(150);await page.screenshot({path:path.join(out,`${name}-${theme}.png`)});}await page.evaluate(()=>{delete document.documentElement.dataset.theme;});await page.waitForTimeout(200);};
     // B on a team's own CAD (the Test setup is one): what the pointer is over while placing a wheel is washed in the lighter of
     // the ink and the colour on it, with a rim of the darker, in both themes, as on the kit, and never in the accent.
@@ -140,7 +159,9 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     await page.mouse.move(at.x,at.y);await page.waitForTimeout(400);
     {const l=await lit();assert.deepEqual(l.hover,['wheel'],'the wheel under the pointer lights up');assert.deepEqual(l.seen,[],'and only the hover');const got=[l.colors.hover.dark,l.colors.hover.light].sort((a,b)=>a-b);assert.deepEqual(got,[l.colors.ink,l.colors.onInk].sort((a,b)=>a-b),'in the ink');assert.ok(!got.includes(l.colors.accent),'never the accent');}
     await shoot('back-right-wheel-clicking');
-    await page.mouse.down();await page.mouse.up();await page.waitForTimeout(500);
+    // B1. The click places the wheel and it flashes in the see-through accent at once, then fades back to its own colours within
+    // about two seconds, the model's materials untouched; in the dark theme too, and under reduced motion with no fade at all.
+    await flashed({name:'back-right-wheel',kit:true,again:async()=>{await page.click('#mech-drive-ports [data-wheel-place="backRight"]');await page.waitForTimeout(600);await page.mouse.move(at.x,at.y);await page.waitForTimeout(400);}});
     // Pressing Click it on the model put the selection out; selecting the card again lights the wheel at its new place.
     assert.deepEqual((await lit()).seen,[],'placed, the model stays plain until the card is selected again');await page.mouse.move(5,5);await page.click('[data-garage="chassis:backRight"]');await page.waitForTimeout(300);
     {const l=await lit();assert.deepEqual(l.seen,['wheel'],'selected again, the wheel lights up');assert.deepEqual(await preview(()=>document.querySelector('#mech-model-preview').deckPreview.glowing().seen),[await backRight()],'at its new place');}
@@ -193,7 +214,8 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
       const end=performance.now()+20000,look=()=>{if(performance.now()-last>1000||performance.now()>end){p.update=u;done();}else setTimeout(look,100);};look();}));
     {const pts=await preview(()=>{const p=document.querySelector('#mech-model-preview').deckPreview,h=p.kitParts().find(x=>x.key==='hub'),c=[0,1,2].map(i=>(h.lo[i]+h.hi[i])/2);return [[c[0],c[1],h.hi[2]],c,[h.lo[0]+.4,c[1],h.hi[2]],[h.hi[0]-.4,c[1],h.hi[2]]].map(q=>p.screenAt(q));});let on=null;
       for(const q of pts){await page.mouse.move(q.x,q.y);await page.waitForTimeout(250);if((await lit()).hover.includes('hub')){on=q;break;}}
-      assert.ok(on,'the pointer finds the hub on the model, and it lights up');await page.mouse.down();await page.mouse.up();}
+      assert.ok(on,'the pointer finds the hub on the model, and it lights up');await page.mouse.down();await page.mouse.up();
+      {const f=await flashNow(),parts=await preview(()=>document.querySelector('#mech-model-preview').deckPreview.kitParts().filter(x=>x.key==='hub').length);assert.ok(f.on&&f.kit>0&&f.color===f.accent,'the hub, placed, flashes in the accent');assert.ok(parts>0);}}
     await page.waitForFunction(()=>/kit’s CAD/.test(document.querySelector('#mech-controller-imu [data-item-said="imu"]')?.textContent||'')&&document.querySelector('#mech-controller-imu [data-sense-pos="imu:y"]').value==='4.75');
     await placed('a click on the hub puts it where the kit has it');
     // A facing picked by hand afterwards: the sentence about which way Find saw it facing goes, rather than saying Top still.

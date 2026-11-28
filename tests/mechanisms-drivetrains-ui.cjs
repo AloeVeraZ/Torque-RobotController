@@ -20,6 +20,26 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);await page.setViewportSize({width:1280,height:800});
     const project=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')));
     const preview=(fn,arg)=>page.evaluate(fn,arg);
+    // A part placed by a click flashes (the model's flash layer): right after the click it is lit in the accent, drawn through
+    // the model; it fades out with opacities between, and is gone within 2.5 s of the click, the materials as they were. The
+    // first run is in the light theme; again() starts placing the same part once more, for the dark theme and then for reduced
+    // motion, where it goes in one step. Screenshots: <name>-flash-<theme> (right after the click) and <name>-faded-<theme>.
+    const materials=()=>preview(()=>document.querySelector('#mech-model-preview').deckPreview.glowing().materials());
+    const flashNow=()=>preview(()=>{const g=document.querySelector('#mech-model-preview').deckPreview.glowing();return {...g.flash,accent:g.colors.accent};});
+    const flashed=async({name,kit,again,leaves})=>{const before=await materials();
+      for(const run of ['light','dark','still']){if(run!=='light'){await page.evaluate(t=>{document.documentElement.dataset.theme=t;},run==='still'?'light':run);if(run==='still')await page.emulateMedia({reducedMotion:'reduce'});await again();}
+        else await page.evaluate(()=>{document.documentElement.dataset.theme='light';});
+        const t0=Date.now();await page.mouse.down();await page.mouse.up();const f=await flashNow();
+        assert.ok(f.on&&f.marks>0,`${name} (${run}): the placed part flashes at once`);assert.equal(f.color,f.accent,`${name} (${run}): in the accent`);assert.equal(f.xray,true,`${name} (${run}): drawn through the model`);
+        if(kit)assert.ok(f.kit>0,`${name} (${run}): the kit's part itself`);if(leaves)await leaves(f);
+        if(run!=='still')await page.screenshot({path:path.join(out,`${name}-flash-${run}.png`)});
+        await page.waitForFunction(()=>{const f=document.querySelector('#mech-model-preview').deckPreview.glowing().flash;return !f.on&&!f.running;},null,{timeout:2600});
+        const took=Date.now()-t0,end=await flashNow();assert.ok(took<=2600,`${name} (${run}): gone within about 2.5 s (${took} ms)`);assert.equal(end.marks,0,`${name} (${run}): no glow is left`);
+        if(run==='still')assert.deepEqual(end.log,[1,0],`${name}: under reduced motion it goes in one step`);
+        else{const mid=end.log.filter(v=>v>0&&v<1);assert.ok(mid.length>=3,`${name} (${run}): it fades through opacities between (${end.log.join(' ')})`);assert.ok(end.log.every((v,i,a)=>!i||v<=a[i-1]),`${name} (${run}): only ever fainter`);
+          await page.waitForTimeout(150);await page.screenshot({path:path.join(out,`${name}-faded-${run}.png`)});}
+        assert.deepEqual(await materials(),before,`${name} (${run}): the model's own materials are untouched`);}
+      await page.emulateMedia({reducedMotion:null});await page.evaluate(()=>{delete document.documentElement.dataset.theme;});await page.waitForTimeout(200);};
     const shoot=async name=>{for(const theme of ['light','dark']){await page.evaluate(t=>{document.documentElement.dataset.theme=t;},theme);await page.waitForTimeout(350);await page.screenshot({path:path.join(out,`${name}-${theme}.png`)});}await page.evaluate(()=>{delete document.documentElement.dataset.theme;});await page.waitForTimeout(200);};
     // The probe CAD, imported through Setup → Robot's Import CAD (its file picked for it).
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');
@@ -54,7 +74,10 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
       assert.equal(lit.length,1,`the pointer on the module lights its wheel alone: ${lit}`);
       const want=await preview(l=>{const p=document.querySelector('#mech-model-preview').deckPreview;return window.DeckCadLocate.wheel(p.partPoints(l));},lit);
       await shoot('swerve-module-wheel-lit');
-      await page.mouse.down();await page.mouse.up();await page.waitForTimeout(500);const got=(await project()).robot.wheelPos.front;
+      // The click flashes the module's wheel alone in the accent, and it fades back (in both themes, and at once under reduced motion).
+      await flashed({name:'swerve-module-wheel',again:async()=>{await page.click('#mech-drive-ports [data-wheel-place="front"]');await page.waitForTimeout(600);await page.mouse.move(pt.x+1,pt.y+1);await page.waitForTimeout(150);await page.mouse.move(pt.x,pt.y);await page.waitForTimeout(400);},
+        leaves:async f=>{assert.deepEqual(f.groups.map(g=>[...g].sort((x,y)=>x-y)),[[...lit].sort((x,y)=>x-y)],'the flash is on the wheel alone, the part the pointer lit');}});
+      await page.waitForTimeout(300);const got=(await project()).robot.wheelPos.front;
       assert.ok(Math.hypot(got.x-want.x,got.y-want.y)<.05,`the wheel’s tread centre is stored: ${[got.x,got.y]} / ${[want.x,want.y]}`);}
     await page.keyboard.press('Escape');await preview(()=>document.querySelector('#mech-model-preview').deckPreview.look());
     // Swerve 2, Differential swerve 3, Tank 4: their items, and Find runs on each.
@@ -73,6 +96,20 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
         return {ring:!!document.querySelector('.sim-pod-arrows [data-ring]'),axes:[...document.querySelectorAll('.sim-pod-arrows [data-axis]')].map(a=>inside(a.getBoundingClientRect())),signs:[...document.querySelectorAll('.sim-pod-label')].filter(l=>/^[+−][XY]$/.test(l.textContent)).map(l=>inside(l.getBoundingClientRect()))};});
       assert.equal(g.ring,true);assert.deepEqual(g.axes,[false,false],'no axis on the robot');assert.deepEqual(g.signs,[false,false,false,false],'the marks off the robot');}
     await shoot('swerve-pods-below');
+    // A pod clicked flashes too, in the view from below, and fades back to its own colours; the axes stay as they were.
+    {await page.click('#mech-drive-ports [data-wheel-place="pinpoint:x"]');await page.waitForTimeout(500);const c=await page.locator('#mech-model-preview canvas').boundingBox();let spot=null;
+      const near=await preview(()=>{const r=JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot,p=document.querySelector('#mech-model-preview').deckPreview,o=r.odometry?.pinpoint||{};return p.screenAt([0,3.15,.7]);});
+      const tries=[[near.x,near.y]];for(let i=0;i<14;i++)for(let k=0;k<10;k++)tries.push([c.x+c.width*(.2+i*.045),c.y+c.height*(.15+k*.075)]);
+      for(const [x,y] of tries){await page.mouse.move(x,y);await page.waitForTimeout(120);if(/click to take “odometry_pod_parallel”/.test(await page.textContent('#mech-model-help'))){spot=[x,y];break;}}
+      assert.ok(spot,'the pointer finds the parallel pod from below');
+      await flashed({name:'pod',again:async()=>{await page.click('[data-garage="chassis:pinpoint:x"]');await page.waitForTimeout(600);await page.click('#mech-drive-ports [data-wheel-place="pinpoint:x"]');await page.waitForTimeout(600);await page.mouse.move(spot[0]+1,spot[1]);await page.waitForTimeout(150);await page.mouse.move(spot[0],spot[1]);await page.waitForTimeout(400);},
+        leaves:async f=>{assert.equal(f.groups.length,1,'one pod flashes');}});
+      await page.keyboard.press('Escape');await page.waitForTimeout(300);}
+    // A press elsewhere puts a flash out at once.
+    {await page.click('[data-garage="chassis:front"]');await page.waitForTimeout(400);await page.click('#mech-drive-ports [data-wheel-place="front"]');await page.waitForTimeout(600);await page.waitForFunction(()=>!document.querySelector('#mech-model-preview').deckPreview.turned());await preview(()=>document.querySelector('#mech-model-preview').deckPreview.look('bottom'));await page.waitForTimeout(500);
+      const at=(await project()).robot.wheelPos.front,pt=await preview(([x,y])=>document.querySelector('#mech-model-preview').deckPreview.screenAt([x,y,0]),[at.x,at.y]);await page.mouse.move(pt.x,pt.y);await page.waitForTimeout(400);
+      await page.mouse.down();await page.mouse.up();assert.equal((await flashNow()).on,true,'the module flashes');await page.click('[data-garage="chassis"]');
+      const f=await flashNow();assert.ok(!f.on&&!f.running&&f.marks===0,'a press on another item puts the flash out at once, with nothing left');}
     assert.deepEqual(errors,[]);console.log('mechanisms drivetrains UI: ok');
   }finally{await app.close();}
 })().catch(e=>{console.error(e);process.exit(1);});
