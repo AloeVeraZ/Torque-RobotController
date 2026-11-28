@@ -29,7 +29,8 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/hub-pla
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');
     await page.click('#sim-setup-step-robot');await page.click('#rs-control-card [data-controller="ftc"]');await page.waitForTimeout(250);await page.click('#sim-setup-step-mechanisms');
     {const glow=()=>page.evaluate(()=>document.querySelector('#mech-model-preview').deckPreview.glowing());
-      await page.locator('#mech-rail [data-garage^="intake:"]').first().click();await page.waitForFunction(()=>document.querySelector('#mech-model-preview')?.deckPreview?.glowing().highlight>0,null,{timeout:30000});
+      await page.locator('#mech-rail [data-garage^="intake:"]').first().click();await page.waitForFunction(()=>document.querySelector('#mech-model-preview')?.deckPreview?.glowing().flash.groups.length>0,null,{timeout:30000});
+      {const g=await glow();assert.equal(g.highlight,0,'a mechanism card keeps no steady accent');assert.ok(g.flash.color===g.colors.accent&&g.flash.xray,'its parts flash in the see-through accent');}
       await page.click('[data-garage="chassis:controller"]');await page.waitForFunction(()=>/Torque looked through your CAD/.test(document.querySelector('#mech-controller-imu [data-item-said="imu"]')?.textContent||''),null,{timeout:30000});
       await page.waitForTimeout(400);const g=await glow();assert.equal(g.highlight,0,'the intake opened before is no longer lit');assert.ok(g.flash.groups.length>0&&g.flash.groups[0].length>0&&g.flash.color===g.colors.accent&&g.flash.xray,'the hub, found, flashes in the accent, through the model');}
     await page.click('#sim-setup');await page.locator('.sim-setup-option[data-setup-id="preset:startermecanum"]').click();

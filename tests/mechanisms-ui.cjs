@@ -15,6 +15,8 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     const page=await app.firstWindow(),errors=[];page.setDefaultTimeout(20000);page.on('pageerror',e=>errors.push(e.message));
     const tile=async key=>{await page.click(`[data-garage="${key}"]`);await page.waitForTimeout(200);};
     const project=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')));
+    // A part's values Torque worked out are sentences; Change shows their fields.
+    const change=async key=>{const b=page.locator(`[data-worked-change="${key}"]:visible`).first();if(await b.getAttribute('aria-expanded')!=='true'){await b.click();await page.waitForTimeout(150);}};
     await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);await page.setViewportSize({width:1280,height:900});
     await page.evaluate(()=>window.deck.page('simulation'));await page.waitForFunction(()=>state.page==='simulation');
     await page.waitForFunction(()=>/Deck test robot: [0-9.]+ × /.test(document.querySelector('#sim-mesh-size').textContent),null,{timeout:90000});
@@ -35,6 +37,20 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     await tile('turret:0');assert.equal(await page.locator('#mech-turret').isVisible(),true);assert.match(await page.locator('#mech-gears').textContent()+await page.locator('#mech-gear-add').textContent(),/gear pair/i);await tile('moving');assert.equal(await page.locator('#mech-joints').isVisible(),true);await page.screenshot({path:path.join(out,'moving.png')});
     assert.equal(await page.locator('[data-part^="shooter"] [data-wire-row*="indexer"]').count(),0,'the feeder is not under a shooter');assert.equal(await page.locator('[data-part^="shooter"] [data-wire-row*="turretMotor"]').count(),0,'the turret is not under a shooter');
     assert.deepEqual(await page.locator('#mech-feeder .sim-wire-head b').allTextContents(),['Feeder'],'one feeder');
+    // A mechanism card does what a chassis card does: outlined, its parts flash in the see-through accent and fade back to the
+    // CAD's own colours, again on the next click; a press elsewhere or Escape clears it, and no material of the model changes.
+    {const glow=()=>page.evaluate(()=>{const g=document.querySelector('#mech-model-preview').deckPreview.glowing();return {...g.flash,highlight:g.highlight,accent:g.colors.accent};});
+      const materials=()=>page.evaluate(()=>document.querySelector('#mech-model-preview').deckPreview.glowing().materials()),before=await materials();
+      for(const key of ['turret:0','intake:0:1','feeder']){await page.waitForFunction(()=>!document.querySelector('#mech-model-preview').deckPreview.glowing().flash.running,null,{timeout:4000});
+        await page.click(`[data-garage="${key}"]`);const t0=Date.now(),f=await glow();
+        assert.ok(f.on&&f.marks>0&&f.groups[0]?.length>0,`${key}: its parts flash`);assert.equal(f.color,f.accent,`${key}: in the accent`);assert.equal(f.xray,true,`${key}: seen through the model`);assert.equal(f.highlight,0,`${key}: nothing stays lit`);
+        assert.equal(await page.locator(`[data-garage="${key}"][data-selected]`).count(),1,`${key}: the card is outlined`);
+        await page.waitForFunction(()=>{const f=document.querySelector('#mech-model-preview').deckPreview.glowing().flash;return !f.on&&!f.running;},null,{timeout:2600});
+        const end=await glow();assert.ok(Date.now()-t0<=2600,`${key}: gone in about 2 s`);assert.ok(end.log.filter(v=>v>0&&v<1).length>=3,`${key}: it fades`);assert.equal(end.marks,0);}
+      await page.click('[data-garage="turret:0"]');assert.equal((await glow()).on,true,'clicked again, it flashes again');await page.keyboard.press('Escape');
+      {const f=await glow();assert.ok(!f.on&&!f.running&&f.marks===0,'Escape puts it out');}assert.equal(await page.locator('#mech-rail [data-selected]').count(),0,'and the card is no longer selected');
+      await page.click('[data-garage="turret:0"]');await page.click('#mech-stats h3');{const f=await glow();assert.ok(!f.on&&f.marks===0,'a press elsewhere puts it out');}
+      assert.deepEqual(await materials(),before,'no flash changed a material of the model');}
     // B. Every row, the same way.
     const labels=async key=>page.locator(`[data-wire-row="${key}"] label`).evaluateAll(l=>l.map(x=>x.textContent));
     const roller=await labels('intakes.0.motor');for(const want of ['Runs on','Model','Feedback sensor'])assert.ok(roller.includes(want),`${want} on the roller: ${roller}`);
@@ -54,6 +70,10 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     assert.deepEqual(await page.locator('.sim-mech-main .sim-wire-row.red').evaluateAll(l=>l.map(x=>x.querySelector('.sim-wire-problem')?.textContent)),[],'a port left unset is not an error, and the CAD leaves no model that cannot run');
     // C. The ramp.
     const ramp=(await project()).mechanisms.intakes.findIndex(i=>i.kind==='ramp');assert.ok(ramp>=0,'the test robot has a ramp');await tile(`intake:${ramp}:0`);assert.match(await page.locator('#mech-stats').textContent(),/Ramp/);
+    // What Torque worked out is said in sentences, and its fields stay put away until Change.
+    {const said=await page.locator(`[data-worked="intake:${ramp}"]`).innerText();assert.match(said,/^A deployable ramp that picks up from the \w+/,said);assert.match(said,/The ramp folds down in [0-9.]+ s, through [0-9.]+°\./,said);assert.match(said,/Torque worked these out from your CAD\.|These are Torque’s usual values\./,said);
+      assert.equal(await page.locator(`#mech-deploy-time-${ramp}`).isVisible(),false,'no fold time to answer');assert.equal(await page.locator(`[data-part="intake:${ramp}"] [data-field="side"]`).first().isVisible(),false,'no sides to answer');}
+    await change(`intake:${ramp}`);assert.equal(await page.locator(`[data-worked-change="intake:${ramp}"]:visible`).first().textContent(),'Done');
     await page.fill(`#mech-deploy-time-${ramp}`,'0.5');await page.press(`#mech-deploy-time-${ramp}`,'Tab');await page.waitForTimeout(200);{const i=(await project()).mechanisms.intakes[ramp];assert.equal(i.down,.5);assert.equal(i.up,.5,'one time, both ways');}
     const jointOf=async()=>(await project()).kinematics.joints.find(j=>j.drive?.signal==='deploy'&&j.drive.of==='intake:'+ramp);
     const before=await jointOf();await page.fill(`#mech-intake-range-${ramp}`,'75');await page.press(`#mech-intake-range-${ramp}`,'Tab');await page.waitForTimeout(400);
@@ -68,6 +88,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     if(await page.locator('[data-turret-second="0"]').count()){await page.locator('[data-turret-second="0"]').click();await page.waitForTimeout(300);}
     {const p=await project();assert.ok(p.mechanisms.shooters[0].turretMotor2,'a second device');assert.notEqual(p.mechanisms.shooters[0].turretMotor2,p.mechanisms.shooters[0].turretMotor);}
     assert.ok(await page.locator('[data-wire-row="shooters.0.turretMotor2"]').count(),'its row');
+    assert.match(await page.locator('[data-worked="turret"]').innerText(),/^It turns at \d+°\/s, up to [0-9.]+° either way\./);assert.equal(await page.locator('#mech-gear-add').isVisible(),false,'the gears are put away');await change('turret');
     while(await page.locator('[data-gear-remove]').count()){await page.locator('[data-gear-remove]').first().click();await page.waitForTimeout(150);}
     await page.click('#mech-gear-add');await page.waitForTimeout(200);await page.click('#mech-gear-add');await page.waitForTimeout(200);await page.fill('#mech-gear-0-0','100');await page.press('#mech-gear-0-0','Tab');await page.waitForTimeout(150);await page.fill('#mech-gear-0-1','24');await page.press('#mech-gear-0-1','Tab');await page.waitForTimeout(150);await page.fill('#mech-gear-1-0','20');await page.press('#mech-gear-1-0','Tab');await page.waitForTimeout(150);await page.fill('#mech-gear-1-1','83');await page.press('#mech-gear-1-1','Tab');await page.waitForTimeout(250);
     assert.deepEqual((await project()).mechanisms.turret.gears,[[100,24],[20,83]]);assert.match(await page.locator('#mech-gears .hint').textContent(),/1 turns? of the/);
@@ -79,7 +100,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     await page.fill('#mech-rpm','2500');await page.press('#mech-rpm','Tab');await page.fill('#mech-spinup','1.2');await page.press('#mech-spinup','Tab');await page.fill('#mech-pidf-p','12');await page.press('#mech-pidf-p','Tab');await page.waitForTimeout(300);
     {const p=await project();assert.equal(p.mechanisms.shooter.rpm,2500);assert.equal(p.mechanisms.shooter.spinUp,1.2);assert.deepEqual(p.mechanisms.shooter.pidf,{p:12,i:0,d:0,f:0});}
     await page.fill('#mech-pidf-p','');await page.press('#mech-pidf-p','Tab');await page.waitForTimeout(200);assert.equal((await project()).mechanisms.shooter.pidf,undefined,'empty: the SDK default');
-    await tile('feeder');for(const id of ['#mech-transfer','#mech-index'])assert.ok(await page.locator(id).isVisible(),id+' on the feeder');await page.fill('#mech-index','.5');await page.press('#mech-index','Tab');await page.waitForTimeout(200);assert.equal((await project()).mechanisms.indexer.seconds,.5);
+    await tile('feeder');assert.match(await page.locator('[data-worked="feeder"]').innerText(),/^It moves a piece from the intake to the shooter in [0-9.]+ s/);await change('feeder');for(const id of ['#mech-transfer','#mech-index'])assert.ok(await page.locator(id).isVisible(),id+' on the feeder');await page.fill('#mech-index','.5');await page.press('#mech-index','Tab');await page.waitForTimeout(200);assert.equal((await project()).mechanisms.indexer.seconds,.5);
     await page.locator('#mech-with-intake').check();await page.waitForTimeout(250);assert.equal((await project()).mechanisms.intakes[0].withFeeder,true,'the feeder and intake run as one');await page.locator('#mech-with-intake').uncheck();await page.waitForTimeout(250);assert.equal((await project()).mechanisms.intakes[0].withFeeder,undefined);
     // A model sets how fast things go; none chosen, REV's.
     await page.evaluate(()=>{const s=document.querySelector('select[data-wire-model="shooters.0.motor"]');s.value='gobilda-5203-1150';s.dispatchEvent(new Event('change',{bubbles:true}));});await page.waitForTimeout(300);assert.equal((await project()).mechanisms.shooter.rpm,1150,'a flywheel above its new motor’s top speed comes down to it');
@@ -146,6 +167,14 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     await page.click('#mech-picker [data-v="cat:gb-viper-2s-336"]');await page.waitForTimeout(300);
     {const p=await project(),j=p.kinematics.joints.find(x=>x.product?.sku==='3210-0003-0002');assert.ok(j,'the Viper-Slide, saying what it is');assert.equal(j.upper,19.213);const a=p.kinematics.actuators.find(x=>x.joint===j.id);assert.equal(a.model,'gobilda-5203-435');
       await tile('kin:'+j.id);assert.match(await page.textContent(`[data-mech="${j.id}"] [data-product]`),/goBILDA.*3210-0003-0002/);}
+    // A new intake added from a robot with a CAD is found in it at once, with no question answered: its side, box and parts.
+    {const before=(await project()).mechanisms.intakes,ramp=before.findIndex(i=>i.kind==='ramp');await tile(`intake:${ramp}:0`);await page.click('[data-hero-remove]');await page.waitForTimeout(400);
+      assert.equal((await project()).mechanisms.intakes.length,before.length-1,'the ramp is gone');
+      await page.click('#mech-add');await page.waitForSelector('#mech-add-dialog[open] .sim-mech-cat');await page.evaluate(()=>[...document.querySelectorAll('#mech-picker [data-m="add"][data-cat="game"]')].find(b=>/ intake biobuzz$/.test(b.dataset.find)).click());await page.waitForTimeout(800);
+      const now=(await project()).mechanisms.intakes,added=now.at(-1),was=before[ramp];
+      assert.deepEqual([added.kind,added.sides,added.parts],[was.kind,was.sides,was.parts],'the same intake, found in the CAD');for(const k of ['reach','width','height'])assert.ok(Number.isFinite(added[k]),k);
+      assert.match(await page.locator('#mech-list-status').textContent(),/Torque found it in your CAD as “/);
+      assert.match(await page.locator(`[data-worked="intake:${now.length-1}"]`).innerText(),/Torque worked these out from your CAD\./);}
     // Everything a student reads is readable, light and dark.
     const contrast=()=>page.evaluate(()=>{const rgb=v=>{const m=v.match(/[\d.]+/g).map(Number);return m;},lum=([r,g,b])=>{const f=x=>{x/=255;return x<=.03928?x/12.92:((x+.055)/1.055)**2.4;};return .2126*f(r)+.7152*f(g)+.0722*f(b);},back=e=>{for(let n=e;n;n=n.parentElement){const c=rgb(getComputedStyle(n).backgroundColor);if(c.length<4||c[3]>.9)return c;}return [255,255,255];};
       return [...document.querySelectorAll('.sim-tile b,.sim-tile small,.sim-hero-text h3,.sim-hero-text p,.sim-stats dt,.sim-stats dd,#mech-drive label,#mech-drive .hint')].filter(e=>e.offsetParent&&e.textContent.trim()).map(e=>{const a=lum(rgb(getComputedStyle(e).color)),b=lum(back(e));return [e.className||e.tagName,e.textContent.trim().slice(0,24),+((Math.max(a,b)+.05)/(Math.min(a,b)+.05)).toFixed(2)];}).filter(x=>x[2]<4.5);});

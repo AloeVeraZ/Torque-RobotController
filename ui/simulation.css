@@ -1021,4 +1021,8 @@
 .ce-port-note{grid-column:2/-1;margin:0}.ce-unplaced{margin:12px 0 0}
 /* A picker's width is the words in it, in whatever font Settings → Text has, and it wraps below its label before it would cut them. */
 .ce-details select,.ce-role select{field-sizing:content;max-width:100%}.ce-details label{flex-wrap:wrap;min-width:0;max-width:100%}
+/* What Torque worked out for a mechanism (Setup → Mechanisms): its sentences, where it came from, and Change, which shows the
+   fields under it. Rows, not a box. */
+.sim-worked{display:grid;gap:4px;margin:0 0 14px;justify-items:start}.sim-worked>p{margin:0;max-width:62ch}.sim-worked>.hint{margin-top:2px}.sim-worked>[data-worked-change]{margin-top:6px}
+.sim-mech-part[data-part^=intake]>.sim-box-fields{order:-1}.sim-worked-fields{margin:0 0 14px}.sim-worked-fields[hidden]{display:none}.sim-worked-fields>.sim-mech-label:first-child{margin-top:0}
 }

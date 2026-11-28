@@ -153,7 +153,7 @@ public class MyAuto implements DeckAutonomous {
     const e=raw.export||{};p.export={packageName:typeof e.packageName==='string'?e.packageName.slice(0,120):p.export.packageName,className:typeof e.className==='string'?e.className.slice(0,64):p.export.className,keep:!!e.keep};
     p.setupId=typeof raw.setupId==='string'?raw.setupId:p.setupId;p.setupName=String(raw.setupName||'Setup 1').slice(0,40);
     p.setups=Array.isArray(raw.setups)?raw.setups.slice(0,20).filter(s=>s&&typeof s.id==='string'&&typeof s.name==='string'&&s.data&&typeof s.data==='object').map(s=>({id:s.id,name:s.name.slice(0,40),data:s.data})):[];
-    p.hitboxes=!!raw.hitboxes;p.setupDone=raw.setupDone!==false;p.setupStep=raw.setupStep==='controller'?'mechanisms':['robot','mechanisms'].includes(raw.setupStep)?raw.setupStep:'robot';p.controllerSet=raw.controllerSet===true||p.controller==='motionmodule'||!!raw.calibration?.hub||Object.keys(raw.robot?.wiring?.devices||{}).length>0;p.garageTile=typeof raw.garageTile==='string'&&raw.garageTile.length<120?raw.garageTile:'';p.railGroups=Object.fromEntries(Object.entries(raw.railGroups&&typeof raw.railGroups==='object'?raw.railGroups:{}).filter(([k,v])=>typeof v==='string'&&k.length<120&&/^(group:intake)?$/.test(v)));p.railNames=Object.fromEntries(Object.entries(raw.railNames&&typeof raw.railNames==='object'?raw.railNames:{}).filter(([k,v])=>typeof v==='string'&&k.length<120&&v.trim()).slice(0,100).map(([k,v])=>[k,v.trim().slice(0,40)]));p.railFolded=Array.isArray(raw.railFolded)?raw.railFolded.filter(k=>typeof k==='string'&&k.length<120).slice(0,50):[];p.needsCad=raw.needsCad===true&&!p.model;p.customRobot=raw.customRobot&&typeof raw.customRobot==='object'&&!Array.isArray(raw.customRobot)?raw.customRobot:null;p.setupFocus=typeof raw.setupFocus==='string'&&/^[\w.:-]{1,80}$/.test(raw.setupFocus)?raw.setupFocus:'';p.orientations={};for(const id of ['strafer','swechanum']){const o=raw.orientations?.[id];if(o&&['+x','-x','+y','-y','+z','-z'].includes(o.front)&&['+x','-x','+y','-y','+z','-z'].includes(o.top)&&o.front[1]!==o.top[1])p.orientations[id]={front:o.front,top:o.top};}
+    p.hitboxes=!!raw.hitboxes;p.setupDone=raw.setupDone!==false;p.setupStep=raw.setupStep==='controller'?'mechanisms':['robot','mechanisms'].includes(raw.setupStep)?raw.setupStep:'robot';p.controllerSet=raw.controllerSet===true||p.controller==='motionmodule'||!!raw.calibration?.hub||Object.keys(raw.robot?.wiring?.devices||{}).length>0;p.garageTile=typeof raw.garageTile==='string'&&raw.garageTile.length<120?raw.garageTile:'';p.railGroups=Object.fromEntries(Object.entries(raw.railGroups&&typeof raw.railGroups==='object'?raw.railGroups:{}).filter(([k,v])=>typeof v==='string'&&k.length<120&&/^(group:intake)?$/.test(v)));p.railNames=Object.fromEntries(Object.entries(raw.railNames&&typeof raw.railNames==='object'?raw.railNames:{}).filter(([k,v])=>typeof v==='string'&&k.length<120&&v.trim()).slice(0,100).map(([k,v])=>[k,v.trim().slice(0,40)]));p.mechTyped=Object.fromEntries(Object.entries(raw.mechTyped&&typeof raw.mechTyped==='object'?raw.mechTyped:{}).filter(([k,v])=>v===true&&/^(?:(?:intake|shooter):\d|turret|feeder)$/.test(k)));p.railFolded=Array.isArray(raw.railFolded)?raw.railFolded.filter(k=>typeof k==='string'&&k.length<120).slice(0,50):[];p.needsCad=raw.needsCad===true&&!p.model;p.customRobot=raw.customRobot&&typeof raw.customRobot==='object'&&!Array.isArray(raw.customRobot)?raw.customRobot:null;p.setupFocus=typeof raw.setupFocus==='string'&&/^[\w.:-]{1,80}$/.test(raw.setupFocus)?raw.setupFocus:'';p.orientations={};for(const id of ['strafer','swechanum']){const o=raw.orientations?.[id];if(o&&['+x','-x','+y','-y','+z','-z'].includes(o.front)&&['+x','-x','+y','-y','+z','-z'].includes(o.top)&&o.front[1]!==o.top[1])p.orientations[id]={front:o.front,top:o.top};}
     const practice=raw.practice||{};if(['autonomous','teleop','match'].includes(practice.mode))p.practice.mode=practice.mode;for(const k of ['autoSeconds','transitionSeconds','teleopSeconds'])if(finite(practice[k]))p.practice[k]=Math.max(k==='transitionSeconds'?0:.000001,practice[k]);
     p.robot=rollToRobot(p.robot,p.calibration);
     return p;
@@ -295,10 +295,10 @@ public class MyAuto implements DeckAutonomous {
         <section id="mech-controller" class="sim-mech-part sim-mech-controller"><div class="sim-pick-cards sim-controller-cards" role="group" aria-label="What runs your robot"><button type="button" class="sim-pick-card" data-controller="ftc" aria-pressed="false"><b>Control Hub</b><small>The REV Control Hub that FTC robots use. Motors, servos and sensors plug into its ports, and it has a built-in IMU.</small></button><button type="button" class="sim-pick-card" data-controller="motionmodule" aria-pressed="false"><b>MotionModule</b><small>A robot run by a MotionModule instead of a Control Hub. It drives by time unless you add odometry or an OTOS.</small></button></div><p id="mech-controller-note" class="hint"></p><div id="mech-controller-body"><div id="mech-controller-imu"></div></div></section>
         
         <div id="mech-picker" hidden></div>
-        <div id="mech-intakes"></div><section id="mech-feeder" class="sim-mech-part" hidden><div class="sim-mech-head"><h4>Feeder</h4></div><p class="hint">The part of the intake that moves pieces up to the shooters.</p><div class="sim-wire-block" data-wire-for="feeder"></div><label class="check sim-with-intake" for="mech-with-intake"><input id="mech-with-intake" type="checkbox"> Turns together with the intake rollers</label><div class="start-xy"><div><label for="mech-transfer">Transfer time · s</label><input id="mech-transfer" type="number" min="0" max="10" step="any" data-slider-max="4" data-slider-step="0.05"></div><div><label for="mech-index">Indexing time · s</label><input id="mech-index" type="number" min="0" max="5" step="any" data-slider-max="2" data-slider-step="0.05"></div></div></section>
+        <div id="mech-intakes"></div><section id="mech-feeder" class="sim-mech-part" hidden><div class="sim-mech-head"><h4>Feeder</h4></div><div id="mech-feeder-worked"></div><div class="sim-worked-fields" id="mech-worked-feeder" data-worked-fields="feeder" hidden><label class="check sim-with-intake" for="mech-with-intake"><input id="mech-with-intake" type="checkbox"> Turns together with the intake rollers</label><div class="start-xy"><div><label for="mech-transfer">Transfer time · s</label><input id="mech-transfer" type="number" min="0" max="10" step="any" data-slider-max="4" data-slider-step="0.05"></div><div><label for="mech-index">Indexing time · s</label><input id="mech-index" type="number" min="0" max="5" step="any" data-slider-max="2" data-slider-step="0.05"></div></div></div><div class="sim-wire-block" data-wire-for="feeder"></div></section>
         <div id="mech-shooters"></div><section id="mech-flywheel" class="sim-mech-part" hidden><span class="sim-mech-label">Flywheel</span><div class="start-xy"><div><label for="mech-rpm">Flywheel speed · RPM</label><input id="mech-rpm" type="number" min="100" max="30000" step="any" data-slider-step="50"></div><div><label for="mech-spinup">Spin-up time · s</label><input id="mech-spinup" type="number" min="0" max="10" step="any" data-slider-max="3" data-slider-step="0.05"></div></div><p id="mech-rpm-note" class="hint"></p><span class="sim-mech-label">Velocity PIDF</span><div class="sim-grid4">${['p','i','d','f'].map(k=>`<div><label for="mech-pidf-${k}">${k.toUpperCase()}</label><input id="mech-pidf-${k}" data-pidf="${k}" type="number" min="0" max="1000" step="any"></div>`).join('')}</div><p class="hint">Leave all four empty to use the FTC SDK’s defaults. The guided check in Calibrate measures them for you.</p></section>
-        <section id="mech-turret" class="sim-mech-part" hidden><div class="sim-mech-head"><h4>Turret</h4></div><div class="start-xy"><div><label for="mech-turret-speed">Turns at · °/s</label><input id="mech-turret-speed" type="number" min="5" max="2000" step="any" data-slider-max="720" data-slider-step="5"></div><div><label for="mech-turret-range">Turns up to · ± °</label><input id="mech-turret-range" type="number" min="5" max="180" step="1"></div></div>
-          <div class="sim-wire-block" data-wire-for="turret"></div><span class="sim-mech-label">Gear train</span><div id="mech-gears"></div><button type="button" class="secondary" id="mech-gear-add">+ Add a gear pair</button></section>
+        <section id="mech-turret" class="sim-mech-part" hidden><div class="sim-mech-head"><h4>Turret</h4></div><div id="mech-turret-worked"></div><div class="sim-worked-fields" id="mech-worked-turret" data-worked-fields="turret" hidden><div class="start-xy"><div><label for="mech-turret-speed">Turns at · °/s</label><input id="mech-turret-speed" type="number" min="5" max="2000" step="any" data-slider-max="720" data-slider-step="5"></div><div><label for="mech-turret-range">Turns up to · ± °</label><input id="mech-turret-range" type="number" min="5" max="180" step="1"></div></div>
+          <span class="sim-mech-label">Gear train</span><div id="mech-gears"></div><button type="button" class="secondary" id="mech-gear-add">+ Add a gear pair</button></div><div class="sim-wire-block" data-wire-for="turret"></div></section>
         <div id="mech-parts"></div>
         
         <p id="mech-empty" class="hint sim-mech-empty" hidden>No mechanisms yet. Press + Add mechanism and pick what your robot has, such as an intake, a lift or a claw. If you imported CAD, Configure from CAD then finds each one in it.</p>
@@ -3155,7 +3155,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Another setup is another robot: it opens on the tab and Setup step you are on, at the part you last had open on it,
   // and nothing of the one before (a part being placed, the chassis being edited) carries over.
   async function switchSetup(id){if(!keepVirtualDraft())return;const was={tab,step:setupStep,flow:flowStep,where:setupShown?'setup':calibrating?'calibrate':active?'simulate':'other'};clearRun();keepPlace();save();const bank=project.setups,entry=bank.find(s=>s.id===id);if(!entry)return;project=sanitize({...entry.data,setups:bank,setupId:entry.id,setupName:entry.name});model=null;modelPreview?.dispose();modelPreview=null;
-    garagePick=project.garageTile||null;garageKeys=null;wheelPlacing=null;wheelsSaid="";mechPlacing=null;mechFocus=null;save();setupPanel();
+    garagePick=project.garageTile||null;garageKeys=null;wheelPlacing=null;wheelsSaid="";mechPlacing=null;cardFocus=null;save();setupPanel();
     // Picked from Path planning or Run & review: a setup left half done opens in Setup where it was left.
     const half=!project.setupDone,away=was.where==='simulate';
     if(was.where==='setup'){if(SETUP_ORDER.includes(was.flow))showSetupStep(was.step);else{flowStep=was.flow;flowMarks();setupRender();}}else if(was.where==='calibrate'){calRender();}else if(away&&!half)selectTab(was.tab);else openSetupAt();await switchLayout(project.active);refreshAll();hubIntoRobot();
@@ -3317,14 +3317,29 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       ${c?`<div class="sim-grid3"><div><label for="mech-column-d-${n}">Roller wheels across · in</label><input id="mech-column-d-${n}" data-field="columnD" type="number" min="0.25" max="12" step="any" data-slider-max="6" data-slider-step="0.05" value="${c.d}"></div><div><label>Column length · in<input type="number" value="${columnLength(c)}" disabled data-slider="off"></label></div><div><label>Height of its axle · in<input type="number" value="${+((c.a[2]+c.b[2])/2).toFixed(2)}" disabled data-slider="off"></label></div></div>`:''}
       <p class="hint">${on?'The intake takes a piece only when it touches the roller wheels, shown as the cylinder on the model from one end wheel to the other.':c?'The intake takes any piece inside the box. Choose Only on its rollers if a piece must touch the roller wheels.':'The intake takes any piece inside the box. To measure the roller wheels, use Configure from CAD or pick the two end wheels on the model.'}${c?.by==='hand'?' Its ends were picked on the model.':''}</p>
       ${model?.holder?`<div class="sim-joint-buttons"><button type="button" class="secondary" data-column="pick:${n}" aria-pressed="${picking}">${picking?(mechPlacing.endsWith(':b')?'Now click the other end wheel…':'Click one end wheel on the model…'):'Pick its two end wheels'}</button>${project.kinematics.joints.some(j=>j.drive?.signal==='roller'&&j.drive.of==='intake:'+n)?`<button type="button" class="secondary" data-column="cad:${n}">Measure from the CAD</button>`:''}</div>`:''}`;}
+  // Ask as little as possible. What Torque can work out (from the part's CAD, the chassis, the game) or a usual value stands
+  // in for a question: the card says it in plain sentences, and Change shows the fields it came from. Every value is still
+  // stored where it always was, so the simulator, Calibrate and the exports read it as before. workedOpen: the parts whose
+  // fields are showing (this session only). project.mechTyped: the parts whose values the team changed by hand.
+  const workedOpen=new Set(),inch=v=>`${+(+v).toFixed(2)} in`,secs=v=>`${+(+v).toFixed(2)} s`;
+  function workedSource(key,cad){return project.mechTyped?.[key]?'You set these.':cad?'Torque worked these out from your CAD.':'These are Torque’s usual values.';}
+  function worked(key,lines,source,fields=''){const open=workedOpen.has(key);
+    return `<div class="sim-worked" data-worked="${key}">${lines.filter(Boolean).map(l=>`<p>${l}</p>`).join('')}<p class="hint">${source}</p><button type="button" class="secondary" data-worked-change="${key}" aria-expanded="${open}" aria-controls="mech-worked-${key.replace(/\W/g,'-')}">${open?'Done':'Change'}</button></div>${fields?`<div class="sim-worked-fields" id="mech-worked-${key.replace(/\W/g,'-')}" data-worked-fields="${key}"${open?'':' hidden'}>${fields}</div>`:''}`;}
+  const sidesSaid=sides=>{const list=sides.map(e=>e);return list.length===4?'all the way around':list.length>1?`the ${list.slice(0,-1).join(', ')} and ${list.at(-1)}`:`the ${list[0]}`;};
+  function intakeSaid(intake,n){const r=project.robot,edge=intake.sides.some(e=>e==='front'||e==='back')?r.width:r.length,w=intake.width??edge,kinds={sweeper:'A sweeper roller',siderollers:'Side rollers',ramp:'A deployable ramp',kicker:'A kicker'};
+    const swing=SWINGS[intake.kind]?`${intake.kind==='ramp'?'The ramp folds':'The kicker swings'} down in ${secs(intake.down)}, through ${+swingRange(intake,n).toFixed(1)}°.`:'';
+    return [`${kinds[intake.kind]} that ${intake.kind==='siderollers'?'pick':'picks'} up from ${sidesSaid(intake.sides)}${intake.reach>0?`, ${inch(intake.reach)} past the frame`:', at the frame'}.`,
+      `Its mouth is ${Math.abs(w-edge)<.01?'as wide as the robot':`${inch(w)} wide`} and ${inch(intake.height)} high.`,
+      intake.kind==='kicker'?'':intake.pickup==='rollers'&&intake.column?`It takes a piece only where its rollers, ${inch(intake.column.d)} across, touch it.`:'It takes any piece inside its mouth.',swing];}
   function intakeCard(intake,n,used,num=n+1){
     const deploy=!!SWINGS[intake.kind],group=intake.kind==='ramp',where=intake.sides.map(title).join(' and ').toLowerCase();
-    return `<section class="sim-mech-part" data-part="intake:${n}"><div class="sim-mech-head"><h4>${group?`Intake ${num} · ramp and rollers on the ${where} of the robot`:`Intake ${num}`}</h4><button type="button" class="icon-button" data-mech-remove="intake:${n}" aria-label="Remove intake ${n+1}" title="Remove">×</button></div>
-      ${choiceCards('kind',MECH.INTAKES,INTAKE_SHORT,intake.kind)}
-      <div class="sim-box-fields"><span class="sim-mech-label">${group?'Pick-up box, shared by both':'Pick-up box'}</span><div class="sim-grid3"><div><label for="mech-intake-reach-${n}">Sticks out past the frame · in</label><input id="mech-intake-reach-${n}" data-field="reach" type="number" min="0" max="18" step="any" data-slider-max="8" data-slider-step="0.25" value="${intake.reach}"></div><div><label for="mech-intake-width-${n}">Mouth width · in</label><input id="mech-intake-width-${n}" data-field="width" type="number" min="1" max="48" step="any" data-slider-max="${Math.max(project.robot.width,project.robot.length)}" data-slider-step="0.25" value="${+(intake.width??(intake.sides.some(e=>e==='front'||e==='back')?project.robot.width:project.robot.length)).toFixed(2)}"></div><div><label for="mech-intake-height-${n}">Opening height · in</label><input id="mech-intake-height-${n}" data-field="height" type="number" min="1" max="24" step="any" data-slider-max="12" data-slider-step="0.25" value="${intake.height}"></div></div>
+    const fields=`${choiceCards('kind',MECH.INTAKES,INTAKE_SHORT,intake.kind)}
+      <span class="sim-mech-label">${group?'Pick-up box, shared by both':'Pick-up box'}</span><div class="sim-grid3"><div><label for="mech-intake-reach-${n}">Sticks out past the frame · in</label><input id="mech-intake-reach-${n}" data-field="reach" type="number" min="0" max="18" step="any" data-slider-max="8" data-slider-step="0.25" value="${intake.reach}"></div><div><label for="mech-intake-width-${n}">Mouth width · in</label><input id="mech-intake-width-${n}" data-field="width" type="number" min="1" max="48" step="any" data-slider-max="${Math.max(project.robot.width,project.robot.length)}" data-slider-step="0.25" value="${+(intake.width??(intake.sides.some(e=>e==='front'||e==='back')?project.robot.width:project.robot.length)).toFixed(2)}"></div><div><label for="mech-intake-height-${n}">Opening height · in</label><input id="mech-intake-height-${n}" data-field="height" type="number" min="1" max="24" step="any" data-slider-max="12" data-slider-step="0.25" value="${intake.height}"></div></div>
       ${intake.kind==='kicker'?'':pickupFields(intake,n)}
-      <span class="sim-mech-label">Picks up from</span><div class="sim-chips">${MECH.EDGES.map(e=>chip('side',e,title(e),intake.sides.includes(e),used.has(e)&&!intake.sides.includes(e))).join('')}</div>${placeButton('intake:'+n)}</div>
-      ${group?`<div class="sim-mech-sub"><h5>Intake ${num} · Deployable ramp</h5>${swingFields(intake,n)}<div class="sim-wire-block" data-wire-for="intakeRamp:${n}"></div></div><div class="sim-mech-sub"><h5>Intake ${num} · Rollers</h5><div class="sim-wire-block" data-wire-for="intakeRoller:${n}"></div></div>`:`${deploy?swingFields(intake,n):''}<div class="sim-wire-block" data-wire-for="intake:${n}"></div>`}</section>`;
+      <span class="sim-mech-label">Picks up from</span><div class="sim-chips">${MECH.EDGES.map(e=>chip('side',e,title(e),intake.sides.includes(e),used.has(e)&&!intake.sides.includes(e))).join('')}</div>${placeButton('intake:'+n)}${deploy?swingFields(intake,n):''}`;
+    return `<section class="sim-mech-part" data-part="intake:${n}"><div class="sim-mech-head"><h4>${group?`Intake ${num} · ramp and rollers on the ${where} of the robot`:`Intake ${num}`}</h4><button type="button" class="icon-button" data-mech-remove="intake:${n}" aria-label="Remove intake ${n+1}" title="Remove">×</button></div>
+      <div class="sim-box-fields">${worked(`intake:${n}`,intakeSaid(intake,n),workedSource(`intake:${n}`,!!project.model&&!!intake.parts?.length),fields)}</div>
+      ${group?`<div class="sim-mech-sub"><h5>Intake ${num} · Deployable ramp</h5><div class="sim-wire-block" data-wire-for="intakeRamp:${n}"></div></div><div class="sim-mech-sub"><h5>Intake ${num} · Rollers</h5><div class="sim-wire-block" data-wire-for="intakeRoller:${n}"></div></div>`:`<div class="sim-wire-block" data-wire-for="intake:${n}"></div>`}</section>`;
   }
   // One line on each option card; the full notes are under "How this … works".
   const INTAKE_SHORT={sweeper:'Edge roller that sweeps pieces off the floor.',siderollers:'Grips from the sides; reaches into flowers.',ramp:'Fold-down ramp with rollers; reaches into flowers.',kicker:'Servo arm that scoops pieces in.'},
@@ -3336,13 +3351,26 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const pieces=`<span class="sim-mech-label">Shoots</span><div class="sim-chips">${Object.entries(MECH.PIECES).map(([k,v])=>chip('pieces',k,v,s.pieces===k)).join('')}</div>`;
     const turretChoice=n===1&&s.type==='turret'&&m.shooters[0].type==='turret'?`<span class="sim-mech-label">Turret</span><div class="sim-chips">${chip('sharesTurret','false','Its own turret',!shared)}${chip('sharesTurret','true','On shooter 1’s turret',shared)}</div>`:'';
     const riding=n===1&&shared;
-    return `<section class="sim-mech-part" data-part="shooter:${n}"><div class="sim-mech-head"><h4>Shooter ${n+1} · ${MECH.PIECES[s.pieces].toLowerCase()}</h4><button type="button" class="icon-button" data-mech-remove="shooter:${n}" aria-label="Remove shooter ${n+1}" title="Remove">×</button></div>
-      ${choiceCards('type',{turret:'On a turret',fixed:'Fixed'},SHOOTER_SHORT,s.type)}${pieces}${turretChoice}
+    const at=MECH.MOUNTS[s.mount].toLowerCase(),what=MECH.PIECES[s.pieces].toLowerCase();
+    const said=[riding?`It rides on shooter 1’s turret and shoots ${what}.`:s.type==='turret'?`It sits on a turret at the ${at} of the robot and shoots ${what}.`:`It is fixed at the ${at} of the robot, fires toward the ${s.facing} and shoots ${what}.`,
+      s.hood?'Its hood tilts on a servo.':'Its hood is fixed.'];
+    const fields=`${choiceCards('type',{turret:'On a turret',fixed:'Fixed'},SHOOTER_SHORT,s.type)}${pieces}${turretChoice}
       ${riding?'':`<span class="sim-mech-label">Position on the robot</span>${mountGrid(s.mount,blocked)}${placeButton('shooter:'+n)}`}
       ${s.type==='fixed'?`<span class="sim-mech-label">Fires toward</span><div class="sim-chips">${Object.keys(MECH.FACING).map(f=>chip('facing',f,title(f),s.facing===f)).join('')}</div>`:''}
-      <span class="sim-mech-label">Hood</span><div class="sim-chips">${chip('hood','on','Moves on a servo',!!s.hood)}${chip('hood','off','Fixed',!s.hood)}</div>
+      <span class="sim-mech-label">Hood</span><div class="sim-chips">${chip('hood','on','Moves on a servo',!!s.hood)}${chip('hood','off','Fixed',!s.hood)}</div>`;
+    return `<section class="sim-mech-part" data-part="shooter:${n}"><div class="sim-mech-head"><h4>Shooter ${n+1} · ${MECH.PIECES[s.pieces].toLowerCase()}</h4><button type="button" class="icon-button" data-mech-remove="shooter:${n}" aria-label="Remove shooter ${n+1}" title="Remove">×</button></div>
+      ${worked(`shooter:${n}`,said,workedSource(`shooter:${n}`,!!project.model&&!!s.parts?.length),fields)}
       <div class="sim-wire-block" data-wire-for="shooter:${n}"></div></section>`;
   }
+  // The turret's and the feeder's sentences; their fields are in the page (#mech-worked-turret, #mech-worked-feeder).
+  function workedPanels(m){const t=m.turret,dev=t.kind==='motor'?'motor':'servo',g=t.gears||[],ratio=g.reduce((r,[a,b])=>r*b/a,1),one=(v,word)=>`${v} ${word}${v===1?'':'s'}`;
+    const turret=worked('turret',[`It turns at ${Math.round(t.speed)}°/s, ${-t.min===t.max?`up to ${+t.max.toFixed(1)}° either way`:`from ${+t.min.toFixed(1)}° to ${+t.max.toFixed(1)}°`}.`,
+      g.length?`Its ${dev} turns ${Math.abs(ratio-1)<.005?'once':`${+ratio.toFixed(2)} times`} for each turn of the turret, through ${one(g.length,'gear pair')}.`:`Its ${dev} turns it directly, with no gears between them.`],
+      project.mechTyped?.turret?'You set these.':g.length&&project.model?`Torque worked these out from its ${dev} and the gears in your CAD.`:'These are Torque’s usual values.');
+    const feeder=worked('feeder',[`It moves a piece from the intake to the shooter in ${secs(m.transfer.seconds)}, and the next one up in ${secs(m.indexer.seconds)}.`,MECH.chained(m)?'It turns together with the intake rollers.':''],
+      project.mechTyped?.feeder?'You set these.':'These are Torque’s usual times.');
+    for(const [id,html] of [['#mech-turret-worked',turret],['#mech-feeder-worked',feeder]]){const box=$(id);if(box&&box.dataset.html!==html){box.innerHTML=html;box.dataset.html=html;}}
+    for(const k of ['turret','feeder']){const f=$(`#mech-worked-${k}`);if(f)f.hidden=!workedOpen.has(k);}}
   function mechanismsPanel(){
     // The game's intakes and shooters are BIOBUZZ's; on another field only the moving mechanisms are listed.
     const m=project.mechanisms,l=L(),on=m.enabled&&l.field==='biobuzz',intakes=on?m.intakes:[],shooters=on?m.shooters:[],used=new Set(intakes.flatMap(i=>i.sides));
@@ -3350,7 +3378,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const typing=document.activeElement?.closest?.('#mech-intakes,#mech-shooters')&&document.activeElement.matches('input:not([type=number]):not([type=checkbox])');
     if(!typing){
       $('#mech-intakes').innerHTML=intakes.map((i,n)=>intakeCard(i,n,used,1+intakes.slice(0,n).reduce((t,x)=>t+(x.kind==='ramp'?2:1),0))).join('');$('#mech-shooters').innerHTML=shooters.map((s,n)=>shooterCard(s,n,m)).join('');}
-    $('#mech-flywheel').hidden=!shooters.length;$('#mech-turret').hidden=!on||!MECH.hasTurret(m);$('#mech-feeder').hidden=!shooters.length;$('#mech-preloads').hidden=!on;gearsPanel();
+    workedPanels(m);$('#mech-flywheel').hidden=!shooters.length;$('#mech-turret').hidden=!on||!MECH.hasTurret(m);$('#mech-feeder').hidden=!shooters.length;$('#mech-preloads').hidden=!on;gearsPanel();
     const nectarOk=shooters.some(s=>s.pieces!=='pollen');$('#mech-cap-nectar').disabled=!nectarOk;$('#mech-preload').max=String(m.capacity.pollen);
     $('#mech-nectar-note').textContent=nectarOk?`Holds ${m.storage} pieces in any mix: up to ${m.capacity.pollen} pollen and up to ${m.capacity.nectar} nectar, and no more than ${MECH.STORAGE_MAX} in all.`:'To carry nectar, set a shooter to shoot nectar (or pollen and nectar).';
     for(const [id,v] of [['#mech-cap-pollen',m.capacity.pollen],['#mech-cap-nectar',m.capacity.nectar],['#mech-preload',m.preload.pollen],['#mech-spinup',m.shooter.spinUp],['#mech-transfer',m.transfer.seconds],['#mech-index',m.indexer.seconds],['#mech-turret-speed',m.turret.speed],['#mech-turret-range',Math.max(-m.turret.min,m.turret.max)],['#mech-rpm',m.shooter.rpm],...['p','i','d','f'].map(k=>['#mech-pidf-'+k,m.shooter.pidf?.[k]??''])])inputValue(id,v);
@@ -3359,7 +3387,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     $('#sim-action-list').replaceChildren(...MECH.actions(m).map(v=>new Option(v,v)));
     queueMicrotask(stageMarks);mechList?.render();$('#mech-empty').hidden=builtin(project.setupId)||intakes.length+shooters.length+(mechList?.listed().length||0)>0;$('#mech-from-cad').disabled=!project.model||builtin(project.setupId);mechCount(intakes,shooters);
     $('#mech-from-cad').title=project.model?'Finds each mechanism in your CAD by its name':'Import your robot’s CAD in Setup → Robot first';
-    wireBlocks();mechModel();observeMechCards();garage();
+    wireBlocks();mechModel();garage();
   }
   window.DeckWiring.bind($('#mech-drive-ports'),{project:()=>project,apply:applyWiring,assign:deviceAssign});
   window.DeckWiring.bind($('#mech-controller-imu'),{project:()=>project,apply:applyWiring,assign:deviceAssign});
@@ -3388,15 +3416,15 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     cadFound={id,list};return list;}
   // Nothing on the chassis stays lit while its item is open (the user found a wheel kept purple in the accent confusing):
   // only what the pointer is over while placing lights up, in white (hoverWheel, hoverSensor). Earlier versions lit the
-  // part being set up ('seen' on a kit, seeThrough on a team's CAD); both are put out here. A mechanism's parts still light
-  // up while its item is open (mechGlow, a layer of its own).
+  // part being set up ('seen' on a kit, seeThrough on a team's CAD); both are put out here. A mechanism's card does the same
+  // (cardFlash): its parts flash and fade, and nothing stays lit.
   // Clicking a chassis card flashes the part it is about in the accent, seen through the rest of the model, then fades it back
   // to its own colours (the model's flash, as a part placed by a click does); clicking the card again shows it again. A wheel
   // or module, the Control Hub (or the board the IMU is in), the Pinpoint, a pod, the OTOS; Chassis flashes every one of them
   // that is placed. A part not placed yet lights nothing. Nothing stays lit: the card's outline says which one is selected.
   // While Click it on the model is on, nothing is lit but what the pointer is over, in white. On the kit (the Starter Mecanum's goBILDA CAD) each is a part of its own (kitParts); on a
   // team's CAD it is the parts that make it (a whole wheel, the pod round its wheel, the board its names say). Drawn only when
-  // asked, so nothing redraws while idle. A mechanism's parts light up as before, a layer of their own (mechGlow).
+  // asked, so nothing redraws while idle. A mechanism's card flashes its CAD parts the same way (mechLeaves).
   function chassisLit(){const k=garagePick||'';if(!mechPreview||!railSelected||wheelPlacing||!model?.holder||project.controller!=='ftc'&&k!=='chassis'&&!/^chassis:\w+$/.test(k))return null;
     if(k!=='chassis'&&!k.startsWith('chassis:'))return null;return litOf(k==='chassis'?null:k.slice(8));}
   // The parts of one chassis item (or with no item, every one) where it is placed: {kit: [kit part uuids], leaves: [[CAD leaves], ...]}.
@@ -3422,8 +3450,13 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const flashOff=()=>{mechPreview?.flash?.(null);if(noCadLit)noCadFlash(null);};
   function itemGlow(){if(!mechPreview)return;mechPreview.kitMark?.(null,'seen');mechPreview.seeThrough?.(null);podViewSync();}
   // The selected chassis card's parts flash (chassisLit), asked again whenever the model is drawn anew.
-  function cardFlash(){const k=garagePick||'';if(noCadItem()&&!podItem()){flashOff();return noCadFlash(k);}if(!chassisLit())return flashOff();const item=k==='chassis'?null:k.slice(8);flashOff();
+  // A mechanism's card (an intake, a shooter, a turret, the feeder, a lift...) flashes its CAD parts the same way.
+  function cardFlash(){const k=garagePick||'';if(noCadItem()&&!podItem()){flashOff();return noCadFlash(k);}
+    if(railSelected&&!wheelPlacing&&!mechPlacing&&mechPreview&&k!=='chassis'&&!k.startsWith('chassis:')&&k!=='picker')return flashMech();
+    if(!chassisLit())return flashOff();const item=k==='chassis'?null:k.slice(8);flashOff();
     const get=()=>{const lit=litOf(item);return lit&&(lit.kit.length||lit.leaves.length)?lit:null;};if(get())mechPreview.flash?.(get);}
+  // The open mechanism card's parts flash (its click, or a place on the model clicked for it).
+  function flashMech(){flashOff();if(!mechPreview?.flash)return;const target=cardFocus,get=()=>{const set=mechLeaves(target);return set?{kit:[],leaves:[[...set]]}:null;};if(get())mechPreview.flash(get);}
   // ---- the odometry, seen from below ----
   // A pod's item (Parallel wheel, Perpendicular wheel, Left or Right parallel wheel) or the Pinpoint's: the model turns to look
   // at the robot from below, its front at the top, as Road Runner's odometry picture does, and the view is labelled: the
@@ -4023,11 +4056,11 @@ r.sensorPlace=sp;
       if(axle){const d=axle.b.map((x,j)=>x-axle.a[j]),L=d[0]*d[0]+d[1]*d[1]+d[2]*d[2],t=L>0?((p[0]-axle.a[0])*d[0]+(p[1]-axle.a[1])*d[1]+(p[2]-axle.a[2])*d[2])/L:0;p=axle.a.map((x,j)=>x+t*d[j]);}
       p=p.map(x=>+x.toFixed(2));const d=i.column?.d??axle?.d??2;
       if(end==='a'){mechPlacing=`column:${n}:b`;setMech(m=>{m.intakes[n].column={a:p,b:p,d,by:'hand'};});status('#mech-model-help','Now click the other end wheel.');return;}
-      mechPlacing=null;setMech(m=>{const c=m.intakes[n].column;m.intakes[n].column={a:c?.a||p,b:p,d,by:'hand'};m.intakes[n].pickup='rollers';});status('#mech-model-help',`Intake ${n+1} picks up only where a piece touches its rollers.`);};
+      mechPlacing=null;setMech(m=>{const c=m.intakes[n].column;m.intakes[n].column={a:c?.a||p,b:p,d,by:'hand'};m.intakes[n].pickup='rollers';});status('#mech-model-help',`Intake ${n+1} picks up only where a piece touches its rollers.`);flashMech();};
     mechPreview.pick(wheelPlacing?placeWheel:mechPlacing?.startsWith('column:')?pickColumn:mechPlacing?point=>{if(!point)return;const [kind,n]=mechPlacing.split(':'),loc=MECH.locate({x:point.x-cx,y:point.y},2*hl,2*hw);mechPlacing=null;
       setMech(m=>{const part=m[kind==='intake'?'intakes':'shooters'][+n];if(!part)return;
         if(kind==='intake'){if(m.intakes.some((o,k)=>k!==+n&&o.sides.includes(loc.edge)))return status('#mech-model-help',`Another intake already covers the ${loc.edge}.`);part.sides=[loc.edge];part.at=point;status('#mech-model-help',`Intake ${+n+1}: ${loc.edge} of the robot.`);}
-        else{part.mount=loc.mount;part.at=point;status('#mech-model-help',`Shooter ${+n+1}: ${MECH.MOUNTS[loc.mount].toLowerCase()} of the robot.`);}});}:joints.picker(),wheelPlacing?{hover:hoverWheel}:{});
+        else{part.mount=loc.mount;part.at=point;status('#mech-model-help',`Shooter ${+n+1}: ${MECH.MOUNTS[loc.mount].toLowerCase()} of the robot.`);}});flashMech();}:joints.picker(),wheelPlacing?{hover:hoverWheel}:{});
     joints.render();mechGlow();sensorGlow();
   }
   // ---- each mechanism's hardware (ui/sim-wiring.js) and what it is on the model ---------------------------------------
@@ -4080,31 +4113,23 @@ r.sensorPlace=sp;
     {const box=$('#mech-controller-imu'),html=ftc?W.imuHtml(st,null,itemOpts()):'';drawCard(box,html);}
     sensorGlow();if(ftc)autoFindSensors();
     if(focus&&document.activeElement?.id!==focus)document.getElementById(focus)?.focus();}
-  // What is being edited (a device or sensor row, a game part intake:N / shooter:N, or kin:<joint id>) glows on the
-  // preview: on a click, focus or open in its card, or when its card scrolls to the middle of the page.
-  let mechFocus=null,glowFrame=0;
+  // cardFocus: the open card's own parts (its focus refs, with everything under it), which its click flashes.
+  let cardFocus=null,glowFrame=0;
   // Put out in place, without drawing the rail again: a press that deselects may be landing on another control in the rail
   // (+ Add to Chassis, a fold), which must still get its click.
   function setRailSelected(on){if(railSelected===on)return;railSelected=on;if(!on)flashOff();if(on)garage();else{const t=$('#mech-rail [data-selected]');if(t){t.removeAttribute('data-selected');$('#mech-rail').dataset.html='';}}railLit();}
-  // The model's accent follows the selection: the chassis part or parts (itemGlow) and a mechanism's (mechGlow).
+  // The model's accent follows the selection: the chassis part or parts (itemGlow); a mechanism's steady glow stays out (mechGlow).
   function railLit(){itemGlow();cancelAnimationFrame(glowFrame);glowFrame=requestAnimationFrame(mechGlow);}
-  function mechGlow(){
-    if(!mechPreview||joints.opened?.())return;const g=model?.geometry,ok=g&&!g.isObject3D&&g.userData?.parts&&project.kinematics.model===project.model?.id;let set=null;
-    if(mechFocus&&ok){model.partIdx??=window.DeckKinematics.partIndex(g.userData.parts);set=model.partIdx.expand([...new Set([mechFocus].flat().flatMap(t=>window.DeckWiring.focusRefs(project,t)))]);}
-    mechPreview.highlight(set?.size&&railSelected?set:null);}
+  // A mechanism card lights nothing that stays: its click flashes its parts as a chassis card's does (cardFlash, mechLeaves).
+  // The steady accent it used to keep while open is put out here; the Moving parts panel draws its own (sim-joints.js).
+  function mechGlow(){if(!mechPreview||joints.opened?.())return;mechPreview.highlight(null);}
+  // The CAD leaves of a mechanism card's parts (focus refs: intake:N, shooter:N, a device row, kin:<joint>), or null.
+  function mechLeaves(target){const g=model?.geometry,ok=g&&!g.isObject3D&&g.userData?.parts&&project.kinematics.model===project.model?.id;if(!target||!ok)return null;
+    model.partIdx??=window.DeckKinematics.partIndex(g.userData.parts);const set=model.partIdx.expand([...new Set([target].flat().flatMap(t=>window.DeckWiring.focusRefs(project,t)))]);return set.size?set:null;}
   // target: one part, or a list (a parent tile lights itself and every part under it).
-  function focusMech(target){if(!target||(Array.isArray(target)?!target.length:false)||JSON.stringify(target)===JSON.stringify(mechFocus))return;mechFocus=target;cancelAnimationFrame(glowFrame);glowFrame=requestAnimationFrame(mechGlow);}
-  const focusOf=el=>el?.closest?.('[data-wire-row]')?.dataset.wireRow||el?.closest?.('[data-part]')?.dataset.part||(el?.closest?.('[data-mech]')?`kin:${el.closest('[data-mech]').dataset.mech}`:null);
-  let mechCards=null;
-  function observeMechCards(){
-    if(typeof IntersectionObserver!=='function')return;mechCards?.disconnect();
-    mechCards=new IntersectionObserver(list=>{if(setupStep!=='mechanisms'||document.activeElement?.closest?.('.sim-mech-main [data-part],.sim-mech-main [data-mech],#mech-feeder,#mech-turret'))return;
-      const top=list.filter(e=>e.isIntersecting).sort((a,b)=>a.boundingClientRect.top-b.boundingClientRect.top)[0];if(top)focusMech(focusOf(top.target));},{rootMargin:'-30% 0px -50% 0px'});
-    for(const card of $$('.sim-mech-main [data-part],.sim-mech-main [data-mech],#mech-feeder [data-wire-row],#mech-turret [data-wire-row]'))mechCards.observe(card);}
   for(const host of ['#mech-intakes','#mech-feeder','#mech-shooters','#mech-turret','#mech-parts']){const box=$(host);
     window.DeckWiring.bind(box,{project:()=>project,apply:applyWiring,setKind:deviceKind,share:shareDevice,setRpm:deviceRpm,assign:deviceAssign});
-    for(const type of ['focusin','pointerdown'])box.addEventListener(type,e=>focusMech(focusOf(e.target)));
-    box.addEventListener('toggle',e=>{if(e.target.open)focusMech(focusOf(e.target));},true);}
+}
   // Every leaf of the CAD with its name, its node's key and its box, for DeckHardware.driveTrain (belts, chains and gears).
   function cadLeaves(idx){
     const g=model?.geometry,pos=g?.attributes?.position?.array,part=g?.attributes?._part?.array;if(!pos||!part)return [];
@@ -4265,7 +4290,20 @@ r.sensorPlace=sp;
   function setMech(change){const m=structuredClone(project.mechanisms);if(!m.enabled){m.intakes=[];m.shooters=[];}change(m);m.enabled=m.intakes.length>0||m.shooters.length>0;project.mechanisms=MECH.sanitize(m);save();mechanismsPanel();reload();}
   // + Add mechanism's game entries (BIOBUZZ): an intake of a kind on a free edge, or a turret or fixed shooter (the second
   // at the first one's partner spot). Returns its label, or null when the robot has as many as the game allows.
-  function addGame(what,kind){let label=null;
+  // A new intake or shooter is found in the CAD at once, as Configure from CAD would find it: an intake takes its CAD
+  // assembly's side, box, parts and rollers, a shooter its spot and parts. The others stay exactly as they are.
+  let addedNote='';
+  function addGame(what,kind){const label=addGameOnly(what,kind);addedNote=label?fromCadForNew(what,project.mechanisms[what==='intake'?'intakes':'shooters'].length-1):'';return label;}
+  function fromCadForNew(what,n){const list=what==='intake'?'intakes':'shooters',m=project.mechanisms,mine=m[list][n];if(!mine||!m.enabled)return '';
+    if(!project.model)return 'It starts from Torque’s usual values. Change any of them on its card.';
+    let found=null;try{const boxes=M()?.partBoxes(project.model);if(boxes){const out=MECH.fromCad(boxes.parts,{length:boxes.extent.length,width:boxes.extent.width,chassis:boxes.chassis?.derived?boxes.chassis:null});found=MECH.adoptCad(m,out).mechanisms[list][n];}}catch{}
+    const others=m[list].filter((_,i)=>i!==n),taken=new Set(others.flatMap(x=>x.parts||[])),usable=found?.parts?.length&&!found.parts.some(p=>taken.has(p))&&(what!=='intake'||!found.sides.some(e=>others.some(o=>o.sides.includes(e))));
+    if(!usable)return 'Torque did not find it in your CAD by its name, so it starts from usual values. Change any of them on its card.';
+    const next=structuredClone(m);next[list][n]=what==='intake'?{...mine,kind:found.kind,sides:found.sides,reach:found.reach,width:found.width,height:found.height,parts:found.parts}:{...mine,mount:found.mount,at:found.at,parts:found.parts};
+    project.mechanisms=MECH.sanitize(next);
+    if(what==='intake'){try{joints.fitIntake(n);joints.fitColumn(n);}catch{}}
+    save();mechanismsPanel();reload();return `Torque found it in your CAD as ${found.parts.map(x=>`“${x.replace(/\s*<\d+>$/,'')}”`).join(' and ')}.`;}
+  function addGameOnly(what,kind){let label=null;
     setMech(m=>{if(what==='intake'){const free=MECH.EDGES.find(e=>!m.intakes.some(i=>i.sides.includes(e)));if(!free||m.intakes.length>=4)return;const k=MECH.INTAKES[kind]?kind:'sweeper';m.intakes.push({kind:k,sides:[free]});label=`Intake ${m.intakes.length} (${MECH.INTAKES[k].toLowerCase()})`;return;}
       if(m.shooters.length>=MECH.MAX_SHOOTERS)return;const first=m.shooters[0],type=kind==='fixed'?'fixed':'turret';
       m.shooters.push(first?{type,pieces:'nectar',mount:MECH.PARTNER[first.mount==='center'?'front':first.mount]}:{type,pieces:'pollen',mount:type==='turret'?'center':'front',facing:'front'});label=`Shooter ${m.shooters.length} (${type==='turret'?'turret':'fixed'})`;});
@@ -4276,6 +4314,7 @@ r.sensorPlace=sp;
       if(b.dataset.mechRemove){const [kind,n]=b.dataset.mechRemove.split(':');if(mechPlacing?.startsWith(kind))mechPlacing=null;
         // The CAD parts it moved (its turret, flywheel, hood, ramp, rollers and their gears) go with it, so none stays behind as a mechanism of its own.
         {const names={};for(const [k,v] of Object.entries(project.railNames||{})){const x=new RegExp(`^${kind}:(\\d+)(:\\d)?$`).exec(k);if(!x)names[k]=v;else if(+x[1]>+n)names[`${kind}:${+x[1]-1}${x[2]||''}`]=v;else if(+x[1]<+n)names[k]=v;}project.railNames=names;}
+        {const typed={};for(const k of Object.keys(project.mechTyped||{})){const x=new RegExp(`^${kind}:(\\d)$`).exec(k);if(!x)typed[k]=true;else if(+x[1]>+n)typed[`${kind}:${+x[1]-1}`]=true;else if(+x[1]<+n)typed[k]=true;}project.mechTyped=typed;}
         {const kin=window.DeckKinematics.reindex(project.kinematics,kind,+n),mine=project.kinematics.joints.filter(j=>j.drive?.of===`${kind}:${n}`).map(j=>j.id),gone=new Set(kin.joints.filter(j=>mine.some(id=>j.id===id||j.id.startsWith(id+'gear'))).map(j=>j.id));
           project.kinematics=window.DeckKinematics.sanitize({...kin,joints:kin.joints.filter(j=>!gone.has(j.id)),actuators:kin.actuators.filter(x=>!gone.has(x.joint))});}if(project.robot.wiring)project.robot.wiring=window.DeckHardware.reindex(project.robot.wiring,kind==='intake'?'intakes':'shooters',+n);return setMech(m=>{m[kind==='intake'?'intakes':'shooters'].splice(+n,1);m.power={};m.guessed=[];m.traced=0;});}
       if(b.dataset.intakeMoreAdd){const [n,device]=b.dataset.intakeMoreAdd.split(':');return setMech(m=>{const i=m.intakes[+n];if(!i)return;const taken=new Set([...window.DeckWiring.state(project).rows.map(r=>r.name),...m.intakes.flatMap(x=>(x.more||[]).map(y=>y.name))]);
@@ -4303,6 +4342,13 @@ r.sensorPlace=sp;
       setMech(m=>{const part=m[kind==='intake'?'intakes':'shooters'][n];if(!part)return;if(el.dataset.field==='fold'){if(finite(el.valueAsNumber))part.down=part.up=el.valueAsNumber;return;}if(el.dataset.field==='columnD'){if(part.column&&finite(el.valueAsNumber))part.column.d=el.valueAsNumber;return;}part[el.dataset.field]=el.type==='checkbox'?el.checked:el.type==='number'?(finite(el.valueAsNumber)?el.valueAsNumber:part[el.dataset.field]):el.value;});});
   }
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&mechPlacing){mechPlacing=null;status('#mech-model-help','');mechanismsPanel();}});
+  // Change shows the fields a card's sentences came from; Done puts them away again.
+  document.addEventListener('click',e=>{const b=e.target.closest?.('[data-worked-change]');if(!b)return;const key=b.dataset.workedChange,open=!workedOpen.has(key);if(open)workedOpen.add(key);else workedOpen.delete(key);
+    for(const f of $$(`[data-worked-fields="${CSS.escape(key)}"]`))f.hidden=!open;b.setAttribute('aria-expanded',String(open));b.textContent=open?'Done':'Change';});
+  // A value changed in those fields is the team's own from then on ("You set these.").
+  const typedIn=el=>el?.closest?.('[data-worked-fields]')?.dataset.workedFields||null,typed=k=>{if(k&&/^(?:(?:intake|shooter):\d|turret|feeder)$/.test(k)&&!project.mechTyped?.[k])project.mechTyped={...project.mechTyped,[k]:true};};
+  document.addEventListener('change',e=>typed(typedIn(e.target)),true);
+  document.addEventListener('click',e=>{const b=e.target.closest?.('button');if(b&&!b.disabled&&!b.matches('[data-place],[data-column]'))typed(typedIn(b));},true);
   const mechNumber=(id,apply)=>$(id).addEventListener('change',e=>{if(finite(e.target.valueAsNumber))setMech(m=>apply(m,e.target.valueAsNumber));});
   // What it starts with follows the capacity: full stays full when the capacity changes, and never more than it holds.
   mechNumber('#mech-cap-pollen',(m,v)=>{const full=m.preload.pollen>=Math.min(m.capacity.pollen,m.storage);m.capacity.pollen=v;if(full||m.preload.pollen>v)m.preload.pollen=Math.min(v,4);});mechNumber('#mech-cap-nectar',(m,v)=>m.capacity.nectar=v);mechNumber('#mech-preload',(m,v)=>m.preload.pollen=v);
@@ -4339,8 +4385,8 @@ r.sensorPlace=sp;
   // The Mechanisms list (sim-mechanism-list.js): + Add mechanism, and each moving mechanism with what drives it.
   mechList=window.DeckMechanismList.create({host:$('#mech-parts'),picker:$('#mech-picker'),api:{
     kinematics:()=>project.kinematics,commit(next){project.kinematics=window.DeckKinematics.sanitize(next);save();mechanismsPanel();view3d?.setModel(fieldRig());reload();},
-    joints:()=>joints,isMechanism:j=>joints.isMechanism(j),game:()=>L().field==='biobuzz',cad:()=>!!project.model&&!!model?.geometry,addGame,rows:()=>M()?.rows?.(project.model||{}),
-    status:text=>status('#mech-list-status',text),adding:on=>{$('#mech-add').setAttribute('aria-expanded',String(on));mechAddDialog(on);},picking:()=>{garagePick='picker';garage();},decorate:()=>{wireBlocks();observeMechCards();garage();}}});
+    joints:()=>joints,isMechanism:j=>joints.isMechanism(j),worked:k=>workedOpen.has(k),game:()=>L().field==='biobuzz',cad:()=>!!project.model&&!!model?.geometry,addGame,addedSaid:()=>addedNote,rows:()=>M()?.rows?.(project.model||{}),
+    status:text=>status('#mech-list-status',text),adding:on=>{$('#mech-add').setAttribute('aria-expanded',String(on));mechAddDialog(on);},picking:()=>{garagePick='picker';garage();},decorate:()=>{wireBlocks();garage();}}});
   // Range of motion test (sim-motion-test.js): each mechanism through its whole range, and what it runs into.
   // Each number can say what it is and how to measure it on the real robot, one press away.
   const HELP=[[/^sim-length$/,'The robot frame from front to back. It sets the hitbox for planning.','Tape measure at the widest point of the frame.'],[/^sim-width$/,'The robot frame from side to side, outside the wheels.','Tape measure across the widest point. FTC allows 18 in.'],[/^sim-height$/,'How tall the frame is. It decides what the robot fits under.','Measure from the floor to the top of the frame.'],[/^sim-mass$/,'The robot with its battery. Heavier robots speed up, brake and turn slower.','Stand on a scale with and without the robot, and subtract.'],
@@ -4454,11 +4500,11 @@ r.sensorPlace=sp;
     else if(/^chassis:(pinpoint:|pod:)/.test(k))tip='';
     else if(k==='chassis:pinpoint')tip='Where the Pinpoint sits and which way its sticker faces. Its two odometry pods are under it on the left.';
     else if(k.startsWith('chassis:'))tip=model?.holder?'':'Type where it is.';
-    else if(/^intake:\d+:0$/.test(k)||/^intake:\d+$/.test(k)&&SWINGS[m.intakes[+k.split(':')[1]]?.kind]){tip='Type a range and watch it turn on the model. A negative number turns it the other way.';}
-    else if(/^intake:/.test(k))tip='Rollers only spin, so say what drives them. Their speed follows the motor.';
-    else if(k==='feeder')tip='The feeder moves pieces from the intake up to the shooters. The path planner uses these times to plan your autonomous.';
-    else if(/^shooter:/.test(k)){const s=m.shooters[+k.split(':')[1]];tip=`${Number.isInteger(item.rides)?`Rides on Turret ${item.rides+1}: its flywheel and hood turn with it. `:''}Shoots ${MECH.PIECES[s?.pieces]?.toLowerCase()||'pieces'}. Speed and spin-up are below; the guided check in Calibrate can measure them.`;}
-    else if(/^turret:/.test(k)){tip=(item.carries?.length?`Carries ${item.carries.map(x=>`shooter ${x+1}`).join(' and ')}: the whole shooter turns with it to aim. `:'')+(m.shooters.filter(s=>s.type==='turret'&&!s.sharesTurret).length>1?`Its own ${t.kind==='motor'?'motor is':'servos are'} below; speed, range and gearing are shared by both turrets. `:'')+(t.kind==='motor'?'Enter each gear pair from the motor to the turret. Calibrate measures its encoder counts.':'Enter each gear pair from the servo to the turret. Calibrate measures where it faces forward.');}
+    else if(/^intake:\d+:0$/.test(k)||/^intake:\d+$/.test(k)&&SWINGS[m.intakes[+k.split(':')[1]]?.kind]){tip=`Say what drives the ${m.intakes[+k.split(':')[1]]?.kind==='kicker'?'kicker':'ramp'} below. Under Change, the model turns as you type how far it swings, and a negative number turns it the other way.`;}
+    else if(/^intake:/.test(k))tip='Say what drives the rollers below. Their speed follows the motor.';
+    else if(k==='feeder')tip='The feeder moves pieces from the intake up to the shooters, and the path planner uses its times. Say what drives it below.';
+    else if(/^shooter:/.test(k)){const s=m.shooters[+k.split(':')[1]];tip=`${Number.isInteger(item.rides)?`Its flywheel and hood turn with Turret ${item.rides+1}. `:''}Say what drives it below. The guided check in Calibrate can measure its speed and spin-up.`;}
+    else if(/^turret:/.test(k)){tip=(item.carries?.length?`It carries ${item.carries.map(x=>`shooter ${x+1}`).join(' and ')}, so the whole shooter turns with it to aim. `:'')+(m.shooters.filter(s=>s.type==='turret'&&!s.sharesTurret).length>1?`Its own ${t.kind==='motor'?'motor is':'servos are'} below, and both turrets share its speed, range and gears. `:'')+(t.kind==='motor'?'Calibrate measures its encoder counts.':'Calibrate measures where it faces forward.');}
     else if(k==='preloads')tip='What the robot can carry, and what it starts the match with.';
     else if(k==='moving')tip='Press Play to watch everything move. Open a part only if it moves wrong on the model.';
     else if(k==='picker')tip='Pick what your robot has. It is added to your robot on the left.';
@@ -4520,9 +4566,7 @@ r.sensorPlace=sp;
     $('#mech-count').classList.toggle('sim-over',project.controller==='ftc'&&window.DeckWiring.state(project).problems.some(p=>p.level==='limit'));
     // A parent lights up on the model with everything under it: Intake its ramp, rollers and feeder; a shooter its turret.
     const lit=(i,seen=new Set())=>{if(!i||seen.has(i.key))return [];seen.add(i.key);return [i.focus,...items.filter(c=>c.parent===i.key||i.members?.includes(c.key)).flatMap(c=>lit(c,seen))].flat().filter(Boolean);};
-    if(now)garageStats(now);{const f=[...new Set(lit(now))];if(f.length&&!$('#mech-joints').contains(document.activeElement))focusMech(f.length===1?f[0]:f);
-      // An item with no mechanism parts of its own (the Control Hub, a wheel): the item open before goes dark, so only what is being set up is lit.
-      else if(!f.length&&mechFocus){mechFocus=null;cancelAnimationFrame(glowFrame);glowFrame=requestAnimationFrame(mechGlow);}}}
+    if(now)garageStats(now);{const f=[...new Set(lit(now))];cardFocus=f.length?f:null;}}
   $('#mech-stats').addEventListener('click',e=>{const g=e.target.closest('[data-hero-group]');if(!g)return;const key=garagePick,into=g.dataset.heroGroup==='in';project.railGroups={...project.railGroups,[key]:into?'group:intake':''};save();garage();status('#mech-list-status',into?'Part of the Intake now.':'Taken out of the Intake.');});
   $('#mech-stats').addEventListener('click',e=>{if(!e.target.closest('[data-hero-remove]'))return;garageItems().find(i=>i.key===garagePick)?.el.querySelector(':scope>.sim-mech-head [data-mech-remove],:scope>.sim-mech-head .icon-button:not([data-fold])')?.click();});
   $('#mech-rail').addEventListener('keydown',e=>{if(!['ArrowDown','ArrowUp','ArrowRight','ArrowLeft','Home','End'].includes(e.key))return;const list=[...$$('#mech-rail [data-garage]')],at=list.indexOf(document.activeElement);if(at<0)return;e.preventDefault();const to=e.key==='Home'?0:e.key==='End'?list.length-1:Math.max(0,Math.min(list.length-1,at+(e.key==='ArrowDown'||e.key==='ArrowRight'?1:-1)));garagePick=list[to].dataset.garage;mechList.close();garage();$(`#mech-rail [data-garage="${CSS.escape(garagePick)}"]`)?.focus();$('.sim-mech-main').scrollTop=0;});
