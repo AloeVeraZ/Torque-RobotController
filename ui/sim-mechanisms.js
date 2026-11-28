@@ -431,8 +431,9 @@
     return {...(role==='indexer'&&!inner.some(n=>/motor|servo|cr ?servo/i.test(n))?{passive:true}:{}),role,pieces:nectar&&pollen?'both':nectar?'nectar':pollen?'pollen':null,type:role==='shooter'?(/turret/i.test(all)?'turret':'fixed'):null,
       kind:role==='intake'?(/kicker|scoop/i.test(text)?'kicker':/side ?roller/i.test(all)?'siderollers':/ramp|deploy|flap/i.test(all)?'ramp':/kicker|scoop/i.test(all)?(rollers?'ramp':'kicker'):'sweeper'):null,...(carries.length?{carries}:{})};
   }
-  // The drivetrain from the part names anywhere in the assembly ("104mm Mecanum Wheel", "Swerve module"...).
-  const DRIVE_WORDS=[['kiwiSwerve',/kiwi.{0,3}swerve|swerve.{0,3}kiwi|3.?(module|pod).{0,3}swerve/i],['swerve',/swerve/i],['mecanum',/mecanum/i],['kiwi',/kiwi/i],['xdrive',/\b[xh]-?drive|omni/i],['tank',/\btracks\b|tread|drop ?cent(er|re)|west ?coast|\bwcd\b|6 ?wd|traction|\btank\b/i]];
+  // The drivetrain from the part names anywhere in the assembly ("104mm Mecanum Wheel", "Swerve module"...). Names say
+  // three modules or a differential swerve; they cannot say what steers a module, so a plain swerve is the steering-motor one.
+  const DRIVE_WORDS=[['kiwiSwerve',/kiwi.{0,3}swerve|swerve.{0,3}kiwi|3.?(module|pod).{0,3}swerve/i],['diffSwerve',/diff(erential|y)?.{0,3}swerve/i],['swerve',/swerve/i],['mecanum',/mecanum/i],['kiwi',/kiwi/i],['xdrive',/\b[xh]-?drive|omni/i],['tank',/\btracks\b|tread|drop ?cent(er|re)|west ?coast|\bwcd\b|6 ?wd|traction|\btank\b/i]];
   function drivetrainFromNames(names=[]){const text=names.join('\n');return DRIVE_WORDS.find(([,re])=>re.test(text))?.[0]||null;}
   // Copies of one assembly: "Turret <1>" and "Turret <2>" (instances), "Turret L" and "Turret R", "Left shooter" and
   // "Right shooter", "Shooter 1" and "Shooter 2". Two such parts are two mechanisms, never one, however close they sit.

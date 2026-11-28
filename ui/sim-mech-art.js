@@ -35,8 +35,12 @@
   // Two claw fingers opening from (x,y) to the right, closed on a piece.
   const fingers=(x,y,s=1)=>`${path(`M${x} ${y-2}h${8*s}l${8*s} ${-7*s}l${3*s} ${3*s}l${-7*s} ${8*s}H${x}z`,'ma-body')}${path(`M${x} ${y+2}h${8*s}l${8*s} ${7*s}l${3*s} ${-3*s}l${-7*s} ${-8*s}H${x}z`,'ma-body')}`;
   const chassis=drive=>{const plate=rect(16,7,32,34,3,'ma-body')+line('M32 12l-5 5M32 12l5 5');
-    if(drive==='swerve'||drive==='coaxSwerve'||drive==='diffSwerve')return `${plate}${[[17,11],[47,11],[17,37],[47,37]].map(([x,y])=>`${circle(x,y,6.5,'ma-dark')}${path(`M${x} ${y-4.5}v9`,'ma-tintline')}`).join('')}`;
-    if(/^kiwi/.test(drive||''))return `${path('M32 6L53 40H11Z','ma-body')}${line('M32 14l-4 5M32 14l4 5')}${rect(28,3,8,5,1.5,'ma-dark')}${path('M6 36l6 8 5-3-6-8z','ma-dark')}${path('M58 36l-6 8-5-3 6-8z','ma-dark')}`;
+    // A swerve's modules where they are: four at the corners, two across the middle (with casters at the front and back);
+    // three are drawn as the kiwi's triangle below.
+    const modules=(globalThis.DeckSimConfig||(typeof require==='function'?require('./sim-config.js'):null))?.moduleCount?.(drive),pod=([x,y])=>`${circle(x,y,6.5,'ma-dark')}${path(`M${x} ${y-4.5}v9`,'ma-tintline')}`;
+    if(modules===4)return `${plate}${[[17,11],[47,11],[17,37],[47,37]].map(pod).join('')}`;
+    if(modules===2)return `${plate}${[[17,24],[47,24]].map(pod).join('')}${circle(32,9.5,2,'ma-dark')}${circle(32,38.5,2,'ma-dark')}`;
+    if(/^kiwi/.test(drive||'')||modules===3)return `${path('M32 6L53 40H11Z','ma-body')}${line('M32 14l-4 5M32 14l4 5')}${rect(28,3,8,5,1.5,'ma-dark')}${path('M6 36l6 8 5-3-6-8z','ma-dark')}${path('M58 36l-6 8-5-3 6-8z','ma-dark')}`;
     const kind=drive==='tank'||drive==='tank2'?'tread':/mecanum|xdrive|butterfly/.test(drive||'mecanum')?'mecanum':'plain';return `${plate}${wheel(7,7,8,14,kind)}${wheel(49,7,8,14,kind)}${wheel(7,27,8,14,kind)}${wheel(49,27,8,14,kind)}`;};
   const DRAW={
     chassis:o=>chassis(o.drive),

@@ -66,14 +66,14 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/cad-tab
     await page.selectOption('#sim-drivetrain','diffSwerve2');await page.waitForFunction(()=>document.querySelector('#mech-drive-ports').textContent.includes('Left module'),null,{timeout:15000});assert.deepEqual(await modules(),['Left module','Right module']);
     await page.selectOption('#sim-drivetrain','mecanum');await page.waitForFunction(()=>document.querySelector('#mech-drive-ports').textContent.includes('Front left wheel'),null,{timeout:15000});
     // The chassis picker: five drivetrains, each with its count of motors or modules, and what steers a swerve module.
-    assert.deepEqual(await page.$$eval('#sim-drive-family option',l=>l.map(o=>o.textContent)),['Mecanum','Tank','Kiwi (3 omni wheels)','Swerve','Differential swerve']);
+    assert.deepEqual(await page.$$eval('#sim-drive-family option',l=>l.map(o=>o.textContent)),['Mecanum','Tank','Swerve','Differential swerve','X-drive','Kiwi','Butterfly']);
     assert.equal(await page.inputValue('#sim-drive-family'),'mecanum');assert.equal(await page.locator('#sim-drive-count-box').isHidden(),true,'mecanum has four motors, no choice');assert.equal(await page.locator('#sim-drive-steer-box').isHidden(),true);
     assert.match(await page.textContent('#sim-drive-parts'),/^4 drive motors\.$/);
     await page.selectOption('#sim-drive-family','swerve');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.drivetrain==='coaxSwerve');
     assert.equal(await page.inputValue('#sim-drive-count'),'4');assert.equal(await page.textContent('#sim-drive-count-label'),'Modules');
     await page.selectOption('#sim-drive-count','3');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.drivetrain==='kiwiSwerve');
     await page.waitForFunction(()=>document.querySelectorAll('#mech-drive-ports .sim-chassis-module:not([data-module^="pod:"]):not([data-module^=pinpoint]):not([data-module=otos])').length===3,null,{timeout:15000});assert.match(await page.locator('#mech-drive-ports .sim-chassis-module-head').first().innerText(),/Front module/);
-    assert.match(await page.textContent('#sim-drive-parts'),/^3 drive motors, 3 continuous servos, and an absolute encoder on each module if it has one\.$/);
+    assert.match(await page.textContent('#sim-drive-parts'),/^3 drive motors, 3 steering servos, and an absolute encoder on each module if it has one\.$/);
     // Each module is a part of the chassis: a tile under Chassis that opens it alone, where it is typed or clicked on the model.
     await page.waitForFunction(()=>document.querySelectorAll('#mech-rail .sim-tile-sub[data-garage]').length>=3);
     assert.deepEqual(await page.$$eval('#mech-rail .sim-tile-sub[data-garage]',l=>l.map(b=>b.dataset.garage).filter(k=>/^chassis:/.test(k)&&!/^chassis:(pod:|pinpoint|otos$)/.test(k))),['chassis:controller','chassis:front','chassis:backLeft','chassis:backRight'],'what runs the robot on top, then the modules');
@@ -88,9 +88,10 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/cad-tab
     await page.waitForFunction(()=>/click to (take|place it here)/.test(document.querySelector('#mech-model-help').textContent));
     await page.keyboard.press('Escape');
     // Find all the wheels in the CAD is on Chassis itself, under Wheel RPM.
-    await page.click('[data-garage="chassis"]');await page.click('#mech-wheels-find [data-wheels-find]');await page.waitForFunction(()=>/Import the robot’s CAD first|No drive wheels were found in the CAD|Found \d+ wheel/.test(document.querySelector('#mech-wheels-find [data-wheels-said]').textContent));await page.selectOption('#sim-drive-steer','servo');await page.waitForFunction(()=>/3 servos/.test(document.querySelector('#sim-drive-parts').textContent));
-    {const p=await project(),models=['steerFront','steerBackLeft','steerBackRight'].map(k=>p.robot.wiring.devices['robot.'+k]?.model);assert.ok(models.every(Boolean),'every module steers with a servo: '+models);}
-    await page.selectOption('#sim-drive-steer','crservo');await page.waitForFunction(()=>/3 continuous servos/.test(document.querySelector('#sim-drive-parts').textContent));
+    await page.click('[data-garage="chassis"]');await page.click('#mech-wheels-find [data-wheels-find]');await page.waitForFunction(()=>/Import the robot’s CAD first|No drive wheels were found in the CAD|Found \d+ wheel/.test(document.querySelector('#mech-wheels-find [data-wheels-said]').textContent));// Steering is a servo or a motor on every module, one drive model each: Swerve · 3 · Motor, then back to Servo.
+    await page.selectOption('#sim-drive-steer','motor');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.drivetrain==='swerve3');await page.waitForFunction(()=>/3 steering motors/.test(document.querySelector('#sim-drive-parts').textContent));
+    await page.selectOption('#sim-drive-steer','servo');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.drivetrain==='kiwiSwerve');
+    assert.match(await page.textContent('#sim-drive-parts'),/3 steering servos/);
     await page.selectOption('#sim-drive-family','tank');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.drivetrain==='tank');
     assert.deepEqual(await page.$$eval('#sim-drive-count option',l=>l.map(o=>o.value)),['2','4']);assert.equal(await page.textContent('#sim-drive-count-label'),'Motors');
     await page.selectOption('#sim-drive-count','2');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.drivetrain==='tank2');

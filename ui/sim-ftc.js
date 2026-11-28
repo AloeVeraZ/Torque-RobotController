@@ -135,7 +135,7 @@ ${sw?`${sw.constants.join('\n')}
 
 ${sw.steer.join('\n')}
 
-    private final CRServo[] steer = new CRServo[${motors.length}];
+    private final ${sw.steerType||'CRServo'}[] steer = new ${sw.steerType||'CRServo'}[${motors.length}];
     private final AnalogInput[] encoder = new AnalogInput[${motors.length}];
     private final Steer[] loop = new Steer[${motors.length}];
     /** Each pod: where it should point, the target its loop was last started for, and where it points now (degrees, left is positive). */
@@ -160,7 +160,7 @@ ${pods.length?`    /** Each odometry pod's count direction: -1 for a pod that co
     public RobotDrive(HardwareMap map) {
 ${sw?`        for (int i = 0; i < motors.length; i++) {
             motors[i] = map.get(DcMotorEx.class, DRIVE[i]); motors[i].setDirection(DRIVE_REVERSED[i] ? DcMotorSimple.Direction.REVERSE : DcMotorSimple.Direction.FORWARD);
-            steer[i] = map.get(CRServo.class, STEER[i]); encoder[i] = map.get(AnalogInput.class, ENCODER[i]);
+            steer[i] = map.get(${sw.steerType||'CRServo'}.class, STEER[i]);${sw.steerType==='DcMotor'?' steer[i].setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER); steer[i].setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);':''} encoder[i] = map.get(AnalogInput.class, ENCODER[i]);
             loop[i] = ${sw.newSteer}; podRadius = Math.max(podRadius, Math.hypot(POD_X[i], POD_Y[i]));
         }`:motors.map(([key,m],i)=>`        motors[${i}]=map.get(DcMotorEx.class, ${javaString(m.name)}); motors[${i}].setDirection(DcMotorSimple.Direction.${m.mount<0?'REVERSE':'FORWARD'});`).join('\n')}
         for(DcMotorEx m:motors){m.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);m.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);}
@@ -255,7 +255,7 @@ ${sw?`    public void drive(DrivePowers p,boolean manual){
             motors[i].setPower(wheel*Math.cos(Math.toRadians(error)));
         }
     }
-    public void stop(){for(DcMotorEx m:motors)m.setPower(0);for(CRServo s:steer)s.setPower(0);steerTime=-1;}`:`    public void drive(DrivePowers p,boolean manual){
+    public void stop(){for(DcMotorEx m:motors)m.setPower(0);for(${sw.steerType||'CRServo'} s:steer)s.setPower(0);steerTime=-1;}`:`    public void drive(DrivePowers p,boolean manual){
         double[] powers=new double[]{${kind==='tank'?motors.map(([key])=>`p.forward()${/left/i.test(key)?'-':'+'}p.turn()`).join(','):'p.forward()-p.strafe()-p.turn(),p.forward()+p.strafe()+p.turn(),p.forward()+p.strafe()-p.turn(),p.forward()-p.strafe()+p.turn()'}};
         double scale=1;for(double w:powers)scale=Math.max(scale,Math.abs(w)/Math.max(.000001,limit));
         if(Double.isNaN(scale)){stop();return;}

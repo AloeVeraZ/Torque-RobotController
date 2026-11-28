@@ -8,10 +8,16 @@
     tank:{name:'Tank · 4 DC motors',engine:'tank',holonomic:false},
     xdrive:{name:'X-drive · 4 DC motors',engine:'xdrive',holonomic:true},
     kiwi:{name:'Kiwi · 3 DC motors',engine:'xdrive',holonomic:true,approximation:'Generic omni-wheel physics'},
-    swerve:{name:'Swerve · 4 modules, drive and steering each',engine:'swerve',holonomic:true},
-    coaxSwerve:{name:'Coaxial swerve · 4 modules, 1 motor and 1 servo each',engine:'swerve',holonomic:true,approximation:'Generic swerve physics'},
-    kiwiSwerve:{name:'Kiwi swerve · 3 modules, 1 motor and 1 servo each',engine:'swerve',holonomic:true,approximation:'Generic swerve physics'},
+    // Swerve: 2, 3 or 4 modules, each a drive motor and its steering (a motor, or a servo). Differential swerve: 2, 3 or 4
+    // modules, each two DC motors (FAMILIES, familyOf and keyOf below). Two-module layouts sit left and right, with casters.
+    swerve:{name:'Swerve · 4 modules, drive motor and steering motor each',engine:'swerve',holonomic:true},
+    coaxSwerve:{name:'Swerve · 4 modules, 1 motor and 1 servo each',engine:'swerve',holonomic:true,approximation:'Generic swerve physics'},
+    swerve3:{name:'Swerve · 3 modules, drive motor and steering motor each',engine:'swerve',holonomic:true,approximation:'Generic swerve physics'},
+    kiwiSwerve:{name:'Swerve · 3 modules, 1 motor and 1 servo each',engine:'swerve',holonomic:true,approximation:'Generic swerve physics'},
+    swerve2:{name:'Swerve · 2 modules + casters, drive motor and steering motor each',engine:'swerve',holonomic:true,approximation:'Generic swerve physics'},
+    coaxSwerve2:{name:'Swerve · 2 modules + casters, 1 motor and 1 servo each',engine:'swerve',holonomic:true,approximation:'Generic swerve physics'},
     diffSwerve2:{name:'Differential swerve · 2 modules + casters, 4 DC motors',engine:'swerve',holonomic:true,approximation:'Generic swerve physics'},
+    diffSwerve3:{name:'Differential swerve · 3 modules, 6 DC motors',engine:'swerve',holonomic:true,approximation:'Generic swerve physics'},
     diffSwerve:{name:'Differential swerve · 4 modules, 8 DC motors',engine:'swerve',holonomic:true,approximation:'Generic swerve physics'},
     butterfly:{name:'Butterfly · mecanum set lowered',engine:'butterfly',holonomic:true}
   };
@@ -45,7 +51,7 @@
   // The robot's own names for the drive motors and sensors in its Control Hub configuration (Deck's names otherwise),
   // and drive motors set to turn the other way. Only what differs from Deck's defaults is kept.
   // The drive motors and steering of drivetrains Deck exports no code for (Kiwi, swerve...) keep their configuration names too.
-  const DEVICE_KEYS=['frontLeft','frontRight','backLeft','backRight','left','right','imu','pinpoint','otos','par','perp','par_left','par_right','front','leftB','rightB','frontLeftB','frontRightB','backLeftB','backRightB','steerFront','steerFrontLeft','steerFrontRight','steerBackLeft','steerBackRight'],DRIVE_KEYS=[...DEVICE_KEYS.slice(0,6),'front','leftB','rightB','frontLeftB','frontRightB','backLeftB','backRightB'];
+  const DEVICE_KEYS=['frontLeft','frontRight','backLeft','backRight','left','right','imu','pinpoint','otos','par','perp','par_left','par_right','front','leftB','rightB','frontLeftB','frontRightB','backLeftB','backRightB','steerFront','steerFrontLeft','steerFrontRight','steerBackLeft','steerBackRight','frontB','steerLeft','steerRight'],DRIVE_KEYS=[...DEVICE_KEYS.slice(0,6),'front','leftB','rightB','frontLeftB','frontRightB','backLeftB','backRightB','frontB'];
   const deviceName=v=>typeof v==='string'&&/^[A-Za-z][\w .-]{0,39}$/.test(v.trim())?v.trim():null;
   function devices(raw){const out={};if(!raw||typeof raw!=='object')return out;
     for(const key of DEVICE_KEYS){const v=raw[key];if(!v||typeof v!=='object')continue;const name=deviceName(v.name),entry={...(name?{name}:{}),...(DRIVE_KEYS.includes(key)&&typeof v.reversed==='boolean'?{reversed:v.reversed}:{})};if(Object.keys(entry).length)out[key]=entry;}
@@ -102,10 +108,46 @@
   // frame (from the chassis centre, where the CAD and the model put them), so moving a wheel never moves a part; what
   // Setup shows and the exports write is that minus this point (fromCentre).
   const FOUR=['frontLeft','frontRight','backLeft','backRight'],THREE=['front','backLeft','backRight'],TWO=['left','right'];
-  const WHEELS_OF={mecanum:FOUR,xdrive:FOUR,butterfly:FOUR,tank:FOUR,swerve:FOUR,coaxSwerve:FOUR,diffSwerve:FOUR,tank2:TWO,diffSwerve2:TWO,kiwi:THREE,kiwiSwerve:THREE};
+  // ---- swerve families ----
+  // Setup offers a drivetrain as a family and its options; each combination is one of the drives above (the key a
+  // setup keeps). Swerve: modules 2, 3 or 4 and steering 'servo' (a continuous servo, as on most FTC swerves) or
+  // 'motor'; differential swerve: modules 2, 3 or 4; tank: motors 2 or 4. Seen from behind the robot, four modules are
+  // front left, front right, back left, back right; three are front, back left, back right (one ahead, two behind);
+  // two are left and right, across the middle, with a caster at the front and the back.
+  const SWERVE={4:{motor:'swerve',servo:'coaxSwerve'},3:{motor:'swerve3',servo:'kiwiSwerve'},2:{motor:'swerve2',servo:'coaxSwerve2'}},DIFF={2:'diffSwerve2',3:'diffSwerve3',4:'diffSwerve'};
+  const FAMILIES=[{id:'mecanum',name:'Mecanum',options:{}},{id:'tank',name:'Tank',options:{motors:[2,4]}},
+    {id:'swerve',name:'Swerve',options:{modules:[2,3,4],steering:['servo','motor']}},{id:'diffSwerve',name:'Differential swerve',options:{modules:[2,3,4]}},
+    {id:'xdrive',name:'X-drive',options:{}},{id:'kiwi',name:'Kiwi',options:{}},{id:'butterfly',name:'Butterfly',options:{}}];
+  // {family, modules, steering} for a drivetrain key: modules is the swerve's module count (null for the others), steering
+  // 'servo' or 'motor' on a swerve (null otherwise), motors a tank's 2 or 4. Unknown keys read as mecanum, as robot() does.
+  function familyOf(key){const k=Object.hasOwn(drives,key)?key:'mecanum';
+    for(const [n,by] of Object.entries(SWERVE))for(const [steering,v] of Object.entries(by))if(v===k)return {family:'swerve',modules:+n,steering};
+    for(const [n,v] of Object.entries(DIFF))if(v===k)return {family:'diffSwerve',modules:+n,steering:null};
+    if(k==='tank'||k==='tank2')return {family:'tank',modules:null,steering:null,motors:k==='tank2'?2:4};
+    return {family:k,modules:null,steering:null};}
+  // The drivetrain key for a family and its options; what is missing or not offered takes the family's default
+  // (4 modules, servo steering, 4 tank motors). An unknown family is mecanum.
+  function keyOf(family,o={}){const n=[2,3,4].includes(+o.modules)?+o.modules:4;
+    if(family==='swerve')return SWERVE[n][o.steering==='motor'?'motor':'servo'];if(family==='diffSwerve')return DIFF[n];
+    if(family==='tank')return +o.motors===2?'tank2':'tank';return FAMILIES.some(f=>f.id===family)?family:'mecanum';}
+  const moduleCount=key=>familyOf(key).modules;
+  const WHEELS_OF={mecanum:FOUR,xdrive:FOUR,butterfly:FOUR,tank:FOUR,swerve:FOUR,coaxSwerve:FOUR,diffSwerve:FOUR,tank2:TWO,swerve2:TWO,coaxSwerve2:TWO,diffSwerve2:TWO,kiwi:THREE,swerve3:THREE,kiwiSwerve:THREE,diffSwerve3:THREE};
+  // A module's parts by its drive motor's key: its steering (swerve) or its second motor (differential swerve).
+  const steerKeyOf=k=>'steer'+k[0].toUpperCase()+k.slice(1),secondKeyOf=k=>k+'B';
+  // Each module or wheel of a drivetrain, seen from behind the robot: {key (its drive motor, and its place in wheelPos),
+  // name, steer? (a swerve's steering device key), second? (a differential module's other motor)}.
+  const MODULE_NAMES={frontLeft:'Front left',frontRight:'Front right',backLeft:'Back left',backRight:'Back right',front:'Front',left:'Left',right:'Right'};
+  function modulesOf(key){const k=Object.hasOwn(WHEELS_OF,key)?key:'mecanum',f=familyOf(k);
+    return WHEELS_OF[k].map(w=>({key:w,name:MODULE_NAMES[w],...(f.family==='swerve'?{steer:steerKeyOf(w)}:{}),...(f.family==='diffSwerve'?{second:secondKeyOf(w)}:{})}));}
+  // Where each module is by default, until the team places it (robot.wheelPos): inches forward (x) and left (y), 2 in in
+  // from the frame's edges. Four at the corners, three as a triangle (one ahead, two behind), two across the middle.
+  function moduleLayout(r){const k=Object.hasOwn(WHEELS_OF,r?.drivetrain)?r.drivetrain:'mecanum',L=Math.max(1,positive(r?.length,17.56)/2-2),W=Math.max(1,positive(r?.width,17.79)/2-2),pos=r?.wheelPos||{};
+    const at={frontLeft:[L,W],frontRight:[L,-W],backLeft:[-L,W],backRight:[-L,-W],front:[L,0],left:[0,W],right:[0,-W]};
+    return WHEELS_OF[k].map(w=>{const p=pos[w];return p&&finite(p.x)&&finite(p.y)?{key:w,x:p.x,y:p.y}:{key:w,x:at[w][0],y:at[w][1]};});}
   // What the point is, in words that finish "measured from …".
   const CENTRE_WORDS={mecanum:'the centre of the wheels',xdrive:'the centre of the wheels',butterfly:'the centre of the wheels',swerve:'the centre of the modules',coaxSwerve:'the centre of the modules',
-    diffSwerve:'the centre of the modules',diffSwerve2:'the middle between the two modules',kiwi:'the centre of the three wheels',kiwiSwerve:'the centre of the three modules',tank:'the middle of the robot, between its wheels',tank2:'the middle between the two wheels'};
+    diffSwerve:'the centre of the modules',swerve3:'the centre of the three modules',diffSwerve3:'the centre of the three modules',swerve2:'the middle between the two modules',coaxSwerve2:'the middle between the two modules',
+    diffSwerve2:'the middle between the two modules',kiwi:'the centre of the three wheels',kiwiSwerve:'the centre of the three modules',tank:'the middle of the robot, between its wheels',tank2:'the middle between the two wheels'};
   function turnCentre(r){const d=Object.hasOwn(WHEELS_OF,r?.drivetrain)?r.drivetrain:'mecanum',keys=WHEELS_OF[d],pos=r?.wheelPos||{},at=keys.map(k=>pos[k]).filter(p=>p&&finite(p.x)&&finite(p.y));
     if(at.length<keys.length)return {x:0,y:0,wheels:false,words:'the chassis centre'};
     const mean=n=>+(at.reduce((a,p)=>a+p[n],0)/at.length).toFixed(3)||0;return {x:mean('x'),y:mean('y'),wheels:true,words:CENTRE_WORDS[d]};}
@@ -122,9 +164,11 @@
   // Where each IMU and odometry sensor sits and which way it faces (DeckSensorPlace.sanitize; kept as it came without it).
   function sensorPlace(raw){const P=globalThis.DeckSensorPlace||(typeof require==='function'?require('./sim-sensor-place.js'):null);if(P){const v=P.sanitize(raw);return Object.keys(v).length?v:null;}
     try{return raw&&typeof raw==='object'?JSON.parse(JSON.stringify(raw)):null;}catch{return null;}}
+  // Drivetrains with no Strafer kit drawing of their own start plain (the others keep the Strafer they always had).
+  const PLAIN=new Set(['swerve','swerve3','swerve2','coaxSwerve2','diffSwerve3']);
   function robot(raw={},controller){if(RETIRED[raw.drivetrain])raw={...raw,drivetrain:RETIRED[raw.drivetrain]};const own=devices(raw.devices),odo=odometry(raw.odometry),wire=wiring(raw.wiring),place=sensorPlace(raw.sensorPlace);return {drivetrain:Object.hasOwn(drives,raw.drivetrain)?raw.drivetrain:'mecanum',wheelPos:wheelPos(raw.wheelPos),intakeIn:intake(raw),...(finite(raw.driveTicksPerIn)&&raw.driveTicksPerIn>0&&raw.driveTicksPerIn<100000?{driveTicksPerIn:raw.driveTicksPerIn}:{}),
     length:positive(raw.length,17.56),width:positive(raw.width,17.79),heightIn:positive(raw.heightIn,12),massLb:positive(raw.massLb,9.41),driveRpm:positive(raw.driveRpm,312),wheelDiameterMm:positive(raw.wheelDiameterMm,104),driveAmps:current(raw.driveAmps,controller),driveStyle:raw.driveStyle==='field'?'field':'robot',...hubMounting(raw),
-    appearance:['strafer','plain','custom'].includes(raw.appearance)?raw.appearance:raw.drivetrain==='swerve'?'plain':'strafer',...(Object.keys(own).length?{devices:own}:{}),...(Object.keys(odo).length?{odometry:odo}:{}),...(wire?{wiring:wire}:{}),...(place?{sensorPlace:place}:{})};}
+    appearance:['strafer','plain','custom'].includes(raw.appearance)?raw.appearance:PLAIN.has(raw.drivetrain)?'plain':'strafer',...(Object.keys(own).length?{devices:own}:{}),...(Object.keys(odo).length?{odometry:odo}:{}),...(wire?{wiring:wire}:{}),...(place?{sensorPlace:place}:{})};}
   // A robot imported from CAD (appearance custom) collides as its chassis only: length × width.
   const chassisHitbox=r=>r?.appearance==='custom';
   function footprint(raw){const r=robot(raw);return {front:r.length/2+(chassisHitbox(r)?0:r.intakeIn),rear:r.length/2,half:r.width/2};}
@@ -136,5 +180,5 @@
   // pinpointImu flag an older save has, so that robot turns by the Control Hub's IMU and keeps its drive encoders (or time).
   // Kept, always false, for the callers that still ask.
   const pinpointAlone=()=>false;
-  return {HUB,hubMounting,sensorPlace,DEVICE_KEYS,devices,deviceName,wiring,ODOMETRY,POD_TYPES,OTOS_SCALARS,odometry,odometryOf,drives,sensors,sensorChoices,localization,pinpointAlone,electrical,current,robot,intake,chassisHitbox,footprint,bounds,finite,WHEELS_OF,turnCentre,fromCentre,toFrame,odometryAxis,centredOdometry};
+  return {HUB,hubMounting,sensorPlace,DEVICE_KEYS,devices,deviceName,wiring,ODOMETRY,POD_TYPES,OTOS_SCALARS,odometry,odometryOf,drives,sensors,sensorChoices,localization,pinpointAlone,electrical,current,robot,intake,chassisHitbox,footprint,bounds,finite,WHEELS_OF,FAMILIES,familyOf,keyOf,moduleCount,modulesOf,moduleLayout,steerKeyOf,turnCentre,fromCentre,toFrame,odometryAxis,centredOdometry};
 });

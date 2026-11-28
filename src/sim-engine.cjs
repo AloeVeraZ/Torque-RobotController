@@ -44,6 +44,14 @@ let Hardware=null;try{Hardware=require('../ui/sim-hardware.js');}catch{}
 // when it gives one (DeckSimFtc.kinematicsHardware, sensorHardware), else worked out here from the same settings. See
 // tools/simulation/java/deck/sim/hub/VirtualHub.java for how the hub uses them.
 const PART_TYPES={servo:'servo',linear:'servo',crservo:'crservo',dcmotor:'motor'};
+// A swerve's modules, one step of inverse kinematics for any number of them (2, 3 or 4): the robot moves at vx forward and
+// vy left (inches a second, robot frame) and turns at omega (radians a second, counterclockwise); each module at x
+// forward, y left of the chassis centre (DeckSimConfig.moduleLayout) points the way its spot moves, the shortest way
+// from where it pointed (prev, radians): more than a quarter turn away it points the other way and rolls backwards. A
+// module that has nowhere to go keeps its angle. -> [{key, x, y, angle (radians, left +), speed (inches a second, + forward)}]
+function swerveModules(layout,vx,vy,omega,prev=[]){
+  return layout.map((m,i)=>{const wx=vx-omega*m.y,wy=vy+omega*m.x,v=Math.hypot(wx,wy),was=finite(prev[i])?prev[i]:0;if(v<1e-3)return {key:m.key,x:m.x,y:m.y,angle:was,speed:0};
+    let angle=Math.atan2(wy,wx),speed=v;if(Math.abs(wrap(angle-was))>Math.PI/2){angle=wrap(angle+Math.PI);speed=-v;}return {key:m.key,x:m.x,y:m.y,angle,speed};});}
 function hubKinematics(kin,robot){
   if(typeof Ftc.kinematicsHardware==='function')return Ftc.kinematicsHardware(kin,robot)||[];
   return (kin?.actuators||[]).filter(a=>PART_TYPES[a.kind]).map(a=>{const type=PART_TYPES[a.kind],v=Act.servo(a),port=robot?.wiring?.devices?.['kin.'+a.id]?.port;
@@ -162,7 +170,7 @@ class SimEngine{
     const c=this.config,m=c.mechanisms,engineDrive=config.drives[c.robot.drivetrain].engine,spec=D.coerceSpec({...D.DEFAULT_SPEC,...c.robot,drivetrain:engineDrive,intake:'sloped',...(m.enabled?Mech.engineSpec(m):{})},D.DEFAULT_SPEC,c.field==='biobuzz'?'biobuzz':'decode');
     const setup={id:0,alliance:c.field==='biobuzz'?c.alliance:'blue',spec,assists:{fieldCentric:false,aimAssist:false,autoIntake:false,autoFire:false},startIndex:0};
     const mod=this.module();
-    this.world=mod?mod.createWorld('free',1,[setup],undefined,c.physics):D.SIM_GAMES.decode.createWorld('free',1,[setup]);
+    this.modulesNow=null;this.world=mod?mod.createWorld('free',1,[setup],undefined,c.physics):D.SIM_GAMES.decode.createWorld('free',1,[setup]);
     // Without mechanisms the robot is a pushbot: it carries nothing. With them it keeps up to
     // `preload` of the pieces the game stages in or on the robot.
     const robot=this.world.robots[0],keep=m.enabled&&c.elements?m.preload.pollen:0;let held=0;
@@ -584,10 +592,16 @@ class SimEngine{
       truth:{x:t.x,y:t.y,heading:t.heading*DEG,vx:t.vx,vy:t.vy,omega:t.omega*DEG,z:t.z},command:this.command,
       estimate:this.estimate?{x:this.estimate.x,y:this.estimate.y,heading:this.estimate.heading*DEG}:null,
       follower:this.follower||null,telemetry:this.telemetry||null,contacts:this.contacts||[],contactEvents:this.contactEvents?.size||0,hit:this.hit||[],violations:[...(this.violations||[])],result:this.result,wait:this.waiting||null,acting:this.acting||null,practice:this.practice?.snapshot()||null,execution:this.timed?'timed':this.child?'deck':null,mechanisms:this.mechanismState(),joints:this.kin?.model.joints.length?this.kin.values():null,
-      modules:config.drives[this.config.robot.drivetrain]?.engine==='swerve'&&Array.isArray(this.world.robots[0].moduleAngles)?this.world.robots[0].moduleAngles.slice(0,4):null,
+      modules:this.moduleAngles(t),
       fieldState:{game:this.config.field,time:this.world.time,tick:this.world.tick,balls:this.world.balls.map(b=>({...b,pos:{...b.pos},state:{...b.state}})),robots:[],biobuzz:this.world.biobuzz?structuredClone(this.world.biobuzz):undefined}};
   }
+  // Where a swerve's modules point (radians, left +), one per module. The physics drives the body with four corner modules;
+  // a four-module swerve reports those, a two- or three-module one its own modules worked out from how the body moves.
+  moduleAngles(t){const r=this.config.robot,n=config.moduleCount(r.drivetrain);if(!n||config.drives[r.drivetrain]?.engine!=='swerve')return null;
+    const own=this.world.robots[0].moduleAngles;if(n===4)return Array.isArray(own)?own.slice(0,4):null;
+    const h=t.heading,vx=t.vx*Math.cos(h)+t.vy*Math.sin(h),vy=-t.vx*Math.sin(h)+t.vy*Math.cos(h);
+    this.modulesNow=swerveModules(config.moduleLayout(r),vx,vy,t.omega,this.modulesNow?.map(m=>m.angle));return this.modulesNow.map(m=>m.angle);}
   emitFrame(force=false){if(!this.world)return;const now=this.now();if(!force&&now-this.lastFrame<FRAME_MS)return;this.lastFrame=now;this.emit(this.frame());}
   dispose(){this.stopProgram('Closed.');this.playing=false;if(this.timer)clearInterval(this.timer);this.timer=null;if(this.world?.game==='biobuzz')this.dsim.disposePhysics3dFor(this.world);this.world=null;}
 }
-module.exports={SimEngine,FIELDS,LOCALIZATION,OFFSET,sensorConfig,robotConfig,hubKinematics,hubSensors};
+module.exports={SimEngine,swerveModules,FIELDS,LOCALIZATION,OFFSET,sensorConfig,robotConfig,hubKinematics,hubSensors};

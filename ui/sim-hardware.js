@@ -119,7 +119,7 @@
   // ---- setting keys ---------------------------------------------------------------------------------------------------
   // As sim-config's DEVICE_KEYS: drive motors, IMU, Pinpoint, OTOS and odometry pods.
   // Drive motors of drivetrains Deck exports no code for (Kiwi, H-drive, swerve...): wired as on the robot all the same.
-  const MORE_DRIVE=['front','leftB','rightB','frontLeftB','frontRightB','backLeftB','backRightB'],STEER=['steerFront','steerFrontLeft','steerFrontRight','steerBackLeft','steerBackRight'];
+  const MORE_DRIVE=['front','leftB','rightB','frontLeftB','frontRightB','backLeftB','backRightB','frontB'],STEER=['steerFront','steerFrontLeft','steerFrontRight','steerBackLeft','steerBackRight','steerLeft','steerRight'];
   const DEVICE_KEYS=['frontLeft','frontRight','backLeft','backRight','left','right','imu','pinpoint','otos','par','perp','par_left','par_right',...MORE_DRIVE,...STEER],DRIVE_KEYS=[...DEVICE_KEYS.slice(0,6),...MORE_DRIVE],PODS=['par','perp','par_left','par_right'];
   const FIELDS={intakes:['motor','motor2','servo','more0','more1','more2','more3','more4','more5'],shooters:['motor','motor2','indexer','turretMotor','turretMotor2','hood']},ID=/^[A-Za-z][\w-]{0,31}$/,NAME=/^[A-Za-z][\w .-]{0,39}$/;
   function settingKey(s){
@@ -213,14 +213,22 @@
   // share "octoquad"). needs: DeckSimFtc.robotNeeds' rows (taken from DeckSimFtc when not given); kinematics actuators
   // and the hood are added when the needs lack them.
   const DL={frontLeft:'Front left drive motor',frontRight:'Front right drive motor',backLeft:'Back left drive motor',backRight:'Back right drive motor',left:'Left drive motor',right:'Right drive motor',front:'Front drive motor',center:'Centre (strafe) drive motor',
-    frontLeftB:'Front left module, second motor',frontRightB:'Front right module, second motor',backLeftB:'Back left module, second motor',backRightB:'Back right module, second motor',steerFront:'Front steering',steerFrontLeft:'Front left steering',steerFrontRight:'Front right steering',steerBackLeft:'Back left steering',steerBackRight:'Back right steering'};
+    frontLeftB:'Front left module, second motor',frontRightB:'Front right module, second motor',backLeftB:'Back left module, second motor',backRightB:'Back right module, second motor',steerFront:'Front steering',steerFrontLeft:'Front left steering',steerFrontRight:'Front right steering',steerBackLeft:'Back left steering',steerBackRight:'Back right steering',steerLeft:'Left steering',steerRight:'Right steering'};
   const slots=keys=>keys.map(k=>[k,DL[k]]),FOUR=['frontLeft','frontRight','backLeft','backRight'];
   // Each module's parts together: a drive and its steering, or a differential module's two motors.
   const PAIRED=[['frontLeft','steerFrontLeft'],['frontRight','steerFrontRight'],['backLeft','steerBackLeft'],['backRight','steerBackRight']].flat();
   const twoEach=(...parts)=>parts.flatMap(([a,b,name])=>[[a,`${name}, motor 1`],[b,`${name}, motor 2`]]);
+  // A swerve's or differential swerve's slots come from its modules (DeckSimConfig.modulesOf, seen from behind the robot):
+  // each module's drive motor and steering together, or a differential module's two motors.
+  const CFG=()=>globalThis.DeckSimConfig||(typeof require==='function'?require('./sim-config.js'):null);
+  const moduleSlots=key=>{const C=CFG(),f=C.familyOf(key);return C.modulesOf(key).flatMap(m=>f.family==='swerve'?[[m.key,DL[m.key]],[m.steer,DL[m.steer]]]:[[m.key,`${m.name} drive, motor 1`],[m.second,`${m.name} drive, motor 2`]]);};
   const DRIVE_SLOTS={mecanum:slots(FOUR),xdrive:slots(FOUR),butterfly:slots(FOUR),tank:slots(FOUR),tank2:slots(['left','right']),kiwi:slots(['front','backLeft','backRight']),swerve:slots(PAIRED),coaxSwerve:slots(PAIRED),
     kiwiSwerve:slots(['front','steerFront','backLeft','steerBackLeft','backRight','steerBackRight']),diffSwerve2:twoEach(['left','leftB','Left drive'],['right','rightB','Right drive']),
     diffSwerve:twoEach(['frontLeft','frontLeftB','Front left'],['frontRight','frontRightB','Front right'],['backLeft','backLeftB','Back left'],['backRight','backRightB','Back right'])};
+  for(const k of ['swerve3','swerve2','coaxSwerve2','diffSwerve3'])DRIVE_SLOTS[k]=moduleSlots(k);
+  // What steers a swerve's modules until the team picks a model for one: a steering motor on a motor-steered swerve
+  // (DeckSimConfig.familyOf: steering 'motor'), else a continuous servo.
+  const steerDefault=drivetrain=>CFG()?.familyOf?.(drivetrain||'mecanum')?.steering==='motor'?'motor':'crservo';
   function rows(project,needs){
     const p=project||{},robot=p.robot||{},w=wiringOf(robot),mech=p.mechanisms,kin=p.kinematics||{},joints=Array.isArray(kin.joints)?kin.joints:[],actuators=Array.isArray(kin.actuators)?kin.actuators:[];
     if(!Array.isArray(needs)){try{const F=globalThis.DeckSimFtc||(typeof require==='function'?require('./sim-ftc.js'):null);needs=F?F.robotNeeds(robot,p.sensors?.localization,mech):[];}catch{needs=[];}}
@@ -240,7 +248,7 @@
       out.push(row);byKey.set(key,row);};
     for(const n of needs||[])add(n);
     if(!out.some(r=>r.role==='drive')){const slots=DRIVE_SLOTS[robot.drivetrain||'mecanum']||DRIVE_SLOTS.mecanum;
-      for(const [key,label] of slots)add({name:robot.devices?.[key]?.name||key.replace(/[A-Z]/g,c=>'_'+c.toLowerCase()),device:STEER.includes(key)?({servo:'servo',dcmotor:'motor'}[MODELS[w.devices['robot.'+key]?.model]?.kind]||'crservo'):'motor',label,setting:{robot:key}});}
+      for(const [key,label] of slots)add({name:robot.devices?.[key]?.name||key.replace(/[A-Z]/g,c=>'_'+c.toLowerCase()),device:STEER.includes(key)?({servo:'servo',dcmotor:'motor',crservo:'crservo'}[MODELS[w.devices['robot.'+key]?.model]?.kind]||steerDefault(robot.drivetrain)):'motor',label,setting:{robot:key}});}
     // What tells it where it is, for drivetrains the Control Hub export does not write code for (kiwi, swerve...): the same
     // devices as on a mecanum robot, named as Simulate has them.
     if(!out.some(r=>['pod','pinpoint','otos'].includes(r.role))){const dev=(key,device,label)=>add({name:robot.devices?.[key]?.name||key,device,label,setting:{robot:key}});
@@ -664,6 +672,6 @@
     const from=row.from?` Your CAD shows it driven by ${row.from}.`:'';
     return `${thing} "${row.name}"${at}${tells.length?'; '+tells.join('; '):''}.${from}${ROLES[row.role]?.explain&&!row.hub&&!tells.length&&!from?' '+ROLES[row.role].explain:''}`;
   }
-  return {HUBS,SPM,MAX_CHAINED,MAX_SPM,hubKind,hubSpec,hubIndex,hubId,hubIds,hubsOfKind,FAMILIES,MODELS,ACTUATORS,MOTORS,SERVOS,CRSERVOS,LINEARS,SENSORS,SENSOR_MODELS,ROLES,USES,DEVICE_KEYS,DRIVE_SLOTS,modelsFor,sensorsFor,xmlTypeOf,familyOfKind,
+  return {HUBS,SPM,MAX_CHAINED,MAX_SPM,hubKind,hubSpec,hubIndex,hubId,hubIds,hubsOfKind,FAMILIES,MODELS,ACTUATORS,MOTORS,SERVOS,CRSERVOS,LINEARS,SENSORS,SENSOR_MODELS,ROLES,USES,DEVICE_KEYS,DRIVE_SLOTS,steerDefault,modelsFor,sensorsFor,xmlTypeOf,familyOfKind,
     fromCadName,assignCad,chainOf,powerOf,feedersByShooter,cadOthers,cadSensors,driveTrain,spinPlan,pictureTag,transmissionOf,settingKey,parseKey,sanitizeWiring,wiringOf,reindex,prune,hubName,portLabel,rows,plan,placed,conflicts,wire,needs,explain};
 });

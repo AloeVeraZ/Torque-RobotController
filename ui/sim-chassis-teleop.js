@@ -268,15 +268,21 @@
     return bare.length?`Set the wheels straight first in Calibrate → Mechanisms, with an absolute encoder on every pod. Not ready yet: ${bare.join(', ')}.`:'';}
   // The pieces another program needs to drive the same pods: {error} or {constants (lines), steer (the Steer class, lines),
   // newSteer (the expression that makes pod i's loop), imports}.
-  function swerveParts(o){const error=swerveMissing(o);return error?{error}:{constants:swerveConstants(o),steer:STEER_CLASS.slice(),newSteer:NEW_STEER,imports:['com.qualcomm.hardware.lynx.LynxModule','com.qualcomm.robotcore.hardware.AnalogInput','com.qualcomm.robotcore.hardware.CRServo']};}
-  function swerve(o,m){const lock=m.lock!=='none';
-    return [...head(o,[...COMMON,...(o.imu?.mount?.imports||[]),'com.qualcomm.hardware.lynx.LynxModule','com.qualcomm.robotcore.hardware.AnalogInput','com.qualcomm.robotcore.hardware.CRServo']),
-      ...swerveConstants(o),
+  // What turns the pods: continuous servos (CRServo), or steering motors (DcMotor) where Calibrate's pods say motor. A
+  // steering motor runs the same loop: it too turns at a speed set by its power and stops when the power goes (on brake).
+  // Calibrate's steering tuner drives continuous servos only, so a steering motor's numbers are the gentle starting ones.
+  const steerType=o=>(o?.pods||[]).some(p=>p.motor)?'DcMotor':'CRServo';
+  const steerSetup=(o,get)=>steerType(o)==='DcMotor'?[`            steer[i] = ${get}(DcMotor.class, STEER[i]);`,'            steer[i].setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);','            steer[i].setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);']:[`            steer[i] = ${get}(CRServo.class, STEER[i]);`];
+  const steerMotorNote=o=>steerType(o)==='DcMotor'?['    // STEER names steering motors. Calibrate tunes continuous servos only: these steering numbers are gentle starting values.']:[];
+  function swerveParts(o){const error=swerveMissing(o),type=steerType(o);return error?{error}:{constants:[...steerMotorNote(o),...swerveConstants(o)],steer:STEER_CLASS.slice(),newSteer:NEW_STEER,steerType:type,imports:['com.qualcomm.hardware.lynx.LynxModule','com.qualcomm.robotcore.hardware.AnalogInput',`com.qualcomm.robotcore.hardware.${type}`]};}
+  function swerve(o,m){const lock=m.lock!=='none',type=steerType(o);
+    return [...head(o,[...COMMON,...(o.imu?.mount?.imports||[]),'com.qualcomm.hardware.lynx.LynxModule','com.qualcomm.robotcore.hardware.AnalogInput',`com.qualcomm.robotcore.hardware.${type}`]),
+      ...steerMotorNote(o),...swerveConstants(o),
       '',
       ...STEER_CLASS,'',
-      '    @Override public void runOpMode() {','        int n = DRIVE.length;','        DcMotor[] drive = new DcMotor[n];','        CRServo[] steer = new CRServo[n];','        AnalogInput[] encoder = new AnalogInput[n];','        double radius = 1e-6;',
+      '    @Override public void runOpMode() {','        int n = DRIVE.length;','        DcMotor[] drive = new DcMotor[n];',`        ${type}[] steer = new ${type}[n];`,'        AnalogInput[] encoder = new AnalogInput[n];','        double radius = 1e-6;',
       '        for (int i = 0; i < n; i++) {','            drive[i] = hardwareMap.get(DcMotor.class, DRIVE[i]);','            drive[i].setDirection(DRIVE_REVERSED[i] ? DcMotorSimple.Direction.REVERSE : DcMotorSimple.Direction.FORWARD);','            drive[i].setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);',
-      '            steer[i] = hardwareMap.get(CRServo.class, STEER[i]);','            encoder[i] = hardwareMap.get(AnalogInput.class, ENCODER[i]);','            radius = Math.max(radius, Math.hypot(POD_X[i], POD_Y[i]));','        }',...imu(o),
+      ...steerSetup(o,'hardwareMap.get'),'            encoder[i] = hardwareMap.get(AnalogInput.class, ENCODER[i]);','            radius = Math.max(radius, Math.hypot(POD_X[i], POD_Y[i]));','        }',...imu(o),
       '        double[] target = new double[n], steered = new double[n], steerPower = new double[n], speed = new double[n];','        Steer[] loop = new Steer[n];',`        for (int i = 0; i < n; i++) loop[i] = ${NEW_STEER};`,'        // One read of each hub a loop: every encoder and motor from the same instant, and a quicker loop (as it was tuned).','        java.util.List<LynxModule> hubs = hardwareMap.getAll(LynxModule.class);','        for (LynxModule hub : hubs) hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);','        waitForStart();','        imu.resetYaw();','        long last = System.nanoTime();',
       '        while (opModeIsActive()) {','            for (LynxModule hub : hubs) hub.clearBulkCache();','            long now = System.nanoTime();','            double dt = Math.max(1e-3, (now - last) / 1e9);','            last = now;',...sticks(m),
       '            boolean moving = Math.hypot(forward, left) > 0.05 || Math.abs(turn) > 0.05;','            double top = 1;',...(lock?[`            boolean lock = gamepad1.${m.lock};`]:[]),

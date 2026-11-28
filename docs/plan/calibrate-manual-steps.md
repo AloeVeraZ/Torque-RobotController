@@ -203,8 +203,8 @@ The list on the left runs in order: Control Hub, the chassis steps, Position, ea
 What a chassis gets depends on its drivetrain (`DRIVE_SLOTS`, `ui/sim-hardware.js:221-224`):
 
 - **Mecanum, X-drive, butterfly, tank (2 or 4 motors), kiwi:** All wheels together (M6), then IMU tuning (M7 to M9). The drive motors' directions come from Electronics (E5). A tank turns left and right instead of sliding (`togetherMoves`, `ui/sim-chassis-cal.js:67-72`). A butterfly is checked on its mecanum wheels. Its shift to traction wheels is a mechanism of its own (a shifter or drop-down wheels, the blind template).
-- **Swerve, coaxial swerve, kiwi swerve:** Point the wheels straight (M3), then each pod (M4, M5), then All wheels together (M6). These get no IMU tuning (see Gaps).
-- **Differential swerve (2 or 4 modules):** No module steps (see Gaps).
+- **Swerve (2, 3 or 4 modules, steered by continuous servos or by motors):** Point the wheels straight (M3), then each pod (M4, M5), then All wheels together (M6). These get no IMU tuning (see Gaps). A pod a motor steers has no Tune the steering: Torque's tuner drives continuous servos only, so the pod is ready once it turned left and right, and the TeleOp gives it the gentle starting numbers.
+- **Differential swerve (2, 3 or 4 modules):** No module steps and no IMU tuning (see Gaps).
 
 ### M1. Control Hub
 
@@ -408,8 +408,8 @@ The USB devices list in Calibrate → Debug numbers what a student has to do for
 
 These are kinds that Calibrate offers no step for, or places where the code says something is not built. They were read from the code, not tried on a robot.
 
-1. **Differential swerve has no module steps.** Torque cannot write its TeleOp yet, because each module's angle from its two motors is not built (`ui/sim-chassis-teleop.js:409`). It gets no Point the wheels straight and no pod steps, and its IMU tuning turns it with the mecanum mix, which is not how a differential module turns (`ui/sim-chassis-cal.js:414`; `wheelPowers`, `ui/sim-chassis-teleop.js:398-399`).
-2. **Swerve, coaxial swerve and kiwi swerve get no IMU tuning.** The step is left out whenever a robot has steering encoders, so their turning in autonomous is never tuned on the robot (`ui/sim-chassis-cal.js:414` and `817`).
+1. **Differential swerve has no module steps.** Torque cannot write its TeleOp yet, because each module's angle from its two motors is not built (`ui/sim-chassis-teleop.js:409`). It gets no Point the wheels straight and no pod steps, and it is not offered IMU tuning, which would turn it with the mecanum mix, not how a differential module turns.
+2. **No swerve gets IMU tuning.** The step is left out for every swerve and differential swerve, so their turning in autonomous is never tuned on the robot (`ui/sim-chassis-cal.js:414` and `817`).
 3. **An OTOS's heading is never calibrated.** IMU tuning and the left turn only cover a hub IMU or a Pinpoint (`imuTuned`, `ui/sim-chassis-cal.js:95-100`). The Spin it off a wall step that would set the OTOS's angular scalar exists, but its section is not drawn (`STEPS.turns`, `ui/sim-sensor-cal.js:117`; left out at `ui/sim-sensor-cal.js:164`).
 4. **A hub mounting that gravity cannot decide has nowhere to show.** The buttons to pick it, and the drift result, are in the heading section, which is not drawn (`mountHtml`, `ui/sim-sensor-cal.js:152-156`; left out at `ui/sim-sensor-cal.js:164`). The left turn (E14) now catches a wrong facing in Setup, but not a tilted hub.
 5. **How far it rolls and Where it is on the field are built but not offered.** Their steps exist (`bRoll`, `ui/sim-chassis-cal.js:504`; `b3`, `ui/sim-chassis-cal.js:455`), but `states` never lists them (`ui/sim-chassis-cal.js:412-415`). Drive-encoder robots therefore keep the motor's and wheel's nominal ticks an inch.
