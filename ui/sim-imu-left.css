@@ -15,6 +15,8 @@
 .robot-photo[data-turn] .robot-photo-robot { position: absolute; left: 13.14%; top: 7.25%; width: 76%; }
 .robot-photo[data-turn] .robot-photo-body { transform-origin: 48.5% 61%; transform: scaleY(.55) rotate(-18deg) scaleY(1.8182); animation: robot-turn-left 4.2s linear infinite; }
 .robot-photo[data-turn] .robot-photo-way { stroke-width: 11; }
+/* A ringed wheel is drawn small beside a motor's controls: a heavier ring and arrow so the wheel is easy to find. */
+.robot-photo[data-wheel] .robot-photo-ring, .robot-photo[data-wheel] .robot-photo-way { stroke-width: 16; }
 /* A ringed wheel's ring reaches past the photo's edge: room for it. */
 .robot-photo[data-wheel] .robot-photo-robot { margin: 3% 8%; }
 .cal-left-step > .hint { margin: 0 0 8px; }
