@@ -6,9 +6,9 @@ const near=(a,b,msg)=>assert.ok(Math.abs(a-b)<1e-6,`${msg||''} ${a} ≠ ${b}`);
 const robot=(drivetrain,wheelPos,more={})=>C.robot({drivetrain,wheelPos,...more});
 
 test('each drivetrain turns about the centre of its wheels or modules',()=>{
-  // Mecanum, X-drive and butterfly: where the wheel rectangle's diagonals cross, wherever the CAD put the chassis.
+  // Mecanum and X-drive: where the wheel rectangle's diagonals cross, wherever the CAD put the chassis.
   const four={frontLeft:{x:8,y:7},frontRight:{x:8,y:-5},backLeft:{x:-4,y:7},backRight:{x:-4,y:-5}};
-  for(const d of ['mecanum','xdrive','butterfly','swerve','coaxSwerve','diffSwerve','tank']){const c=C.turnCentre(robot(d,four));near(c.x,2,d);near(c.y,1,d);assert.equal(c.wheels,true);}
+  for(const d of ['mecanum','xdrive','swerve','coaxSwerve','diffSwerve','tank']){const c=C.turnCentre(robot(d,four));near(c.x,2,d);near(c.y,1,d);assert.equal(c.wheels,true);}
   assert.equal(C.turnCentre(robot('mecanum',four)).words,'the centre of the wheels');
   assert.equal(C.turnCentre(robot('swerve',four)).words,'the centre of the modules');
   assert.match(C.turnCentre(robot('tank',four)).words,/middle of the robot/);

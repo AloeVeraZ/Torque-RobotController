@@ -222,7 +222,7 @@
   // each module's drive motor and steering together, or a differential module's two motors.
   const CFG=()=>globalThis.DeckSimConfig||(typeof require==='function'?require('./sim-config.js'):null);
   const moduleSlots=key=>{const C=CFG(),f=C.familyOf(key);return C.modulesOf(key).flatMap(m=>f.family==='swerve'?[[m.key,DL[m.key]],[m.steer,DL[m.steer]]]:[[m.key,`${m.name} drive, motor 1`],[m.second,`${m.name} drive, motor 2`]]);};
-  const DRIVE_SLOTS={mecanum:slots(FOUR),xdrive:slots(FOUR),butterfly:slots(FOUR),tank:slots(FOUR),tank2:slots(['left','right']),kiwi:slots(['front','backLeft','backRight']),swerve:slots(PAIRED),coaxSwerve:slots(PAIRED),
+  const DRIVE_SLOTS={mecanum:slots(FOUR),xdrive:slots(FOUR),tank:slots(FOUR),tank2:slots(['left','right']),kiwi:slots(['front','backLeft','backRight']),swerve:slots(PAIRED),coaxSwerve:slots(PAIRED),
     kiwiSwerve:slots(['front','steerFront','backLeft','steerBackLeft','backRight','steerBackRight']),diffSwerve2:twoEach(['left','leftB','Left drive'],['right','rightB','Right drive']),
     diffSwerve:twoEach(['frontLeft','frontLeftB','Front left'],['frontRight','frontRightB','Front right'],['backLeft','backLeftB','Back left'],['backRight','backRightB','Back right'])};
   for(const k of ['swerve3','swerve2','coaxSwerve2','diffSwerve3'])DRIVE_SLOTS[k]=moduleSlots(k);

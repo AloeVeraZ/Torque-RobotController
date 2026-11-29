@@ -527,7 +527,7 @@
   const turnClear=(p,from,to,all,footprint,field,clearance)=>safeSweep({x:p.x,y:p.y,heading:from},{x:p.x,y:p.y,heading:from+norm(to-from)},all,grown(footprint,clearance),field);
   function sampled(segments){const samples=[];let length=0;for(const s of segments)for(const p of s.points){if(samples.length){const d=dist(samples.at(-1),p);if(d<1e-9)continue;length+=d;}samples.push({x:p.x,y:p.y});}return {samples,length};}
   function stopsOf(segments,pins){let at=0;return pins.map(p=>{for(let i=at;i<segments.length;i++)if(dist(segments[i].points.at(-1),p)<1e-6){at=i;break;}return {...stopOf(p),segment:at};});}
-  // Holonomic drivetrains (mecanum, swerve, X, Kiwi, H, butterfly) translate in any direction at a
+  // Holonomic drivetrains (mecanum, swerve, X, Kiwi, H) translate in any direction at a
   // fixed heading, so every heading gets its own grown-obstacle visibility graph. Turning in place
   // links neighbouring headings at the start, the pins and a coarse grid of turning spots wherever the
   // whole rotating footprint clears. One shortest-path search then decides when turning to fit is

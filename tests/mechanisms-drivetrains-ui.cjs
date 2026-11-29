@@ -1,7 +1,7 @@
 'use strict';
 // Setup → Mechanisms on every drivetrain, in the real app, on a probe CAD with three swerve modules and two odometry pods
 // (tests/fixtures/probe_swerve.urdf: at each module a housing and a steering servo over a 3 in wheel):
-//  A. one Drivetrain choice per family (Mecanum, Tank, Swerve, Differential swerve, X-drive, Kiwi, Butterfly), with Swerve's
+//  A. one Drivetrain choice per family (Mecanum, Swerve, Differential swerve, Tank, X-drive, Kiwi), with Swerve's
 //     Modules (2, 3, 4) and Steering (Servo, Motor), Differential swerve's Modules and Tank's Motors under it;
 //  B. each layout's items named from behind the robot, and Find all the wheels in the CAD on each;
 //  C. a swerve module is its WHEEL: a selected module card lights only the wheel, and a click stores the wheel's tread
@@ -54,7 +54,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     const items=()=>page.evaluate(()=>[...document.querySelectorAll('#mech-rail [data-garage^="chassis:"]')].map(b=>b.dataset.garage).filter(k=>!/^chassis:(controller|pinpoint|pod:|otos|expansion|servoHub|spm)/.test(k)).map(k=>[k.slice(8),document.querySelector(`#mech-rail [data-garage="${k}"] b`).textContent]));
     const findAll=async()=>{await page.click('[data-garage="chassis"]');await page.click('#mech-wheels-find [data-wheels-find]');await page.waitForFunction(()=>/^(Found \d+ wheels?|No drive wheels)/.test(document.querySelector('#mech-wheels-find [data-wheels-said]')?.textContent||''));return page.textContent('#mech-wheels-find [data-wheels-said]');};
     // A. The picker.
-    assert.deepEqual(await page.$$eval('#sim-drive-family option',l=>l.map(o=>o.textContent)),['Mecanum','Tank','Swerve','Differential swerve','X-drive','Kiwi','Butterfly'],'one choice per family; Kiwi swerve is Swerve with 3 modules');
+    assert.deepEqual(await page.$$eval('#sim-drive-family option',l=>l.map(o=>o.textContent)),['Mecanum','Swerve','Differential swerve','Tank','X-drive','Kiwi'],'one choice per family; Kiwi swerve is Swerve with 3 modules');
     await pick('#sim-drive-family','swerve');
     assert.equal(await page.isVisible('#sim-drive-count-box'),true);assert.equal(await page.textContent('#sim-drive-count-label'),'Modules');assert.deepEqual(await page.$$eval('#sim-drive-count option',l=>l.map(o=>o.value)),['2','3','4']);
     assert.equal(await page.isVisible('#sim-drive-steer-box'),true);assert.deepEqual(await page.$$eval('#sim-drive-steer option',l=>l.map(o=>o.textContent)),['Servo','Motor']);
