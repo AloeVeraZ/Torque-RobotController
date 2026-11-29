@@ -4458,7 +4458,9 @@ r.sensorPlace=sp;
     if(i.key.startsWith('kin:')){const j=(project.kinematics?.joints||[]).find(x=>x.id===i.key.slice(4));if(!j)return null;const bare=u=>String(u||'').replace(/\/$/,''),item=j.product?.url&&(window.DeckMechCatalog?.ITEMS||[]).find(x=>bare(x.url)===bare(j.product.url));
       if(item&&has('mech:cat:'+item.id))return 'mech:cat:'+item.id;if(has('mech:'+j.kind))return 'mech:'+j.kind;
       const lib=window.DeckMechLibraryData||[];return has('mech:lib:'+j.kind)||has('mech:lib:'+(lib.find(x=>x.type===j.kind&&has('mech:lib:'+x.id))?.id||''))||has('mech:kind:'+j.kind);}
-    return i.group||i.key.startsWith('group:')?null:has(fixed[i.icon]);}
+    // A group (the Intake) shows the photo of its first part that has one: its ramp's, else its rollers'.
+    if(i.group||i.key.startsWith('group:')){const all=garageItems();for(const k of i.members||[]){const p=all.find(x=>x.key===k);const t=p&&!p.members&&!p.key.startsWith('group:')?garagePhoto(p):null;if(t)return t;}return null;}
+    return has(fixed[i.icon]);}
   const garageArt=i=>{const svg=window.DeckMechArt.svg(i.icon,{tint:i.tint,drive:project.robot.drivetrain}),tag=garagePhoto(i);return tag?`<span class="sim-art-fig" data-fig="${escText(tag)}">${svg}</span>`:svg;};
   // What a part runs on, from its first device row. Where its devices are plugged in is Setup → Configure's.
   // How many motors and servos it runs on, and their model when Torque knows it: "2 servos · Axon MAX". A device shared
