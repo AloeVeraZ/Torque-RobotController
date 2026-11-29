@@ -114,7 +114,7 @@ test('a configuration with no robot to scan: the Control Hub, an Expansion Hub o
   const project={robot:C.robot({drivetrain:'mecanum',wiring}),sensors:{localization:'fused'},mechanisms:Mech.sanitize({enabled:true,shooters:[{type:'turret',hood:'hood'}]}),
     kinematics:{joints:[{id:'arm',name:'Arm'}],actuators:[{id:'liftMotor',name:'Lift',joint:'arm',kind:'dcmotor',model:'gobilda-5203-435',device:'lift'},{id:'claw',name:'Claw',joint:'arm',kind:'servo',model:'gobilda-speed',servo:{pwm:[500,2500]}}]}};
   const rows=Hardware.placed(Hardware.rows(project),project.robot.wiring),{xml,problems}=RobotConfig.configurationFor(rows,project.robot.wiring);
-  assert.deepEqual(problems,['No motor port is free for "lift" (Lift). Add an Expansion Hub with + Add to Chassis in Setup → Mechanisms, or run a roller on a continuous servo.'],'eight motors fill both hubs');
+  assert.deepEqual(problems,['No motor port is free for "lift" (Lift). Add an Expansion Hub, or run a roller on a continuous servo.'],'eight motors fill both hubs');
   assert.equal(xml,`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
 <Robot type="FirstInspires-FTC">
     <LynxUsbDevice name="Control Hub Portal" serialNumber="(embedded)" parentModuleAddress="173">
@@ -172,7 +172,7 @@ test('adding devices to a configuration: free ports on the right hubs, and nothi
   assert.deepEqual(adds.map(a=>[a.name,a.device]),[['kicker','servo'],['shooter2','motor']]);
   const plan=RobotConfig.planPorts(adds,{modules,devices:config.devices});
   assert.deepEqual(plan.assignments.map(a=>[a.name,RobotConfig.portLabel(a),a.tag]),[['kicker','Control Hub servo port 0','Servo']]);
-  assert.deepEqual(plan.problems,['No motor port is free for "shooter2" (Shooter 1 second flywheel motor). Add an Expansion Hub with + Add to Chassis in Setup → Mechanisms, or run a roller on a continuous servo.']);
+  assert.deepEqual(plan.problems,['No motor port is free for "shooter2" (Shooter 1 second flywheel motor). Add an Expansion Hub, or run a roller on a continuous servo.']);
   const xml=RobotConfig.addDevices(CONFIG_XML,plan.assignments);
   assert.equal(xml,CONFIG_XML.replace('            <goBILDAPinpoint name="pinpoint" port="0" bus="1" />\n','$&            <Servo name="kicker" port="0" />\n'),'one line added inside the Control Hub, everything else as it was');
   // Sensors start at I2C bus 1, past the hub's IMU; a port another device takes is skipped, and one name gets one port.
