@@ -15,7 +15,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     const page=await app.firstWindow(),errors=[];page.setDefaultTimeout(20000);page.on('pageerror',e=>errors.push(e.message));
     const tile=async key=>{await page.click(`[data-garage="${key}"]`);await page.waitForTimeout(200);};
     const project=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')));
-    // A part's values Torque worked out are sentences; Change shows their fields.
+    // What Torque worked out is not said on the card (the user found the sentences read like debug text): a Change … button shows its fields.
     const change=async key=>{const b=page.locator(`[data-worked-change="${key}"]:visible`).first();if(await b.getAttribute('aria-expanded')!=='true'){await b.click();await page.waitForTimeout(150);}};
     await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);await page.setViewportSize({width:1280,height:900});
     await page.evaluate(()=>window.deck.page('simulation'));await page.waitForFunction(()=>state.page==='simulation');
@@ -53,7 +53,10 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
       assert.deepEqual(await materials(),before,'no flash changed a material of the model');}
     // B. Every row, the same way.
     const labels=async key=>page.locator(`[data-wire-row="${key}"] label`).evaluateAll(l=>l.map(x=>x.textContent));
-    const roller=await labels('intakes.0.motor');for(const want of ['Runs on','Model','Feedback sensor'])assert.ok(roller.includes(want),`${want} on the roller: ${roller}`);
+    // Mechanisms says what a part is, not which product: Runs on and its sensors. Its model comes from the CAD or the robot's
+    // configuration (Setup → Configure), and Powered by shows only while it shares another's motor.
+    const roller=await labels('intakes.0.motor');for(const want of ['Runs on','Feedback sensor'])assert.ok(roller.includes(want),`${want} on the roller: ${roller}`);for(const gone of ['Model','Servo type','Turns at · rpm'])assert.ok(!roller.includes(gone),`no ${gone} on the roller: ${roller}`);
+    assert.equal(await page.locator('.sim-mech-main [data-wire-model]').count(),0,'no model picker on any mechanism');
     // Mechanisms lists what it runs on and what measures it; its port and name are Setup → Configure's.
     assert.ok(!roller.includes('Plugged into'),'no port here');assert.equal(await page.locator('[data-wire-row="intakes.0.motor"] [data-wire-linked]').count(),0,'nothing about linking');assert.equal(await page.locator('[data-wire-row="intakes.0.motor"] select[data-wire-port],[data-wire-row="intakes.0.motor"] select[data-wire-assign]').count(),0);
     assert.equal(await page.locator('[data-wire-row="intakes.0.motor"] code').count(),0);assert.equal(await page.locator('[data-wire-row="intakes.0.motor"] .sim-wire-explain,[data-wire-row="intakes.0.motor"] .sim-wire-why').count(),0,'no sentences');
@@ -63,15 +66,18 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     await pick().selectOption({label:'Motor encoder'});await page.waitForTimeout(250);await pick().selectOption({label:'Digital sensor'});await page.waitForTimeout(250);
     assert.deepEqual((await project()).robot.wiring.sensors.filter(s=>s.for==='intakes.0.motor').map(s=>s.model),['motor-encoder','digital-sensor'],'two sensors on one part');
     for(let n=0;n<2;n++){await page.locator('[data-wire-row="intakes.0.motor"] [data-wire-sensor-remove]').first().click();await page.waitForTimeout(250);}assert.ok(!(await project()).robot.wiring?.sensors?.some(s=>s.for==='intakes.0.motor'),'removed');
-    // More motors and servos on the intake: each its own row, removed again with its own button.
-    await page.locator('[data-intake-more-add="0:motor"]').first().click();await page.waitForTimeout(250);await page.locator('[data-intake-more-add="0:crservo"]').first().click();await page.waitForTimeout(250);
-    assert.deepEqual((await project()).mechanisms.intakes[0].more.map(x=>x.device),['motor','crservo']);assert.equal(await page.locator('[data-wire-row="intakes.0.more1"]').count(),1);
-    await page.locator('[data-intake-more-off="0:0"]').click();await page.waitForTimeout(250);assert.deepEqual((await project()).mechanisms.intakes[0].more.map(x=>x.device),['crservo'],'the one after moves up');await page.locator('[data-intake-more-off="0:0"]').click();await page.waitForTimeout(250);assert.ok(!(await project()).mechanisms.intakes[0].more);
+    // More motors on the rollers: Motors − 1 +. Each one more is its own row (its port and name are Setup → Configure's).
+    const rollerSteps=()=>page.locator('[data-wire-for="intakeRoller:0"] .sim-mech-count-step:visible, [data-wire-for="intake:0"] .sim-mech-count-step:visible');
+    {const main=(await project()).mechanisms.intakes[0].device==='crservo'?'crservo':'motor';assert.equal(await rollerSteps().count(),1,'one stepper');assert.equal(await rollerSteps().locator('output').textContent(),'1');
+      await rollerSteps().locator(`[data-intake-more-add="0:${main}"]`).click();await page.waitForTimeout(250);await rollerSteps().locator(`[data-intake-more-add="0:${main}"]`).click();await page.waitForTimeout(250);
+      assert.deepEqual((await project()).mechanisms.intakes[0].more.map(x=>x.device),[main,main]);assert.equal(await page.locator('[data-wire-row="intakes.0.more1"]').count(),1);assert.equal(await rollerSteps().locator('output').textContent(),'3');
+      await rollerSteps().locator('[data-intake-more-off="0:1"]').click();await page.waitForTimeout(250);assert.deepEqual((await project()).mechanisms.intakes[0].more.map(x=>x.device),[main],'one fewer takes the last');await rollerSteps().locator('[data-intake-more-off="0:0"]').click();await page.waitForTimeout(250);assert.ok(!(await project()).mechanisms.intakes[0].more);
+      assert.equal(await rollerSteps().locator('button').first().isDisabled(),true,'never fewer than one');}
     assert.deepEqual(await page.locator('.sim-mech-main .sim-wire-row.red').evaluateAll(l=>l.map(x=>x.querySelector('.sim-wire-problem')?.textContent)),[],'a port left unset is not an error, and the CAD leaves no model that cannot run');
     // C. The ramp.
     const ramp=(await project()).mechanisms.intakes.findIndex(i=>i.kind==='ramp');assert.ok(ramp>=0,'the test robot has a ramp');await tile(`intake:${ramp}:0`);assert.match(await page.locator('#mech-stats').textContent(),/Ramp/);
-    // What Torque worked out is said in sentences, and its fields stay put away until Change.
-    {const said=await page.locator(`[data-worked="intake:${ramp}"]`).innerText();assert.match(said,/^A deployable ramp that picks up from the \w+/,said);assert.match(said,/The ramp folds down in [0-9.]+ s, through [0-9.]+°\./,said);assert.match(said,/Torque worked these out from your CAD\.|These are Torque’s usual values\./,said);
+    // What Torque worked out is not said; its fields stay put away until Change size and position.
+    {const said=await page.locator(`[data-worked="intake:${ramp}"]`).innerText();assert.equal(said.trim(),'Change size and position',said);assert.doesNotMatch(await page.locator('.sim-mech-main').innerText(),/Torque worked these out|picks up from the|Its mouth is/);
       assert.equal(await page.locator(`#mech-deploy-time-${ramp}`).isVisible(),false,'no fold time to answer');assert.equal(await page.locator(`[data-part="intake:${ramp}"] [data-field="side"]`).first().isVisible(),false,'no sides to answer');}
     await change(`intake:${ramp}`);assert.equal(await page.locator(`[data-worked-change="intake:${ramp}"]:visible`).first().textContent(),'Done');
     await page.fill(`#mech-deploy-time-${ramp}`,'0.5');await page.press(`#mech-deploy-time-${ramp}`,'Tab');await page.waitForTimeout(200);{const i=(await project()).mechanisms.intakes[ramp];assert.equal(i.down,.5);assert.equal(i.up,.5,'one time, both ways');}
@@ -80,7 +86,11 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     if(before){const j=await jointOf();assert.equal(j.states.lowered-j.states.raised,75);assert.deepEqual(j.axis.map(x=>+x.toFixed(4)),before.axis.map(x=>+x.toFixed(4)),'the same way round');
       await page.fill(`#mech-intake-range-${ramp}`,'-75');await page.press(`#mech-intake-range-${ramp}`,'Tab');await page.waitForTimeout(400);const k=await jointOf();assert.equal(k.states.lowered-k.states.raised,75,'that way is now positive');assert.deepEqual(k.axis.map(x=>+(-x).toFixed(4)),before.axis.map(x=>+x.toFixed(4)),'the axis is flipped');assert.equal(await page.inputValue(`#mech-intake-range-${ramp}`),'75');}
     // D. What it runs on.
-    const key=`intakes.${ramp}.servo`;assert.deepEqual(await page.locator(`[id="wire-type-${key}"] option`).allTextContents(),['DC motor','Servo']);assert.deepEqual(await page.locator(`[id="wire-servo-${key}"] option`).allTextContents(),['Set position','Linear','Continuous']);
+    const key=`intakes.${ramp}.servo`;assert.deepEqual(await page.locator(`[id="wire-type-${key}"] option`).allTextContents(),['Servo','Linear servo','Continuous servo','Motor'],'one Runs on list');assert.equal(await page.locator(`[id="wire-servo-${key}"]`).count(),0,'no Servo type of its own');
+    // The ramp's servos are a count: Servos − 1 +, one more moves with the ramp's own.
+    {const step=page.locator(`[data-wire-for="intakeRamp:${ramp}"] .sim-mech-count-step`);assert.equal(await step.locator('.sim-mech-label').textContent(),'Servos');const n=+await step.locator('output').textContent();
+      await step.locator(`[data-intake-more-add="${ramp}:servo"]`).click();await page.waitForTimeout(250);assert.equal(+await step.locator('output').textContent(),n+1);assert.equal((await project()).mechanisms.intakes[ramp].more.filter(x=>x.device==='servo').length,n);
+      await step.locator('[data-intake-more-off]').click();await page.waitForTimeout(250);assert.equal(+await step.locator('output').textContent(),n);}
     await page.selectOption(`[id="wire-type-${key}"]`,'dcmotor');await page.waitForTimeout(300);assert.equal((await project()).mechanisms.intakes[ramp].rampKind,'dcmotor');assert.equal(await page.inputValue(`[id="wire-type-${key}"]`),'dcmotor');
     await page.selectOption(`[id="wire-type-${key}"]`,{label:'Servo'});await page.waitForTimeout(300);assert.equal((await project()).mechanisms.intakes[ramp].rampKind,undefined);
     // A turret on two servos, through a gear train.
@@ -88,7 +98,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     if(await page.locator('[data-turret-second="0"]').count()){await page.locator('[data-turret-second="0"]').click();await page.waitForTimeout(300);}
     {const p=await project();assert.ok(p.mechanisms.shooters[0].turretMotor2,'a second device');assert.notEqual(p.mechanisms.shooters[0].turretMotor2,p.mechanisms.shooters[0].turretMotor);}
     assert.ok(await page.locator('[data-wire-row="shooters.0.turretMotor2"]').count(),'its row');
-    assert.match(await page.locator('[data-worked="turret"]').innerText(),/^It turns at \d+°\/s, up to [0-9.]+° either way\./);assert.equal(await page.locator('#mech-gear-add').isVisible(),false,'the gears are put away');await change('turret');
+    assert.equal((await page.locator('[data-worked="turret"]').innerText()).trim(),'Change speed and gears');assert.equal(await page.locator('[data-turret-step="0"] output').textContent(),'2','Servos − 2 +');assert.equal(await page.locator('#mech-gear-add').isVisible(),false,'the gears are put away');await change('turret');
     while(await page.locator('[data-gear-remove]').count()){await page.locator('[data-gear-remove]').first().click();await page.waitForTimeout(150);}
     await page.click('#mech-gear-add');await page.waitForTimeout(200);await page.click('#mech-gear-add');await page.waitForTimeout(200);await page.fill('#mech-gear-0-0','100');await page.press('#mech-gear-0-0','Tab');await page.waitForTimeout(150);await page.fill('#mech-gear-0-1','24');await page.press('#mech-gear-0-1','Tab');await page.waitForTimeout(150);await page.fill('#mech-gear-1-0','20');await page.press('#mech-gear-1-0','Tab');await page.waitForTimeout(150);await page.fill('#mech-gear-1-1','83');await page.press('#mech-gear-1-1','Tab');await page.waitForTimeout(250);
     assert.deepEqual((await project()).mechanisms.turret.gears,[[100,24],[20,83]]);assert.match(await page.locator('#mech-gears .hint').textContent(),/1 turns? of the/);
@@ -100,12 +110,14 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     await page.fill('#mech-rpm','2500');await page.press('#mech-rpm','Tab');await page.fill('#mech-spinup','1.2');await page.press('#mech-spinup','Tab');await page.fill('#mech-pidf-p','12');await page.press('#mech-pidf-p','Tab');await page.waitForTimeout(300);
     {const p=await project();assert.equal(p.mechanisms.shooter.rpm,2500);assert.equal(p.mechanisms.shooter.spinUp,1.2);assert.deepEqual(p.mechanisms.shooter.pidf,{p:12,i:0,d:0,f:0});}
     await page.fill('#mech-pidf-p','');await page.press('#mech-pidf-p','Tab');await page.waitForTimeout(200);assert.equal((await project()).mechanisms.shooter.pidf,undefined,'empty: the SDK default');
-    await tile('feeder');assert.match(await page.locator('[data-worked="feeder"]').innerText(),/^It moves a piece from the intake to the shooter in [0-9.]+ s/);await change('feeder');for(const id of ['#mech-transfer','#mech-index'])assert.ok(await page.locator(id).isVisible(),id+' on the feeder');await page.fill('#mech-index','.5');await page.press('#mech-index','Tab');await page.waitForTimeout(200);assert.equal((await project()).mechanisms.indexer.seconds,.5);
+    await tile('feeder');assert.equal((await page.locator('[data-worked="feeder"]').innerText()).trim(),'Change times');await change('feeder');for(const id of ['#mech-transfer','#mech-index'])assert.ok(await page.locator(id).isVisible(),id+' on the feeder');await page.fill('#mech-index','.5');await page.press('#mech-index','Tab');await page.waitForTimeout(200);assert.equal((await project()).mechanisms.indexer.seconds,.5);
     await page.locator('#mech-with-intake').check();await page.waitForTimeout(250);assert.equal((await project()).mechanisms.intakes[0].withFeeder,true,'the feeder and intake run as one');await page.locator('#mech-with-intake').uncheck();await page.waitForTimeout(250);assert.equal((await project()).mechanisms.intakes[0].withFeeder,undefined);
-    // A model sets how fast things go; none chosen, REV's.
-    await page.evaluate(()=>{const s=document.querySelector('select[data-wire-model="shooters.0.motor"]');s.value='gobilda-5203-1150';s.dispatchEvent(new Event('change',{bubbles:true}));});await page.waitForTimeout(300);assert.equal((await project()).mechanisms.shooter.rpm,1150,'a flywheel above its new motor’s top speed comes down to it');
-    await page.evaluate(()=>{const s=document.querySelector('select[data-wire-model="shooters.0.motor"]');s.value='gobilda-5203-6000';s.dispatchEvent(new Event('change',{bubbles:true}));});await page.waitForTimeout(300);assert.equal((await project()).mechanisms.shooter.rpm,6000,'and one flat out stays flat out');
-    await tile('turret:0');await page.evaluate(()=>{const s=document.querySelector('select[data-wire-model="shooters.0.turretMotor"]');if(s){s.value='axon-mini';s.dispatchEvent(new Event('change',{bubbles:true}));}});await page.waitForTimeout(300);{const p=await project();if(p.robot.wiring?.devices?.['shooters.0.turretMotor']?.model==='axon-mini')assert.equal(p.mechanisms.turret.speed,Math.round(666.7/((p.mechanisms.turret.gears||[]).reduce((r,[a,b])=>r*b/a,1)||1)),'a servo’s speed through the gears');}
+    // A flywheel on one motor or two: Flywheel motors − 1 +.
+    await tile('shooter:0');{const step=page.locator('[data-flywheel-motors^="0:"]').locator('xpath=ancestor::div[contains(@class,"sim-mech-count-step")]');const was=!!(await project()).mechanisms.shooters[0].motor2;
+      await page.locator(`[data-flywheel-motors="0:${was?1:2}"]`).click();await page.waitForTimeout(250);assert.equal(!!(await project()).mechanisms.shooters[0].motor2,!was);assert.equal(await step.locator('output').textContent(),was?'1':'2');
+      await page.locator(`[data-flywheel-motors="0:${was?2:1}"]`).click();await page.waitForTimeout(250);assert.equal(!!(await project()).mechanisms.shooters[0].motor2,was,'and back');}
+    // The rail says what each part runs on, counted: "1 servo · Axon MAX", "2 servos".
+    {const lines=await page.locator('#mech-rail .sim-tile small').allTextContents();assert.ok(lines.some(l=>/^\d (motor|servo|continuous servo|linear servo)s?\b/.test(l)),`counted: ${lines}`);}
     // Each model its own picture, not one maker's for all of them.
     assert.ok(await page.evaluate(()=>window.DeckHardware.pictureTag('axon-mini')!==window.DeckHardware.pictureTag('gobilda-speed')));
     // Reset: one part, and all of them, back where the CAD has it.
@@ -174,7 +186,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
       const now=(await project()).mechanisms.intakes,added=now.at(-1),was=before[ramp];
       assert.deepEqual([added.kind,added.sides,added.parts],[was.kind,was.sides,was.parts],'the same intake, found in the CAD');for(const k of ['reach','width','height'])assert.ok(Number.isFinite(added[k]),k);
       assert.match(await page.locator('#mech-list-status').textContent(),/Torque found it in your CAD as “/);
-      assert.match(await page.locator(`[data-worked="intake:${now.length-1}"]`).innerText(),/Torque worked these out from your CAD\./);}
+      assert.match((await page.locator(`[data-worked="intake:${now.length-1}"]`).innerText()).trim(),/^(Change size and position|Done)$/);}
     // Everything a student reads is readable, light and dark.
     const contrast=()=>page.evaluate(()=>{const rgb=v=>{const m=v.match(/[\d.]+/g).map(Number);return m;},lum=([r,g,b])=>{const f=x=>{x/=255;return x<=.03928?x/12.92:((x+.055)/1.055)**2.4;};return .2126*f(r)+.7152*f(g)+.0722*f(b);},back=e=>{for(let n=e;n;n=n.parentElement){const c=rgb(getComputedStyle(n).backgroundColor);if(c.length<4||c[3]>.9)return c;}return [255,255,255];};
       return [...document.querySelectorAll('.sim-tile b,.sim-tile small,.sim-hero-text h3,.sim-hero-text p,.sim-stats dt,.sim-stats dd,#mech-drive label,#mech-drive .hint')].filter(e=>e.offsetParent&&e.textContent.trim()).map(e=>{const a=lum(rgb(getComputedStyle(e).color)),b=lum(back(e));return [e.className||e.tagName,e.textContent.trim().slice(0,24),+((Math.max(a,b)+.05)/(Math.min(a,b)+.05)).toFixed(2)];}).filter(x=>x[2]<4.5);});

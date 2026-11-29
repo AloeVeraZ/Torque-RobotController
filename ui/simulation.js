@@ -295,10 +295,10 @@ public class MyAuto implements DeckAutonomous {
         <section id="mech-controller" class="sim-mech-part sim-mech-controller"><div class="sim-pick-cards sim-controller-cards" role="group" aria-label="What runs your robot"><button type="button" class="sim-pick-card" data-controller="ftc" aria-pressed="false"><b>Control Hub</b><small>The REV Control Hub that FTC robots use. Motors, servos and sensors plug into its ports, and it has a built-in IMU.</small></button><button type="button" class="sim-pick-card" data-controller="motionmodule" aria-pressed="false"><b>MotionModule</b><small>A robot run by a MotionModule instead of a Control Hub. It drives by time unless you add odometry or an OTOS.</small></button></div><p id="mech-controller-note" class="hint"></p><div id="mech-controller-body"><div id="mech-controller-imu"></div></div></section>
         
         <div id="mech-picker" hidden></div>
-        <div id="mech-intakes"></div><section id="mech-feeder" class="sim-mech-part" hidden><div class="sim-mech-head"><h4>Feeder</h4></div><div id="mech-feeder-worked"></div><div class="sim-worked-fields" id="mech-worked-feeder" data-worked-fields="feeder" hidden><label class="check sim-with-intake" for="mech-with-intake"><input id="mech-with-intake" type="checkbox"> Turns together with the intake rollers</label><div class="start-xy"><div><label for="mech-transfer">Transfer time · s</label><input id="mech-transfer" type="number" min="0" max="10" step="any" data-slider-max="4" data-slider-step="0.05"></div><div><label for="mech-index">Indexing time · s</label><input id="mech-index" type="number" min="0" max="5" step="any" data-slider-max="2" data-slider-step="0.05"></div></div></div><div class="sim-wire-block" data-wire-for="feeder"></div></section>
+        <div id="mech-intakes"></div><section id="mech-feeder" class="sim-mech-part" hidden><div class="sim-mech-head"><h4>Feeder</h4></div><div class="sim-wire-block" data-wire-for="feeder"></div><div id="mech-feeder-worked"></div><div class="sim-worked-fields" id="mech-worked-feeder" data-worked-fields="feeder" hidden><label class="check sim-with-intake" for="mech-with-intake"><input id="mech-with-intake" type="checkbox"> Turns together with the intake rollers</label><div class="start-xy"><div><label for="mech-transfer">Transfer time · s</label><input id="mech-transfer" type="number" min="0" max="10" step="any" data-slider-max="4" data-slider-step="0.05"></div><div><label for="mech-index">Indexing time · s</label><input id="mech-index" type="number" min="0" max="5" step="any" data-slider-max="2" data-slider-step="0.05"></div></div></div></section>
         <div id="mech-shooters"></div><section id="mech-flywheel" class="sim-mech-part" hidden><span class="sim-mech-label">Flywheel</span><div class="start-xy"><div><label for="mech-rpm">Flywheel speed · RPM</label><input id="mech-rpm" type="number" min="100" max="30000" step="any" data-slider-step="50"></div><div><label for="mech-spinup">Spin-up time · s</label><input id="mech-spinup" type="number" min="0" max="10" step="any" data-slider-max="3" data-slider-step="0.05"></div></div><p id="mech-rpm-note" class="hint"></p><span class="sim-mech-label">Velocity PIDF</span><div class="sim-grid4">${['p','i','d','f'].map(k=>`<div><label for="mech-pidf-${k}">${k.toUpperCase()}</label><input id="mech-pidf-${k}" data-pidf="${k}" type="number" min="0" max="1000" step="any"></div>`).join('')}</div><p class="hint">Leave all four empty to use the FTC SDK’s defaults. The guided check in Calibrate measures them for you.</p></section>
-        <section id="mech-turret" class="sim-mech-part" hidden><div class="sim-mech-head"><h4>Turret</h4></div><div id="mech-turret-worked"></div><div class="sim-worked-fields" id="mech-worked-turret" data-worked-fields="turret" hidden><div class="start-xy"><div><label for="mech-turret-speed">Turns at · °/s</label><input id="mech-turret-speed" type="number" min="5" max="2000" step="any" data-slider-max="720" data-slider-step="5"></div><div><label for="mech-turret-range">Turns up to · ± °</label><input id="mech-turret-range" type="number" min="5" max="180" step="1"></div></div>
-          <span class="sim-mech-label">Gear train</span><div id="mech-gears"></div><button type="button" class="secondary" id="mech-gear-add">+ Add a gear pair</button></div><div class="sim-wire-block" data-wire-for="turret"></div></section>
+        <section id="mech-turret" class="sim-mech-part" hidden><div class="sim-mech-head"><h4>Turret</h4></div><div class="sim-wire-block" data-wire-for="turret"></div><div id="mech-turret-worked"></div><div class="sim-worked-fields" id="mech-worked-turret" data-worked-fields="turret" hidden><div class="start-xy"><div><label for="mech-turret-speed">Turns at · °/s</label><input id="mech-turret-speed" type="number" min="5" max="2000" step="any" data-slider-max="720" data-slider-step="5"></div><div><label for="mech-turret-range">Turns up to · ± °</label><input id="mech-turret-range" type="number" min="5" max="180" step="1"></div></div>
+          <span class="sim-mech-label">Gear train</span><div id="mech-gears"></div><button type="button" class="secondary" id="mech-gear-add">+ Add a gear pair</button></div></section>
         <div id="mech-parts"></div>
         
         <p id="mech-empty" class="hint sim-mech-empty" hidden>No mechanisms yet. Press + Add mechanism and pick what your robot has, such as an intake, a lift or a claw. If you imported CAD, Configure from CAD then finds each one in it.</p>
@@ -3332,8 +3332,11 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // fields are showing (this session only). project.mechTyped: the parts whose values the team changed by hand.
   const workedOpen=new Set(),inch=v=>`${+(+v).toFixed(2)} in`,secs=v=>`${+(+v).toFixed(2)} s`;
   function workedSource(key,cad){return project.mechTyped?.[key]?'You set these.':cad?'Torque worked these out from your CAD.':'These are Torque’s usual values.';}
-  function worked(key,lines,source,fields=''){const open=workedOpen.has(key);
-    return `<div class="sim-worked" data-worked="${key}">${lines.filter(Boolean).map(l=>`<p>${l}</p>`).join('')}<p class="hint">${source}</p><button type="button" class="secondary" data-worked-change="${key}" aria-expanded="${open}" aria-controls="mech-worked-${key.replace(/\W/g,'-')}">${open?'Done':'Change'}</button></div>${fields?`<div class="sim-worked-fields" id="mech-worked-${key.replace(/\W/g,'-')}" data-worked-fields="${key}"${open?'':' hidden'}>${fields}</div>`:''}`;}
+  // The card says none of it (the user found the sentences read like debug text): one button, named for what it opens,
+  // shows the fields. lines and source are what Torque worked out, kept for the tests and the hover title.
+  const WORKED_LABEL={intake:'Change size and position',shooter:'Change position',turret:'Change speed and gears',feeder:'Change times'};
+  function worked(key,lines,source,fields=''){const open=workedOpen.has(key),label=WORKED_LABEL[key.split(':')[0]]||'Change';
+    return `<div class="sim-worked" data-worked="${key}"><button type="button" class="secondary" data-worked-change="${key}" data-worked-label="${label}" aria-expanded="${open}" aria-controls="mech-worked-${key.replace(/\W/g,'-')}">${open?'Done':label}</button></div>${fields?`<div class="sim-worked-fields" id="mech-worked-${key.replace(/\W/g,'-')}" data-worked-fields="${key}"${open?'':' hidden'}>${fields}</div>`:''}`;}
   const sidesSaid=sides=>{const list=sides.map(e=>e);return list.length===4?'all the way around':list.length>1?`the ${list.slice(0,-1).join(', ')} and ${list.at(-1)}`:`the ${list[0]}`;};
   function intakeSaid(intake,n){const r=project.robot,edge=intake.sides.some(e=>e==='front'||e==='back')?r.width:r.length,w=intake.width??edge,kinds={sweeper:'A sweeper roller',siderollers:'Side rollers',ramp:'A deployable ramp',kicker:'A kicker'};
     const swing=SWINGS[intake.kind]?`${intake.kind==='ramp'?'The ramp folds':'The kicker swings'} down in ${secs(intake.down)}, through ${+swingRange(intake,n).toFixed(1)}°.`:'';
@@ -3347,8 +3350,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       ${intake.kind==='kicker'?'':pickupFields(intake,n)}
       <span class="sim-mech-label">Picks up from</span><div class="sim-chips">${MECH.EDGES.map(e=>chip('side',e,title(e),intake.sides.includes(e),used.has(e)&&!intake.sides.includes(e))).join('')}</div>${placeButton('intake:'+n)}${deploy?swingFields(intake,n):''}`;
     return `<section class="sim-mech-part" data-part="intake:${n}"><div class="sim-mech-head"><h4>${group?`Intake ${num} · ramp and rollers on the ${where} of the robot`:`Intake ${num}`}</h4><button type="button" class="icon-button" data-mech-remove="intake:${n}" aria-label="Remove intake ${n+1}" title="Remove">×</button></div>
-      <div class="sim-box-fields">${worked(`intake:${n}`,intakeSaid(intake,n),workedSource(`intake:${n}`,!!project.model&&!!intake.parts?.length),fields)}</div>
-      ${group?`<div class="sim-mech-sub"><h5>Intake ${num} · Deployable ramp</h5><div class="sim-wire-block" data-wire-for="intakeRamp:${n}"></div></div><div class="sim-mech-sub"><h5>Intake ${num} · Rollers</h5><div class="sim-wire-block" data-wire-for="intakeRoller:${n}"></div></div>`:`<div class="sim-wire-block" data-wire-for="intake:${n}"></div>`}</section>`;
+      ${group?`<div class="sim-mech-sub"><h5>Intake ${num} · Deployable ramp</h5><div class="sim-wire-block" data-wire-for="intakeRamp:${n}"></div></div><div class="sim-mech-sub"><h5>Intake ${num} · Rollers</h5><div class="sim-wire-block" data-wire-for="intakeRoller:${n}"></div></div>`:`<div class="sim-wire-block" data-wire-for="intake:${n}"></div>`}
+      <div class="sim-box-fields">${worked(`intake:${n}`,intakeSaid(intake,n),workedSource(`intake:${n}`,!!project.model&&!!intake.parts?.length),fields)}</div></section>`;
   }
   // One line on each option card; the full notes are under "How this … works".
   const INTAKE_SHORT={sweeper:'Edge roller that sweeps pieces off the floor.',siderollers:'Grips from the sides; reaches into flowers.',ramp:'Fold-down ramp with rollers; reaches into flowers.',kicker:'Servo arm that scoops pieces in.'},
@@ -3368,8 +3371,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       ${s.type==='fixed'?`<span class="sim-mech-label">Fires toward</span><div class="sim-chips">${Object.keys(MECH.FACING).map(f=>chip('facing',f,title(f),s.facing===f)).join('')}</div>`:''}
       <span class="sim-mech-label">Hood</span><div class="sim-chips">${chip('hood','on','Moves on a servo',!!s.hood)}${chip('hood','off','Fixed',!s.hood)}</div>`;
     return `<section class="sim-mech-part" data-part="shooter:${n}"><div class="sim-mech-head"><h4>Shooter ${n+1} · ${MECH.PIECES[s.pieces].toLowerCase()}</h4><button type="button" class="icon-button" data-mech-remove="shooter:${n}" aria-label="Remove shooter ${n+1}" title="Remove">×</button></div>
-      ${worked(`shooter:${n}`,said,workedSource(`shooter:${n}`,!!project.model&&!!s.parts?.length),fields)}
-      <div class="sim-wire-block" data-wire-for="shooter:${n}"></div></section>`;
+      <div class="sim-wire-block" data-wire-for="shooter:${n}"></div>
+      ${worked(`shooter:${n}`,said,workedSource(`shooter:${n}`,!!project.model&&!!s.parts?.length),fields)}</section>`;
   }
   // The turret's and the feeder's sentences; their fields are in the page (#mech-worked-turret, #mech-worked-feeder).
   function workedPanels(m){const t=m.turret,dev=t.kind==='motor'?'motor':'servo',g=t.gears||[],ratio=g.reduce((r,[a,b])=>r*b/a,1),one=(v,word)=>`${v} ${word}${v===1?'':'s'}`;
@@ -4128,11 +4131,23 @@ r.sensorPlace=sp;
   // Every motor and servo on a mechanism. The CAD is every part's zero: encoders count from it, a servo's center holds it.
   // More motors and servos on one intake: each its own row (port, model, name), run with the intake's own. A motor or a
   // continuous servo is another roller; a servo moves with the kicker or ramp.
-  function moreRow(r){const k=window.DeckHardware.parseKey(r.key);if(!k||!/^more[0-9]$/.test(k.field))return '';const e=+k.field.slice(4),x=project.mechanisms.intakes[k.index]?.more?.[e];if(!x)return '';const at=`${k.index}:${e}`;
-    return `<div class="sim-more-row">${x.device==='servo'?'':`<label class="check"><input type="checkbox" data-intake-more-rev="${at}"${x.reversed?' checked':''}> Turns the other way</label>`}<button type="button" class="secondary sim-second" data-intake-more-off="${at}">Remove this ${x.device==='motor'?'motor':'servo'}</button></div>`;}
-  function moreButtons(n,kind){const i=project.mechanisms.intakes[n];if(!i)return '';const full=(i.more||[]).length>=MECH.MORE_MAX,b=(what,label)=>`<button type="button" class="secondary sim-second" data-intake-more-add="${n}:${what}"${full?' disabled':''}>${label}</button>`;
-    const rollers=kind!=='intakeRamp'&&i.kind!=='kicker',swing=kind==='intakeRamp'||kind==='intake'&&i.kind==='kicker';
-    return `<div class="sim-more-add">${rollers?b('motor','+ Add a motor')+b('crservo','+ Add a servo'):''}${swing?b('servo',`+ Add a servo on the ${i.kind}`):''}<span class="hint">${full?`Up to ${MECH.MORE_MAX} more on one intake.`:rollers?'Each one turns with the rollers, and can be a motor or a continuous servo.':`It moves with the ${i.kind}’s own servo.`}</span></div>`;}
+  // How many motors or servos a part has, as a stepper (− 2 +): each one more is another row (its own port and name in Setup →
+  // Configure), run with the first. step(label, count, minus attrs or '', plus attrs or '').
+  const stepIcon=d=>`<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14${d>0?'M12 5v14':''}"/></svg>`;
+  function countStepper(label,n,minus,plus){const name=label.toLowerCase();
+    return `<div class="sim-mech-count-step"><span class="sim-mech-label">${label}</span><div class="sim-wire-stepper"><button type="button" class="secondary" ${minus||'disabled'} aria-label="One fewer: ${name}">${stepIcon(-1)}</button><output aria-label="${label}">${n}</output><button type="button" class="secondary" ${plus||'disabled'} aria-label="One more: ${name}">${stepIcon(1)}</button></div></div>`;}
+  // More motors and servos on one intake: each its own row, run with the intake's own. A motor or a continuous servo is
+  // another roller; a servo moves with the kicker or ramp. Those of the first one's kind are counted by its stepper; one of
+  // another kind (a continuous servo beside a roller motor) keeps a Remove of its own.
+  const intakeMain=(i,kind)=>kind==='intakeRamp'||kind==='intake'&&i.kind==='kicker'?'servo':i.device==='crservo'?'crservo':'motor';
+  function moreRow(r,kind){const k=window.DeckHardware.parseKey(r.key);if(!k||!/^more[0-9]$/.test(k.field))return '';const e=+k.field.slice(4),i=project.mechanisms.intakes[k.index],x=i?.more?.[e];if(!x)return '';const at=`${k.index}:${e}`,counted=x.device===intakeMain(i,kind);
+    const rev=x.device==='servo'?'':`<label class="check"><input type="checkbox" data-intake-more-rev="${at}"${x.reversed?' checked':''}> Turns the other way</label>`;
+    return rev||!counted?`<div class="sim-more-row">${rev}${counted?'':`<button type="button" class="secondary sim-second" data-intake-more-off="${at}">Remove this ${x.device==='motor'?'motor':'servo'}</button>`}</div>`:'';}
+  function moreButtons(n,kind){const i=project.mechanisms.intakes[n];if(!i)return '';const full=(i.more||[]).length>=MECH.MORE_MAX,main=intakeMain(i,kind);
+    // A ramp on a motor (rampKind) is counted as its servos are not: its stepper shows only while it is on a servo.
+    if(main==='servo'&&i.rampKind&&i.rampKind!=='servo'&&i.rampKind!=='linear')return '';
+    const list=(i.more||[]).map((x,e)=>[x,e]).filter(([x])=>x.device===main),last=list.at(-1)?.[1];
+    return countStepper(main==='motor'?'Motors':'Servos',1+list.length,last===undefined?'':`data-intake-more-off="${n}:${last}"`,full?'':`data-intake-more-add="${n}:${main}"`); }
   // A card drawn again is changed where it differs, not replaced, so the picker or box under the pointer stays the same
   // element: a choice made in it is not lost to a new one drawn over it, and focus and an open list stay where they are.
   // A select takes the option marked selected; a box being typed in keeps what is typed.
@@ -4159,9 +4174,13 @@ r.sensorPlace=sp;
     hubDefaults();const W=window.DeckWiring,ftc=project.controller==='ftc',st=ftc?W.state(project):null,focus=document.activeElement?.id;
     for(const box of $$('[data-wire-for]')){box.hidden=!ftc;if(!ftc){box.innerHTML='';box.dataset.html='';continue;}
       const [kind,id]=box.dataset.wireFor.split(':'),part={intakeRamp:'ramp',intakeRoller:'roller'}[kind],seen=new Set(),rows=st.rows.filter(r=>r.role!=='sensor'&&(kind==='feeder'?r.role==='feeder'&&!seen.has(r.name)&&seen.add(r.name):kind==='turret'?r.role==='turret':kind==='kin'?/^kin\./.test(r.key)&&r.joints?.includes(id):part?r.key.startsWith(`intakes.${id}.`)&&r.role===part:kind==='shooter'?r.key.startsWith(`shooters.${id}.`)&&!['feeder','turret'].includes(r.role):r.key.startsWith(`${kind}s.${id}.`)));
-      const second=r=>{const k=window.DeckHardware.parseKey(r.key),word=project.mechanisms.turret.kind==='motor'?'motor':'servo';return k?.field==='turretMotor'&&!project.mechanisms.shooters[k.index]?.turretMotor2?`<button type="button" class="secondary sim-second" data-turret-second="${k.index}">+ Another ${word} on this gear train</button>`:k?.field==='turretMotor2'?`<button type="button" class="secondary sim-second" data-turret-second-off="${k.index}">Remove this ${word}</button>`:'';};
+      // A turret's servos (or motors) on its gear train: one, or two driven together.
+      const second=r=>{const k=window.DeckHardware.parseKey(r.key),word=project.mechanisms.turret.kind==='motor'?'Motors':'Servos',two=!!project.mechanisms.shooters[k?.index]?.turretMotor2;
+        return k?.field==='turretMotor'?`<div class="sim-turret-step" data-turret-step="${k.index}">${countStepper(word,two?2:1,two?`data-turret-second-off="${k.index}"`:'',two?'':`data-turret-second="${k.index}"`)}</div>`:'';};
       const onIntake=['intake','intakeRoller','intakeRamp'].includes(kind);
-      const html=rows.map(r=>W.mechRowHtml(kind==='feeder'?{...r,label:'Feeder'}:r,st,{model:kind!=='kin'})+(kind==='turret'?second(r):'')+(onIntake?moreRow(r):'')).join('')+(onIntake?moreButtons(+id,kind):'');
+      // A flywheel on one motor or two (motor2), driven together.
+      const fly=r=>{const k=window.DeckHardware.parseKey(r.key),s=k&&project.mechanisms.shooters[k.index];return kind==='shooter'&&k?.field==='motor'&&s?countStepper('Flywheel motors',s.motor2?2:1,s.motor2?`data-flywheel-motors="${k.index}:1"`:'',s.motor2?'':`data-flywheel-motors="${k.index}:2"`):'';};
+      const html=(onIntake?moreButtons(+id,kind):'')+(kind==='turret'?rows.map(second).join(''):'')+rows.map(fly).join('')+rows.map(r=>W.mechRowHtml(kind==='feeder'?{...r,label:'Feeder'}:r,st,{model:kind!=='kin',slim:true})+(onIntake?moreRow(r,kind):'')).join('');
       drawCard(box,html);}
     {const box=$('#mech-drive-ports'),rows=ftc?st.rows.filter(r=>['drive','steer'].includes(r.role)):[],sense=ftc?st.rows.filter(r=>['pod','pinpoint','otos'].includes(r.role)):[],opts=itemOpts();
       // The wheels and modules, then what tells the robot where it is: each a part of the chassis, opened from its own item under Chassis.
@@ -4379,6 +4398,7 @@ r.sensorPlace=sp;
         {const typed={};for(const k of Object.keys(project.mechTyped||{})){const x=new RegExp(`^${kind}:(\\d)$`).exec(k);if(!x)typed[k]=true;else if(+x[1]>+n)typed[`${kind}:${+x[1]-1}`]=true;else if(+x[1]<+n)typed[k]=true;}project.mechTyped=typed;}
         {const kin=window.DeckKinematics.reindex(project.kinematics,kind,+n),mine=project.kinematics.joints.filter(j=>j.drive?.of===`${kind}:${n}`).map(j=>j.id),gone=new Set(kin.joints.filter(j=>mine.some(id=>j.id===id||j.id.startsWith(id+'gear'))).map(j=>j.id));
           project.kinematics=window.DeckKinematics.sanitize({...kin,joints:kin.joints.filter(j=>!gone.has(j.id)),actuators:kin.actuators.filter(x=>!gone.has(x.joint))});}if(project.robot.wiring)project.robot.wiring=window.DeckHardware.reindex(project.robot.wiring,kind==='intake'?'intakes':'shooters',+n);return setMech(m=>{m[kind==='intake'?'intakes':'shooters'].splice(+n,1);m.power={};m.guessed=[];m.traced=0;});}
+      if(b.dataset.flywheelMotors){const [n,c]=b.dataset.flywheelMotors.split(':').map(Number);return setMech(m=>{const x=m.shooters[n];if(!x)return;if(c>1)x.motor2=`${x.motor}2`.slice(0,40);else{delete x.motor2;delete x.reversed2;}});}
       if(b.dataset.intakeMoreAdd){const [n,device]=b.dataset.intakeMoreAdd.split(':');return setMech(m=>{const i=m.intakes[+n];if(!i)return;const taken=new Set([...window.DeckWiring.state(project).rows.map(r=>r.name),...m.intakes.flatMap(x=>(x.more||[]).map(y=>y.name))]);
         const base=`${i.motor||i.servo||'intake'}_${device==='motor'?'motor':'servo'}`;let c=2;while(taken.has(base+c))c++;i.more=[...(i.more||[]),{name:(base+c).slice(0,40),device}];});}
       if(b.dataset.intakeMoreOff){const [n,e]=b.dataset.intakeMoreOff.split(':').map(Number),w=project.robot.wiring;
@@ -4406,7 +4426,7 @@ r.sensorPlace=sp;
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&mechPlacing){mechPlacing=null;status('#mech-model-help','');mechanismsPanel();}});
   // Change shows the fields a card's sentences came from; Done puts them away again.
   document.addEventListener('click',e=>{const b=e.target.closest?.('[data-worked-change]');if(!b)return;const key=b.dataset.workedChange,open=!workedOpen.has(key);if(open)workedOpen.add(key);else workedOpen.delete(key);
-    for(const f of $$(`[data-worked-fields="${CSS.escape(key)}"]`))f.hidden=!open;b.setAttribute('aria-expanded',String(open));b.textContent=open?'Done':'Change';});
+    for(const f of $$(`[data-worked-fields="${CSS.escape(key)}"]`))f.hidden=!open;b.setAttribute('aria-expanded',String(open));b.textContent=open?'Done':b.dataset.workedLabel||'Change';});
   // A value changed in those fields is the team's own from then on ("You set these.").
   const typedIn=el=>el?.closest?.('[data-worked-fields]')?.dataset.workedFields||null,typed=k=>{if(k&&/^(?:(?:intake|shooter):\d|turret|feeder)$/.test(k)&&!project.mechTyped?.[k])project.mechTyped={...project.mechTyped,[k]:true};};
   document.addEventListener('change',e=>typed(typedIn(e.target)),true);
@@ -4497,11 +4517,18 @@ r.sensorPlace=sp;
     if(i.key.startsWith('kin:')){const j=(project.kinematics?.joints||[]).find(x=>x.id===i.key.slice(4));if(!j)return null;const bare=u=>String(u||'').replace(/\/$/,''),item=j.product?.url&&(window.DeckMechCatalog?.ITEMS||[]).find(x=>bare(x.url)===bare(j.product.url));
       if(item&&has('mech:cat:'+item.id))return 'mech:cat:'+item.id;if(has('mech:'+j.kind))return 'mech:'+j.kind;
       const lib=window.DeckMechLibraryData||[];return has('mech:lib:'+j.kind)||has('mech:lib:'+(lib.find(x=>x.type===j.kind&&has('mech:lib:'+x.id))?.id||''))||has('mech:kind:'+j.kind);}
-    return i.group||i.key.startsWith('group:')?null:has(fixed[i.icon]);}
+    // A group (the Intake) shows the photo of its first part that has one: its ramp's, else its rollers'.
+    if(i.group||i.key.startsWith('group:')){const all=garageItems();for(const k of i.members||[]){const p=all.find(x=>x.key===k);const t=p&&!p.members&&!p.key.startsWith('group:')?garagePhoto(p):null;if(t)return t;}return null;}
+    return has(fixed[i.icon]);}
   const garageArt=i=>{const svg=window.DeckMechArt.svg(i.icon,{tint:i.tint,drive:project.robot.drivetrain}),tag=garagePhoto(i);return tag?`<span class="sim-art-fig" data-fig="${escText(tag)}">${svg}</span>`:svg;};
   // What a part runs on, from its first device row. Where its devices are plugged in is Setup → Configure's.
-  function garageLine(el,only){const rows=only||[...el.querySelectorAll('[data-wire-row]')];if(!rows.length)return '';const r=rows[0],text=sel=>{const o=r.querySelector(sel);return o?.selectedOptions?.[0]?.textContent||'';},kind=text('[id^="wire-type-"]'),model=text('[data-wire-model]');
-    return [kind,model&&model!=='Not set'?model:'',rows.length>1?`${rows.length} devices`:''].filter(Boolean).join(' · ');}
+  // How many motors and servos it runs on, and their model when Torque knows it: "2 servos · Axon MAX". A device shared
+  // with another mechanism is counted once, on each.
+  const KIND_COUNT={dcmotor:['motor','motors'],servo:['servo','servos'],linear:['linear servo','linear servos'],crservo:['continuous servo','continuous servos']};
+  function garageLine(el,only){if(el?.id==='mech-drive')return '';const rows=only||[...el.querySelectorAll('[data-wire-row]')];if(!rows.length)return '';let st;try{st=window.DeckWiring.state(project);}catch{return '';}
+    const list=rows.map(x=>st.rows.find(r=>r.key===x.dataset.wireRow)).filter(r=>r&&r.role!=='sensor');if(!list.length)return '';const by=new Map();for(const r of list){const k=KIND_COUNT[r.kind]?r.kind:'dcmotor';by.set(k,(by.get(k)||0)+1);}
+    const models=[...new Set(list.map(r=>r.model||''))],md=models.length===1&&models[0]?window.DeckHardware.MODELS[models[0]]:null;
+    return [[...by].map(([k,n])=>`${n} ${KIND_COUNT[k][n===1?0:1]}`).join(', '),md?md.short||md.name:''].filter(Boolean).join(' · ').replace(/^./,c=>c.toUpperCase());}
   // A mechanism's picture is of its kind: a claw, a lift, a wrist, not one shape for all of them.
   const kinArt=id=>{const j=(project.kinematics?.joints||[]).find(x=>x.id===id),t=j&&window.DeckMechanismTypes?.TYPES?.[j.kind];return window.DeckMechArt.kindOf(j?.kind,t?.joint||j?.type);};
   // A chassis item that tells the robot where it is (not a wheel or module): a pod, the Pinpoint and its pods, the OTOS.
@@ -4566,11 +4593,8 @@ r.sensorPlace=sp;
     else if(/^chassis:(pinpoint:|pod:)/.test(k))tip='';
     else if(k==='chassis:pinpoint')tip='Where the Pinpoint sits and which way its sticker faces. Its two odometry pods are under it on the left.';
     else if(k.startsWith('chassis:'))tip=model?.holder?'':'Type where it is.';
-    else if(/^intake:\d+:0$/.test(k)||/^intake:\d+$/.test(k)&&SWINGS[m.intakes[+k.split(':')[1]]?.kind]){tip=`Say what drives the ${m.intakes[+k.split(':')[1]]?.kind==='kicker'?'kicker':'ramp'} below. Under Change, the model turns as you type how far it swings, and a negative number turns it the other way.`;}
-    else if(/^intake:/.test(k))tip='Say what drives the rollers below. Their speed follows the motor.';
-    else if(k==='feeder')tip='The feeder moves pieces from the intake up to the shooters, and the path planner uses its times. Say what drives it below.';
-    else if(/^shooter:/.test(k)){const s=m.shooters[+k.split(':')[1]];tip=`${Number.isInteger(item.rides)?`Its flywheel and hood turn with Turret ${item.rides+1}. `:''}Say what drives it below. The guided check in Calibrate can measure its speed and spin-up.`;}
-    else if(/^turret:/.test(k)){tip=(item.carries?.length?`It carries ${item.carries.map(x=>`shooter ${x+1}`).join(' and ')}, so the whole shooter turns with it to aim. `:'')+(m.shooters.filter(s=>s.type==='turret'&&!s.sharesTurret).length>1?`Its own ${t.kind==='motor'?'motor is':'servos are'} below, and both turrets share its speed, range and gears. `:'')+(t.kind==='motor'?'Calibrate measures its encoder counts.':'Calibrate measures where it faces forward.');}
+    // An intake, its ramp or rollers, the feeder, a shooter or a turret says nothing more than its name: what it runs on is
+    // its own (Runs on, Servos − 1 +), and what Torque worked out is under its Change button.
     else if(k==='preloads')tip='What the robot can carry, and what it starts the match with.';
     else if(k==='moving')tip='Press Play to watch everything move. Open a part only if it moves wrong on the model.';
     else if(k==='picker')tip='Pick what your robot has. It is added to your robot on the left.';
@@ -4624,7 +4648,8 @@ r.sensorPlace=sp;
       const el=page?.querySelector(`[data-wire-row="${CSS.escape(key)}"]`);if(el)return elItem(el);
       const s=/^(intakes|shooters)\.(\d)\.(\w+)$/.exec(key);if(!s)return null;const n=+s[2],has=k=>items.some(i=>i.key===k)?k:null;
       return s[1]==='intakes'?has(`intake:${n}:${s[3]==='servo'?0:1}`)||has(`intake:${n}`):s[3]==='indexer'?has('feeder'):has(`shooter:${n}`);};
-    const elItem=el=>{const row=el.closest('[data-wire-row]');if(row&&row!==el){const k=keyItem(row.dataset.wireRow);if(k)return k;}
+    // The flywheel's numbers (#mech-flywheel) are shared by the shooters and shown under the open one: a red one is that shooter's.
+    const elItem=el=>{if(el.closest('#mech-flywheel')){const s=items.find(i=>i.key===garagePick&&/^shooter:/.test(i.key))||items.find(i=>/^shooter:/.test(i.key));if(s)return s.key;}const row=el.closest('[data-wire-row]');if(row&&row!==el){const k=keyItem(row.dataset.wireRow);if(k)return k;}
       if(row===el&&/^shooters\.\d\.turretMotor/.test(el.dataset.wireRow)){const t=/^shooters\.(\d)/.exec(el.dataset.wireRow),i=items.find(x=>x.turretOf===+t[1]);if(i)return i.key;}
       let best=null,d=-1;for(const [i,s] of scopes)if(s.contains(el)){const n=depth(s);if(n>d){best=i;d=n;}}return best?.key||null;};
     const home=items.find(i=>i.key==='chassis')?.key||leaves[0]?.key,at=k=>k||home;

@@ -111,6 +111,16 @@ test('a robot may hold no pollen, no nectar, or nothing at all, and then starts 
   assert.deepEqual([nectarOnly.capacity,nectarOnly.preload.pollen,nectarOnly.storage],[{pollen:0,nectar:3},0,3]);
 });
 
+test('Setup → Mechanisms shows a device slim: one Runs on list and its sensors, no model, no servo type, no speed',()=>{
+  const st=W.state(project(mech({shooter:{turretMotor2:'turretb'}}))),html=key=>W.mechRowHtml(st.rows.find(r=>r.key===key),st,{slim:true});
+  const ramp=html('intakes.0.servo');assert.match(ramp,/<label for="wire-type-intakes\.0\.servo">Runs on<\/label>/);
+  assert.deepEqual([...ramp.matchAll(/<option value="(\w+)"[^>]*>([^<]+)<\/option>/g)].filter(m=>['servo','linear','crservo','dcmotor'].includes(m[1])).map(m=>m[2]),['Servo','Linear servo','Continuous servo','Motor']);
+  for(const key of ['intakes.0.servo','intakes.0.motor','shooters.0.motor','shooters.0.turretMotor'])for(const gone of ['data-wire-model','wire-servo-','data-wire-rpm','Servo type','Model'])assert.ok(!html(key).includes(gone),`${key}: no ${gone}`);
+  assert.ok(html('intakes.0.motor').includes('data-wire-sensor-add'),'its sensors stay');
+  assert.ok(!html('shooters.0.turretMotor2').includes('data-wire-kind'),'a second servo runs on what the first does');
+  assert.ok(!html('intakes.0.motor').includes('data-wire-share'),'Powered by only while it shares');
+});
+
 test('two servos on a turret the CAD counted are two, not three, toward the game limit (R503)',()=>{
   // Lunala Red: each turret is two Axon MINIs on one gear. Its CAD count (2) made the second servo (turretMotor2), so the
   // second is not counted on top: 1 ramp + 2 + 2 turret + 3 other servos is 8, inside the limit (it was counted as 10).

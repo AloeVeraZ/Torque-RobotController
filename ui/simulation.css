@@ -523,7 +523,7 @@
 /* The garage: the robot's parts as tiles, the model, and the one part chosen. */
 [data-garage-off]{display:none!important}.sim-mech-part[data-garage-second]>:not(.sim-mech-head):not(.sim-mech-sub):not(.sim-box-fields){display:none!important}
 /* A shooter's turret tile: only that shooter's turret servos or motor. */
-#mech-turret[data-turret-of="0"] [data-wire-row]:not([data-wire-row^="shooters.0."]),#mech-turret[data-turret-of="0"] .sim-second:not([data-turret-second="0"]):not([data-turret-second-off="0"]),#mech-turret[data-turret-of="1"] [data-wire-row]:not([data-wire-row^="shooters.1."]),#mech-turret[data-turret-of="1"] .sim-second:not([data-turret-second="1"]):not([data-turret-second-off="1"]){display:none!important}
+#mech-turret[data-turret-of="0"] [data-wire-row]:not([data-wire-row^="shooters.0."]),#mech-turret[data-turret-of="0"] .sim-second:not([data-turret-second="0"]):not([data-turret-second-off="0"]),#mech-turret[data-turret-of="1"] [data-wire-row]:not([data-wire-row^="shooters.1."]),#mech-turret[data-turret-of="1"] .sim-second:not([data-turret-second="1"]):not([data-turret-second-off="1"]),#mech-turret[data-turret-of="0"] [data-turret-step]:not([data-turret-step="0"]),#mech-turret[data-turret-of="1"] [data-turret-step]:not([data-turret-step="1"]){display:none!important}
 .sim-garage>h3{margin:0 0 8px;font-size:var(--text-sm);color:var(--muted)}
 .sim-garage-rail{display:flex;gap:6px;overflow-x:auto;padding:2px}.driver-station .sim-tile{flex:none;display:flex;align-items:center;gap:10px;width:216px;min-height:58px;padding:8px 10px;margin:0;text-align:left;transition:transform .12s ease,border-color .12s ease,box-shadow .12s ease}
 .driver-station .sim-tile:hover:not(:where([data-touch] *)):not(:disabled){transform:translateX(2px);}
@@ -1028,4 +1028,7 @@
    fields under it. Rows, not a box. */
 .sim-worked{display:grid;gap:4px;margin:0 0 14px;justify-items:start}.sim-worked>p{margin:0;max-width:62ch}.sim-worked>.hint{margin-top:2px}.sim-worked>[data-worked-change]{margin-top:6px}
 .sim-mech-part[data-part^=intake]>.sim-box-fields{order:-1}.sim-worked-fields{margin:0 0 14px}.sim-worked-fields[hidden]{display:none}.sim-worked-fields>.sim-mech-label:first-child{margin-top:0}
+/* A part's motors or servos as a count (Setup → Mechanisms): its label over the shared stepper, before its devices. */
+.sim-mech-count-step{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px}
+.sim-mech-count-step>.sim-mech-label{margin:0}
 }
