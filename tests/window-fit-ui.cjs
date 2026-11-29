@@ -10,7 +10,8 @@
 // At every size nothing inside a page scrolls sideways either: a row of steps, tabs or parts that does not fit takes
 // another row, so every place in it is in view. Only what is meant to scroll along may (ALONG). A row of steps or tabs
 // (Calibrate's, Setup's, Simulate's) that takes another row breaks into even lines: no place is cut off at its edge and
-// none stands alone on a line.
+// none stands alone on a line. The places stay clumped from the left: each line starts at the row's edge and none is set
+// apart from the one before it.
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright node tests/window-fit-ui.cjs
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
 const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright');
@@ -52,7 +53,11 @@ function check(along){
   const rails=[];for(const rail of document.querySelectorAll('.flow-steps,.sim-tabs')){if(!shown(rail,true))continue;
     const places=[...rail.querySelectorAll('button')].filter(b=>b.getClientRects().length),rr=rail.getBoundingClientRect(),lines=new Map();
     for(const b of places){const r=b.getBoundingClientRect(),top=Math.round(r.top);if(!lines.has(top))lines.set(top,[]);lines.get(top).push(b);if(r.left<rr.left-.5||r.right>rr.right+.5)rails.push(`${name(b)} is cut off at the edge of its row`);}
-    if(lines.size>1)for(const l of lines.values())if(l.length===1)rails.push(`${name(l[0])} stands alone on a row of its own (${places.length} places)`);}
+    if(lines.size>1)for(const l of lines.values())if(l.length===1)rails.push(`${name(l[0])} stands alone on a row of its own (${places.length} places)`);
+    // The places stay clumped together from the left: each line starts at the row's edge and no place is set far from the one before it.
+    for(const l of lines.values()){l.sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left);
+      if(l[0].getBoundingClientRect().left-rr.left>4)rails.push(`${name(l[0])} starts ${Math.round(l[0].getBoundingClientRect().left-rr.left)}px in from its row's edge`);
+      for(let i=1;i<l.length;i++){const gap=l[i].getBoundingClientRect().left-l[i-1].getBoundingClientRect().right;if(gap>48)rails.push(`${name(l[i])} is set ${Math.round(gap)}px from ${name(l[i-1])}, apart from the rest of its row`);}}}
   // Nothing in the page scrolls sideways, Drive included, but what ALONG lists.
   const sideways=[...document.querySelectorAll('body *')].filter(e=>scrolls(getComputedStyle(e).overflowX)&&e.scrollWidth>e.clientWidth+1&&!e.matches(along)&&shown(e,true)).map(e=>`${name(e)} scrolls sideways (${e.scrollWidth}px in ${e.clientWidth}px)`);
   return {stretched,bar,sideways,rails,down:Math.round(document.scrollingElement.scrollHeight-innerHeight),across:Math.round(document.scrollingElement.scrollWidth-innerWidth),cut};}

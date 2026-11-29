@@ -31,21 +31,24 @@
   }
 
   /* ---- Steps: a rail of words. Where you are is ink with a rule under it; a step's number takes its state's colour. */
-  .flow-steps { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0; margin: 0 0 12px; }
+  .flow-steps { margin: 0 0 12px; }
   .flow-arrow { display: none; }
-  /* A rail is words set in a line: where a row of places is too long for its window the places take another line, and
-     the lines come out even (text-wrap: balance), so no place is left on a line of its own and none is cut off or
-     hidden past the edge, at any window size and in any font. Calibrate's rail is two such lines of words, its steps
-     and then its tools: they sit at the two ends of one row when they both fit it, and the tools take the next row
-     whole, from the left, when they do not. Spacing is each place's own end margin (--rail-gap), never a negative
-     margin, so a place that starts a line starts at the rail's edge. The mark under where you are sits inside the
-     place's own box, so it is never clipped. A page that runs longer than its window scrolls; it never squashes the
-     rail above it (its clipped overflow would otherwise let a page's column shrink it to nothing, under the page's
-     title). */
+  /* A rail is words set in a line, from the left. Where a row of places is too long for its window the places take
+     another line, and the lines come out even (text-wrap: balance), so no place is left on a line of its own and none
+     is cut off or hidden past the edge, at any window size and in any font. Calibrate's rail is two such lines of words,
+     the five steps and then the tools, set close together from the left: the tools follow the steps after a wider space
+     when both fit one row, and when they do not the tools move down whole, still from the left, so as the window narrows
+     the rail only closes up, one line at a time, and nothing jumps to the far side or is left behind. Spacing is each
+     place's own end margin (--rail-gap), never a negative margin, so a place that starts a line starts at the rail's
+     edge. The mark under where you are sits inside the place's own box, so it is never clipped. A page that runs longer
+     than its window scrolls; it never squashes the rail above it (its clipped overflow would otherwise let a page's
+     column shrink it to nothing, under the page's title). */
+  .flow-steps { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-start; gap: 0 36px; }
   :is(.flow-steps, .sim-tabs) { flex-shrink: 0; min-width: 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; border-bottom: 1px solid var(--line); box-shadow: none; }
   :is(.flow-group, .sim-tabs) { display: block; flex: 0 1 auto; min-width: 0; max-width: 100%; text-wrap: balance; --rail-gap: 20px; }
-  /* Tools sit nearer together, and the last keeps a little room before the edge. */
+  /* The tools sit nearer together. */
   .flow-tools { --rail-gap: var(--space-4); }
+  .flow-group > button:last-child { margin-inline-end: 0; }
   :is(.flow-group, .sim-tabs) > button { display: inline-flex; vertical-align: top; align-items: center; justify-content: flex-start; gap: 7px; min-width: 0; min-height: var(--h-lg); margin: 0 var(--rail-gap) 0 0; padding: 0 2px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; box-shadow: none; color: var(--muted); font: 500 var(--text-md) var(--font); white-space: nowrap; }
   :is(.flow-group, .sim-tabs) > button:focus-visible { outline-offset: -2px; }
   :is(.flow-group, .sim-tabs) > button:hover:not(:where([data-touch] *)):not(:disabled), :is(.flow-group, .sim-tabs) > button:active:not(:disabled) { background: none; color: var(--text); }
