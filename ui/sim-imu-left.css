@@ -1,6 +1,24 @@
 /* The left turn by hand (ui/sim-imu-left.js): the robot seen from behind, one wheel marked or the robot turning to its left,
-   in Calibrate → Electronics and in the pop-up that measures the turn. */
+   in Calibrate → Electronics and in the pop-up that measures the turn. The photo is a cutout on transparency, so it sits on
+   whatever ground the theme has; the marks are the accent. */
 @layer features {
-.robot-photo { margin: 0; }
-.robot-photo img { display: block; width: 100%; max-width: 420px; height: auto; }
+.robot-photo { position: relative; width: 100%; max-width: 360px; margin: 0 0 12px; }
+/* The robot itself, at the photo's own shape: the marks and the floor arrow are drawn in its pixels (960×521). */
+.robot-photo-robot { position: relative; aspect-ratio: 960 / 521; }
+.robot-photo-body { position: absolute; inset: 0; }
+.robot-photo img { display: block; width: 100%; height: 100%; user-select: none; }
+.robot-photo svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.robot-photo-ring, .robot-photo-way { fill: none; stroke: var(--accent); stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }
+/* Turning, it needs room round it: it swings wider than it stands, and the arrow goes round it. The robot is three quarters
+   of the picture's width, its middle in the picture's middle; the picture clips anything that swings further. */
+.robot-photo[data-turn] { aspect-ratio: 1263 / 690; overflow: clip; }
+.robot-photo[data-turn] .robot-photo-robot { position: absolute; left: 13.14%; top: 7.25%; width: 76%; }
+.robot-photo[data-turn] .robot-photo-body { transform-origin: 48.5% 61%; transform: scaleY(.55) rotate(-18deg) scaleY(1.8182); animation: robot-turn-left 4.2s linear infinite; }
+.robot-photo[data-turn] .robot-photo-way { stroke-width: 11; }
+/* A ringed wheel's ring reaches past the photo's edge: room for it. */
+.robot-photo[data-wheel] .robot-photo-robot { margin: 3% 8%; }
+.cal-left-step > .hint { margin: 0 0 8px; }
+.cal-left-dialog .robot-photo { margin: 4px auto 8px; }
+.cal-left-turned { display: flex; align-items: baseline; gap: 8px; margin: 0 0 4px; color: var(--muted); }
+.cal-left-turned .reading { color: var(--text); font-size: var(--display-md); }
 }

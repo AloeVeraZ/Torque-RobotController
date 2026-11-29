@@ -7,17 +7,42 @@
 //    photo), with one wheel marked (frontLeft, frontRight, backLeft, backRight) or turning to its left (turn:'left').
 //  pane(o): the Electronics step for one heading sensor. o: {name, kind:'imu'|'pinpoint', where (the hub, in words, for a hub's
 //    IMU), alone (a Pinpoint with no pods: the robot's IMU), section (a Pinpoint with pods: only its left turn), turnsBy (the
-//    robot turns by this one, as IMU tuning reads it), left (DeckLinks.leftOf), words (DeckLinks.leftWords), old (taken from an
+//    robot turns by this one, as IMU tuning reads it), turnsWith (optional: the name of the one it turns by, when that is
+//    another), left (DeckLinks.leftOf), words (DeckLinks.leftWords), old (taken from an
 //    earlier IMU tuning), disabled}. Its button is [data-elec-left], which Electronics answers by opening leftDialog.
 (function(root){
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const L=()=>root.DeckLinks;
-  function photo({wheel='',turn=''}={}){return `<figure class="robot-photo"${wheel?` data-wheel="${esc(wheel)}"`:''}${turn?` data-turn="${esc(turn)}"`:''}><img src="assets/calibrate/robot-back.avif" alt="The robot seen from behind" draggable="false"></figure>`;}
-  function pane(o){const l=o.left,w=o.words||{said:'',note:'',stale:false},old=o.old&&!w.stale?' Torque took this from an earlier IMU tuning. Turn it left by hand to confirm it.':'';
-    const how=o.kind==='imu'?'Nothing turns the IMU by itself, so you turn the robot once by hand. That tells Torque which way is left, and IMU tuning uses it.'
-      :o.alone?'This Pinpoint has no pods, so it is the robot’s IMU. Turn the robot once by hand to tell Torque which way is left. IMU tuning uses it.'
-      :'The robot turns by this Pinpoint’s heading. Turn the robot once by hand to tell Torque which way is left. IMU tuning uses it.';
-    return `${o.section?'<h4 class="cal-group-title">Which way is left</h4>':''}<p class="hint">${how}</p><div class="cal-elec-controls"><button type="button" class="${l||o.section?'secondary':'primary'}" data-elec-left${o.disabled?' disabled':''}>${l?'Turn it left again':'Turn it left by hand'}</button></div>${l?`<p class="${w.stale?'cal-sense-note bad':'cal-sense-result'}" data-elec-left-said>${esc(w.said+old)}</p>${w.note?`<p class="cal-sense-note bad" data-elec-left-note>${esc(w.note)}</p>`:''}`:''}`;}
+  // The photo's geometry, in its own pixels (960×521): each wheel's middle and how big it looks (it is nearer, so bigger, at the
+  // back), and the middle of the robot on the floor, which it turns about. Seen from about 33° above, the floor is squashed to
+  // 0.55 of its depth, so a ring on the floor is an ellipse that flat.
+  const W=960,H=521,FLAT=.55,MID=[465.6,317.8];
+  const WHEELS={backLeft:[67,412,84,108],backRight:[874,412,84,108],frontLeft:[211,68,56,72],frontRight:[720,68,56,72]};
+  const WHEEL_WORDS={backLeft:'back left',backRight:'back right',frontLeft:'front left',frontRight:'front right'};
+  const f1=n=>+n.toFixed(1);
+  // An arrowhead at the end of a line that arrives at (x, y) going the way (dx, dy).
+  const head=(x,y,dx,dy,size)=>{const l=Math.hypot(dx,dy)||1,ux=dx/l,uy=dy/l,bx=x-ux*size,by=y-uy*size,px=-uy*size*.6,py=ux*size*.6;
+    return `M${f1(bx+px)} ${f1(by+py)}L${f1(x)} ${f1(y)}L${f1(bx-px)} ${f1(by-py)}`;};
+  // The way the robot turns, on the floor around it: most of the way round, from its right, behind it, to its left, the way a
+  // left turn carries its front. It stays still while the robot turns over it.
+  function floorArrow(){const R=560,rx=R,ry=R*FLAT,at=a=>[MID[0]+rx*Math.cos(a*Math.PI/180),MID[1]+ry*Math.sin(a*Math.PI/180)];
+    const from=15,to=-170,pts=[];for(let a=from;a>=to;a-=5)pts.push(at(a));const [x,y]=at(to),tan=[rx*Math.sin(to*Math.PI/180),-ry*Math.cos(to*Math.PI/180)];
+    return `<svg class="robot-photo-floor" viewBox="0 0 ${W} ${H}" aria-hidden="true"><path class="robot-photo-way" d="M${pts.map(p=>p.map(f1).join(' ')).join('L')}"/><path class="robot-photo-way" d="${head(x,y,tan[0],tan[1],44)}"/></svg>`;}
+  // One wheel ringed on the floor, with the way it rolls when the robot drives forward: away from you, up the picture.
+  function wheelMark(wheel){const g=WHEELS[wheel];if(!g)return '';const [x,y,rx,ry]=g,inner=wheel.endsWith('Left')?1:-1,len=ry*1.6,ax=x+inner*(rx+34),y0=y+len/2,y1=y-len/2;
+    return `<svg class="robot-photo-mark" viewBox="0 0 ${W} ${H}" aria-hidden="true"><ellipse class="robot-photo-ring" cx="${x}" cy="${y}" rx="${rx}" ry="${ry}"/><path class="robot-photo-way" d="M${f1(ax)} ${f1(y0)}L${f1(ax)} ${f1(y1+4)}"/><path class="robot-photo-way" d="${head(ax,y1,0,-1,40)}"/></svg>`;}
+  // The robot seen from behind: its left is your left. wheel: one wheel ringed, with the way it rolls forward. turn:'left': it
+  // turns to its left on the floor, about its middle, holds, and starts again (tokens.css: robot-turn-left), with the way it
+  // turns drawn on the floor; under reduced motion it stands turned partway.
+  function photo({wheel='',turn=''}={}){const w=WHEELS[wheel]?wheel:'',t=turn==='left'?'left':'';
+    const label=t?'The robot seen from behind, turning to its left':w?`The robot seen from behind, with its ${WHEEL_WORDS[w]} wheel ringed and an arrow the way it rolls forward`:'The robot seen from behind';
+    return `<figure class="robot-photo"${w?` data-wheel="${w}"`:''}${t?` data-turn="${t}"`:''} role="img" aria-label="${esc(label)}"><div class="robot-photo-robot">${t?floorArrow():''}<div class="robot-photo-body"><img src="assets/calibrate/robot-back.avif" alt="" draggable="false">${w?wheelMark(w):''}</div></div></figure>`;}
+  // The step for one heading sensor: the robot turning, what to do, the button, and once it is turned, what Torque found.
+  const LEFT_SAY='Stand behind the robot and turn it to its left by hand, about a quarter turn.';
+  function pane(o){const l=o.left,w=o.words||{said:'',note:'',stale:false},what=o.kind==='imu'?'IMU':'Pinpoint';
+    const by=o.turnsBy?`The robot turns by this ${what}.`:o.turnsWith?`The robot turns by ${o.turnsWith}, not this ${what}.`:'';
+    const way=l&&(l.sign>0?'positive':'negative'),said=!l?'':w.stale?w.said:`${l.kind==='pinpoint'?'Its heading':`Its ${l.axis} axis`} counts a turn to the left as ${way}.${o.old?' Torque took this from IMU tuning. Turn it left to confirm it.':''}`;
+    return `<div class="cal-left-step">${o.section?'<h4 class="cal-group-title">Which way is left</h4>':''}${photo({turn:'left'})}<p class="hint" data-elec-left-hint>${LEFT_SAY}</p>${by?`<p class="hint" data-elec-left-by>${esc(by)}</p>`:''}<div class="cal-elec-controls"><button type="button" class="${l||o.section?'secondary':'primary'}" data-elec-left${o.disabled?' disabled':''}>${l?'Turn it left again':'Turn it left'}</button></div>${l?`<p class="${w.stale?'cal-sense-note bad':'cal-sense-result'}" data-elec-left-said>${esc(said)}</p>${w.note?`<p class="cal-sense-note bad" data-elec-left-note>${esc(w.note)}</p>`:''}`:''}</div>`;}
   // The left turn's pop-up, for Electronics and for IMU tuning. Nothing moves by itself: the person turns the robot and presses
   // Done, and Torque measures the turn from the live readings (leftTurn). o: {listen(fn) -> stop, kind:'hub'|'pinpoint', name,
   // where (the hub, in words), mount (Setup's facing of the hub, DeckSimConfig.hubMounting), alone, flips(record) (true when it
@@ -26,7 +51,7 @@
   // Enter is Done, Esc is Cancel. -> {close}
   function leftDialog(o){const dlg=document.createElement('dialog'),samples=[];let off=null,shut=false;
     dlg.className='cal-hand-dialog cal-left-dialog';dlg.setAttribute('aria-labelledby','cal-left-title');
-    dlg.innerHTML=`<h2 id="cal-left-title">Turn the robot to its left</h2><p>Stand behind the robot, facing the way it faces. Keep it flat on the floor. Turn it about a quarter turn to your left, then press Done.</p><p class="cal-sense-result">Turned: <b class="reading" data-left-turned>0.0</b>°</p><p class="hint" role="status" data-left-said></p><div class="button-row" data-left-buttons><button type="button" class="primary" data-left="done">Done</button><button type="button" class="secondary" data-left="cancel">Cancel</button></div>`;
+    dlg.innerHTML=`<h2 id="cal-left-title">Turn the robot to its left</h2><p>Stand behind the robot and turn it to its left by hand, about a quarter turn, then press Done.</p>${photo({turn:'left'})}<p class="cal-left-turned">Turned <span><b class="reading" data-left-turned>0.0</b>°</span></p><p class="hint" role="status" data-left-said></p><div class="button-row" data-left-buttons><button type="button" class="primary" data-left="done">Done</button><button type="button" class="secondary" data-left="cancel">Cancel</button></div>`;
     const say=t=>{const x=dlg.querySelector('[data-left-said]');if(x)x.textContent=t;};
     // A turn that flips a tuned robot is not kept until the person says it was a turn to the left.
     let pending=null;const BUTTONS='<button type="button" class="primary" data-left="done">Done</button><button type="button" class="secondary" data-left="cancel">Cancel</button>';
