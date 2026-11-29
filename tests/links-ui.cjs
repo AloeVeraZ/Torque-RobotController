@@ -123,8 +123,10 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     {const ticked=await page.evaluate(()=>(JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.wiring?.sensors||[]).filter(s=>s.model==='motor-encoder').map(s=>s.for).sort());assert.deepEqual(ticked,['robot.backLeft','robot.frontLeft','robot.frontRight'],'Setup has an encoder on every wheel but rightBack’s');
       // Configure's encoder cable tick is the one answer: no second opinion from Setup, and rightBack's says None.
       assert.equal(await page.locator('[data-elec-sim-encoder]').count(),0);assert.doesNotMatch(await page.textContent('[data-elec-device="@setup"]'),/Built-in port|Setup: no encoder/);}
-    assert.equal((await page.textContent('[data-elec-zero-said]')).trim(),'Put the robot on a stand with its wheels off the ground and every arm, lift and slide where it starts, then zero the encoders.');
-    await page.click('[data-elec-zero]');await soon('every encoder zeroed',async()=>resets.length===4);assert.match((await page.textContent('[data-elec-zero-said]')).trim(),/^Zeroed at \d{1,2}:\d{2}\s?[AP]M\.$/);
+    // Live readings are on, so Electronics zeroed every motor's encoder by itself, once, with nothing pressed: Move it works straight away.
+    await soon('every encoder zeroed by itself',async()=>resets.length===4);assert.deepEqual([...resets].sort(),[...MOTORS].sort());
+    assert.match((await page.textContent('[data-elec-zero-said]')).trim(),/^Zeroed at \d{1,2}:\d{2}\s?[AP]M\.$/);assert.equal((await page.textContent('[data-elec-zero]')).trim(),'Zero again');assert.equal(await page.getAttribute('[data-elec-zero]','class'),'secondary');
+    assert.doesNotMatch(await page.textContent('#cal-links'),/Zero the encoders/);
     const moveIt=async()=>{await page.click('[data-elec-go]');await page.waitForSelector('.cal-seen[data-seen]');};
     const seenRow=key=>page.locator(`[data-seen-key="${key}"]`);
     // leftFront positive at the speed the student picks: its own encoder checks itself off; the IMU's heading is linked with a tap.
@@ -171,7 +173,9 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     await page.click('[data-elec-skip="off"]');assert.match(await page.textContent('#cal-links .cal-elec-listhead'),/2 of 7 done/);
     // The IMU: nothing turns it by itself, so the student turns the robot to its left once, in a pop-up. Here the pop-up is only
     // looked at and closed: the turn is made later, when IMU tuning's Run test asks for it, and comes back here as the same record.
-    await pick('imu');assert.equal((await page.textContent('[data-elec-device="imu"] .cal-hub-head h3')).trim(),'Control Hub IMU');assert.equal((await page.textContent('[data-elec-device="imu"] .cal-hub-head small')).trim(),'imu · I2C 0');assert.equal(await page.locator('[data-elec-device="imu"] [data-elec-left]').count(),1);
+    await pick('imu');assert.equal((await page.textContent('[data-elec-device="imu"] .cal-hub-head h3')).trim(),'Control Hub IMU');assert.equal((await page.textContent('[data-elec-device="imu"] .cal-hub-head small')).trim(),'imu · I2C 0');
+    // Setup has this robot turning by a Pinpoint its configuration does not have: the IMU's step says so, by what it is.
+    assert.equal((await page.textContent('[data-elec-device="imu"] [data-elec-left-by]')).trim(),'The robot turns by the Pinpoint, which the robot’s configuration doesn’t have.');assert.equal(await page.locator('[data-elec-device="imu"] [data-elec-left]').count(),1);
     await page.click('[data-elec-left]');await page.waitForSelector('dialog.cal-left-dialog[open]');
     assert.equal((await page.textContent('dialog.cal-left-dialog p')).trim(),'Stand behind the robot and turn it to its left by hand, about a quarter turn, then press Done.');assert.equal((await page.textContent('#cal-left-title')).trim(),'Turn the robot to its left');
     await page.click('dialog.cal-left-dialog [data-left=done]');assert.match(await page.textContent('dialog.cal-left-dialog [data-left-said]'),/hardly changed|No reading/,'Done before turning it keeps the pop-up open');
@@ -351,6 +355,12 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     assert.equal((await page.textContent('[data-chassis-left-changed]')).trim(),'Which way is left changed since IMU tuning ran, so its check no longer counts. Press Run test again.');
     assert.equal((await page.textContent('[data-chassis-check-held]')).trim(),'Check it waits until Run test has run again.');assert.doesNotMatch(await page.textContent('#cal-chassis .cal-chassis>.cal-hub-head'),/Calibrated|Good to use/);
     await page.click('#cal-tab-electronics');await pick('leftBack');await moveIt();assert.match(await page.textContent('[data-elec-enc-said]'),/^Its encoder counted up/,'Electronics works with Simulate unfinished');
+    assert.equal(resets.length,4,'zeroed once, not on every redraw');
+    // Live readings started again (Torque Debug stopped, then started): the encoders are zeroed again by themselves.
+    await page.click('#calibrate-view [data-flow=debug]');await page.click('[data-debug-start]');await soon('live readings stop',async()=>!/Stop live debug/.test(await page.textContent('[data-debug-start]')));
+    await page.click('#calibrate-view [data-flow=electronics]');await page.click('#cal-tab-electronics');
+    // Calibrate starts them again by itself, or the student presses Start live readings: either way, nothing to zero by hand.
+    await soon('zeroed again by itself',async()=>{if(resets.length===8)return true;const go=page.locator('[data-link-live]');if(await go.count()){assert.equal((await page.textContent('[data-elec-zero-said]')).trim(),'Put the robot on a stand with its wheels off the ground, then start live readings.');await go.click();}return false;},20000);assert.match((await page.textContent('[data-elec-zero-said]')).trim(),/^Zeroed at /);
 
     // Kept with the setup: saved, and back after a reload.
     const cal=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration);
