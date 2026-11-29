@@ -33,14 +33,31 @@
   const still=()=>!!root.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   function turnVideo(){const t=-100,e=-172,R=300,C=360,at=a=>[C+R*Math.cos(a*Math.PI/180),C+R*Math.sin(a*Math.PI/180)],pts=[];for(let a=t;a>=e;a-=4)pts.push(at(a));
     const [x,y]=at(e),tan=[R*Math.sin(e*Math.PI/180),-R*Math.cos(e*Math.PI/180)];
-    return `<video src="assets/calibrate/imu-turn-left.webm" poster="assets/calibrate/imu-turn-left.avif" muted${still()?'':' autoplay'} loop playsinline preload="auto" disablepictureinpicture aria-hidden="true" tabindex="-1"></video><svg class="robot-photo-still" viewBox="0 0 720 720" aria-hidden="true"><path class="robot-photo-way" d="M${pts.map(p=>p.map(f1).join(' ')).join('L')}"/><path class="robot-photo-way" d="${head(x,y,tan[0],tan[1],40)}"/></svg>`;}
+    return `<video src="assets/calibrate/imu-turn-left.webm" poster="assets/calibrate/imu-turn-left.avif" muted${still()?'':' autoplay'} loop playsinline preload="auto" disablepictureinpicture aria-hidden="true" tabindex="-1"></video><span class="robot-photo-back" aria-hidden="true">Back</span><svg class="robot-photo-still" viewBox="0 0 720 720" aria-hidden="true"><path class="robot-photo-way" d="M${pts.map(p=>p.map(f1).join(' ')).join('L')}"/><path class="robot-photo-way" d="${head(x,y,tan[0],tan[1],40)}"/></svg>`;}
+  // Where the robot's back is in the film, in its pixels (720×720), against its time: just inside the back crossbar, by the
+  // battery, so the word stays on the robot and off the hands. Read from its frames every 0.25 s: it turns from 0 to about 0.8 s,
+  // holds near 45° from 2 to 3 s, is a quarter turn by 5.2 s, holds, and from 6.05 s fades back to the start (FADE), the word with
+  // it. STILL is the poster's (about 45° turned), where the word stands under reduced motion (sim-imu-left.css).
+  const BACK=[[0,340,410],[.5,340,412],[.75,350,416],[1,372,426],[1.25,390,440],[1.5,400,450],[2,410,455],[2.75,435,457],[3.25,455,455],[3.75,478,446],[4.25,500,437],[4.75,520,405],[5.25,525,388],[6.05,525,388]],FADE=[6.05,6.35,6.65],STILL=[443,458];
+  function backAt(t){if(t>=FADE[1])return {x:BACK[0][1],y:BACK[0][2],o:t>=FADE[2]?1:(t-FADE[1])/(FADE[2]-FADE[1])};
+    const o=t>FADE[0]?1-(t-FADE[0])/(FADE[1]-FADE[0]):1;let i=BACK.findIndex(k=>k[0]>t);if(i<0)i=BACK.length;if(i===0)i=1;
+    const a=BACK[i-1],b=BACK[Math.min(i,BACK.length-1)],k=b[0]>a[0]?Math.min(1,Math.max(0,(t-a[0])/(b[0]-a[0]))):0;return {x:a[1]+(b[1]-a[1])*k,y:a[2]+(b[2]-a[2])*k,o};}
+  // A film never played shows its poster, so the word keeps the stylesheet's place for it; once it has played, the word follows
+  // its time, every frame while any film plays.
+  function placeBack(v){const w=v.parentElement?.querySelector('.robot-photo-back');if(!w)return;
+    if(!v.played?.length){w.style.left=w.style.top=w.style.opacity='';return;}const p=backAt(v.currentTime||0);
+    w.style.left=`${(p.x/7.2).toFixed(2)}%`;w.style.top=`${(p.y/7.2).toFixed(2)}%`;w.style.opacity=p.o.toFixed(3);}
+  let frame=0;const films=()=>root.document?.querySelectorAll('.robot-photo[data-turn] video')||[];
+  function follow(){frame=0;let any=false;for(const v of films()){placeBack(v);if(!v.paused)any=true;}if(any)frame=root.requestAnimationFrame(follow);}
+  const wake=e=>{if(!e.target?.matches?.('.robot-photo[data-turn] video'))return;placeBack(e.target);if(!frame&&!e.target.paused)frame=root.requestAnimationFrame(follow);};
+  try{for(const ev of ['play','playing','pause','seeked','loadeddata'])root.document?.addEventListener(ev,wake,true);}catch{}
   try{root.matchMedia?.('(prefers-reduced-motion: reduce)').addEventListener('change',e=>{for(const v of root.document?.querySelectorAll('.robot-photo[data-turn] video')||[]){if(e.matches)v.pause();else{v.muted=true;v.play().catch(()=>{});}}});}catch{}
-  // The robot seen from behind: its left is your left. wheel: one wheel ringed, with the way it rolls forward. turn:'left': the
-  // film of the turn (turnVideo).
+  // The robot seen from behind: its left is your left, and the word Back under its near side. wheel: one wheel ringed, with the
+  // way it rolls forward. turn:'left': the film of the turn (turnVideo), with Back on the robot's back as it turns.
   function photo({wheel='',turn=''}={}){const w=WHEELS[wheel]?wheel:'',t=turn==='left'?'left':'';
     if(t)return `<figure class="robot-photo" data-turn="left" role="img" aria-label="Seen from above, with the back of the robot at the bottom: a person turns the robot a quarter turn to its left">${turnVideo()}</figure>`;
     const label=w?`The robot seen from behind, with its ${WHEEL_WORDS[w]} wheel ringed and an arrow the way it rolls forward`:'The robot seen from behind';
-    return `<figure class="robot-photo"${w?` data-wheel="${w}"`:''} role="img" aria-label="${esc(label)}"><div class="robot-photo-robot"><div class="robot-photo-body"><img src="assets/calibrate/robot-back.avif" alt="" draggable="false">${w?wheelMark(w):''}</div></div></figure>`;}
+    return `<figure class="robot-photo"${w?` data-wheel="${w}"`:''} role="img" aria-label="${esc(label)}"><div class="robot-photo-robot"><div class="robot-photo-body"><img src="assets/calibrate/robot-back.avif" alt="" draggable="false">${w?wheelMark(w):''}</div><span class="robot-photo-back" aria-hidden="true">Back</span></div></figure>`;}
   // The step for one heading sensor: the robot turning, what to do, the button, and once it is turned, what Torque found.
   const LEFT_SAY='Stand behind the robot and turn it to its left by hand, about a quarter turn.';
   function pane(o){const l=o.left,w=o.words||{said:'',note:'',stale:false},what=o.kind==='imu'?'IMU':'Pinpoint';

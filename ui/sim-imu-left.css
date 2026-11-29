@@ -20,6 +20,14 @@
 .robot-photo[data-wheel] .robot-photo-ring, .robot-photo[data-wheel] .robot-photo-way { stroke-width: 16; }
 /* A ringed wheel's ring reaches past the photo's edge: room for it. */
 .robot-photo[data-wheel] .robot-photo-robot { margin: 3% 8%; }
+.robot-photo:not([data-turn]) .robot-photo-robot { margin-bottom: 9%; }
+/* Back: a word on a small plate, as a label over a photo is: the theme's ground, mostly opaque so it reads on the busy picture,
+   a hairline edge, a tag's padding and its continuous corners. On the photo it sits under the near crossbar; on the film,
+   ui/sim-imu-left.js moves it with the robot's back (left, top, opacity), and until the film has played, and under reduced
+   motion, it stands where the back is in the poster (720×720: 443, 458). */
+.robot-photo-back { position: absolute; z-index: 1; left: 51%; top: 92%; translate: -50% 0; padding: 1px 6px; border: 1px solid var(--line); border-radius: var(--r-tag); corner-shape: squircle; background: color-mix(in srgb, var(--bg) 82%, transparent); color: var(--text); font-size: var(--text-sm); font-weight: 600; line-height: 1.35; white-space: nowrap; pointer-events: none; }
+.robot-photo[data-turn] .robot-photo-back { left: 47.22%; top: 56.94%; translate: -50% -50%; }
+@media (prefers-reduced-motion: reduce) { .robot-photo[data-turn] .robot-photo-back { left: 61.53%; top: 63.61%; } }
 .cal-left-step > .hint { margin: 0 0 8px; }
 .cal-left-dialog .robot-photo { margin: 4px auto 8px; }
 .cal-left-turned { display: flex; align-items: baseline; gap: 8px; margin: 0 0 4px; color: var(--muted); }

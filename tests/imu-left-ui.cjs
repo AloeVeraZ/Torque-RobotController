@@ -74,6 +74,14 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
     const isFilm=(x,what)=>{assert.equal(x.src,'assets/calibrate/imu-turn-left.webm',what);assert.equal(x.poster,'assets/calibrate/imu-turn-left.avif',what);assert.equal(x.muted,true,what);assert.equal(x.loop,true,what);assert.equal(x.controls,false,what);assert.equal(x.hidden,'true',what);};
     const stands=async(what,sel)=>{await wait(600);const x=await film(sel);isFilm(x,what);assert.equal(x.paused,true,`${what}: reduced motion, no film playing`);assert.ok(Math.abs(x.moved)<.01,what);assert.equal(x.still,true,`${what}: the arrow on the still`);};
     // The pop-up never scrolls, and the film stays under 60% of its height.
+    // Back, on a plate: where its middle is in the film's own pixels (720×720), and what it looks like.
+    const back=sel=>page.evaluate(s=>{const f=document.querySelector(s),w=f?.querySelector('.robot-photo-back');if(!w)return null;const a=f.getBoundingClientRect(),b=w.getBoundingClientRect(),cs=getComputedStyle(w);
+      return {text:w.textContent.trim(),x:(b.left+b.width/2-a.left)/a.width*720,y:(b.top+b.height/2-a.top)/a.height*720,opacity:+cs.opacity,shape:cs.cornerShape,radius:cs.borderTopLeftRadius,bg:cs.backgroundColor,font:cs.fontFamily};},sel);
+    const plate=(b,what)=>{assert.ok(b,`${what}: Back is there`);assert.equal(b.text,'Back',what);assert.match(b.shape,/superellipse\(2\)|squircle/,`${what}: continuous corners`);assert.equal(b.radius,'4px',`${what}: a tag's radius`);assert.match(b.bg,/\/ 0\.8/,`${what}: a translucent plate`);};
+    // The robot's back in the film, read from its frames independently of the app: the battery's middle (720×720) and how far the
+    // robot has turned to its left. The word stands on the robot side of it, so it is within reach of the battery and ahead of it.
+    const MEASURED=[[1.5,440,524,28],[4.5,580,430,80]],near=(b,[t,x,y,deg],what)=>{const r=deg*Math.PI/180,ex=x-80*Math.sin(r),ey=y-80*Math.cos(r),d=Math.hypot(b.x-ex,b.y-ey);
+      assert.ok(d<45,`${what}: Back at ${t} s is ${d.toFixed(0)} px from the robot's back (${JSON.stringify(b)})`);};
     const fits=async(what,dlg)=>{const box=await page.locator(`${dlg} .robot-photo`).boundingBox(),win=await page.locator(dlg).boundingBox();
       assert.ok(Math.abs(box.width-box.height)<1.5,`${what}: square (${JSON.stringify(box)})`);assert.ok(box.width<=win.width&&box.height<win.height*.6,`${what}: the film does not take over the pop-up (${JSON.stringify(box)} in ${JSON.stringify(win)})`);
       assert.equal(await page.$eval(dlg,d=>d.scrollHeight<=d.clientHeight+1),true,`${what}: the pop-up does not scroll`);};
@@ -94,6 +102,9 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
       assert.equal((await page.textContent(`${pane} [data-elec-left]`)).trim(),'Turn it left');
       assert.doesNotMatch(await page.textContent(pane),/IMU tuning uses it|Nothing turns the IMU/,`${name}: no explaining`);
       if(name==='pinpoint')assert.match(await page.textContent(pane),/Which way is left/,'a Pinpoint with pods: only its left turn is this part');
+      {const b=await back(`${pane} .robot-photo`);plate(b,`${name} pane`);
+        // Under reduced motion it is the poster, about 45° turned: Back stands by the battery there.
+        if(reduced){assert.ok(Math.hypot(b.x-443,b.y-458)<30,`${name}: Back at the still's back (${JSON.stringify(b)})`);assert.equal(b.opacity,1);}}
       if(reduced)await stands(`${name} pane`,`${pane} .robot-photo video`);else{const x=await plays(`${name} pane`,`${pane} .robot-photo video`);isFilm(x,name);assert.equal(x.still,false,'no arrow while it plays');}
       // The pop-up: title, the sentence, the picture, the live turn, Done and Cancel.
       await page.click(`${pane} [data-elec-left]`);await page.waitForSelector('dialog.cal-left-dialog[open]');const dlg='dialog.cal-left-dialog';
@@ -103,6 +114,12 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
       assert.match(await page.getAttribute(`${dlg} [data-left-turned]`,'class'),/\breading\b/,'the turn in the display face');
       assert.deepEqual(await page.$$eval(`${dlg} [data-left-buttons] button`,l=>l.map(b=>b.textContent.trim())),['Done','Cancel']);
       if(reduced)await stands(`${name} pop-up`,`${dlg} .robot-photo video`);else isFilm(await plays(`${name} pop-up`,`${dlg} .robot-photo video`),name);
+      // Back follows the robot's back while it plays: two moments, two places, each where the frames put the back.
+      if(!reduced){const fig=`${dlg} .robot-photo`,seek=t=>page.evaluate(([s,t])=>new Promise(r=>{const v=document.querySelector(s);v.pause();v.addEventListener('seeked',()=>requestAnimationFrame(()=>r()),{once:true});v.currentTime=t;}),[`${fig} video`,t]);
+        const moving=await back(fig);plate(moving,'pop-up');
+        await seek(MEASURED[0][0]);const a=await back(fig);await seek(MEASURED[1][0]);const b=await back(fig);
+        assert.ok(Math.hypot(a.x-b.x,a.y-b.y)>60,`Back moves with the robot (${JSON.stringify([a,b])})`);near(a,MEASURED[0],name);near(b,MEASURED[1],name);
+        await page.evaluate(s=>document.querySelector(s).play(),`${fig} video`);await plays(`${name} pop-up again`,`${fig} video`);}
       await fits(`${name} at 1280×800`,dlg);
       // Done before turning keeps it open; a turn to the left is read live and kept.
       await page.click(`${dlg} [data-left=done]`);assert.match(await page.textContent(`${dlg} [data-left-said]`),/hardly changed|No reading/);
@@ -127,6 +144,11 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
     await page.setViewportSize({width:1280,height:800});
     assert.deepEqual(await kept(),['imu','imu2','pinpoint'],'each heading sensor keeps its own turn');
     assert.equal(await ticked('pinpoint'),true,'pods rolled and turned left: done');
+    // The wheel photo beside a motor's controls: Back under its near side, on the same plate.
+    await pick('leftBack');await page.waitForSelector('[data-elec-device="leftBack"] .robot-photo[data-wheel]');
+    {const b=await page.evaluate(()=>{const f=document.querySelector('[data-elec-device="leftBack"] .robot-photo[data-wheel] img'),w=f.closest('.robot-photo').querySelector('.robot-photo-back'),a=f.getBoundingClientRect(),r=w.getBoundingClientRect(),cs=getComputedStyle(w);
+      return {text:w.textContent.trim(),x:(r.left+r.width/2-a.left)/a.width*960,top:(r.top-a.top)/a.height*521,shape:cs.cornerShape,radius:cs.borderTopLeftRadius,bg:cs.backgroundColor};});
+      plate(b,'photo');assert.ok(b.x>380&&b.x<600&&b.top>440&&b.top<521,`Back under the near crossbar (${JSON.stringify(b)})`);}
     assert.deepEqual(errors,[]);console.log('imu-left-ui: ok');
   }finally{run=false;await app.close().catch(()=>{});}
 })().catch(e=>{console.error(e);process.exit(1);});
