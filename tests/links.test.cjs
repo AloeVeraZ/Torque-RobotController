@@ -232,3 +232,8 @@ test('each heading sensor is named in the list by where it is',()=>{
   assert.equal(L.imuTitle({name:'imu3',kind:'imu',hub:'expansion2'}),'Expansion Hub 2 IMU');
   assert.equal(L.imuTitle({hub:'expansion2'}),'Expansion Hub 2 IMU','one the scan found and the configuration does not name');
   assert.equal(L.imuTitle({name:'pp',kind:'pinpoint',hub:'control',bus:1}),'Pinpoint');});
+
+test('a wheel set to Not on this robot reaches Simulate only when asked to clear it',()=>{
+  const c={type:'swerve',slots:{frontLeft:{motor:'fl',servo:''},frontRight:{motor:'fr',servo:'frS'},backLeft:{motor:''},backRight:{motor:'br',servo:'brS'}}};
+  assert.deepEqual(L.simDevices(c),{frontLeft:'fl',frontRight:'fr',steerFrontRight:'frS',backRight:'br',steerBackRight:'brS'});
+  assert.deepEqual(L.simDevices(c,{clear:true}),{frontLeft:'fl',steerFrontLeft:'',frontRight:'fr',steerFrontRight:'frS',backLeft:'',steerBackLeft:'',backRight:'br',steerBackRight:'brS'});});

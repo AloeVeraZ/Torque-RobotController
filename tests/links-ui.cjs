@@ -86,9 +86,21 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     assert.doesNotMatch(await page.textContent('[data-elec-device="@setup"]'),/That makes|Ctrl\+Z/);
     // The guess goes on the board by itself, as planned links to be checked at the end: nothing to press.
     const pick=name=>page.click(`[data-elec-pick="${name}"]`);
-    await pick('@links');assert.equal((await page.textContent('[data-elec-device="@links"] .cal-hub-head small')).trim(),'Ctrl+Z undoes, Ctrl+Shift+Z redoes, and Esc lets go.');
+    // Links leads with what to do; the keys are a quiet line after the board.
+    await pick('@links');assert.equal((await page.textContent('[data-elec-device="@links"] .cal-board-card>p.hint')).trim(),'Tap a motor or servo on the left, then tap each reading on the right that it moves.');
+    assert.equal(await page.locator('[data-elec-device="@links"] .cal-hub-head small').count(),0);assert.equal((await page.textContent('[data-elec-device="@links"] [data-elec-keys]')).trim(),'Ctrl+Z undoes, Ctrl+Shift+Z redoes, and Esc lets go.');
+    assert.ok(await page.evaluate(()=>{const k=document.querySelector('[data-elec-keys]'),b=document.querySelector('[data-board]');return !!(b.compareDocumentPosition(k)&Node.DOCUMENT_POSITION_FOLLOWING);}),'after the board');
     await soon('three planned lines on the board, with nothing pressed',async()=>await page.locator('#cal-links svg .cal-board-line.planned').count()===3);await pick('@setup');
-    await soon('Simulate has the names',async()=>(await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.devices.backRight?.name))==='rightBack');
+    const simName=key=>page.evaluate(k=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.devices[k]?.name,key),savedLinks=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.links);
+    await soon('Simulate has the names',async()=>(await simName('backRight'))==='rightBack');
+    // A wheel set to "Not on this robot": Simulate drops its name, and the motor's own encoder link, only planned, goes. Ctrl+Z puts
+    // both back, Ctrl+Shift+Z takes both away again, so Calibrate and Simulate always agree.
+    await page.selectOption('[data-elec-slot="frontRight"][data-elec-field="motor"]','');
+    await soon('Simulate drops it',async()=>(await simName('frontRight'))===undefined);assert.ok(!(await savedLinks()).some(l=>l.effect.key==='m:rightFront:pos'),'its planned link goes with it');
+    await page.locator('body').click({position:{x:5,y:5}});await page.keyboard.press('Control+z');
+    await soon('undone in Simulate too',async()=>(await simName('frontRight'))==='rightFront');assert.ok((await savedLinks()).some(l=>l.effect.key==='m:rightFront:pos'&&l.planned));
+    await page.keyboard.press('Control+Shift+z');await soon('redone in Simulate too',async()=>(await simName('frontRight'))===undefined);
+    await page.keyboard.press('Control+z');await soon('and back',async()=>(await simName('frontRight'))==='rightFront');assert.equal(await page.inputValue('[data-elec-slot="frontRight"][data-elec-field="motor"]'),'rightFront');
     // Simulate's Encoder tick against Configure: where Simulate says a drive motor reads its encoder and Configure says its cable is out, Electronics says so.
     // The kit ticks Encoder on every wheel, and Configure has rightBack's cable out.
     {const ticked=await page.evaluate(()=>(JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.wiring?.sensors||[]).filter(s=>s.model==='motor-encoder').map(s=>s.for).sort());assert.deepEqual(ticked,['robot.backLeft','robot.backRight','robot.frontLeft','robot.frontRight'],'Encoder is ticked on every wheel in Setup');
@@ -102,7 +114,15 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     assert.equal((await page.textContent('[data-elec-next="leftFront"]')).trim(),'Check leftFront');await page.click('[data-elec-next="leftFront"]');assert.equal(await page.getAttribute('[data-elec-pick="leftFront"]','aria-pressed'),'true','the Wheels step goes to the first wheel to do');
     assert.equal((await page.textContent('[data-elec-device="leftFront"] .cal-hub-head small')).trim(),'Front left wheel · Control Hub · port 0');assert.equal(await page.locator('[data-elec-device="leftFront"] .robot-photo').count(),1,'the robot from behind');
     assert.doesNotMatch(await page.textContent('[data-elec-device="leftFront"]'),/Encoder cable|Which way it turns|Press Move it/);
+    // The robot photo, ringed at that wheel, is bigger than a thumbnail on a laptop.
+    assert.ok((await page.locator('[data-elec-device="leftFront"] .robot-photo img').boundingBox()).width>=240,'the photo is at least 240 px wide at 1280×800');
+    await page.screenshot({path:path.join(root,'test-results/links-motor-1280x800.png')}).catch(()=>{});
+    // On a 1024×600 screen, Move it, what the encoder did and the question are all in view after a move, with nothing scrolled.
+    await page.setViewportSize({width:1024,height:600});
     await page.selectOption('[data-elec-set=speed]','60');await page.selectOption('[data-elec-set=secs]','0.3');await moveIt();
+    {const off=await page.evaluate(()=>['[data-elec-go]','[data-elec-enc-said]','[data-elec-dir-ask]'].filter(sel=>{const r=document.querySelector(sel).getBoundingClientRect();return !(r.top>=0&&r.bottom<=innerHeight&&r.right<=innerWidth);}));
+      await page.screenshot({path:path.join(root,'test-results/links-motor-1024x600.png')}).catch(()=>{});
+      assert.deepEqual(off,[],'in view at 1024×600');assert.equal(await page.evaluate(()=>document.querySelector('#cal-links .cal-elec-main>.cal-links').scrollTop),0);await page.setViewportSize({width:1280,height:800});}
     assert.ok(motorLines.includes('M\tleftFront\t0.600'),'the burst at the picked speed');
     assert.match((await page.textContent('[data-elec-enc-said]')).trim(),/^Its encoder counted up \d+\.$/,'its own encoder checks itself off');assert.equal(await seenRow('m:leftFront:pos').count(),0,'and is not listed again');
     assert.match(await page.textContent('[data-elec-dir-ask]'),/^Did the front left wheel roll forward\?YesNo$/);assert.match(await seenRow('i:imu:yaw').innerText(),/turns right/);
@@ -127,13 +147,14 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     beam=0;await page.waitForSelector('[data-seen-key="d:beam"]');assert.match(await seenRow('d:beam').innerText(),/goes LOW/);await seenRow('d:beam').locator('[data-seen-link]').click();beam=1;
     assert.deepEqual(await tileText('claw'),['✓ claw','Servo']);assert.deepEqual(await tileText('beam'),['✓ beam','Digital']);assert.match(await page.textContent('[data-elec-pick="rightFront"]'),/to do/);
     assert.match(await page.textContent('#cal-links .cal-elec-listhead'),/2 of 7 done/,'the claw and the beam: the IMU waits for its left turn, though leftFront moved its heading');
+    assert.equal((await page.textContent('[data-elec-device="beam"] [data-elec-next]')).trim(),'Check leftFront','it names what is next');
     await page.click('[data-elec-next]');assert.equal(await page.getAttribute('[data-elec-pick="leftFront"]','aria-pressed'),'true','Next to do');
     // A check can be skipped (it counts as done) and taken back.
     await page.click('[data-elec-skip="on"]');assert.match(await page.textContent('#cal-links .cal-elec-listhead'),/3 of 7 done/);assert.deepEqual(await tileText('leftFront'),['leftFront','Front left · skipped']);
     await page.click('[data-elec-skip="off"]');assert.match(await page.textContent('#cal-links .cal-elec-listhead'),/2 of 7 done/);
     // The IMU: nothing turns it by itself, so the student turns the robot to its left once, in a pop-up. Here the pop-up is only
     // looked at and closed: the turn is made later, when IMU tuning's Run test asks for it, and comes back here as the same record.
-    await pick('imu');assert.equal((await page.textContent('[data-elec-device="imu"] .cal-hub-head small')).trim(),'Control Hub IMU · I2C 0');assert.equal(await page.locator('[data-elec-device="imu"] [data-elec-left]').count(),1);
+    await pick('imu');assert.equal((await page.textContent('[data-elec-device="imu"] .cal-hub-head h3')).trim(),'Control Hub IMU');assert.equal((await page.textContent('[data-elec-device="imu"] .cal-hub-head small')).trim(),'imu · I2C 0');assert.equal(await page.locator('[data-elec-device="imu"] [data-elec-left]').count(),1);
     await page.click('[data-elec-left]');await page.waitForSelector('dialog.cal-left-dialog[open]');
     assert.equal((await page.textContent('dialog.cal-left-dialog p')).trim(),'Stand behind the robot and turn it to its left by hand, about a quarter turn, then press Done.');assert.equal((await page.textContent('#cal-left-title')).trim(),'Turn the robot to its left');
     await page.click('dialog.cal-left-dialog [data-left=done]');assert.match(await page.textContent('dialog.cal-left-dialog [data-left-said]'),/hardly changed|No reading/,'Done before turning it keeps the pop-up open');
@@ -185,14 +206,14 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     await page.click('[data-chassis-step="1"] [data-chassis=to-elec]');await page.waitForSelector('#cal-links .cal-elec2',{state:'visible'});
     // Left unset, a left-side drive motor of a mecanum counts as reversed (the SDK default the generated code uses). Electronics moves the motor as it is and takes the answer as seen.
     const way=async(name,answer)=>{await pick(name);await moveIt();await page.waitForSelector('[data-elec-dir-ask]');assert.match(await page.textContent('[data-elec-dir-ask]'),new RegExp(`^Did the ${{leftFront:'front left',rightFront:'front right',leftBack:'back left',rightBack:'back right'}[name]} wheel roll forward\\?`));await page.click(`[data-elec-dir=${answer}]`);await page.waitForSelector('[data-elec-dir-kept]');};
-    await way('leftFront','yes');await way('rightFront','yes');await way('leftBack','no');leftBackWay=-1;assert.doesNotMatch(await page.textContent('#cal-links [data-elec-device="leftBack"]'),/[Rr]evers/);
+    await way('leftFront','yes');await way('rightFront','yes');await way('leftBack','no');leftBackWay=-1;assert.equal((await page.textContent('[data-elec-device="leftBack"] [data-elec-dir-kept]')).trim(),'✓ Torque runs this motor reversed, so the wheel rolls forward.');
     // Answered backwards, it stays reversed in Setup.
     // Move it again moves it on the same positive power, never flipped: only the answer decides which way is forward.
     motorLines.length=0;await way('leftBack','no');assert.ok(motorLines.some(l=>/^M\tleftBack\t0\.[1-9]/.test(l))&&!motorLines.some(l=>/^M\tleftBack\t-0\.[1-9]/.test(l)),'moved on positive power again');
     assert.ok(await page.evaluate(()=>{const a=document.querySelector('[data-elec-dir-kept]'),b=document.querySelector('#cal-links h4.cal-group-title');return !!a;}));await way('rightBack','yes');
-    assert.equal((await page.textContent('[data-elec-dir-kept]')).trim(),'✓ It rolls forward on positive power.');assert.equal(await page.locator('[data-elec-dir-ask]').count(),0,'the question goes once answered');
+    assert.equal((await page.textContent('[data-elec-dir-kept]')).trim(),'✓ The wheel rolls forward.');assert.equal(await page.locator('[data-elec-dir-ask]').count(),0,'the question goes once answered');
     assert.deepEqual(await tileText('leftBack'),['✓ leftBack','Back left']);assert.deepEqual(await tileText('leftFront'),['✓ leftFront','Front left']);assert.deepEqual(await tileText('rightBack'),['✓ rightBack','Back right'],'its answer says it turned');
-    await pick('leftBack');assert.equal((await page.textContent('[data-elec-dir-kept]')).trim(),'✓ It rolls forward on negative power.');
+    await pick('leftBack');assert.equal((await page.textContent('[data-elec-dir-kept]')).trim(),'✓ Torque runs this motor reversed, so the wheel rolls forward.');
     await pick('@setup');assert.equal((await page.textContent('[data-elec-next="rightFront"]')).trim(),'Check rightFront','rightFront’s own encoder never counted');assert.deepEqual(await tileText('@setup'),['Wheels','Mecanum · to do']);
     {const d=await page.evaluate(()=>{const p=JSON.parse(localStorage.getItem('deck-simulation-project-v2'));return {dev:p.robot.devices,pods:p.calibration.chassis.pods};});
       assert.equal(d.dev.backLeft.reversed,true,'rolled backwards on positive power: reversed in Setup');assert.equal(d.dev.frontLeft.reversed,false);assert.deepEqual(Object.keys(d.pods).sort(),['backLeft','backRight','frontLeft','frontRight']);assert.ok(Object.values(d.pods).every(x=>x.drive===true),'Mechanisms takes each wheel as checked');}

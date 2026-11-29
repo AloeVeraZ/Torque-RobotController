@@ -59,6 +59,14 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
     await page.click('#cal-tab-electronics');await page.waitForSelector('#cal-links [data-elec-pick]');
     const pick=name=>page.click(`[data-elec-pick="${name}"]`);
     for(const name of ['imu','imu2','pinpoint'])assert.equal(await page.locator(`[data-elec-pick="${name}"]`).count(),1,`a tile for ${name}`);
+    // Under IMUs, in order: the Control Hub's, the Expansion Hub's, then the Pinpoint, each by where it is. The one the robot turns by
+    // says so on its tile, and every other one's step names it.
+    const imus=await page.$$eval('#cal-links .cal-elec-list>h3',hs=>{const h=hs.find(x=>x.textContent==='IMUs');return [...h.nextElementSibling.querySelectorAll('[data-elec-pick]')].map(b=>[b.dataset.elecPick,b.querySelector('b').textContent.replace('✓','').trim(),b.querySelector('small').textContent]);});
+    assert.deepEqual(imus.map(x=>x.slice(0,2)),[['imu','Control Hub IMU'],['imu2','Expansion Hub IMU'],['pinpoint','Pinpoint']]);
+    const by=imus.filter(x=>/ · the robot’s heading/.test(x[2]));assert.equal(by.length,1,'one heading the robot turns by: '+JSON.stringify(imus));
+    for(const [name,title] of imus){await pick(name);const said=(await page.textContent(`[data-elec-device="${name}"] [data-elec-left-by]`)).trim(),what=name==='pinpoint'?'Pinpoint':'IMU';
+      assert.equal(said,name===by[0][0]?`The robot turns by this ${what}.`:`The robot turns by the ${by[0][1]}, not this ${what}.`);
+      if(name!=='pinpoint')assert.equal((await page.textContent(`[data-elec-device="${name}"] .cal-hub-head h3`)).trim(),title,'its title heads its step');}
     const animations=sel=>page.evaluate(s=>{const e=document.querySelector(s);return e?e.getAnimations().map(a=>({name:a.animationName,state:a.playState,iterations:a.effect?.getComputedTiming().iterations})):null;},sel);
     const transform=sel=>page.evaluate(s=>getComputedStyle(document.querySelector(s)).transform,sel);
     const kept=()=>page.evaluate(()=>(JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration?.electronics?.left||[]).map(x=>x.name).sort());
