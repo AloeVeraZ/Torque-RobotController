@@ -3847,10 +3847,12 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // shape (DeckCadLocate.board: where it is, which way it faces when that is clear, and its exact turn), or else its box says
   // where it is (ui/sim-sensor-place.js fromBox) and which way it faces stays the team's pick. On the kit, its part gives
   // where the kit has it, as Find does.
-  const KIT_PART={imu:'hub',pinpoint:'pinpoint'};
+  const KIT_PART={imu:'hub',control:'hub',pinpoint:'pinpoint'};
   function hoverSensor(hit){const key=wheelPlacing.slice(6),b=hit?joints.partBoxAt(hit):null;mechPreview?.hoverMark?.(b?new Set(b.leaves):null);mechPreview?.kitMark?.(hit?.kit?[hit.kit.uuid]:null,'hover');
     const t=(b&&!hit?.kit?takenBy(wheelPlacing,'board',(b.lo[0]+b.hi[0])/2,(b.lo[1]+b.hi[1])/2):null)||(hit?ownerOf(wheelPlacing,b?.leaves||[],hit.kit?.uuid):null);if(t)return status('#mech-model-help',`That is the ${t.title}’s part.`);
-    status('#mech-model-help',hit?.kit?`${wheelLabel(wheelPlacing)}: click to take the kit’s ${hit.kit.name||'part'}.`:b?`${wheelLabel(wheelPlacing)}: click to take “${b.name}”.`:`Click the ${wheelLabel(wheelPlacing)} on the model.`);}
+    // A board the kit has no part for (an Expansion Hub, a Servo Power Module…) is placed at the point clicked, as placeSensor does.
+    const kitOwn=hit?.kit&&!(key==='imu'&&SP().of(project.robot).imu.kind!=='controlHub')&&KIT_PART[key],point=hit&&[hit.x,hit.y].every(Number.isFinite);
+    status('#mech-model-help',hit?.kit&&kitOwn?`${wheelLabel(wheelPlacing)}: click to take the kit’s ${hit.kit.name||'part'}.`:b&&!hit?.kit?`${wheelLabel(wheelPlacing)}: click to take “${b.name}”.`:point?`${wheelLabel(wheelPlacing)}: click to place it here.`:`Click the ${wheelLabel(wheelPlacing)} on the model.`);}
   function placeSensor(hit){const key=wheelPlacing.slice(6),P=SP(),now=P.of(project.robot)[key],label=wheelLabel(wheelPlacing),kit=kitPreset();hovered=null;
     const kitPart=key==='imu'&&now.kind!=='controlHub'?null:KIT_PART[key];
     // On the kit a board it has no part for is placed where it is clicked; the kit's own Control Hub and Pinpoint are theirs.
@@ -3907,11 +3909,11 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // is one copy and one setting), without the drive encoders (each wheel's Encoder tick says those). Picking a position
   // sensor reads its pods' offsets from the CAD. Done opens it under Chassis, where its numbers are.
   // Every kind it offers: the boards (DeckSensorPlace.BOARDS, each added at once and opened under Chassis) and Odometry & IMU,
-  // which goes on to Robot controller's own choice. In DeckSensorPlace.BOARD_GROUPS' order, a group's name over two or more.
+  // which goes on to Robot controller's own choice. In DeckSensorPlace.BOARD_GROUPS' order, each group under its name but the first (the hubs).
   const CHASSIS_KINDS=[{id:'odometry',group:'odometry',name:'Odometry & IMU',blurb:'How the robot knows where it is and which way it faces.',art:'goBILDAPinpoint'}];
   const chassisKinds=()=>{const P=SP();return [...P.BOARDS.map(b=>({id:b.kind,group:b.group,name:b.name,blurb:b.blurb,art:b.photo,board:true})),...CHASSIS_KINDS];};
   function chassisKindsHtml(art){const P=SP(),all=chassisKinds();return P.BOARD_GROUPS.map(([g,label])=>{const list=all.filter(k=>k.group===g);if(!list.length)return '';
-    return `${label&&list.length>1?`<h4 class="sim-setup-group">${escText(label)}</h4>`:''}${list.map(k=>`<button type="button" class="sim-pick-card" data-add-kind="${k.id}">${art(k.art)}<b>${escText(k.name)}</b><small>${escText(k.blurb)}</small></button>`).join('')}`;}).join('');}
+    return `${label?`<h4 class="sim-setup-group">${escText(label)}</h4>`:''}${list.map(k=>`<button type="button" class="sim-pick-card" data-add-kind="${k.id}">${art(k.art)}<b>${escText(k.name)}</b><small>${escText(k.blurb)}</small></button>`).join('')}`;}).join('');}
   // A board added from + Add to Chassis: a hub or a Servo Power Module in Setup → Hubs' own record (robot.wiring.hubs),
   // any other in its own (DeckSensorPlace.addBoard). Its item opens. Past the limit nothing is added: returns what to say.
   function addChassisBoard(kind){const P=SP(),W=window.DeckWiring,H=window.DeckHardware,b=P.BOARD_OF[kind];if(!b)return '';let r=project.robot;const w=H.wiringOf(r),before=new Set(P.boardIds(r));
@@ -4584,7 +4586,7 @@ r.sensorPlace=sp;
     const fam=top(prev);if(item&&top(item)===fam)return '';if((project.railFolded||[]).includes(fam))return '';
     const open=garagePick===fam||items.some(i=>i.key===garagePick&&i.parent===fam);if(fam!=='chassis'&&!(fam.startsWith('kin:')&&open))return '';
     const name=items.find(i=>i.key===fam)?.title||'it',adding=mechList?.adding?.();
-    return `<button type="button" class="sim-tile sim-tile-sub sim-tile-add" data-garage-add="${escText(fam)}" aria-pressed="${fam==='chassis'?String(garagePick==='chassis'&&chassisAdding):String(adding===fam.slice(4))}"><span class="sim-tile-text"><b>+ Add to ${escText(name)}</b><small>${fam==='chassis'?'Odometry & IMU: a Pinpoint, odometry pods, an OTOS':'A mechanism that rides on it'}</small></span></button>`;}
+    return `<button type="button" class="sim-tile sim-tile-sub sim-tile-add" data-garage-add="${escText(fam)}" aria-pressed="${fam==='chassis'?String(garagePick==='chassis'&&chassisAdding):String(adding===fam.slice(4))}"><span class="sim-tile-text"><b>+ Add to ${escText(name)}</b><small>${fam==='chassis'?'Hubs, power modules, odometry, cameras and other boards':'A mechanism that rides on it'}</small></span></button>`;}
   // How finished each part is, as its tile's colour: done (green) when everything on it is set; warn (yellow) when
   // something is left that the simulation does without (a port not picked yet, a wheel not placed, the robot controller
   // not picked); bad (red) when something must be fixed (a value marked red, two devices on one port). Chassis is the
@@ -4664,7 +4666,7 @@ r.sensorPlace=sp;
   // Right-click Add: what can go on that part. Each {label, run}.
   function tileAdds(key){const items=garageItems(),item=items.find(i=>i.key===key);if(!item)return [];const out=[],pick=parent=>{mechList.open(parent?{parent}:{});garagePick='picker';garage();};
     const more=(n,device)=>()=>{const b=document.querySelector(`[data-intake-more-add="${n}:${device}"]`);if(b&&!b.disabled)b.click();else setMech(m=>{const i=m.intakes[n];if(!i)return;const base=`${i.motor||i.servo||'intake'}_${device==='motor'?'motor':'servo'}`;let c=2;const taken=new Set((i.more||[]).map(x=>x.name));while(taken.has(base+c))c++;i.more=[...(i.more||[]),{name:base+c,device}];});};
-    if(key==='chassis')out.push({label:'Odometry & IMU…',run:()=>{mechList.close();openChassisAdd();}});
+    if(key==='chassis')out.push({label:'Hubs, odometry and other boards…',run:()=>{mechList.close();openChassisAdd();}});
     const im=/^intake:(\d+)(?::(\d))?$/.exec(key);
     if(im){const n=+im[1],i=project.mechanisms.intakes[n];if(i){if(i.kind==='sweeper'||i.kind==='siderollers')out.push({label:'A deployable ramp',run:()=>setMech(m=>{const x=m.intakes[n];if(x)x.kind='ramp';})});
       if(i.kind!=='kicker'&&im[2]!=='0')out.push({label:'Another motor on the rollers',run:more(n,'motor')},{label:'Another servo on the rollers',run:more(n,'crservo')});if(MECH.deploys(i.kind)&&im[2]!=='1')out.push({label:`Another servo on the ${i.kind}`,run:more(n,'servo')});}}

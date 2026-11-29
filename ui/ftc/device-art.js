@@ -195,7 +195,10 @@
         'axon-feedback':[AX('max'),'Shown: Axon MAX'],'rev-potentiometer':[REV('31-1155'),'REV-31-1155'],'andymark-am5200':[AM('hex-bore-encoder'),'AndyMark am-5200'],'analog-absolute':[US('absolute/shaft/ma3'),'Shown: US Digital MA3'],'rev-magnetic-limit':[REV('31-1462'),'REV-31-1462'],'limit-switch':[AM('limit-switch'),'Shown: AndyMark am-3372']};
       return Object.fromEntries(Object.entries(table).map(([id,p])=>['model-'+id,p]));})(),
     // The hubs themselves, for the pinout's panel headings.
-    '#ControlHub':[REV('31-1595'),'REV-31-1595 Control Hub'],'#ExpansionHub':[REV('31-1153'),'REV-31-1153 Expansion Hub'],'#ServoHub':[REV('11-1855'),'REV-11-1855 Servo Hub'],'#ServoPowerModule':[REV('11-1144'),'REV-11-1144 Servo Power Module']};
+    '#ControlHub':[REV('31-1595'),'REV-31-1595 Control Hub'],'#ExpansionHub':[REV('31-1153'),'REV-31-1153 Expansion Hub'],'#ServoHub':[REV('11-1855'),'REV-11-1855 Servo Hub'],'#ServoPowerModule':[REV('11-1144'),'REV-11-1144 Servo Power Module'],
+    // Chassis items' own photos where the device's above is a stand-in: each maker's listing image, checked on 2026-11-28.
+    '#Limelight3A':['https://limelightvision.io/products/limelight-3a','Limelight 3A',{image:'https://limelightvision.io/cdn/shop/files/3A_RENDER_ISO_1.png?v=1725724978&width=2048'}],
+    '#NavX2Micro':[AM('navx2-micro-navigation-sensor'),'AndyMark am-3554a',{image:'https://andymark.com/cdn/shop/files/am-3554a_f74a208b-2560-4f4a-b0d8-39635076a8f5_1200x1200.jpg'}]};
   // + Add mechanism's cards (mech:<type id>, mech:cat:<vendor part id>): real photos from product listings (ftc/mech-photos.js).
   {const more=typeof module==='object'&&module.exports?(()=>{try{return require('./mech-photos.js');}catch{return null;}})():globalThis.DeckMechPhotos;if(more)for(const [k,v] of Object.entries(more))if(!PHOTOS[k])PHOTOS[k]=v;}
   // The reference library's pictures (mech:lib:<record id>), so they are read and kept like the cards' photos above.

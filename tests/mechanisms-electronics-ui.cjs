@@ -36,7 +36,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     const add=async kind=>{await openAdd();await page.click(`#mech-add-chassis [data-add-kind="${kind}"]`);await page.waitForTimeout(500);if(await page.isVisible('#mech-add-chassis[open]')){const t=await page.textContent('#mech-add-chassis [data-add-limit]');await page.keyboard.press('Escape');return t;}return '';};
     const open=async k=>{await page.click(`[data-garage="chassis:${k}"]`);await page.waitForTimeout(500);};
     const del=async k=>{await page.click(`[data-garage="chassis:${k}"]`,{button:'right'});await page.click('#mech-tile-menu [data-tile-act=delete]');await page.waitForTimeout(500);};
-    const toStep=async s=>{await page.click(`#sim-setup-step-${s}`);await page.waitForTimeout(500);};
+    const toStep=async s=>{if(s==='hubs')await page.locator('#setup-view .setup-flow [data-flow="setup"]').first().click();else await page.click(`#sim-setup-step-${s}`);await page.waitForTimeout(600);};
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');
     // A.
     await page.click('#sim-setup');await page.locator('.sim-setup-option[data-setup-id="preset:startermecanum"]').click();
@@ -49,7 +49,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     await openAdd();const kinds=await page.$$eval('#mech-add-chassis [data-add-kind]',l=>l.map(b=>b.dataset.addKind));
     assert.deepEqual(kinds.slice(0,4),['expansionHub','servoHub','spm','odometry'],'Expansion Hub and Servo Hub first, then the Servo Power Module, then odometry');
     for(const k of ['externalImu','navx','limelight','webcam','octoquad','blinkin','sparkmini'])assert.ok(kinds.includes(k),`${k} offered`);
-    assert.deepEqual(await page.$$eval('#mech-add-chassis .sim-setup-group',l=>l.map(h=>h.textContent)),['External IMUs','Cameras','LED and motor drivers'],'a group’s name over two or more');
+    assert.deepEqual(await page.$$eval('#mech-add-chassis .sim-setup-group',l=>l.map(h=>h.textContent)),['Servo power','Odometry','External IMUs','Cameras','Encoder inputs','LED and motor drivers'],'each group under its name but the hubs');
     await page.waitForTimeout(1500);await shoot('dialog');await page.keyboard.press('Escape');
     assert.equal(await add('expansionHub'),'');assert.equal(await add('spm'),'');assert.equal(await add('spm'),'');
     assert.deepEqual(await inOrder('Starter Mecanum with hubs'),['frontLeft','frontRight','backLeft','backRight','controller','expansion','spm1','spm2','pinpoint','pinpoint:x','pinpoint:y']);
@@ -73,7 +73,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     await open('spm1');const spm='#mech-drive-ports [data-module="spm1"]';assert.equal(await page.locator(`${spm} [data-sense-face]`).count(),0,'a Servo Power Module is placed by position only');
     // Click it on the model: a point on the chassis frame (the kit has no part for it).
     await page.click(`${spm} [data-sense-place="spm1"]`);await page.waitForTimeout(400);
-    {const c=await page.locator('#mech-model-preview canvas').boundingBox();let ok=false;for(let i=0;i<30&&!ok;i++){await page.mouse.move(c.x+c.width*(.3+(i%6)*.08),c.y+c.height*(.35+Math.floor(i/6)*.07));await page.waitForTimeout(120);ok=/click to (place it here|take)/.test(await page.textContent('#mech-model-help'));if(ok&&/Control Hub|Pinpoint|wheel/i.test(await page.textContent('#mech-model-help')))ok=false;}
+    {const c=await page.locator('#mech-model-preview canvas').boundingBox();let ok=false;for(let i=0;i<30&&!ok;i++){await page.mouse.move(c.x+c.width*(.3+(i%6)*.08),c.y+c.height*(.35+Math.floor(i/6)*.07));await page.waitForTimeout(120);ok=/click to place it here/.test(await page.textContent('#mech-model-help'));}
       assert.ok(ok,'the pointer finds a place for it');await page.mouse.down();await page.mouse.up();await page.waitForTimeout(600);}
     {const b=(await project()).robot.sensorPlace.boards.spm1;assert.ok(Number.isFinite(b?.x)&&Number.isFinite(b?.y),`clicked on the model, it is placed: ${JSON.stringify(b)}`);}
     assert.equal(await page.textContent('#mech-rail [data-garage="chassis:spm1"] small'),'Placed');
@@ -106,6 +106,9 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     // G. Every drivetrain and module count.
     for(const [fam,count] of [['mecanum'],['tank','2'],['tank','4'],['swerve','2'],['swerve','3'],['swerve','4'],['diffSwerve','2'],['diffSwerve','3'],['diffSwerve','4'],['xdrive'],['kiwi']]){
       await page.click('[data-garage="chassis"]');await page.selectOption('#sim-drive-family',fam);await page.waitForTimeout(500);if(count){await page.selectOption('#sim-drive-count',count);await page.waitForTimeout(500);}
+      // The Chassis item's own picture is the drivetrain's real photo (DeckSimConfig.drivePhotoKey), shown once it is on this computer.
+      {const want=await page.evaluate(()=>window.DeckSimConfig.drivePhotoKey(JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.drivetrain));assert.equal(await page.getAttribute('#mech-rail [data-garage="chassis"] [data-fig]','data-fig'),want,`${fam} ${count||''}: the Chassis photo`);
+        const shown=await page.waitForFunction(()=>!!document.querySelector('#mech-rail [data-garage="chassis"] [data-fig] img'),null,{timeout:30000}).then(()=>true,()=>false);if(!shown)console.log(`note: ${fam} ${count||''}: the Chassis photo ${want} did not arrive in a minute (a photo is fetched from its site, so this needs the internet)`);}
       const k=await inOrder(`${fam} ${count||''}`);assert.deepEqual(k.filter(x=>/^(controller|expansion|spm)/.test(x)),['controller','expansion','spm1','spm2'],`${fam} ${count||''}: ${k}`);
       if(fam==='diffSwerve'&&count==='3'||fam==='tank'&&count==='4'){await open(k[0]);await shoot(`rail-${fam}${count}`);}}
     assert.deepEqual(errors,[],'no page errors');

@@ -1,0 +1,65 @@
+'use strict';
+// The chassis's boards (Setup → Mechanisms → Chassis): each Expansion Hub, Servo Hub and Servo Power Module the robot has in
+// robot.wiring.hubs, and each other board of its own record, is an item with its own place (sensorPlace.boards). The robot's
+// IMU stays sensorPlace.imu with hubLogo/hubUsb, so the exports never change; taking a hub off never moves another's ports.
+const test=require('node:test'),assert=require('node:assert/strict');
+globalThis.DeckSimConfig=require('../ui/sim-config.js');globalThis.DeckSensorPlace=require('../ui/sim-sensor-place.js');globalThis.DeckHubMount=require('../ui/sim-hub-mount.js');globalThis.DeckHardware=require('../ui/sim-hardware.js');
+const SP=globalThis.DeckSensorPlace,C=globalThis.DeckSimConfig,H=globalThis.DeckHardware,W=require('../ui/sim-wiring.js'),P=require('../ui/sim-planner.js'),X=require('../ui/sim-export.js'),F=require('../ui/sim-ftc.js');
+
+test('the boards are listed as the rail lists them: Control Hub, Expansion Hubs, Servo Hubs, Servo Power Modules, then the rest by kind',()=>{
+  let r=C.robot({wiring:{hubs:{expansion:{address:2},expansion2:{address:4},servoHub:{address:3},spm:2}}},'ftc');
+  r=SP.addBoard(SP.addBoard(SP.addBoard(r,'webcam').robot,'externalImu').robot,'webcam').robot;
+  assert.deepEqual(SP.boardIds(r),['control','expansion','expansion2','servoHub','spm1','spm2','externalImu1','webcam1','webcam2']);
+  assert.deepEqual(['expansion','spm2','webcam2','externalImu1'].map(id=>SP.boardTitle(r,id)),['Expansion Hub 2','Servo Power Module 2','Webcam 2','REV 9-Axis IMU']);
+  assert.deepEqual(SP.BOARD_GROUPS.map(g=>g[0]),['hub','power','odometry','imu','camera','octoquad','driver'],'the dialog’s groups in order');
+  assert.ok(SP.BOARDS.every(b=>b.photo&&require('../ui/ftc/device-art.js').photoOf(b.photo)),'every kind has a real photo');});
+
+test('a board’s place is kept, sanitized and given back; facings only where it has an IMU',()=>{
+  let r=C.robot({wiring:{hubs:{expansion:{address:2},spm:1}}},'ftc');
+  r=C.robot(SP.place(r,'expansion',{x:1.5,y:-2,z:3,from:'typed',a:'down',b:'left'}),'ftc');r=C.robot(SP.place(r,'spm1',{x:4,y:5,a:'down'}),'ftc');
+  assert.deepEqual(r.sensorPlace.boards,{expansion:{x:1.5,y:-2,z:3,from:'typed',a:'down',b:'left'},spm1:{x:4,y:5}});
+  assert.equal(SP.of(r).expansion.placed,true);assert.equal(SP.of(r).spm1.a,'up','no facing kept for a board with no IMU');
+  assert.deepEqual(SP.sanitize({boards:{nonsense:{x:1},spm9:{x:1},expansion:{x:900}}}),{},'unknown boards and wild numbers are dropped');
+  assert.equal(SP.facesHtml('spm1',SP.of(r).spm1),'','no facing pickers on a Servo Power Module');
+  assert.match(SP.facesHtml('expansion',SP.of(r).expansion),/Logo faces/);});
+
+test('the IMU stays one record: the board holding it edits sensorPlace.imu, and the exports are unchanged by any board',()=>{
+  const base=C.robot({hubLogo:'up',hubUsb:'left',wiring:{hubs:{expansion:{address:2},spm:2}},sensorPlace:{imu:{kind:'expansionHub',x:1,y:2,z:3}}},'ftc');
+  assert.equal(SP.imuBoard(base),'expansion');assert.equal(SP.boardKey(base,'expansion'),'imu');assert.equal(SP.boardKey(base,'control'),'control');
+  assert.equal(SP.imuBoard(C.robot({...base,wiring:{hubs:{expansion:false}}},'ftc')),'control','with no Expansion Hub it stays the Control Hub’s, as before');
+  assert.equal(W.boardItem(base,'imu'),'expansion');assert.equal(W.boardItem(base,'control'),'controller');
+  const start={x:20,y:20,heading:0},layout={name:'Boards',field:'empty',width:144,height:144,start,zones:[]},route=P.plan({start,zones:[],pins:[{x:50,y:50}],style:'sharp',clearance:1,defaultPower:.8},{front:8,rear:8,half:8});
+  const files=robot=>F.files({route,layout,tuning:{},robot:{...robot,length:16,width:16},localization:'encoders',routeJava:X.java(route,layout,{polygon:P.polygon})}).files;
+  let placed=C.robot(SP.place(base,'control',{x:-3,y:1,z:2,a:'down',b:'backward'}),'ftc');placed=C.robot(SP.place(placed,'spm2',{x:5,y:5,z:1}),'ftc');placed=SP.addBoard(placed,'limelight').robot;
+  assert.deepEqual(files(placed),files(base),'placing boards changes nothing the robot’s code is given');});
+
+test('taking a hub out of the middle moves the ones after it down with their devices; its own devices lose their port',()=>{
+  const w={hubs:{expansion:{address:2},expansion2:{address:4}},devices:{'robot.frontLeft':{hub:'expansion',port:1},'robot.frontRight':{hub:'expansion2',port:3},'robot.backLeft':{hub:'control',port:0}},sensors:[]};
+  const {wiring,moved}=W.removeHub(w,'expansion');
+  assert.deepEqual(moved,{expansion:null,expansion2:'expansion'});assert.deepEqual(H.hubsOfKind(wiring.hubs,'expansion'),['expansion']);assert.equal(wiring.hubs.expansion.address,4,'the hub that stayed keeps its address');
+  assert.deepEqual(wiring.devices['robot.frontRight'],{hub:'expansion',port:3},'the other hub’s device stays on its own port');
+  assert.equal(wiring.devices['robot.frontLeft']?.hub,undefined,'the removed hub’s device has no port, so Setup → Configure gives it one');
+  assert.deepEqual(wiring.devices['robot.backLeft'],{hub:'control',port:0});
+  assert.equal(W.removeHub({hubs:{expansion:{address:2}}},'expansion').wiring.hubs.expansion,false,'the last Expansion Hub off leaves none, for good');
+  const r=SP.renameBoards(C.robot({wiring:w,sensorPlace:{boards:{expansion:{x:1,y:1},expansion2:{x:7,y:7}}}},'ftc'),moved);assert.deepEqual(r.sensorPlace.boards,{expansion:{x:7,y:7}},'and its place goes with it');});
+
+test('taking a Servo Power Module out of the middle: its servos come off it, the later ones’ servos keep theirs',()=>{
+  const w={hubs:{spm:3},devices:{'intakes.0.servo':{hub:'control',port:0,spm:1},'intakes.1.servo':{hub:'control',port:1,spm:2},'shooters.0.hood':{hub:'control',port:2,spm:3}},sensors:[]};
+  const {wiring,moved}=W.removeSpm(w,2);assert.equal(wiring.hubs.spm,2);assert.deepEqual(moved,{spm2:null,spm3:'spm2'});
+  assert.equal(wiring.devices['intakes.0.servo'].spm,1);assert.equal(wiring.devices['intakes.1.servo'].spm,undefined);assert.equal(wiring.devices['intakes.1.servo'].port,1,'its port stays');assert.equal(wiring.devices['shooters.0.hood'].spm,2);});
+
+test('Setup → Hubs’ − takes a hub’s place with it; the boards are parts the clash check knows, stacked hubs are no clash',()=>{
+  let r=C.robot({wiring:{hubs:{expansion:{address:2},spm:2}},sensorPlace:{boards:{spm2:{x:1,y:1},expansion:{x:0,y:0,z:6}},imu:{x:0,y:0,z:2}}},'ftc');
+  r=SP.pruneBoards({...r,wiring:W.setSpmCount(r.wiring,1)});assert.equal(r.sensorPlace.boards.spm2,undefined);
+  const p={controller:'ftc',robot:r,sensors:{localization:'encoders'},mechanisms:{}};const parts=W.placedParts(p);
+  assert.ok(parts.some(q=>q.item==='expansion'&&q.title==='Expansion Hub'),'the Expansion Hub is a placed part');
+  assert.deepEqual(W.clashes(p).filter(c=>c.kind==='board'),[],'an Expansion Hub stacked 4 in over the Control Hub is not on its place');
+  const m=SP.middle(SP.of(r).imu),flat=C.robot({...r,sensorPlace:{...r.sensorPlace,boards:{expansion:{x:m.x,y:m.y,z:m.z+.5}}}},'ftc');
+  assert.equal(W.clashes({...p,robot:flat}).filter(c=>c.kind==='board').length,1,'two boards on one place clash');});
+
+test('a hub with devices on it says where they go when it comes off, and a second Expansion Hub says R701',()=>{
+  const p={controller:'ftc',robot:C.robot({wiring:{hubs:{expansion:{address:2},expansion2:{address:4},spm:1},devices:{'robot.frontLeft':{hub:'expansion',port:1},'robot.frontRight':{hub:'control',port:0,spm:1}}}},'ftc'),sensors:{localization:'encoders'},mechanisms:{intakes:[],shooters:[]}};
+  const html=W.boardsHtml(W.state(p),{}),of=id=>html.split('data-module="').find(s=>s.startsWith(id+'"'))||'';
+  assert.match(of('expansion'),/One device is plugged into it\. Deleting it unplugs that device, and Setup → Configure is where it gets a new port\./);
+  assert.doesNotMatch(of('expansion2'),/plugged into it/);assert.match(of('expansion2'),/R701/);
+  assert.match(of('spm1'),/One servo goes through it\./);});

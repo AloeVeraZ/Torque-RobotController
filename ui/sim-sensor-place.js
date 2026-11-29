@@ -98,14 +98,14 @@
     {kind:'servoHub',from:'hub',hub:'servoHub',group:'hub',name:'Servo Hub',part:'REV-11-1855',photo:'#ServoHub',size:[85.7,47.6,18.3],blurb:'Six servo ports at 6 V, on the RS485 cable.'},
     {kind:'spm',from:'spm',group:'power',name:'Servo Power Module',part:'REV-11-1144',photo:'#ServoPowerModule',size:[91.4,38.6,20.6],blurb:'Powers up to six servos at 6 V from a hub’s servo signals.'},
     {kind:'externalImu',from:'own',group:'imu',name:'REV 9-Axis IMU',part:'REV-31-3332',photo:'RevExternalImu',faces:true,size:[41.5,15,16.8],max:4,blurb:'An IMU board on an I2C port.'},
-    {kind:'navx',from:'own',group:'imu',name:'navX2-Micro',part:'am-3554a',photo:'KauaiLabsNavxMicro',faces:true,size:[33,23,4],sizeKnown:false,max:4,blurb:'Kauai Labs’ IMU board on an I2C port.'},
-    {kind:'limelight',from:'own',group:'camera',name:'Limelight 3A',part:'LL_3A',photo:'EthernetDevice',size:[72.11,48.11,16.8],max:4,blurb:'A vision camera on a USB port.'},
+    {kind:'navx',from:'own',group:'imu',name:'navX2-Micro',part:'am-3554a',photo:'#NavX2Micro',faces:true,size:[33,23,4],sizeKnown:false,max:4,blurb:'Kauai Labs’ IMU board on an I2C port.'},
+    {kind:'limelight',from:'own',group:'camera',name:'Limelight 3A',part:'LL_3A',photo:'#Limelight3A',size:[72.11,48.11,16.8],max:4,blurb:'A vision camera on a USB port.'},
     {kind:'webcam',from:'own',group:'camera',name:'Webcam',part:'Logitech C270',photo:'Webcam',size:[72.9,31.9,66.6],max:4,blurb:'A USB webcam, such as a Logitech C270.'},
     {kind:'octoquad',from:'own',group:'octoquad',name:'OctoQuad',part:'OctoQuad FTC Edition MK2',photo:'OctoQuadFTC',size:[55,40,14],sizeKnown:false,max:2,blurb:'Reads up to eight encoders on an I2C port.'},
     {kind:'blinkin',from:'own',group:'driver',name:'REV Blinkin LED driver',part:'REV-11-1105',photo:'RevBlinkinLedDriver',size:[64,32,13],max:4,blurb:'Drives an LED strip from a servo port.'},
     {kind:'sparkmini',from:'own',group:'driver',name:'REV SPARKmini',part:'REV-31-1230',photo:'RevSPARKMini',size:[60,22,12],max:4,blurb:'Runs one more brushed motor from a servo port.'}];
   // The dialog's groups, in order. Odometry is + Add to Chassis's own flow (the Pinpoint, the OTOS or pods), listed last on the rail.
-  const BOARD_GROUPS=[['hub',''],['power','Servo Power Module'],['odometry','Odometry'],['imu','External IMUs'],['camera','Cameras'],['octoquad','OctoQuad'],['driver','LED and motor drivers']];
+  const BOARD_GROUPS=[['hub',''],['power','Servo power'],['odometry','Odometry'],['imu','External IMUs'],['camera','Cameras'],['octoquad','Encoder inputs'],['driver','LED and motor drivers']];
   const BOARD_OF=Object.fromEntries(BOARDS.map(b=>[b.kind,b])),OWN=BOARDS.filter(b=>b.from==='own').map(b=>b.kind);
   // What a board is drawn and measured as. A board's position is its middle (no chip offset): when it holds the robot's
   // IMU its card edits the IMU's record (key 'imu') instead, with the chip as KINDS has it.
