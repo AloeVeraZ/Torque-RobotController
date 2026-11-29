@@ -202,7 +202,7 @@ The list on the left runs in order: Control Hub, the chassis steps, Position, ea
 
 What a chassis gets depends on its drivetrain (`DRIVE_SLOTS`, `ui/sim-hardware.js:221-224`):
 
-- **Mecanum, X-drive, butterfly, tank (2 or 4 motors), kiwi:** All wheels together (M6), then IMU tuning (M7 to M9). The drive motors' directions come from Electronics (E5). A tank turns left and right instead of sliding (`togetherMoves`, `ui/sim-chassis-cal.js:67-72`). A butterfly is checked on its mecanum wheels. Its shift to traction wheels is a mechanism of its own (a shifter or drop-down wheels, the blind template).
+- **Mecanum, X-drive, tank (2 or 4 motors), kiwi:** All wheels together (M6), then IMU tuning (M7 to M9). The drive motors' directions come from Electronics (E5). A tank turns left and right instead of sliding (`togetherMoves`, `ui/sim-chassis-cal.js:67-72`).
 - **Swerve (2, 3 or 4 modules, steered by continuous servos or by motors):** Point the wheels straight (M3), then each pod (M4, M5), then All wheels together (M6). These get no IMU tuning (see Gaps). A pod a motor steers has no Tune the steering: Torque's tuner drives continuous servos only, so the pod is ready once it turned left and right, and the TeleOp gives it the gentle starting numbers.
 - **Differential swerve (2, 3 or 4 modules):** No module steps and no IMU tuning (see Gaps).
 

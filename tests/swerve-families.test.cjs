@@ -7,19 +7,30 @@ const C=require('../ui/sim-config.js'),H=require('../ui/sim-hardware.js'),T=requ
 const near=(a,b,m,e=1e-6)=>assert.ok(Math.abs(a-b)<e,`${m}: ${a} is not ${b}`);
 
 test('every family and option is one drivetrain key, and the keys that were there keep their combinations',()=>{
-  assert.deepEqual(C.FAMILIES.map(f=>f.id),['mecanum','tank','swerve','diffSwerve','xdrive','kiwi','butterfly'],'Mecanum, Tank, Swerve and Differential swerve first');
-  assert.deepEqual(C.FAMILIES.map(f=>f.name).slice(0,4),['Mecanum','Tank','Swerve','Differential swerve']);
+  assert.deepEqual(C.FAMILIES.map(f=>f.id),['mecanum','swerve','diffSwerve','tank','xdrive','kiwi'],'Mecanum, Swerve, Differential swerve, Tank, X-drive, Kiwi');
+  assert.deepEqual(C.FAMILIES.map(f=>f.name),['Mecanum','Swerve','Differential swerve','Tank','X-drive','Kiwi']);
   assert.deepEqual(C.FAMILIES.find(f=>f.id==='swerve').options,{modules:[2,3,4],steering:['servo','motor']});assert.deepEqual(C.FAMILIES.find(f=>f.id==='diffSwerve').options,{modules:[2,3,4]});assert.deepEqual(C.FAMILIES.find(f=>f.id==='tank').options,{motors:[2,4]});
   const want={swerve:[4,'motor'],coaxSwerve:[4,'servo'],kiwiSwerve:[3,'servo'],swerve3:[3,'motor'],swerve2:[2,'motor'],coaxSwerve2:[2,'servo']};
   for(const [key,[modules,steering]] of Object.entries(want)){assert.deepEqual(C.familyOf(key),{family:'swerve',modules,steering},key);assert.equal(C.keyOf('swerve',{modules,steering}),key);}
   for(const [key,modules] of Object.entries({diffSwerve2:2,diffSwerve3:3,diffSwerve:4})){assert.deepEqual(C.familyOf(key),{family:'diffSwerve',modules,steering:null},key);assert.equal(C.keyOf('diffSwerve',{modules}),key);}
   assert.equal(C.keyOf('tank',{motors:2}),'tank2');assert.equal(C.keyOf('tank',{motors:4}),'tank');assert.equal(C.familyOf('tank2').motors,2);
-  for(const k of ['mecanum','xdrive','kiwi','butterfly'])assert.equal(C.keyOf(k),k);
+  for(const k of ['mecanum','xdrive','kiwi'])assert.equal(C.keyOf(k),k);
   assert.equal(C.keyOf('swerve'),'coaxSwerve','a swerve with nothing picked is 4 modules steered by servos');assert.equal(C.keyOf('nonsense'),'mecanum');assert.equal(C.familyOf('nonsense').family,'mecanum');
   // Every drive is reached by exactly one combination.
   const reached=new Set(C.FAMILIES.flatMap(f=>f.id==='swerve'?[2,3,4].flatMap(n=>['servo','motor'].map(s=>C.keyOf('swerve',{modules:n,steering:s}))):f.id==='diffSwerve'?[2,3,4].map(n=>C.keyOf('diffSwerve',{modules:n})):f.id==='tank'?['tank2','tank']:[f.id]));
   assert.deepEqual([...reached].sort(),Object.keys(C.drives).sort());
   for(const k of Object.keys(C.drives))assert.equal(C.robot({drivetrain:k},'ftc').drivetrain,k,k+' is kept as it is saved');});
+
+test('a saved butterfly drivetrain, which is no longer offered, loads as mecanum',()=>{
+  assert.equal(C.drives.butterfly,undefined);assert.ok(!C.FAMILIES.some(f=>f.id==='butterfly'));
+  assert.equal(C.robot({drivetrain:'butterfly'},'ftc').drivetrain,'mecanum');assert.equal(C.robot({drivetrain:'hdrive'},'ftc').drivetrain,'xdrive');});
+
+test('drivePhotoKey names one photo per drivetrain and module count',()=>{
+  const want={mecanum:'mech:drive:mecanum',xdrive:'mech:drive:xdrive',kiwi:'mech:drive:kiwi',tank:'mech:drive:tank-4',tank2:'mech:drive:tank-2',
+    swerve:'mech:drive:swerve-4',coaxSwerve:'mech:drive:swerve-4',swerve3:'mech:drive:swerve-3',kiwiSwerve:'mech:drive:swerve-3',swerve2:'mech:drive:swerve-2',coaxSwerve2:'mech:drive:swerve-2',
+    diffSwerve:'mech:drive:diffSwerve-4',diffSwerve3:'mech:drive:diffSwerve-3',diffSwerve2:'mech:drive:diffSwerve-2',nonsense:'mech:drive:mecanum'};
+  for(const [k,v] of Object.entries(want))assert.equal(C.drivePhotoKey(k),v,k);
+  for(const k of Object.keys(C.drives))assert.match(C.drivePhotoKey(k),/^mech:drive:/,k);});
 
 test('each new key has its wheels, module names seen from behind, and the point it turns about',()=>{
   assert.deepEqual(C.WHEELS_OF.swerve3,['front','backLeft','backRight']);assert.deepEqual(C.WHEELS_OF.diffSwerve3,['front','backLeft','backRight']);

@@ -302,7 +302,7 @@
       '                steer[i].setPower(Math.max(-1, Math.min(1, power)));','                // A wheel still turning to its angle pushes less, so it does not drag the robot sideways.','                drive[i].setPower(wheel * Math.cos(Math.toRadians(error)));','            }',
       '            telemetry.addData("Heading", "%.1f", Math.toDegrees(heading));','            telemetry.update();','        }','    }','}',''].join('\n');}
   // motors: [{key, name, reversed}] by Deck's keys. A mecanum's four; a tank's by side.
-  // A chassis whose wheels do not steer. o.kind: 'mecanum', 'xdrive' and 'butterfly' (four wheels that between them push
+  // A chassis whose wheels do not steer. o.kind: 'mecanum' and 'xdrive' (four wheels that between them push
   // any way: one mix for all three, as their rollers or their angles work out the same), 'kiwi' (three omni wheels, each
   // across its corner), 'tank' (two sides; no sideways).
   const KIWI=.866025;
@@ -310,7 +310,7 @@
     if(kind==='tank')return side==='left'?'forward - turn':'forward + turn';
     if(kind==='kiwi')return front&&!/left|right/i.test(key)?'left + turn':side==='left'?`-${KIWI} * forward - 0.5 * left + turn`:`${KIWI} * forward - 0.5 * left + turn`;
     return ({'left front':'forward - left - turn','right front':'forward + left + turn','left back':'forward + left - turn','right back':'forward - left + turn'})[`${side} ${front?'front':'back'}`];}
-  const WHEELED={mecanum:'A mecanum drive: forward and back, sideways on its rollers, any diagonal between, and turning, all at once.',xdrive:'An X-drive: four omni wheels at 45°, so it goes any way like a mecanum (the same mix).',butterfly:'A butterfly drive on its mecanum wheels: any way at once. Its shift to the traction wheels is a mechanism of its own.',
+  const WHEELED={mecanum:'A mecanum drive: forward and back, sideways on its rollers, any diagonal between, and turning, all at once.',xdrive:'An X-drive: four omni wheels at 45°, so it goes any way like a mecanum (the same mix).',
     kiwi:'A kiwi drive: three omni wheels, each across its corner. Positive power on a wheel turns the robot to the left (counterclockwise from above).',tank:'A tank drive: both sides together drive it, one against the other turns it. It cannot go sideways.'};
   function wheels(o,m){const ms=o.motors,kind=o.kind,tank=kind==='tank';
     return [...head(o,[...COMMON,...(o.imu?.mount?.imports||[]),...(o.pinpoint?[pin.IMPORT]:[])]),`    static final String[] DRIVE = ${list(ms.map(x=>str(x.name)))};`,`    static final boolean[] DRIVE_REVERSED = ${list(ms.map(x=>String(!!x.reversed)))};`,`    static final double IMU_SCALE = ${dbl(o.imu?.scale||1)};`,'',...pin.constants(o),
@@ -403,7 +403,7 @@
   // kind as wheels takes it (true, for a tank, still works).
   function wheelPowers(motors,cmd,kind='mecanum'){if(kind===true)kind='tank';if(kind===false)kind='mecanum';const side=k=>/right/i.test(k)?'right':'left',front=k=>/front/i.test(k),f=cmd.forward,l=kind==='tank'?0:cmd.left,t=cmd.turn;
     const power=motors.map(x=>kind==='tank'?(side(x.key)==='left'?f-t:f+t):kind==='kiwi'?(front(x.key)&&!/left|right/i.test(x.key)?l+t:side(x.key)==='left'?-KIWI*f-.5*l+t:KIWI*f-.5*l+t):({'left front':f-l-t,'right front':f+l+t,'left back':f+l-t,'right back':f-l+t})[`${side(x.key)} ${front(x.key)?'front':'back'}`]),top=Math.max(1,...power.map(Math.abs));return power.map(v=>v/top);}
-  // o: {kind:'swerve'|'mecanum'|'xdrive'|'butterfly'|'kiwi'|'tank', pods|motors, robot:{hubLogo, hubUsb}, imu:{name, scale}, tolerance, map, config, date,
+  // o: {kind:'swerve'|'mecanum'|'xdrive'|'kiwi'|'tank', pods|motors, robot:{hubLogo, hubUsb}, imu:{name, scale}, tolerance, map, config, date,
   //   pinpoint: {name, scale} for a Pinpoint alone, whose heading the wheels' TeleOp and the IMU turn test read (pin above)}.
   // Returns {file, opMode, source}, or {error} saying what is not calibrated yet or not written for.
   //   className, opMode: for the whole robot's TeleOp ("TorqueTeleOp", "Torque TeleOp"); the chassis alone keeps its own.
@@ -413,7 +413,7 @@
     if(o.kind==='swerve'){const error=swerveMissing(o);return error?{error}:done(swerve(o,m));}
     if(Object.hasOwn(WHEELED,o.kind)){const need=o.kind==='kiwi'?3:o.kind==='tank'?2:4;if((o.motors||[]).length<need)return {error:`This chassis needs ${need} drive motors, but Setup has ${(o.motors||[]).length}.`};return done(wheels(o,{...m,lock:'none'}));}
     if(/^diffSwerve/.test(o.kind||''))return {error:'A differential swerve needs its own calibration (each module’s angle from its two motors) before Torque can write its TeleOp: that is not built yet.'};
-    return {error:'Torque writes this TeleOp for swerve, mecanum, X-drive, butterfly, kiwi and tank chassis.'};}
+    return {error:'Torque writes this TeleOp for swerve, mecanum, X-drive, kiwi and tank chassis.'};}
   const api={TURN_TEST,teleopOf,turnLineOf,turnResultOf,TURN_TUNE,turnStep,turnState,TURN_LAW,mapOf,MAP,DEFAULT,NAME,OP_MODE,FULL_NAME:'TorqueTeleOp',FULL_OP_MODE:'Torque TeleOp',BUTTONS,AXES,MODES,USES,usesOf,modesFor,mechOf,mechMap,mechCode,mechStep,clashes,chassisButtons,chassisParts,partsOf,command,swerveDrive,swerveParts,wheelPowers,wrapDeg,WHEELED,steerClass:()=>STEER_CLASS.slice()};
   if(typeof module==='object'&&module.exports)module.exports=api;else root.DeckChassisTeleop=api;
 })(typeof globalThis==='object'?globalThis:this);
