@@ -249,7 +249,15 @@
   // A mechanism's motor or servo, the same way every time: what it runs on, its model, whether it shares its motor or servo with
   // another mechanism, how fast it turns, and its sensors. Where each is plugged in, and its name in the robot's configuration,
   // are set in Setup → Configure (portRoles), so a port's problems are shown there, not here.
-  function mechRowHtml(row,st,{model=true}={}){const list=problemsOf(st,row.key).filter(x=>!x.port&&x.level==='red'),level=list.length?'red':'',typed=model&&TYPES[row.role]&&!/^kin\./.test(row.key);
+  // Setup → Mechanisms says only what a mechanism is (slim): one Runs on list where its kind of device changes what it does, a
+  // sensor it carries, and Powered by only while it shares another's motor or servo. Its model is worked out from the CAD
+  // (Configure from CAD) or from the robot's configuration (Setup → Configure), and kept where it always was.
+  const RUNS_ON={dcmotor:'Motor',servo:'Servo',linear:'Linear servo',crservo:'Continuous servo',pusher:'Servo that pushes',gate:'Servo that opens a gate'};
+  function kindSelect(row,st){const list=(TYPES[row.role]||[]).filter(([,,off])=>!off),now=typeOf(row,st),id=esc(row.key);if(list.length<2||/^kin\./.test(row.key)||/(Motor2|\.motor2|\.more[0-9])$/.test(row.key))return '';
+    return `<div><label for="wire-type-${id}">Runs on</label><select id="wire-type-${id}" data-wire-kind="${id}">${list.map(([k])=>`<option value="${k}"${k===now?' selected':''}>${esc(RUNS_ON[k]||k)}</option>`).join('')}</select></div>`;}
+  function mechRowHtml(row,st,{model=true,slim=false}={}){const list=problemsOf(st,row.key).filter(x=>!x.port&&x.level==='red'),level=list.length?'red':'',typed=model&&TYPES[row.role]&&!/^kin\./.test(row.key);
+    if(slim){const fields=`${kindSelect(row,st)}${mateOf(row,st)?shareSelect(row,st):''}`;
+      return `<div class="sim-wire-row sim-wire-slim${level?' '+level:''}" data-wire-row="${esc(row.key)}"><div class="sim-wire-head">${devicePicture(row)}<b>${esc(row.label)}</b></div>${fields?`<div class="start-xy">${fields}</div>`:''}${mechSensors(row,st)}${problemLines(list)}</div>`;}
     return `<div class="sim-wire-row${level?' '+level:''}" data-wire-row="${esc(row.key)}"><div class="sim-wire-head">${devicePicture(row)}<b>${esc(row.label)}</b></div>
       <div class="start-xy">${typed?typeSelect(row,st):''}${model?modelSelect(row):''}${shareSelect(row,st)}${rpmInput(row,st)}</div>${mechSensors(row,st)}${problemLines(list)}</div>`;}
   // ---- Calibrate → Mechanisms, the link step ---------------------------------------------------------------------------
