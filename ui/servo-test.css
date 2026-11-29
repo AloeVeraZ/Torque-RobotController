@@ -2,8 +2,6 @@
    top; what it sends to and the pulse on the left, what the hub itself reports on the right; one strip at the foot
    beside the button that starts or stops. The pulse is the page's one big reading. */
 @layer features {
-.driver-station .flow-steps > .flow-servotest { margin-left: -8px; }
-
 .servo-test-main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; min-width: 0; border-top: 1px solid var(--line); }
 .servo-test-card { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; min-width: 0; padding: 12px 24px 0 0; }
 .servo-test-side { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; min-width: 0; padding: 22px 0 0 24px; border-left: 1px solid var(--line); }
