@@ -94,7 +94,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
       await page.click(`${dlg} [data-left=done]`);await soon('the pop-up closes',async()=>await page.locator(dlg).count()===0);
       await soon(`${name} kept`,async()=>(await kept()).includes(name));
       await page.waitForSelector(`${pane} [data-elec-left-said]`);
-      assert.match(await page.textContent(`${pane} [data-elec-left-said]`),/counts a turn to the left as (positive|negative)\./,`${name}: one short line of what it found`);
+      assert.match(await page.textContent(`${pane} [data-elec-left-said]`),/^Torque knows which way is left on this (IMU|Pinpoint)\.$/,`${name}: one short line of what it found`);
       assert.equal((await page.textContent(`${pane} [data-elec-left]`)).trim(),'Turn it left again');
       // Cancel and Esc keep nothing new and close it.
       await page.click(`${pane} [data-elec-left]`);await page.waitForSelector(`${dlg}[open]`);await page.keyboard.press('Escape');await soon('Esc closes it',async()=>await page.locator(dlg).count()===0);

@@ -135,7 +135,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     // looked at and closed: the turn is made later, when IMU tuning's Run test asks for it, and comes back here as the same record.
     await pick('imu');assert.equal((await page.textContent('[data-elec-device="imu"] .cal-hub-head small')).trim(),'Control Hub IMU · I2C 0');assert.equal(await page.locator('[data-elec-device="imu"] [data-elec-left]').count(),1);
     await page.click('[data-elec-left]');await page.waitForSelector('dialog.cal-left-dialog[open]');
-    assert.equal((await page.textContent('dialog.cal-left-dialog p')).trim(),'Stand behind the robot, facing the way it faces. Keep it flat on the floor. Turn it about a quarter turn to your left, then press Done.');assert.equal((await page.textContent('#cal-left-title')).trim(),'Turn the robot to its left');
+    assert.equal((await page.textContent('dialog.cal-left-dialog p')).trim(),'Stand behind the robot and turn it to its left by hand, about a quarter turn, then press Done.');assert.equal((await page.textContent('#cal-left-title')).trim(),'Turn the robot to its left');
     await page.click('dialog.cal-left-dialog [data-left=done]');assert.match(await page.textContent('dialog.cal-left-dialog [data-left-said]'),/hardly changed|No reading/,'Done before turning it keeps the pop-up open');
     await page.keyboard.press('Escape');await soon('Esc closes it',async()=>await page.locator('dialog.cal-left-dialog').count()===0);
     assert.equal((await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.electronics.left||[])).length,0,'nothing kept');assert.doesNotMatch(await page.textContent('[data-elec-pick="imu"]'),/✓/);await pick('rightFront');
@@ -286,7 +286,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     await page.evaluate(()=>{const box=document.querySelector('#cal-mech-sim');box.hidden=false;});assert.match(await page.textContent('#cal-mech-sim'),/^Finish Setup/);
     await page.click('#cal-tab-electronics');assert.equal(await page.locator('#cal-gate').isVisible(),false);
     // The IMU tuning's turn is Electronics' too: one record. Turned left here again, it stays the same.
-    await pick('imu');assert.equal((await page.textContent('[data-elec-left-said]')).trim(),'Torque knows which way is left on this robot. On the Control Hub, its logo faces Top, so Torque reads its Z axis, which counts a turn to the left as positive and a turn to the right as negative.');assert.equal(await page.locator('[data-elec-left-note]').count(),0,'Setup’s facing agrees');
+    await pick('imu');assert.equal((await page.textContent('[data-elec-left-said]')).trim(),'Torque knows which way is left on this IMU.');assert.equal(await page.locator('[data-elec-left-note]').count(),0,'Setup’s facing agrees');
     assert.equal((await tileText('imu'))[0],'✓ Control Hub IMU');
     // Turned the wrong way on this tuned, checked robot: the pop-up asks before keeping it. Turn it again goes back to measuring.
     await page.click('[data-elec-left]');await page.waitForSelector('dialog.cal-left-dialog[open]');wz=-60;await soon('turned',async()=>+(await page.textContent('[data-left-turned]'))>=45,15000);wz=0;

@@ -41,7 +41,7 @@
   const LEFT_SAY='Stand behind the robot and turn it to its left by hand, about a quarter turn.';
   function pane(o){const l=o.left,w=o.words||{said:'',note:'',stale:false},what=o.kind==='imu'?'IMU':'Pinpoint';
     const by=o.turnsBy?`The robot turns by this ${what}.`:o.turnsWith?`The robot turns by ${o.turnsWith}, not this ${what}.`:'';
-    const way=l&&(l.sign>0?'positive':'negative'),said=!l?'':w.stale?w.said:`${l.kind==='pinpoint'?'Its heading':`Its ${l.axis} axis`} counts a turn to the left as ${way}.${o.old?' Torque took this from IMU tuning. Turn it left to confirm it.':''}`;
+    const said=!l?'':w.stale?w.said:o.old?'Torque took which way is left from IMU tuning. Turn it left to confirm it.':`Torque knows which way is left on this ${what}.`;
     return `<div class="cal-left-step">${o.section?'<h4 class="cal-group-title">Which way is left</h4>':''}${photo({turn:'left'})}<p class="hint" data-elec-left-hint>${LEFT_SAY}</p>${by?`<p class="hint" data-elec-left-by>${esc(by)}</p>`:''}<div class="cal-elec-controls"><button type="button" class="${l||o.section?'secondary':'primary'}" data-elec-left${o.disabled?' disabled':''}>${l?'Turn it left again':'Turn it left'}</button></div>${l?`<p class="${w.stale?'cal-sense-note bad':'cal-sense-result'}" data-elec-left-said>${esc(said)}</p>${w.note?`<p class="cal-sense-note bad" data-elec-left-note>${esc(w.note)}</p>`:''}`:''}</div>`;}
   // The left turn's pop-up, for Electronics and for IMU tuning. Nothing moves by itself: the person turns the robot and presses
   // Done, and Torque measures the turn from the live readings (leftTurn). o: {listen(fn) -> stop, kind:'hub'|'pinpoint', name,
