@@ -54,8 +54,9 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/configu
     await page.click(`${cfg} [data-ce-save]`);await page.waitForTimeout(500);
     await page.click('#calibrate-tab');await page.waitForSelector('#calibrate-view [data-elec-pick="front_left"]');
     assert.match(await page.textContent('#calibrate-view [data-elec-pick="front_left"]'),/Expansion Hub/,'Calibrate has it on the Expansion Hub');
-    await page.click('#calibrate-view [data-elec-pick="front_left"]');await page.waitForSelector('#calibrate-view .cal-elec-enc');
-    assert.match(await page.textContent('#calibrate-view .cal-elec-enc'),/Encoder cable: not plugged in, as Configure says\./);
+    // Calibrate → Electronics → Wheels says each wheel's encoder cable as Configure does.
+    await page.click('#calibrate-view [data-elec-pick="@setup"]');await page.waitForSelector('#calibrate-view [data-elec-cable]');
+    assert.equal(await page.$$eval('#calibrate-view .cal-elec-slots tbody tr',l=>l.find(r=>r.querySelector('[data-elec-field=motor]')?.value==='front_left')?.querySelector('[data-elec-cable]')?.textContent),'Not plugged in');
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');await flow('configure');
     await family(exp,'motor');assert.equal(await page.isChecked(`${cfg} [data-ce-encoder="0"]`),false,'the tick stays off');
     await page.check(`${cfg} [data-ce-encoder="0"]`);await until('the encoder back',()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.wiring.sensors.some(s=>s.for==='robot.frontLeft'&&s.model==='motor-encoder'));
