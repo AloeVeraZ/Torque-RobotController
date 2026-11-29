@@ -3,7 +3,9 @@
   // The list a motor or servo model is picked from, with a picture of what is under the pointer, on whichever side of the list has
   // room. The <select> stays as it is, so the keyboard, its change event and everything reading its value work as before.
   const A=()=>window.DeckDeviceArt,H=()=>window.DeckHardware,esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const SELECTS='select[data-wire-model],select[data-m-f="model"],select[data-wire-sensor-pick]',tagOf=value=>H()?.pictureTag?.(value)||'';
+  const SELECTS='select[data-wire-model],select[data-m-f="model"],select[data-wire-sensor-pick],select#sim-drive-family';
+  // The Drivetrain list's choices are families: each shows its own photo (mech:drive:*): the robot's own for the family it has now (a 3-module swerve shows the 3-module photo), else the family's default (4 modules or 4 motors).
+  const tagOf=(value,select)=>{if(select?.id==='sim-drive-family'){const C=window.DeckSimConfig;const now=document.querySelector('#sim-drivetrain')?.value,key=!C?.drivePhotoKey?'':C.familyOf(now)?.family===value?C.drivePhotoKey(now):C.drivePhotoKey(C.keyOf(value));return key&&A()?.photoOf(key)?key:'';}return H()?.pictureTag?.(value)||'';};
   // A part's real photo in place of its drawing ([data-fig] holds the drawing). A photo already read is put in at once, in
   // the same task as the figure is drawn, so the drawing never paints; one still being read (from this computer's folder, or
   // fetched once online) leaves the figure blank until it arrives (data-wait hides the drawing). The drawing shows only for a
@@ -30,7 +32,7 @@
       const w=tip.offsetWidth,h=tip.offsetHeight,b=beside.getBoundingClientRect(),r=row.getBoundingClientRect(),right=innerWidth-b.right-8,left=b.left-8;tip.style.left=(right>=w||right>=left?Math.min(b.right+8,innerWidth-w-8):Math.max(8,b.left-8-w))+'px';tip.style.top=Math.max(8,Math.min(r.top+r.height/2-h/2,innerHeight-h-8))+'px';}
     function close(){if(!menu)return;const m=menu;menu=null;m.backdrop.remove();m.remove();hideTip();m.select?.isConnected&&m.select.focus();}
     function open(select){close();const m=document.createElement('div'),backdrop=document.createElement('div'),now=select.value;m.className='ce-menu';m.setAttribute('role','listbox');backdrop.className='ce-backdrop';
-      const option=o=>{const tag=tagOf(o.value);return `<button type="button" role="option" class="ce-option${o.value===now?' chosen':''}" data-pick="${esc(o.value)}" data-tip-tag="${esc(tag)}" aria-selected="${o.value===now}"${o.disabled?' disabled':''}>${figure(tag,'small')}<span><b>${esc(o.textContent)}</b></span></button>`;};
+      const option=o=>{const tag=tagOf(o.value,select);return `<button type="button" role="option" class="ce-option${o.value===now?' chosen':''}" data-pick="${esc(o.value)}" data-tip-tag="${esc(tag)}" aria-selected="${o.value===now}"${o.disabled?' disabled':''}>${figure(tag,'small')}<span><b>${esc(o.textContent)}</b></span></button>`;};
       m.innerHTML=[...select.children].map(c=>c.tagName==='OPTGROUP'?`<h4>${esc(c.label)}</h4>${[...c.children].map(option).join('')}`:option(c)).join('');
       m.onclick=e=>{const b=e.target.closest('[data-pick]');if(!b)return;const v=b.dataset.pick;close();if(v!==now){select.value=v;select.dispatchEvent(new Event('change',{bubbles:true}));}};
       m.onpointerover=e=>{const b=e.target.closest('[data-tip-tag]');if(b)showTip(b.dataset.tipTag,m,b);};m.onpointerleave=hideTip;
@@ -40,6 +42,6 @@
       (m.querySelector('.chosen')||m.querySelector('[data-pick]'))?.focus();}
     document.addEventListener('mousedown',e=>{const s=e.button===0&&e.target.closest?.(SELECTS);if(!s||s.disabled)return;e.preventDefault();s.focus();open(s);},true);
     // Hovering the closed list shows the model it has.
-    document.addEventListener('pointermove',e=>{if(menu)return;const s=e.target.closest?.(SELECTS),card=e.target.closest?.('[data-tip-tag]');if(s&&tagOf(s.value))showTip(tagOf(s.value),s,s);else if(card)showTip(card.dataset.tipTag,card,card);else if(tip)hideTip();});}
+    document.addEventListener('pointermove',e=>{if(menu)return;const s=e.target.closest?.(SELECTS),card=e.target.closest?.('[data-tip-tag]');if(s&&tagOf(s.value,s))showTip(tagOf(s.value,s),s,s);else if(card)showTip(card.dataset.tipTag,card,card);else if(tip)hideTip();});}
   window.DeckPartPicker={install,dress,preload,photoNow:tag=>A()?ready.get(A().photoKey(tag))||null:null};
 })();

@@ -28,7 +28,7 @@
     if(kind==='mecanum'||kind==='omni'){const n=r>12?9:8,len=fix(2*Math.PI*r/n*.86),h=fix(r*.3),ring=Array.from({length:n},(_,i)=>`<g transform="rotate(${fix(i*360/n)} ${cx} ${cy})">${rect(fix(cx-len/2),fix(cy-r-h/2),len,h,h/2,'ma-dark')}${kind==='mecanum'?line(`M${fix(cx-len*.3)} ${fix(cy-r+h*.3)}L${fix(cx+len*.3)} ${fix(cy-r-h*.3)}`):''}</g>`).join('');
       return `${ring}${circle(cx,cy,fix(r*.76),'ma-body')}${Array.from({length:6},(_,i)=>{const a=i*Math.PI/3;return circle(fix(cx+Math.cos(a)*r*.52),fix(cy+Math.sin(a)*r*.52),fix(r*.08),'ma-hub');}).join('')}${circle(cx,cy,fix(r*.3),'ma-dark')}${circle(cx,cy,fix(r*.12),'ma-hub')}`;}
     return `${circle(cx,cy,r,'ma-dark')}${Array.from({length:18},(_,i)=>{const a=i*Math.PI/9;return line(`M${fix(cx+Math.cos(a)*r*.86)} ${fix(cy+Math.sin(a)*r*.86)}L${fix(cx+Math.cos(a)*r*.98)} ${fix(cy+Math.sin(a)*r*.98)}`);}).join('')}${circle(cx,cy,fix(r*.66),'ma-body')}${Array.from({length:5},(_,i)=>{const a=i*Math.PI*2/5-Math.PI/2;return circle(fix(cx+Math.cos(a)*r*.42),fix(cy+Math.sin(a)*r*.42),fix(r*.12),'ma-hub');}).join('')}${circle(cx,cy,fix(r*.14),'ma-dark')}`;}
-  const wheelKind=drive=>/^tank/.test(drive||'')?'tread':/mecanum/.test(drive||'mecanum')?'mecanum':/xdrive|kiwi$|hdrive|butterfly/.test(drive)?'omni':'tread';
+  const wheelKind=drive=>/^tank/.test(drive||'')?'tread':/mecanum/.test(drive||'mecanum')?'mecanum':/xdrive|kiwi$|hdrive/.test(drive)?'omni':'tread';
   // A circuit board from above: its corner holes and the connectors along its edges.
   const corners=(x,y,w,h,i,r)=>[[x+i,y+i],[x+w-i,y+i],[x+i,y+h-i],[x+w-i,y+h-i]].map(([a,b])=>circle(a,b,r,'ma-hub')).join('');
   const plug=(x,y,w,h,pins,vertical)=>`${rect(x,y,w,h,.8,'ma-body')}${Array.from({length:pins},(_,i)=>vertical?circle(fix(x+w/2),fix(y+h*(i+.5)/pins),.55,'ma-dark'):circle(fix(x+w*(i+.5)/pins),fix(y+h/2),.55,'ma-dark')).join('')}`;
@@ -41,7 +41,7 @@
     if(modules===4)return `${plate}${[[17,11],[47,11],[17,37],[47,37]].map(pod).join('')}`;
     if(modules===2)return `${plate}${[[17,24],[47,24]].map(pod).join('')}${circle(32,9.5,2,'ma-dark')}${circle(32,38.5,2,'ma-dark')}`;
     if(/^kiwi/.test(drive||'')||modules===3)return `${path('M32 6L53 40H11Z','ma-body')}${line('M32 14l-4 5M32 14l4 5')}${rect(28,3,8,5,1.5,'ma-dark')}${path('M6 36l6 8 5-3-6-8z','ma-dark')}${path('M58 36l-6 8-5-3 6-8z','ma-dark')}`;
-    const kind=drive==='tank'||drive==='tank2'?'tread':/mecanum|xdrive|butterfly/.test(drive||'mecanum')?'mecanum':'plain';return `${plate}${wheel(7,7,8,14,kind)}${wheel(49,7,8,14,kind)}${wheel(7,27,8,14,kind)}${wheel(49,27,8,14,kind)}`;};
+    const kind=drive==='tank'||drive==='tank2'?'tread':/mecanum|xdrive/.test(drive||'mecanum')?'mecanum':'plain';return `${plate}${wheel(7,7,8,14,kind)}${wheel(49,7,8,14,kind)}${wheel(7,27,8,14,kind)}${wheel(49,27,8,14,kind)}`;};
   const DRAW={
     chassis:o=>chassis(o.drive),
     ramp:()=>`${path('M5 42h54','ma-ground')}${path('M49 14 13 38l3 4 36-24z','ma-body')}${circle(50.5,16,4,'ma-dark')}${roller(10,33,14,7)}${piece(8,37.5)}${arrow('M36 10a15 15 0 0 0-14 8')}`,

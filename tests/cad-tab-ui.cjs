@@ -66,7 +66,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/cad-tab
     await page.selectOption('#sim-drivetrain','diffSwerve2');await page.waitForFunction(()=>document.querySelector('#mech-drive-ports').textContent.includes('Left module'),null,{timeout:15000});assert.deepEqual(await modules(),['Left module','Right module']);
     await page.selectOption('#sim-drivetrain','mecanum');await page.waitForFunction(()=>document.querySelector('#mech-drive-ports').textContent.includes('Front left wheel'),null,{timeout:15000});
     // The chassis picker: five drivetrains, each with its count of motors or modules, and what steers a swerve module.
-    assert.deepEqual(await page.$$eval('#sim-drive-family option',l=>l.map(o=>o.textContent)),['Mecanum','Tank','Swerve','Differential swerve','X-drive','Kiwi','Butterfly']);
+    assert.deepEqual(await page.$$eval('#sim-drive-family option',l=>l.map(o=>o.textContent)),['Mecanum','Swerve','Differential swerve','Tank','X-drive','Kiwi']);
     assert.equal(await page.inputValue('#sim-drive-family'),'mecanum');assert.equal(await page.locator('#sim-drive-count-box').isHidden(),true,'mecanum has four motors, no choice');assert.equal(await page.locator('#sim-drive-steer-box').isHidden(),true);
     assert.match(await page.textContent('#sim-drive-parts'),/^4 drive motors\.$/);
     await page.selectOption('#sim-drive-family','swerve');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.drivetrain==='coaxSwerve');

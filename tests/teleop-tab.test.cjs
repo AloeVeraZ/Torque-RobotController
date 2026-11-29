@@ -177,17 +177,17 @@ test('every wheeled chassis has its own arithmetic, the same in the picture and 
   const four=KINDS.mecanum.motors,three=[{key:'front',name:'f'},{key:'backLeft',name:'bl'},{key:'backRight',name:'br',reversed:true}],go=(kind,motors,pad)=>T.wheelPowers(motors,T.command({field:'no'},pad),kind).map(v=>+v.toFixed(2));
   // A kiwi: driving ahead the front wheel only rolls sideways and the back two push; sideways the front one leads; turning, all three run the same way.
   assert.deepEqual(go('kiwi',three,{ly:-1}),[0,-.87,.87]);assert.deepEqual(go('kiwi',three,{lx:-1}),[1,-.5,-.5]);assert.deepEqual(go('kiwi',three,{rx:-1}),[1,1,1]);assert.equal(Math.max(...go('kiwi',three,{ly:-1,rx:-1}).map(Math.abs)),1,'scaled together, never past full power');
-  // An X-drive and a butterfly move any way, as a mecanum does; a tank of two motors or four does not strafe.
-  for(const kind of ['xdrive','butterfly']){assert.deepEqual(go(kind,four,{lx:-1}),[-1,1,1,-1]);assert.deepEqual(go(kind,four,{lx:1,ly:-1}),[1,0,0,1]);}
+  // An X-drive moves any way, as a mecanum does; a tank of two motors or four does not strafe.
+  for(const kind of ['xdrive']){assert.deepEqual(go(kind,four,{lx:-1}),[-1,1,1,-1]);assert.deepEqual(go(kind,four,{lx:1,ly:-1}),[1,0,0,1]);}
   assert.deepEqual(go('tank',KINDS.tank.motors,{ly:-1,lx:1}),[1,1]);assert.deepEqual(go('tank',four,{rx:-1}),[-1,1,-1,1]);
   const src=kind=>T.teleopOf({kind,motors:kind==='kiwi'?three:four,...common}).source;
-  assert.match(src('kiwi'),/double\[\] power = \{left \+ turn, -0\.866025 \* forward - 0\.5 \* left \+ turn, 0\.866025 \* forward - 0\.5 \* left \+ turn\};/);assert.match(src('kiwi'),/A kiwi drive/);assert.match(src('xdrive'),/An X-drive/);assert.match(src('butterfly'),/butterfly/);
+  assert.match(src('kiwi'),/double\[\] power = \{left \+ turn, -0\.866025 \* forward - 0\.5 \* left \+ turn, 0\.866025 \* forward - 0\.5 \* left \+ turn\};/);assert.match(src('kiwi'),/A kiwi drive/);assert.match(src('xdrive'),/An X-drive/);
   assert.match(src('xdrive'),/double\[\] power = \{forward - left - turn, forward \+ left \+ turn, forward \+ left - turn, forward - left \+ turn\};/);
   // The picture has a wheel for each motor: a kiwi's three round the robot, an X-drive's four turned 45°.
   assert.equal(R.chassisArt({kind:'kiwi',motors:three}).split('data-rt-arrow=').length-1,3);assert.match(R.chassisArt({kind:'kiwi',motors:three}),/rotate\(-90\)/);assert.equal(R.chassisArt({kind:'xdrive',motors:four}).split('rotate(45)').length-1,2);assert.doesNotMatch(R.chassisArt({kind:'xdrive',motors:four}),/rt-roller/);
   const root=path.join(__dirname,'..'),javac=path.join(root,'sim-runtime/java/bin',process.platform==='win32'?'javac.exe':'javac'),stubs=path.join(root,'tools/simulation/java');if(!fs.existsSync(javac)||!fs.existsSync(stubs))return t.diagnostic('the simulator’s JDK is not built here: not compiled');
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'torque-kinds-'));
-  try{for(const kind of ['mecanum','xdrive','butterfly','kiwi','tank']){const tele=T.teleopOf({kind,motors:kind==='kiwi'?three:four,...common,map:{spin:'bumpers',turn:'triggers'}}),d=path.join(dir,kind);fs.mkdirSync(d);fs.writeFileSync(path.join(d,tele.file),tele.source);
+  try{for(const kind of ['mecanum','xdrive','kiwi','tank']){const tele=T.teleopOf({kind,motors:kind==='kiwi'?three:four,...common,map:{spin:'bumpers',turn:'triggers'}}),d=path.join(dir,kind);fs.mkdirSync(d);fs.writeFileSync(path.join(d,tele.file),tele.source);
       try{execFileSync(javac,['-nowarn','-proc:none','-sourcepath',stubs,'-d',path.join(d,'out'),path.join(d,tele.file)],{stdio:'pipe'});}catch(e){assert.fail(`${kind} does not compile: ${String(e.stderr||e.message).slice(0,500)}`);}}}
   finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
