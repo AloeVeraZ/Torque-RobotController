@@ -4604,6 +4604,8 @@ r.sensorPlace=sp;
     rest.splice(Math.min(at,rest.length),0,group,...members.map(i=>i.parent&&/^kin:/.test(i.parent)&&members.some(m=>m.key===i.parent)?i:{...i,parent:'group:intake'}));return rest;}
   // One line on what to do here. Every number a part runs on is an input on its own tile.
   function garageStats(item,mark){const m=project.mechanisms,r=project.robot,t=m.turret,k=item.key;let tip='';
+    // A Chassis part that already says it on its card (a clash, or its own line on what to do) is not told twice.
+    {const own=item.module?item.el?.querySelector?.(`[data-module="${CSS.escape(item.module)}"]`):null,said=own?[...own.querySelectorAll('[data-clash],[data-item-said]')].map(x=>x.textContent.trim()).filter(Boolean):[];if(mark&&(said.includes(mark[1])||mark[0]==='warn'&&said.length))mark=null;}
     if(k==='chassis')tip=`Set the drivetrain and its numbers here. Each wheel and sensor has its own entry under Chassis on the left. Top speed is about ${Math.round(r.driveRpm/60*Math.PI*r.wheelDiameterMm/25.4)} in/s.`;
     else if(k==='group:intake')tip='Everything that takes pieces in. Open a part on the left to set it up on its own, or drag a mechanism onto Intake to add it.';
     else if(k==='chassis:controller')tip=!project.controllerSet?'What runs your robot, picked in Setup → Robot. Everything on the chassis plugs into it.':project.controller==='motionmodule'?'MotionModule runs this robot.':'Where the hub sits and which way it faces.';
