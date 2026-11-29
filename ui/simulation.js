@@ -3933,10 +3933,14 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(id){garagePick='chassis:'+id;sayFor(P.boardKey(project.robot,id),'Added to the chassis. Press Click it on the model to place it, or type where it is.');}save();robotPanel();mechanismsPanel();reload();return '';}
   // A board taken off the chassis (its item's Delete): a hub's or a Servo Power Module's devices lose their port or power and
   // the ones after it move down with theirs (DeckWiring.removeHub, removeSpm); each keeps its own place (renameBoards).
-  function removeChassisBoard(id,title){const W=window.DeckWiring,P=SP(),H=window.DeckHardware,kind=P.boardKind(id);let r=project.robot,moved=null;
+  function removeChassisBoard(id,title){const W=window.DeckWiring,P=SP(),H=window.DeckHardware,kind=P.boardKind(id),heldImu=P.boardKey(project.robot,id)==='imu';let r=project.robot,moved=null;
     if(H.hubKind(id)){const o=W.removeHub(r.wiring,id);moved=o.moved;r={...r,wiring:o.wiring};}else if(kind==='spm'){const o=W.removeSpm(r.wiring,+id.slice(3));moved=o.moved;r={...r,wiring:o.wiring};}
-    r=moved?P.renameBoards(r,moved):P.removeBoard(r,id);project.robot=C.robot(P.pruneBoards(r),project.controller);garagePick='chassis';
-    wheelsSaid=`${title} removed. To put it back, use + Add to Chassis or press Ctrl+Z (⌘Z).`;save();robotPanel();mechanismsPanel();reload();}
+    r=moved?P.renameBoards(r,moved):P.removeBoard(r,id);
+    // The board that held the robot's IMU is gone, so the IMU is the Control Hub's again, where the Control Hub's item has it.
+    if(heldImu){const c=P.of(r).control,chip=P.chipOffset({kind:'controlHub',a:c.a,b:c.b});r=P.place(r,'imu',{kind:'controlHub',x:null,y:null,z:null,from:null,part:null,q:null,off:null});
+      r=P.place(r,'imu',{a:c.a,b:c.b,...(c.placed?{x:c.x+chip[0],y:c.y+chip[1],...(Number.isFinite(c.z)?{z:c.z+chip[2]}:{}),from:c.from||'typed',...(c.part?{part:c.part}:{})}:{})});r=P.renameBoards(r,{control:null});}
+    project.robot=C.robot(P.pruneBoards(r),project.controller);garagePick='chassis';
+    wheelsSaid=`${title} removed.${heldImu?' The robot’s IMU is the Control Hub’s again.':''} To put it back, use + Add to Chassis or press Ctrl+Z (⌘Z).`;save();robotPanel();mechanismsPanel();reload();}
   // The pods in the CAD as the chosen sensor's offsets (robot inches from the robot's centre, as goBILDA's setOffsets takes
   // them). Returns what it set, or '' when the CAD shows no pods for it.
   // The Pinpoint or OTOS just picked, placed from the part its name says it is (as findSensors does), unless the team placed it. Returns what it said.

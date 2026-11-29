@@ -113,6 +113,19 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
         const shown=await page.waitForFunction(()=>!!document.querySelector('#mech-rail [data-garage="chassis"] [data-fig] img'),null,{timeout:30000}).then(()=>true,()=>false);if(!shown)console.log(`note: ${fam} ${count||''}: the Chassis photo ${want} did not arrive in a minute (a photo is fetched from its site, so this needs the internet)`);}
       const k=await inOrder(`${fam} ${count||''}`);assert.deepEqual(k.filter(x=>/^(controller|expansion|spm)/.test(x)),['controller','expansion','spm1','spm2'],`${fam} ${count||''}: ${k}`);
       if(fam==='diffSwerve'&&count==='3'||fam==='tank'&&count==='4'){await open(k[0]);await shoot(`rail-${fam}${count}`);}}
+    // H. Two boards on one place are both red, each saying so; then the Expansion Hub holding the IMU is deleted: the IMU is
+    // the Control Hub's again, and Ctrl+Z puts the hub back with the IMU in it.
+    {await open('spm1');const r=(await project()).robot,m=await page.evaluate(r=>{const P=window.DeckSensorPlace;return P.middle(P.of(r).imu);},r);
+      const typed=async(k,n,v)=>{const s=`#mech-drive-ports [data-module="${k}"] [data-sense-pos="${k}:${n}"]`;await page.fill(s,String(v));await page.press(s,'Tab');await page.waitForTimeout(250);};
+      const c=await page.evaluate(r=>window.DeckSimConfig.turnCentre(r),r);await typed('spm1','x',+(m.x-c.x).toFixed(2));await typed('spm1','y',+(m.y-c.y).toFixed(2));await typed('spm1','z',+m.z.toFixed(2));await page.waitForTimeout(400);
+      assert.equal(await mark('spm1'),'bad','a board on another’s place is red');assert.equal(await mark('expansion'),'bad','and so is the other');
+      assert.match(await page.textContent('#mech-drive-ports [data-module="spm1"] [data-clash="spm1"]'),/are both in the same place/);
+      await page.click('#mech-drive-ports [data-module="spm1"] [data-sense-reset="spm1"]');await page.waitForTimeout(400);assert.notEqual(await mark('expansion'),'bad');}
+    assert.match(await page.locator('#mech-drive-ports [data-module="expansion"]').innerText(),/Deleting it makes the Control Hub’s IMU the robot’s IMU again\./);
+    await del('expansion');{const r=(await project()).robot;assert.equal(r.sensorPlace?.imu?.kind??'controlHub','controlHub','the IMU is the Control Hub’s again');assert.ok(!(await keys()).includes('expansion'));}
+    await open('controller');assert.equal(await page.locator('#mech-controller-imu [data-sense-board="imu"]').count(),1,'the Control Hub’s card is the IMU’s again');
+    await page.locator('body').click({position:{x:5,y:5}});await page.keyboard.press('Control+z');await page.waitForTimeout(1200);
+    {const r=(await project()).robot;assert.ok((await keys()).includes('expansion'),'Ctrl+Z puts the Expansion Hub back');assert.equal(r.sensorPlace.imu.kind,'expansionHub','with the IMU in it');}
     assert.deepEqual(errors,[],'no page errors');
     console.log('mechanisms-electronics-ui: ok');
   }finally{await app.close();}
