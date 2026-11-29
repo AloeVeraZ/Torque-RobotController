@@ -33,12 +33,11 @@ async function targets(){return (await fetch('http://127.0.0.1:9333/json/list'))
     await D.eval("Object.defineProperty(document,'hidden',{get:()=>false,configurable:true});document.hasFocus=()=>true");
     await feed();pads[0].axes[1]=0.25;pads[2].axes[1]=-0.5;await feed();
     await until(()=>robot.sim.gamepads[1]?.id===1&&robot.sim.gamepads[1]?.left_stick_y===-0.5,5000,model+' built-in axes as logical User 1');
-    assert.ok(!robot.sim.gamepads[2]||robot.sim.gamepads[2].id===-2,'one-controller robot forwarded User 2');
+    // Every robot takes both controllers (src/controller-hub.cjs): the second one plugged in is User 2 from the start.
+    await until(()=>robot.sim.gamepads[2]?.id===2&&robot.sim.gamepads[2]?.left_stick_y===0.25,5000,'User 2 forwarded from the start');
     assert.equal((await L.eval('window.deck.controllers()'))[0].index,2);
     assert.equal(await L.eval('document.querySelector("#controller-2").hidden'),false);
     assert.equal(await D.eval('document.querySelector("#pad-2").hidden'),false);
-    await L.eval('window.deck.save({...state.robot,controllerCount:2})');await feed();
-    await until(()=>robot.sim.gamepads[2]?.id===2&&robot.sim.gamepads[2]?.left_stick_y===0.25,5000,'two-controller robot enabled User 2');
     assert.equal(await L.eval('document.querySelector("#controller-2").hidden'),false);
     await L.eval('document.querySelector("#controller-1").click()');
     await until(()=>L.eval('document.querySelector("#controller-dialog").open'),3000,'assignment prompt');
@@ -55,7 +54,7 @@ async function targets(){return (await fetch('http://127.0.0.1:9333/json/list'))
     pads[3]=make('Xbox Wireless Controller',3,0.75);pads[4]=make(controllerName,4,-0.75);await feed();
     await until(()=>robot.sim.gamepads[1]?.left_stick_y===0.75&&robot.sim.gamepads[2]?.left_stick_y===-0.75,5000,'manual slots restored after reconnect');
     assert.deepEqual((await L.eval('window.deck.controllers()')).map(p=>p.index),[3,4]);
-    console.log('PASS:',model,'default User 1, optional User 2, click/press swapping, neutral assignment press, actual UDP axes, and reconnect.');
+    console.log('PASS:',model,'default User 1, User 2, click/press swapping, neutral assignment press, actual UDP axes, and reconnect.');
     if(process.env.DECK_TEST_CONTROLLERS_ONLY==='1')return;
     pads.length=0;await feed();
     console.log('launcher state:',JSON.stringify(await L.eval('({kind:state.kind,title:state.title,url:state.url,robot:state.robot?.kind})')));
