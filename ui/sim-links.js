@@ -384,7 +384,7 @@
     function linkHtml(l,d){const gone=missing(l,d),r=l.result,on=checking===l.id,c=l.causes[0],conf=configured(c,l.effect.key),pieceNow=on&&c?.kind==='piece';
       return `<li class="cal-link" data-link="${esc(l.id)}"><div class="cal-link-head">${on?pill('','Checking…'):l.planned?pill('','Planned'):r?pill(r.state,stateWords[r.state]||r.state):pill('','Not checked')}<span>${esc(sentence(l,d))}</span>${conf==='own'?'<span class="rs-pill ok" title="A motor’s encoder is on its own port in the configuration">Matches Configure</span>':''}</div>
         ${gone.length?`<p class="cal-sense-note bad">The robot’s configuration no longer has ${esc(gone.join(' or '))}.</p>`:''}${pieceNow?`<p class="hint" role="status" data-elec-ready="${ready?1:0}">${ready?'Put the game piece in now. You have 30 s.':'Keep everything still while Torque takes a first reading…'}</p>`:''}${r&&!on&&r.state!=='pass'?`<p class="cal-sense-note bad">${esc(r.text)}</p>`:''}
-        <div class="button-row"><button type="button" class="secondary" data-link-check${!live()||!zeroed||checking||busy||gone.length?' disabled':''}>${c?.kind==='piece'?'Check with a game piece':l.planned?'Check':'Check again'}</button>${r?.state==='backwards'?'<button type="button" class="secondary" data-link-match>Match the robot</button>':''}<button type="button" class="secondary" data-link-delete>Delete</button></div></li>`;}
+        <div class="button-row"><button type="button" class="secondary" data-link-check${!live()||checking||busy||gone.length?' disabled':''}>${c?.kind==='piece'?'Check with a game piece':l.planned?'Check':'Check again'}</button>${r?.state==='backwards'?'<button type="button" class="secondary" data-link-match>Match the robot</button>':''}<button type="button" class="secondary" data-link-delete>Delete</button></div></li>`;}
     // Readings that changed on a move, each with Link it (or Linked once it is): [{key, label, delta, dir}].
     function changedList(c,list,d){const has=key=>{const l=joined(links(),c.name,key);return l&&!l.planned&&l.result?.state==='pass';};
       return `<ul class="cal-seen-list">${list.map(x=>{const s=d.sensors.find(y=>y.key===x.key);
@@ -405,7 +405,7 @@
       const ask=`<div data-elec-dir-ask><p><b>${wheel?`Did the ${esc(wheel.label.toLowerCase())} wheel roll forward?`:'Did it go forward: up, out or in?'}</b></p><div class="button-row"><button type="button" class="primary" data-elec-dir="yes">Yes</button><button type="button" class="secondary" data-elec-dir="no">No</button></div></div>`;
       const none=!seen.changes.length&&!wheel&&enc!==false?'<div class="button-row"><button type="button" class="secondary" data-seen-none>It has no sensor</button></div>':'';
       return `<div class="cal-seen" data-seen>${said}${ask}${rest.length?`<p class="hint cal-seen-also">Also changed</p>${changedList(c,rest,d)}`:''}${none}</div>`;}
-    const lockText=()=>!live()?'Start live readings first.':!zeroed?'Zero the encoders first, at the top of this page.':'';
+    const lockText=()=>!live()?'Start live readings first.':'';
     // Which way a motor turns is checked here, one motor at a time: it is moved, and the student says whether that was
     // forward. A drive motor's wheel rolling forward is the robot driving forward; any other motor's forward is the way its
     // mechanism goes up, out or in. The answer is kept by the motor's name (electronics.dir: reversed, and its encoder's
@@ -456,8 +456,12 @@
     // electronics.left, where IMU tuning and the rest of Calibrate read which way is left.
     // The step itself is drawn by ui/sim-imu-left.js (DeckImuLeft.pane): this hands it what Electronics knows. The button it
     // draws is [data-elec-left], which opens the pop-up (leftMove).
-    function leftHtml(dev,lock,{alone=false,section=false}={}){const mount=mountNow(),l=leftOf(cal(),dev.name,mount);
-      return globalThis.DeckImuLeft.pane({name:dev.name,kind:dev.kind,where:dev.kind==='imu'?hubWords(dev):'',alone,section,turnsBy:turnsBy()===dev.name,turnsWith:(by=>by&&by!==dev.name?`the ${titleOf(by)}`:'')(turnsBy()),left:l,words:leftWords(l,mount),old:l?.from==='tuning',disabled:!!(lock||busy||checking)});}
+    // The one the robot turns by, when it is another: by its title, or, when the robot's configuration does not have it, by what
+    // Setup says it is (a Pinpoint, else the Control Hub's IMU) and that the configuration lacks it.
+    function leftHtml(dev,lock,{alone=false,section=false}={}){const mount=mountNow(),l=leftOf(cal(),dev.name,mount),by=turnsBy(),other=!!by&&by!==dev.name,here=other&&(read().some(x=>x.name===by)||devs().sensors.some(s=>s.name===by));
+      const K=globalThis.DeckChassisCal,ch=other&&!here?K?.chassisOf?.(p(),globalThis.DeckSimConfig):null,lacks=other&&!here?`The robot turns by ${ch&&K.pinHeading(ch)?'the Pinpoint':'the Control Hub IMU'}, which the robot’s configuration doesn’t have.`:'';
+      const html=globalThis.DeckImuLeft.pane({name:dev.name,kind:dev.kind,where:dev.kind==='imu'?hubWords(dev):'',alone,section,turnsBy:by===dev.name,turnsWith:here?`the ${titleOf(by)}`:'',left:l,words:leftWords(l,mount),old:l?.from==='tuning',disabled:!!(lock||busy||checking)});
+      if(!lacks)return html;const line=`<p class="hint" data-elec-left-by>${esc(lacks)}</p>`,at=html.indexOf('<div class="cal-elec-controls">');return at<0?html+line:html.slice(0,at)+line+html.slice(at);}
     function handHtml(dev,lock){const k=handKind(dev);if(k==='imu'||k==='pinpointImu')return leftHtml(dev,lock,{alone:k==='pinpointImu'});
       return podsHtml(dev,lock)+(k==='pinpoint'&&p().sensors?.localization==='fused'?leftHtml(dev,lock,{section:true}):'');}
     function podsHtml(dev,lock){const m=el().moved?.[dev.name],watching=busy==='hand';
@@ -503,7 +507,15 @@
       const at=(sel,side)=>{const n=g.querySelector(sel);if(!n)return null;const b=n.getBoundingClientRect();return {x:(side?b.left:b.right)-r.left,y:b.top+b.height/2-r.top};};
       const lines=links().map(l=>{const b=at(`[data-board-effect="${CSS.escape(l.effect.key)}"]`,1);if(!b)return '';return l.causes.map(c=>{const a=at(`[data-board-cause="${CSS.escape(c.kind==='piece'?PIECE:c.name)}"]`,0);if(!a)return '';const mx=(a.x+b.x)/2,st=l.planned?'planned':l.result?.state==='pass'?'pass':l.result?'bad':'planned';
         return `<path class="cal-board-line ${st}" d="M${a.x} ${a.y} C${mx} ${a.y} ${mx} ${b.y} ${b.x-6} ${b.y}"/><circle class="cal-board-dot ${st}" cx="${b.x-4}" cy="${b.y}" r="4"/>`;}).join('');}).join('');if(svg._lines!==lines){svg._lines=lines;svg.innerHTML=lines;}}
-    function paint(){if(!box)return;if(pressing){pending=true;return;}const d=devs(),list=links(),e=el(),pr=progress(list,d,e,encoderOf,mountNow());
+    // Every motor's encoder counts from where it is when live readings start: Torque zeroes them by itself, once each time live
+    // readings start (Torque Debug started again, a reconnect) or Electronics opens on them, never while something moves, and Zero again does it on request
+    // after parts were moved back by hand. zeroed: said for these live readings (it is physical).
+    function zeroAll(d){const motors=d.actuators.filter(a=>a.kind==='motor');if(!motors.length)return false;for(const a of motors)void send(`R\t${a.name}`);zeroed=true;seen=null;el().zeroedAt=new Date().toISOString();queueMicrotask(()=>opts.save());return true;}
+    let liveWas=false,endWas;
+    function autoZero(d){const on=live(),end=debug?.state?.()?.ended?.at;if(!on){liveWas=false;zeroed=false;return;}
+      // Only while Electronics shows: Debug and Camera share the live readings and send nothing but their own.
+      if(liveWas&&end===endWas||busy||checking||!box?.offsetParent)return;if(zeroAll(d)){liveWas=true;endWas=end;}}
+    function paint(){if(!box)return;if(pressing){pending=true;return;}const d=devs(),list=links(),e=el(),pr=(autoZero(d),progress(list,d,e,encoderOf,mountNow()));
       let html;
       if(d.actuators.length)autoChassis(d);
       // A motor whose encoder cable is out (set here, in Configure or in Mechanisms) has no own encoder to link: a planned link
@@ -514,8 +526,8 @@
         if(!ok)picked=picked===LINKS?CHASSIS:wheelsDone(d,all)?(all.find(x=>!x.done)||all[0])?.name||CHASSIS:CHASSIS;
         const at=e.zeroedAt&&zeroed?new Date(e.zeroedAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'',doneTiles=all.filter(x=>x.done).length;
         html=`<div class="cal-elec2"><aside class="sim-garage cal-elec-list" aria-label="The robot’s configuration"><div class="cal-elec-listhead"><b>${esc(opts.config?.()||'Configuration')}</b><span class="rs-pill${doneTiles===all.length?' ok':''}">${doneTiles} of ${all.length} done</span></div>${listHtml(d,pr)}</aside>
-          <div class="cal-elec-main"><section class="cal-card cal-links"><div class="cal-elec-zero"><p data-elec-zero-said>${zeroed?`Zeroed at ${esc(at)}.`:`Put the robot on a stand with its wheels off the ground and every arm, lift and slide where it starts, then ${live()?'zero the encoders':'start live readings'}.`}</p>
-            ${live()?`<button type="button" class="${zeroed?'secondary':'primary'}" data-elec-zero${busy||checking?' disabled':''}>${zeroed?'Zero again':'Zero the encoders'}</button>`:debugGoing()?`<span class="hint" role="status" data-elec-starting>${esc(debugGoing())}</span>`:'<button type="button" class="primary" data-link-live>Start live readings</button>'}</div>${!live()&&debug?.state?.()?.problem?`<p class="cal-sense-note bad">${esc(debug.state().problem)}</p>`:''}
+          <div class="cal-elec-main"><section class="cal-card cal-links"><div class="cal-elec-zero"><p data-elec-zero-said>${!live()?'Put the robot on a stand with its wheels off the ground, then start live readings.':zeroed?`Zeroed at ${esc(at)}.`:'Live readings are on.'}</p>
+            ${live()?zeroed?`<button type="button" class="secondary" data-elec-zero${busy||checking?' disabled':''}>Zero again</button>`:'':debugGoing()?`<span class="hint" role="status" data-elec-starting>${esc(debugGoing())}</span>`:'<button type="button" class="primary" data-link-live>Start live readings</button>'}</div>${!live()&&debug?.state?.()?.problem?`<p class="cal-sense-note bad">${esc(debug.state().problem)}</p>`:''}
             ${picked===CHASSIS?wheelsHtml(d,pr):picked===LINKS?linksHtml(d):picked.startsWith(SCAN_IMU)?scanImuHtml(picked.slice(SCAN_IMU.length)):picked?deviceHtml(d,pr):''}</section></div></div>`;}
       if(box.dataset.html===html){drawBoard();return;}const focus=document.activeElement,fset=focus?.dataset?.elecSet,fpick=focus?.dataset?.elecPick;
       // On a wide window the list and the pane scroll on their own, and this redraw replaces both: each keeps its place,
@@ -568,7 +580,7 @@
     function linkSeen(c,x,d){const s=d.sensors.find(y=>y.key===x.key),dir=x.dir*(c.kind==='piece'?1:c.dir);
       cal().links=[...links().filter(k=>!(k.effect.key===x.key&&k.causes.length===1&&k.causes[0].name===c.name)),{id:newId(),causes:[{...c,dir:c.kind==='piece'?1:1}],effect:{key:x.key,dir:c.kind==='piece'?x.dir:dir},result:{state:'pass',text:`It ${wordsOf(s,x.dir)} (${fix2(x.delta)}) when ${causeName(c)} ${causeWords(c)}.${configured(c,x.key)==='own'?' Matches Configure: its encoder is on its own port.':''}`,at:new Date().toISOString(),delta:x.delta}}];
       el().none=(el().none||[]).filter(n=>n!==c.name);}
-    async function move(piece){const d=devs();if(!live()||busy||!zeroed)return;const a=d.actuators.find(x=>x.name===picked);
+    async function move(piece){const d=devs();if(!live()||busy)return;const a=d.actuators.find(x=>x.name===picked);
       const cause=piece?{name:PIECE,kind:'piece',dir:1}:a?causeOf(a):null;if(!cause)return;
       busy=piece?'watch':'move';seen=null;paint();
       try{const r=piece?await watch((b,du)=>changes(d,b,du).length>0):await pulse([cause]);seen={cause,changes:changes(d,r.before,r.during)};
@@ -591,7 +603,7 @@
       const kind=dev.kind==='imu'?'hub':'pinpoint';busy='left';seen=null;paint();
       globalThis.DeckImuLeft.leftDialog({listen:fn=>debug.listen(fn),kind,name:dev.name,where:kind==='hub'?hubWords(dev):'',mount:kind==='hub'?mountNow():null,alone:handKind(dev)==='pinpointImu',
         flips:rec=>leftFlips(cal(),rec,mountNow()),done:(rec,{flipped}={})=>{busy=null;edit(()=>{keepLeft(cal(),rec);if(flipped)leftChanged(cal());});},cancel:()=>{busy=null;paint();}});}
-    async function check(l){const d=devs();if(!live()||!zeroed||checking||busy||missing(l,d).length)return;checking=l.id;paint();let r;
+    async function check(l){const d=devs();if(!live()||checking||busy||missing(l,d).length)return;checking=l.id;paint();let r;
       const causes=l.planned?l.causes.map(c=>{const a=d.actuators.find(x=>x.name===c.name);return a?causeOf(a):c;}):l.causes;
       try{const piece=l.causes.some(c=>c.kind==='piece');const got=piece?await watch((b,du)=>{const s=d.sensors.find(x=>x.key===l.effect.key);return s&&!!change(s,b,du);}):await pulse(causes);r=judge(l,d,got.before,got.during);}
       catch(e){r={state:'none',others:[],error:e.message};}
@@ -621,7 +633,7 @@
       if(b.hasAttribute('data-elec-next')){const all=rows(d,progress(links(),d,el(),encoderOf,mountNow()));picked=(all.find(x=>!x.done&&x.name!==picked)||all.find(x=>!x.done))?.name||picked;seen=null;return paint();}
       if(b.hasAttribute('data-link-live'))return void debug?.start?.();
       if(b.hasAttribute('data-elec-configure'))return opts.toConfigure?.();
-      if(b.hasAttribute('data-elec-zero')){for(const a of d.actuators)if(a.kind==='motor')void send(`R\t${a.name}`);zeroed=true;seen=null;return edit(()=>{el().zeroedAt=new Date().toISOString();});}
+      if(b.hasAttribute('data-elec-zero')){if(!busy&&!checking)zeroAll(d);return paint();}
       if(b.hasAttribute('data-elec-go'))return void move(false);
       if(b.hasAttribute('data-elec-piece'))return void move(true);
       if(b.hasAttribute('data-elec-hand'))return void handMove();

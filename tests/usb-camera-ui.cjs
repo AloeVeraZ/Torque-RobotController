@@ -40,7 +40,8 @@ const CAM={serial:'Ucamera001',type:'WEBCAM'};
     const toCalibrate=async()=>{await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');};
     const toConfigure=async()=>{await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');await page.click('#setup-view .flow-steps [data-flow=configure]');await page.waitForSelector('.ce-grid');};
     // Camera is Calibrate's step 3, reached straight from the row; leaving it for Electronics is leaving it for Calibrate's own tabs.
-    const leave=()=>page.click('#calibrate-view [data-flow=electronics]'),camTab=async()=>{await page.evaluate(()=>document.querySelector('#cal-tab-camera').click());};
+    // Leaving goes to Mechanisms: Electronics uses the live readings itself (it zeroes the encoders as it opens), so it keeps the link.
+    const leave=()=>page.click('#calibrate-view [data-flow=tune]'),camTab=async()=>{await page.evaluate(()=>document.querySelector('#cal-tab-camera').click());};
     const until=async(what,fn,ms=20000)=>{for(const end=Date.now()+ms;;await page.waitForTimeout(100)){if(await fn())return;if(Date.now()>end)assert.fail('timed out: '+what);}};
 
     // A. The order, and where it opens. Debug's own start and Auto-configure's are held off here: this is the Camera tab by itself.
