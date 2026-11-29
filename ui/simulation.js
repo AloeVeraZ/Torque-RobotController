@@ -379,7 +379,7 @@ public class MyAuto implements DeckAutonomous {
     <dialog id="rs-active-confirm" aria-labelledby="rs-active-title"><form method="dialog"><h2 id="rs-active-title"></h2><p id="rs-active-text"></p><div class="button-row"><button id="rs-active-yes" class="primary" type="button">Yes, make it active</button><button id="rs-active-no" class="secondary" type="button">No</button></div></form></dialog>`;
   // Calibrate (its own app view): send the code with its check TeleOp, run the guided check, and the other things to
   // measure on the real robot. It uses this setup and the same Send to robot panel, moved here while it shows.
-  if(calRoot)calRoot.innerHTML=`<div class="cal-page">${calFlow}<div id="cal-gate" class="cal-gate" role="status" hidden><p class="hint ce-none"></p><button id="cal-gate-sim" class="primary" type="button" hidden>Open Setup</button></div>
+  if(calRoot)calRoot.innerHTML=`<div class="cal-page">${calFlow}<div id="cal-gate" class="cal-gate" role="status" hidden><p class="hint ce-none"></p><ul id="cal-gate-items" class="cal-gate-items" hidden></ul><button id="cal-gate-sim" class="primary" type="button" hidden>Open Setup</button></div>
     <p id="cal-told" class="rs-told" role="status" hidden></p>
     <div id="cal-panel-camera" role="tabpanel" aria-labelledby="cal-tab-camera" data-cal-top-panel="camera" hidden><div class="cal-elec2 cal-cam2"><aside class="sim-garage cal-elec-list" id="cal-cam-rail" aria-label="Cameras, and what to measure"></aside><section class="cal-card" id="cal-camera"></section></div></div>
     <div id="cal-panel-debug" role="tabpanel" aria-labelledby="cal-tab-debug" data-cal-top-panel="debug"><section class="cal-card cal-debug" id="cal-debug" aria-labelledby="cal-debug-title"></section><section class="cal-card" id="cal-usb" aria-labelledby="cal-usb-title"></section></div>
@@ -791,9 +791,10 @@ public class MyAuto implements DeckAutonomous {
   // glow amber until checked (a CAD has none); more motors or servos than the game allows is red on Mechanisms.
   function stepMarks(held,check){
     const marks={};if(held)marks[held]=held==='robot'&&project.needsCad&&!project.model?['incomplete','Import your robot’s CAD with Import CAD…, or drop its file here. Torque takes the size, drivetrain and mechanisms from it.',()=>$('#sim-model-open')]:['incomplete','A value marked red is empty or out of range.',()=>$(`[data-setup-page=${held}] .sim-bad-input`)];
-    const limits=project.controller==='ftc'&&window.DeckWiring?window.DeckWiring.state(project).problems:[],over=limits.find(p=>p.level==='limit'),unsure=limits.find(p=>p.check);if(over&&!marks.mechanisms)marks.mechanisms=['incomplete',over.text,()=>$('#mech-count')];else if(unsure&&!marks.mechanisms)marks.mechanisms=['attention',unsure.text,()=>$('#mech-count')];
+    // Mechanisms is marked by the rail's own rule (mechChecks), naming the item to open.
+    {let c=null;try{c=mechChecks();railMarks(c);}catch{}if(c?.step)marks.mechanisms=[c.step[0],c.step[1],()=>{openMechItem(c.step[2]);return null;}];}
     {const byStep={};for(const k of check)(byStep[$(NEEDS[k][0]).closest('[data-setup-page]').dataset.setupPage]||=[]).push(k);
-      for(const [step,keys] of Object.entries(byStep))if(!marks[step])marks[step]=['attention',`Your CAD has no ${keys.map(k=>NEEDS[k][1]).join(', ').replace(/, ([^,]*)$/,' or $1')}. Check the amber box${keys.length>1?'es':''}; to keep the number shown, click into ${keys.length>1?'each one':'it'} and out again.`,()=>$(NEEDS[keys[0]][0])];}
+      for(const [step,keys] of Object.entries(byStep))if(!marks[step])marks[step]=['attention',`Your CAD has no ${keys.map(k=>NEEDS[k][1]).join(', ').replace(/, ([^,]*)$/,' or $1')}. Check the amber box${keys.length>1?'es':''}. To keep the number shown, click into ${keys.length>1?'each one':'it'} and out again.`,()=>$(NEEDS[keys[0]][0])];}
     for(const step of SETUP_ORDER){const b=$(`#sim-setup-step-${step}`),[state,note]=marks[step]||['',''];if(!b)continue;b.dataset.state=state;if(!b.disabled)b.title=note;}
     const box=$('#sim-setup-flags'),list=Object.entries(marks).filter(([step,[state]])=>!(step==='mechanisms'&&held!=='mechanisms'));if(!box)return;const key=JSON.stringify(list.map(([s,[st,t]])=>[s,st,t]));if(box.dataset.key===key)return;box.dataset.key=key;box.hidden=!list.length;
     box.replaceChildren(...list.map(([step,[state,text,target]])=>{const b=document.createElement('button');b.type='button';b.className=`sim-setup-flag ${state}`;b.innerHTML='<b></b> <span></span>';b.querySelector('b').textContent=SETUP_NAMES[step]+':';b.querySelector('span').textContent=text;
@@ -2666,8 +2667,13 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(!calRoot)return;
     // Whether the robot has Torque Debug is only known once asked: Calibrate asks for itself, at most every 5 s.
     if(calibrating&&calTop==='calibrate'&&p.config&&!liveDebug?.known?.()&&Date.now()-gateAsked>5000){gateAsked=Date.now();void liveDebug?.recheck?.();}
-    const teleop=calTop==='calibrate'&&(calTab==='teleop'||calTab==='auto'),tool=['axon','swyft','servotest'].includes(calTop),text=teleop||tool||sample?'':!p.robot?'Connect to the robot first: plug the Control Hub in by USB-C, or join its Wi-Fi, with the robot on. Setup shows it once it answers.':!p.config?'The robot needs an active configuration first. In Setup, press Edit or Activate on one of its configurations, or make a new one.':'';
-    const page=calRoot.querySelector('.cal-page'),g=$('#cal-gate');if(!page||!g)return;const said=text;page.toggleAttribute('data-gated',!!text);page.toggleAttribute('data-sample',sample);setHidden(g,!said);if(g.firstChild.textContent!==said)g.firstChild.textContent=said;setHidden($('#cal-gate-sim'),true);calAutoDebug(p);if(!text&&calibrating&&calTop==='calibrate'&&calTab==='mechanisms')sensorCal?.refresh();linksCal?.refresh();calMechSim();}
+    const teleop=calTop==='calibrate'&&(calTab==='teleop'||calTab==='auto'),tool=['axon','swyft','servotest'].includes(calTop),reds=calTop==='calibrate'?mechRed():[],text=reds.length?'Calibrate opens once nothing in Setup → Mechanisms is marked red, because every mechanism has to be there to be calibrated. Fix these first.':teleop||tool||sample?'':!p.robot?'Connect to the robot first: plug the Control Hub in by USB-C, or join its Wi-Fi, with the robot on. Setup shows it once it answers.':!p.config?'The robot needs an active configuration first. In Setup, press Edit or Activate on one of its configurations, or make a new one.':'';
+    const page=calRoot.querySelector('.cal-page'),g=$('#cal-gate');if(!page||!g)return;const said=text;page.toggleAttribute('data-gated',!!text);page.toggleAttribute('data-sample',sample);setHidden(g,!said);if(g.firstChild.textContent!==said)g.firstChild.textContent=said;setHidden($('#cal-gate-sim'),true);calGateItems(reds);calAutoDebug(p);if(!text&&calibrating&&calTop==='calibrate'&&calTab==='mechanisms')sensorCal?.refresh();linksCal?.refresh();calMechSim();}
+  // Calibrate's lock while Setup → Mechanisms has something red (mechChecks): what is wrong, and a button to each red item.
+  // One reason on several items (more servos than the game allows) is said once, with a button to each of them.
+  function calGateItems(reds){const box=$('#cal-gate-items');if(!box)return;const key=JSON.stringify(reds.map(r=>[r.key,r.title,r.why]));if(box.dataset.key===key)return;box.dataset.key=key;setHidden(box,!reds.length);
+    const byWhy=new Map();for(const r of reds)byWhy.set(r.why,[...(byWhy.get(r.why)||[]),r]);
+    box.innerHTML=[...byWhy].map(([why,list])=>`<li><p>${list.length===1?`<b>${W_esc(list[0].title)}</b> `:''}${W_esc(why)}</p><div class="button-row">${list.map(r=>`<button type="button" class="secondary" data-gate-item="${W_esc(r.key)}">Open ${W_esc(r.title)}</button>`).join('')}</div></li>`).join('');}
   // A rail too long for its window scrolls sideways (ui/workspace.css). Keep the place you are at in view, moving only
   // the rail: scrollIntoView would also move the page.
   function railFit(){for(const nav of $$('.flow-steps,.sim-tabs')){if(nav.scrollWidth<=nav.clientWidth+1)continue;const b=nav.querySelector(':scope>[data-here]')||nav.querySelector(':scope>[aria-selected=true]');if(!b)continue;const n=nav.getBoundingClientRect(),r=b.getBoundingClientRect();if(r.right>n.right)nav.scrollLeft+=r.right-n.right+16;else if(r.left<n.left)nav.scrollLeft-=n.left-r.left+16;}}
@@ -3165,7 +3171,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     resumePlace();if(native&&project.robotPreset&&L().pins.length&&!L().tested)void optimize();}
   // The first Setup step that stops this setup from being planned or run, or null when it is ready.
   function unfinishedStep(){if(builtin(project.setupId))return null;const held=setupGate();if(held)return held;
-    const limits=project.controller==='ftc'&&window.DeckWiring?window.DeckWiring.state(project).problems:[];return limits.some(p=>p.level==='limit')?'mechanisms':null;}
+    return mechRed().length?'mechanisms':null;}
   // Where this setup is being edited, kept with it: its Setup step and how far down the page.
   function keepPlace(){if(setupShown&&SETUP_ORDER.includes(flowStep))project.setupStep=setupStep;}
   // The box or list in Setup the team last used (a mechanism's motor model, a port), so a half-done setup opens on it.
@@ -4518,7 +4524,7 @@ r.sensorPlace=sp;
     const group={key:'group:intake',title:'Intake',icon:'sweeper',tint:'intake',els:[...new Set(members.map(i=>i.el))],members:members.map(i=>i.key),line:()=>`${members.length} part${members.length>1?'s':''}. Drag a mechanism here to add it.`};
     rest.splice(Math.min(at,rest.length),0,group,...members.map(i=>i.parent&&/^kin:/.test(i.parent)&&members.some(m=>m.key===i.parent)?i:{...i,parent:'group:intake'}));return rest;}
   // One line on what to do here. Every number a part runs on is an input on its own tile.
-  function garageStats(item){const m=project.mechanisms,r=project.robot,t=m.turret,k=item.key;let tip='';
+  function garageStats(item,mark){const m=project.mechanisms,r=project.robot,t=m.turret,k=item.key;let tip='';
     if(k==='chassis')tip=`Set the drivetrain and its numbers here. Each wheel and sensor has its own entry under Chassis on the left. Top speed is about ${Math.round(r.driveRpm/60*Math.PI*r.wheelDiameterMm/25.4)} in/s.`;
     else if(k==='group:intake')tip='Everything that takes pieces in. Open a part on the left to set it up on its own, or drag a mechanism onto Intake to add it.';
     else if(k==='chassis:controller')tip=!project.controllerSet?'What runs your robot, picked in Setup → Robot. Everything on the chassis plugs into it.':project.controller==='motionmodule'?'MotionModule runs this robot.':'Where the hub sits and which way it faces.';
@@ -4537,7 +4543,7 @@ r.sensorPlace=sp;
       frame=/^(pinpoint:|pod:)/.test(item.module||'')?'Forward and left are measured from the centre of rotation, where the drive wheels’ diagonals cross.':item.module&&!SENSE_ITEM.test(item.module)?'Everything here is as you see the robot standing behind it. A wheel’s forward and left are measured from the middle of the chassis, as Setup → Robot places the CAD.'
         :`Everything here is as you see the robot standing behind it. Forward and left are measured from ${c.wheels&&four?'the centre of the robot, where its wheels’ diagonals cross':c.wheels?c.words:'the middle of the chassis, until every wheel is placed'}, and height from the floor.`;}
     const box=$('#mech-stats'),off=item.el?.querySelector?.(':scope>.sim-mech-head [data-mech-remove],:scope>.sim-mech-head .icon-button:not([data-fold])'),inGroup=item.parent==='group:intake',canGroup=GROUPABLE.test(item.key)&&intakeKind(item.key)&&!(inGroup&&/^kin:/.test(garageItems().find(i=>i.key===item.key)?.parent||'')),
-      html=`<div class="sim-hero"><span class="sim-hero-art">${garageArt(item)}</span><div class="sim-hero-text"><h3>${escText(item.title)}</h3>${tip?`<p>${escText(tip)}</p>`:''}${frame?`<p data-frame>${escText(frame)}</p>`:''}${canGroup?`<button type="button" class="text-button" data-hero-group="${inGroup?'out':'in'}">${inGroup?'Take it out of the Intake':'Make it part of the Intake'}</button>`:''}</div>${off?`<button type="button" class="icon-button" data-hero-remove aria-label="${escText(off.getAttribute('aria-label')||'Remove')}" title="Remove">×</button>`:''}</div>`;box.hidden=false;if(box.dataset.html!==html){box.innerHTML=html;window.DeckPartPicker?.dress?.(box);box.dataset.html=html;}}
+      html=`<div class="sim-hero"><span class="sim-hero-art">${garageArt(item)}</span><div class="sim-hero-text"><h3>${escText(item.title)}</h3>${tip?`<p>${escText(tip)}</p>`:''}${mark&&(mark[0]==='bad'||mark[0]==='warn')?`<p class="notice ${mark[0]}" role="status">${escText(mark[1])}</p>`:''}${frame?`<p data-frame>${escText(frame)}</p>`:''}${canGroup?`<button type="button" class="text-button" data-hero-group="${inGroup?'out':'in'}">${inGroup?'Take it out of the Intake':'Make it part of the Intake'}</button>`:''}</div>${off?`<button type="button" class="icon-button" data-hero-remove aria-label="${escText(off.getAttribute('aria-label')||'Remove')}" title="Remove">×</button>`:''}</div>`;box.hidden=false;if(box.dataset.html!==html){box.innerHTML=html;window.DeckPartPicker?.dress?.(box);box.dataset.html=html;}}
   const escText=v=>String(v??'').replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`);
   // + Add to …: a small tile closing each family in the rail. Chassis always has one (position sensing: a Pinpoint and its
   // pods, odometry pods, an OTOS); a moving mechanism has one while it or a part of it is open (a mechanism riding on it).
@@ -4554,26 +4560,74 @@ r.sensorPlace=sp;
   // not picked); bad (red) when something must be fixed (a value marked red, two devices on one port). Chassis is the
   // worst of its own and its parts'. Returns [state, why].
   const TILE_WHY={done:'Done: everything here is set.',warn:'Works in the simulation, but something is not set yet.',bad:'Needs fixing before it can run.'};
-  function tileState(i,items){
-    if(i.key==='picker')return ['',''];
-    if(i.key==='chassis:controller')return ['done',TILE_WHY.done];
-    if(i.members){const kids=items.filter(x=>i.members.includes(x.key)).map(x=>tileState(x,items)[0]);return kids.includes('bad')?['bad','A part of it needs fixing.']:kids.includes('warn')?['warn','A part of it is not finished, but it still works in the simulation.']:['done',TILE_WHY.done];}
-    const scope=i.module?$(`#mech-drive-ports [data-module="${CSS.escape(i.module)}"]`):i.sub!==undefined?(i.el.querySelectorAll('.sim-mech-sub')[i.sub]||i.el):i.el;if(!scope)return ['',''];
-    // Chassis's own colour leaves out its parts' fields (each wheel, module or sensor has its own tile, added in below), so
-    // with every part green and its own numbers set it is green too.
-    const mine=x=>i.key!=='chassis'||!x.closest('#mech-drive-ports [data-module],#mech-controller'),shown=x=>mine(x)&&(!x.closest('[hidden]')||x.closest('[hidden]')===scope);
-    let state=[...scope.querySelectorAll('.sim-bad-input,.sim-wire-row.red,[data-wire-row].red')].some(shown)?'bad':'';let why=state?'Needs fixing: a value marked red.':'';
-    {const t=i.key.startsWith('chassis:')?clashByItem()[i.key.slice(8)]:null;if(t){state='bad';why=t;}}
-    if(!state){const unplaced=i.module&&!SENSE_ITEM.test(i.module)&&!project.robot.wheelPos?.[i.module],pos=[...scope.querySelectorAll('[data-pod-pos],[data-pinpoint-pos],[data-wheel-pos]')].filter(shown).some(x=>x.value==='');
-      const off=[...scope.querySelectorAll('[data-wheel-shape]')].some(shown);if(off&&!unplaced&&!pos){state='warn';why='The wheels do not make the drivetrain’s shape, so one may be on the wrong part.';}
-      else if(unplaced||pos){state='warn';why='Not placed on the model, but it still works in the simulation.';}}
-    if(i.key==='chassis'||i.key==='chassis:pinpoint'){const kids=items.filter(x=>x.parent===i.key).map(x=>tileState(x,items)[0]);if(state!=='bad'&&kids.includes('bad')){state='bad';why='A part of the chassis needs fixing.';}else if(!state&&kids.includes('warn')){state='warn';why='A part of the chassis is not finished: it still works in the simulation.';}}
-    return state?[state,why]:['done',TILE_WHY.done];}
-  function garage(){const items=garageItems(),keys=new Set(items.map(i=>i.key)),picking=garagePick==='picker'&&!$('#mech-picker').hidden;
+  // The one rule for Setup → Mechanisms. The rail's marks, the step bar's dot and Calibrate's lock all read it, so they never
+  // disagree. Each problem shows on the item it belongs to, and on every item above it (Chassis, Intake, a turret), so a
+  // folded family still shows it.
+  //   bad (red): a number marked red; a device marked red (DeckWiring's red problems that are not about a port, which are
+  //     Configure's); a part placed where another item's part is (clashByItem); more motors or servos than the game allows
+  //     (R503), shown on every item whose device counts.
+  //   warn (amber): the CAD does not show what powers a part; a number the CAD did not give (NEEDS); not placed on the model;
+  //     wheels that do not make the drivetrain's shape.
+  // An item marked bad makes the step red and locks Calibrate. Only the CAD warnings (step:true) make the step amber, as
+  // before: a part not placed yet still runs in the simulation. A problem that no item holds goes on Chassis (or the first item).
+  // A new item plugs in by being in garageItems() with its own el (or module, or sub). What is marked red inside it, the
+  // device rows ([data-wire-row]) inside it, and its place are found there. Its place is `placed` (true, false or a
+  // function) when it has one; otherwise a Chassis part whose line says "Not placed yet" is not placed.
+  // Returns {items:{key:[state,why]}, bad:[{key,title,why}], warn:[…], step:[state,why,key]|null}.
+  function mechChecks(items=garageItems()){
+    const page=document.querySelector('[data-setup-page=mechanisms]'),leaves=items.filter(i=>!i.members&&i.key!=='picker'),own={},put=(key,state,why,step=false)=>{const o=own[key];if(!o||o[0]==='warn'&&state==='bad')own[key]=[state,why,step];else if(step&&o[0]===state&&!o[2])own[key]=[state,why,step];};
+    const scopeOf=i=>i.module?i.el?.querySelector?.(`[data-module="${CSS.escape(i.module)}"]`)||$(`#mech-drive-ports [data-module="${CSS.escape(i.module)}"]`):i.sub!==undefined?(i.el.querySelectorAll('.sim-mech-sub')[i.sub]||i.el):i.el;
+    const depth=el=>{let n=0;for(let x=el;x;x=x.parentElement)n++;return n;},scopes=leaves.map(i=>[i,scopeOf(i)]).filter(([,s])=>s);
+    // A device key's item: a turret's servos or motor are that turret's (one card holds both turrets' rows), the rest the
+    // deepest item whose part holds its row.
+    let wiring=null;try{wiring=window.DeckWiring.state(project);}catch{}
+    const keyItem=key=>{const row=wiring?.rows?.find(r=>r.key===key);if(row?.role==='sensor'&&row.for)return keyItem(row.for);
+      const t=/^shooters\.(\d)\.turretMotor2?$/.exec(key);if(t){const n=+t[1],i=items.find(x=>x.turretOf===n)||items.find(x=>x.carries?.includes(n));if(i)return i.key;}
+      const el=page?.querySelector(`[data-wire-row="${CSS.escape(key)}"]`);if(el)return elItem(el);
+      const s=/^(intakes|shooters)\.(\d)\.(\w+)$/.exec(key);if(!s)return null;const n=+s[2],has=k=>items.some(i=>i.key===k)?k:null;
+      return s[1]==='intakes'?has(`intake:${n}:${s[3]==='servo'?0:1}`)||has(`intake:${n}`):s[3]==='indexer'?has('feeder'):has(`shooter:${n}`);};
+    const elItem=el=>{const row=el.closest('[data-wire-row]');if(row&&row!==el){const k=keyItem(row.dataset.wireRow);if(k)return k;}
+      if(row===el&&/^shooters\.\d\.turretMotor/.test(el.dataset.wireRow)){const t=/^shooters\.(\d)/.exec(el.dataset.wireRow),i=items.find(x=>x.turretOf===+t[1]);if(i)return i.key;}
+      let best=null,d=-1;for(const [i,s] of scopes)if(s.contains(el)){const n=depth(s);if(n>d){best=i;d=n;}}return best?.key||null;};
+    const home=items.find(i=>i.key==='chassis')?.key||leaves[0]?.key,at=k=>k||home;
+    // What Setup marks red on the page, counted as setupGate counts it (a box hidden inside the page is not).
+    const counted=x=>{const h=x.closest('[hidden]');return !h||h===page||!page.contains(h);};
+    if(page)for(const x of page.querySelectorAll('.sim-bad-input,.sim-wire-row.red,[data-wire-row].red')){if(!counted(x))continue;const box=x.matches('input,select,textarea');
+      const said=!box&&x.dataset.wireRow?wiring?.problems?.find(p=>p.level==='red'&&p.keys.includes(x.dataset.wireRow))?.text:'';
+      put(at(elItem(x)),'bad',said||(box?'A number marked red is empty or out of range. Type a number inside its range.':'A device marked red cannot work as it is set. Change what it runs on.'));}
+    for(const [k,t] of Object.entries(clashByItem()))if(items.some(i=>i.key==='chassis:'+k))put('chassis:'+k,'bad',t);
+    if(project.controller==='ftc')for(const p of wiring?.problems||[]){
+      if(p.level==='red'&&!p.port)for(const k of p.keys)put(at(keyItem(k)),'bad',p.text);
+      else if(p.level==='limit'){const ks=[...new Set(p.keys.map(keyItem).filter(Boolean))];for(const k of ks.length?ks:[home])put(k,'bad',p.text);}
+      else if(p.check){const ks=[...new Set(p.keys.map(keyItem).filter(Boolean))];for(const k of ks.length?ks:[home])put(k,'warn',p.text,true);}}
+    {const keys=unconfirmed().filter(k=>page?.contains($(NEEDS[k][0])));for(const k of keys)put(at(elItem($(NEEDS[k][0]))),'warn',`Your CAD has no ${NEEDS[k][1]}. Check the amber box. To keep the number shown, click into it and out again.`,true);}
+    for(const [i,scope] of scopes){if(own[i.key]?.[0]==='bad'||i.key==='chassis:controller')continue;const shown=x=>!x.closest('[hidden]')||x.closest('[hidden]')===scope,mine=x=>i.key!=='chassis'||!x.closest('[data-module],#mech-controller');
+      const said=typeof i.line==='function'?String(i.line()).replace(/<[^>]*>/g,''):'',unplaced=i.placed!==undefined?!(typeof i.placed==='function'?i.placed():i.placed):i.module&&!SENSE_ITEM.test(i.module)&&!project.robot.wheelPos?.[i.module]||/^chassis/.test(i.parent||'')&&/^Not placed yet/.test(said);
+      const pos=[...scope.querySelectorAll('[data-pod-pos],[data-pinpoint-pos],[data-wheel-pos]')].filter(x=>mine(x)&&shown(x)).some(x=>x.value==='');
+      if(unplaced||pos)put(i.key,'warn','It is not placed on the model yet. Press Click it on the model, then click it on the robot.');
+      else if([...scope.querySelectorAll('[data-wheel-shape]')].some(x=>mine(x)&&shown(x)))put(i.key,'warn','The wheels do not make the drivetrain’s shape, so one may be on the wrong part.');}
+    // Each item is the worst of its own and everything under it (its parts, or the Intake's members).
+    const kids=i=>items.filter(x=>x.parent===i.key||i.members?.includes(x.key)),under=(i,seen=new Set())=>{if(seen.has(i.key))return [];seen.add(i.key);return kids(i).flatMap(k=>[k,...under(k,seen)]);};
+    const out={},bad=[],warn=[];for(const i of items){if(i.key==='picker'){out[i.key]=['',''];continue;}const mine=own[i.key];if(mine)(mine[0]==='bad'?bad:warn).push({key:i.key,title:i.title,why:mine[1],step:mine[2]});
+      let worst=mine;if(!mine||mine[0]==='warn')for(const k of under(i)){const o=own[k.key];if(!o)continue;if(o[0]==='bad'){worst=[ 'bad',`${k.title} needs fixing. ${o[1]}`];break;}if(!worst)worst=['warn',`${k.title} is not finished. ${o[1]}`];}
+      out[i.key]=worst?[worst[0],worst[1]]:['done',TILE_WHY.done];}
+    // Anything left over (an item hidden since) still counts toward the step.
+    for(const [k,o] of Object.entries(own))if(!items.some(i=>i.key===k))(o[0]==='bad'?bad:warn).push({key:k,title:k,why:o[1],step:o[2]});
+    const first=bad[0]||warn.find(w=>w.step);const step=first?[bad[0]?'incomplete':'attention',`${first.title} ${bad[0]?'needs fixing':'is not finished'}. ${first.why}`,first.key]:null;
+    return {items:out,bad,warn,step};}
+  function tileState(i,items,checks=mechChecks(items)){return checks.items[i.key]||['',''];}
+  // The rail's marks and the open item's sentence, brought up to date whenever the step is marked (a box just turned red).
+  function railMarks(c){for(const t of $$('#mech-rail [data-garage]')){const [s,w]=c.items[t.dataset.garage]||['',''];if(s){if(t.dataset.state!==s)t.dataset.state=s;if(t.title!==w)t.title=w;}else if(t.dataset.state){delete t.dataset.state;t.removeAttribute('title');}}
+    const now=garagePick&&garagePick!=='picker'?garageItems().find(i=>i.key===garagePick):null;if(now&&!$('#mech-stats').hidden)garageStats(now,c.items[now.key]);}
+  // The items marked red, for the step's resume and Calibrate's lock. Torque's own robots are never held.
+  function mechRed(){if(builtin(project.setupId))return [];try{return mechChecks().bad;}catch{return [];}}
+  // Opens an item in Setup → Mechanisms, with what is wrong on it in view.
+  function openMechItem(key){showSetupStep('mechanisms');garagePick=key;garage();setTimeout(()=>{const tile=$(`#mech-rail [data-garage="${CSS.escape(key)}"]`);tile?.scrollIntoView({block:'nearest'});$('#mech-stats .notice')?.scrollIntoView({block:'nearest'});tile?.focus({preventScroll:true});},300);}
+  function garage(){const items=garageItems(),checks=mechChecks(items),keys=new Set(items.map(i=>i.key)),picking=garagePick==='picker'&&!$('#mech-picker').hidden;
     // A part just added opens by itself.
     const fresh=garageKeys?items.find(i=>!garageKeys.has(i.key)):null;garageKeys=keys;if(fresh&&garagePick==='picker')garagePick=fresh.key;
     if(!picking&&!keys.has(garagePick))garagePick=items[0]?.key||null;if(garage.looked!==garagePick){garage.looked=garagePick;mechPreview?.reveal?.();findOpened(garagePick);itemGlow();}if(garagePick&&garagePick!=='picker'&&project.garageTile!==garagePick){project.garageTile=garagePick;clearTimeout(garage.saving);garage.saving=setTimeout(save,400);}
-    const now=picking?{key:'picker',el:$('#mech-picker'),title:'Add a mechanism',icon:'part',tint:'part'}:items.find(i=>i.key===garagePick),rail=$('#mech-rail'),folded=new Set(project.railFolded||[]),parents=new Set(items.map(i=>i.parent).filter(Boolean)),under=i=>{let x=i;for(let n=0;n<8&&x?.parent;n++){if(folded.has(x.parent))return true;x=items.find(y=>y.key===x.parent);}return false;},html=items.map(i=>{if(under(i))return '';const line=i.line?i.line():garageLine(i.sub===undefined?i.el:i.el.querySelectorAll('.sim-mech-sub')[i.sub]||i.el);const [st,why]=tileState(i,items),fam=parents.has(i.key),drag=GROUPABLE.test(i.key);
+    const now=picking?{key:'picker',el:$('#mech-picker'),title:'Add a mechanism',icon:'part',tint:'part'}:items.find(i=>i.key===garagePick),rail=$('#mech-rail'),folded=new Set(project.railFolded||[]),parents=new Set(items.map(i=>i.parent).filter(Boolean)),under=i=>{let x=i;for(let n=0;n<8&&x?.parent;n++){if(folded.has(x.parent))return true;x=items.find(y=>y.key===x.parent);}return false;},html=items.map(i=>{if(under(i))return '';const line=i.line?i.line():garageLine(i.sub===undefined?i.el:i.el.querySelectorAll('.sim-mech-sub')[i.sub]||i.el);const [st,why]=tileState(i,items,checks),fam=parents.has(i.key),drag=GROUPABLE.test(i.key);
       const deep=i.parent&&items.find(x=>x.key===i.parent)?.parent;
       const tile=`<button type="button" class="sim-tile${i.parent?' sim-tile-sub':''}${deep?' sim-tile-sub2':''}${fam?' sim-tile-parent':''}" data-garage="${escText(i.key)}" aria-pressed="${i.key===garagePick&&!picking}"${i.key===garagePick&&!picking&&railSelected?' data-selected':''}${drag?' draggable="true"':''}${st?` data-state="${st}" title="${escText(why)}"`:''}><span class="sim-tile-icon">${garageArt(i)}</span><span class="sim-tile-text"><b>${escText(i.title)}</b><small>${line}</small></span></button>`;
       return `${addTileBefore(i,items)}${fam?`<div class="sim-tile-fam${i.parent?' sim-tile-fam-sub':''}">${tile}<button type="button" class="sim-tile-fold" data-garage-fold="${escText(i.key)}" aria-expanded="${!folded.has(i.key)}" aria-label="${folded.has(i.key)?'Show':'Hide'} the parts of ${escText(i.title)}" title="${folded.has(i.key)?'Show':'Hide'} its parts"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button></div>`:tile}`;}).join('');
@@ -4588,7 +4642,7 @@ r.sensorPlace=sp;
     $('#mech-count').classList.toggle('sim-over',project.controller==='ftc'&&window.DeckWiring.state(project).problems.some(p=>p.level==='limit'));
     // A parent lights up on the model with everything under it: Intake its ramp, rollers and feeder; a shooter its turret.
     const lit=(i,seen=new Set())=>{if(!i||seen.has(i.key))return [];seen.add(i.key);return [i.focus,...items.filter(c=>c.parent===i.key||i.members?.includes(c.key)).flatMap(c=>lit(c,seen))].flat().filter(Boolean);};
-    if(now)garageStats(now);{const f=[...new Set(lit(now))];cardFocus=f.length?f:null;}}
+    if(now)garageStats(now,checks.items[now.key]);{const f=[...new Set(lit(now))];cardFocus=f.length?f:null;}}
   $('#mech-stats').addEventListener('click',e=>{const g=e.target.closest('[data-hero-group]');if(!g)return;const key=garagePick,into=g.dataset.heroGroup==='in';project.railGroups={...project.railGroups,[key]:into?'group:intake':''};save();garage();status('#mech-list-status',into?'Part of the Intake now.':'Taken out of the Intake.');});
   $('#mech-stats').addEventListener('click',e=>{if(!e.target.closest('[data-hero-remove]'))return;garageItems().find(i=>i.key===garagePick)?.el.querySelector(':scope>.sim-mech-head [data-mech-remove],:scope>.sim-mech-head .icon-button:not([data-fold])')?.click();});
   $('#mech-rail').addEventListener('keydown',e=>{if(!['ArrowDown','ArrowUp','ArrowRight','ArrowLeft','Home','End'].includes(e.key))return;const list=[...$$('#mech-rail [data-garage]')],at=list.indexOf(document.activeElement);if(at<0)return;e.preventDefault();const to=e.key==='Home'?0:e.key==='End'?list.length-1:Math.max(0,Math.min(list.length-1,at+(e.key==='ArrowDown'||e.key==='ArrowRight'?1:-1)));garagePick=list[to].dataset.garage;mechList.close();garage();$(`#mech-rail [data-garage="${CSS.escape(garagePick)}"]`)?.focus();$('.sim-mech-main').scrollTop=0;});
@@ -5231,6 +5285,7 @@ function calRender(){if(!calRoot||calRoot.hidden)return;syncChassisNames();if(ca
   // What Calibrate needs fixed first is in Setup's Mechanisms (or a kit's Chassis).
   const toSetupParts=()=>showSetupStep(stepHidden('mechanisms')?(stepHidden('controller')?'robot':'controller'):'mechanisms');
   $('#cal-gate-sim').onclick=toSetupParts;
+  $('#cal-gate-items')?.addEventListener('click',e=>{const b=e.target.closest('[data-gate-item]');if(b)openMechItem(b.dataset.gateItem);});
   $('[data-mech-sim-open]').onclick=e=>e.currentTarget.dataset.to==='configure'?toConfigure():toSetupParts();
   
   // ---- Mechanisms. Each number is a path into project.mechanisms (scale: what the box shows per stored unit, 100 for a %).
