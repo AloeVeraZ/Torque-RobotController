@@ -51,9 +51,9 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
     await send({manifest:MAN});await page.waitForSelector('#cal-debug [data-port="motor:leftFront"]');
     // The robot stands still until a test turns it: rate (°/s, a turn to the left positive) turns every heading sensor at once,
     // each reading it its own way (the IMUs a yaw and a rate about Z, the Pinpoint a heading).
-    let t=0,heading=0,rate=0;
+    let t=0,heading=0,rate=0,pods=0;
     (async()=>{while(run){await app.evaluate(()=>global.__sent.splice(0)).catch(()=>[]);heading+=rate*.04;
-      const imu={yaw:heading,pitch:0,roll:0,wx:0,wy:0,wz:rate},pin={x:0,y:0,h:heading,ex:0,ey:0};
+      const imu={yaw:heading,pitch:0,roll:0,wx:0,wy:0,wz:rate},pin={x:0,y:0,h:heading,ex:pods,ey:pods};
       await send({frame:{t:t+=40,loop:6,v:13,m:MOTORS.map(()=>[0,0,0,0,0]),s:[],c:[],d:[],touch:[],l:[],a:[],i:[{age:10,v:imu},{age:10,v:{...imu}},{age:10,v:pin}],on:[1,1,1],b:[]}}).catch(()=>{});await wait(40);}})();
     await soon('frames drawn',async()=>/robot clock/.test(await page.textContent('[data-debug-stats]')));
     await page.click('#cal-tab-electronics');await page.waitForSelector('#cal-links [data-elec-pick]');
@@ -70,6 +70,11 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
     const animations=sel=>page.evaluate(s=>{const e=document.querySelector(s);return e?e.getAnimations().map(a=>({name:a.animationName,state:a.playState,iterations:a.effect?.getComputedTiming().iterations})):null;},sel);
     const transform=sel=>page.evaluate(s=>getComputedStyle(document.querySelector(s)).transform,sel);
     const kept=()=>page.evaluate(()=>(JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration?.electronics?.left||[]).map(x=>x.name).sort());
+    // The Pinpoint the robot turns by has pods: rolling them is not enough, it is done once it is turned left too.
+    const ticked=name=>page.textContent(`[data-elec-pick="${name}"] b`).then(t=>t.includes('✓'));
+    await pick('pinpoint');await page.click('[data-elec-device="pinpoint"] [data-elec-hand]');await page.waitForSelector('[data-elec-ready="1"]');
+    pods=400;await soon('the pods are seen rolling',async()=>await page.locator('[data-elec-device="pinpoint"] [data-hand-row]').count()>0,15000);
+    assert.equal(await ticked('pinpoint'),false,'pods rolled, not turned left: the Pinpoint the robot turns by is not done');
     for(const [i,name] of ['imu','imu2','pinpoint'].entries()){
       const reduced=i===1;await page.emulateMedia({reducedMotion:reduced?'reduce':'no-preference'});
       await pick(name);const pane=`[data-elec-device="${name}"]`;await page.waitForSelector(`${pane} [data-elec-left]`);
@@ -109,6 +114,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
     }
     await page.emulateMedia({reducedMotion:'no-preference'});
     assert.deepEqual(await kept(),['imu','imu2','pinpoint'],'each heading sensor keeps its own turn');
+    assert.equal(await ticked('pinpoint'),true,'pods rolled and turned left: done');
     assert.deepEqual(errors,[]);console.log('imu-left-ui: ok');
   }finally{run=false;await app.close().catch(()=>{});}
 })().catch(e=>{console.error(e);process.exit(1);});
