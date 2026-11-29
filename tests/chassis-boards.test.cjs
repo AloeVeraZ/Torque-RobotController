@@ -101,3 +101,15 @@ test('a place clicked on the model is kept as the team’s: marked clicked until
   assert.equal(C.robot(SP.place(r,'pinpoint',{x:2,from:'typed'}),'ftc').sensorPlace.pinpoint.clicked,undefined,'so does typing');
   assert.equal(C.robot(SP.place(r,'servoHub',{x:null,y:null,z:null,from:null,part:null}),'ftc').sensorPlace?.boards?.servoHub,undefined,'and Reset');
   assert.deepEqual(SP.sanitize({boards:{servoHub:{x:1,y:1,from:'typed',clicked:true}}}),{boards:{servoHub:{x:1,y:1,from:'typed'}}},'only a place from the CAD can be a click');});
+
+test('Configure from CAD adds each board the CAD shows that the chassis does not have, one for each copy, and takes none off',()=>{
+  let r=C.robot({wiring:{hubs:{expansion:{address:2},servoHub:{address:3}}}},'ftc');
+  const lunala=['controlHub','expansionHub','servoHub','servoHub','pinpoint'],o=W.boardsFromCad(r,lunala);r=C.robot(o.robot,'ftc');
+  assert.deepEqual(SP.boardIds(r),['control','expansion','servoHub','servoHub2'],'Lunala’s second REV Servo Hub is added');
+  assert.deepEqual(o.found.map(f=>[f.kind,f.n,f.added]),[['expansion',1,0],['servoHub',2,1]]);
+  assert.deepEqual(W.boardsFromCad(r,lunala).found.map(f=>f.added),[0,0],'pressed again, nothing more is added');
+  const big=C.robot(W.boardsFromCad(C.robot({},'ftc'),['controlHub','controlHub','spm','spm','spm','webcam','webcam','limelight','octoquad']).robot,'ftc');
+  assert.deepEqual(SP.boardIds(big),['control','expansion','spm1','spm2','spm3','limelight1','webcam1','webcam2','octoquad1'],'a second hub-shaped board is an Expansion Hub; each Servo Power Module, camera and OctoQuad is its own');
+  const more=C.robot({wiring:{hubs:{expansion:{address:2},expansion2:{address:4},spm:3}}},'ftc'),kept=C.robot(W.boardsFromCad(more,['controlHub','expansionHub','spm']).robot,'ftc');
+  assert.deepEqual(SP.boardIds(kept),SP.boardIds(more),'a board the CAD does not show stays');
+  assert.equal(SP.boardIds(C.robot(W.boardsFromCad(C.robot({},'ftc'),Array(9).fill('spm')).robot,'ftc')).filter(id=>/^spm/.test(id)).length,4,'within Torque’s limits');});

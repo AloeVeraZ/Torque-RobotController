@@ -4366,20 +4366,33 @@ r.sensorPlace=sp;
   // stays); then every moving mechanism added without parts is looked for (DeckMechanismTypes.likeness) and its pivot,
   // rails or axle found, and what the CAD's shapes show is set too (a plate swinging down on a servo makes an intake a
   // ramp or a kicker, whatever its name says). The rest of the CAD's moving parts come with them.
-  // The hubs and position sensor the CAD shows (a goBILDA Pinpoint and its two pods, an Expansion Hub, REV's Servo Hub)
-  // are set in Robot controller. Its other sensors (a break beam, an absolute encoder) are listed with the mechanism they
-  // sit in, for the team to put on a port. Returns what it found, as short phrases.
+  // The position sensor the CAD shows (a goBILDA Pinpoint and its two pods) is set in Robot controller, and every board it
+  // shows that the chassis does not have yet is added (DeckWiring.boardsFromCad): each Expansion Hub, Servo Hub and Servo
+  // Power Module, camera, IMU board, OctoQuad and driver, one for each copy in the CAD, so Lunala's two REV Servo Hubs are
+  // two. None is taken off. Its other sensors (a break beam, an absolute encoder) are listed with the mechanism they sit in,
+  // for the team to put on a port. Returns what it found, as short phrases.
   function sensorsFromCad(){
     const tree=model?.geometry?.userData?.parts;if(!tree||project.controller!=='ftc')return null;
     const idx=window.DeckKinematics.partIndex(tree),pathOf=n=>{const out=[];for(let p=idx.nodes[n.parent];p;p=idx.nodes[p.parent])out.unshift(p.name);return out;};
     const H=window.DeckHardware,W=window.DeckWiring,cad=H.cadSensors(idx.nodes.map(n=>({name:n.name,path:pathOf(n)}))),said=[];let wiring=project.robot.wiring;
     if(cad.localization&&C.sensorChoices('ftc').includes(cad.localization)&&project.sensors.localization!==cad.localization){project.sensors={...project.sensors,localization:cad.localization};}
     if(cad.localization)said.push(C.sensors[cad.localization].name);
-    if(cad.expansion){wiring=W.setHub(wiring,'expansion',true);said.push('Expansion Hub');}
-    if(cad.servoHub){wiring=W.setHub(wiring,'servoHub',true);said.push('Servo Hub');}
-    project.robot=C.robot({...project.robot,wiring},project.controller);
+    // Each board by the CAD's shapes and names (one for each copy); a hub its names say that its shapes did not show (one
+    // too big a share of the robot, say) is still counted once.
+    let kinds=[];try{kinds=joints.sensorsFromCad().map(f=>f.kind);}catch{}
+    if(cad.expansion&&!kinds.includes('expansionHub')&&kinds.filter(k=>k==='controlHub').length<2)kinds.push('expansionHub');if(cad.servoHub&&!kinds.includes('servoHub'))kinds.push('servoHub');
+    const boards=W.boardsFromCad({...project.robot,wiring},kinds),many=(n,name)=>n>1?`${n} ${name}${/[a-z]$/.test(name)?'s':''}`:name;
+    for(const f of boards.found)said.push(`${many(f.n,f.name)}${!f.added?'':f.added===f.n?' (added)':` (${f.added} added)`}`);
+    project.robot=C.robot(SP().pruneBoards(boards.robot),project.controller);
     const bare=n=>String(n).replace(/\s*<\d+>$/,''),inMech=s=>bare(s.path.find((n,i)=>i>0&&(project.model?.parts||[]).some(p=>bare(p.name)===bare(n)))||s.path[1]||'');
     return {said,sensors:cad.sensors.map(s=>`${s.what} “${s.name}”${inMech(s)?` in “${bare(inMech(s))}”`:''}`)};}
+  // Configure from CAD, once its boards are added: each board not placed yet (none the team typed or clicked) is found in the
+  // CAD by its part names, the Control Hub first so no other hub takes its part. Waits up to 3 s for the model to be placed
+  // on the preview (cadBoards). Returns how many it placed.
+  async function placeCadBoards(){for(let i=0;i<30&&!joints.placed();i++)await new Promise(done=>setTimeout(done,100));if(!joints.placed()||!ownCad())return 0;const P=SP();let n=0;
+    for(const id of P.boardIds(project.robot)){const key=P.boardKey(project.robot,id),now=P.of(project.robot)[key];if(!now||now.placed||now.from==='typed'||now.clicked)continue;
+      if(key==='imu')findBoard('imu',{auto:true});else findOtherBoard(id,{auto:true});if(P.of(project.robot)[key]?.placed)n++;}
+    return n;}
   // Configure from CAD: one line on what it set up, and every detail in a list under it.
   $('#mech-from-cad').onclick=()=>configureFromCad();
   // Setup is optional. When it has read a Control Hub, what it read fills in the mechanisms and Robot controller.
@@ -4401,7 +4414,7 @@ r.sensorPlace=sp;
       {const drive=cadDrive();if(drive&&drive!==project.robot.drivetrain){project.robot=C.robot({...project.robot,drivetrain:drive},project.controller);project.model.drivetrain=drive;said.push(`Drivetrain: ${C.drives[drive].name}, from your CAD’s names`);}
         const wheels=findWheels();if(wheels)said.push(`Chassis: ${wheels.replace(/\.$/,'')}`);}
       await new Promise(done=>requestAnimationFrame(done));const furthest=[];project.mechanisms.intakes.forEach((_,n)=>{const r=joints.fitIntake(n);if(r?.name)furthest.push(`intake ${n+1}’s box reaches “${r.name}” (${r.kind})`);const col=joints.fitColumn(n);if(col)furthest.push(`intake ${n+1} picks up on its rollers`);});
-      const sensed=sensorsFromCad();if(sensed?.said.length)said.push(`Chassis: ${sensed.said.join(', ')}`);if(sensed?.sensors.length)said.push(...sensed.sensors.map(s=>`${s}: set its port under Chassis`));
+      const sensed=sensorsFromCad(),placed=sensed?await placeCadBoards():0;if(sensed?.said.length)said.push(`Chassis: ${sensed.said.join(', ')}${placed?`. ${placed===1?'One board was':`${placed} boards were`} placed where your CAD has ${placed===1?'it':'them'}`:''}`);if(sensed?.sensors.length)said.push(...sensed.sensors.map(s=>`${s}: set its port under Chassis`));
       save();reload();mechanismsPanel();robotPanel();
       const m=project.mechanisms,n=(k,one,many=one+'s')=>k?`${k} ${k===1?one:many}`:'',moving=project.kinematics.joints.filter(j=>j.type!=='fixed'&&j.drive?.signal!=='wheel'&&!/gear[0-9]*$/.test(j.id)).length;
       const what=[n(m.enabled?m.intakes.length:0,'intake'),n(m.enabled?m.shooters.length:0,m.shooters.some(s=>s.type==='turret')?'turret shooter':'shooter'),n(moving,'moving part'),n(new Set(window.DeckWiring.state(project).rows.filter(r=>(r.family==='motor'||r.family==='servo')&&!['pod','sensor','imu'].includes(r.role)).map(r=>r.name)).size+(m.enabled?m.others.length:0),'motor and servo','motors and servos')].filter(Boolean);

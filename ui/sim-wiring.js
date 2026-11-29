@@ -386,6 +386,20 @@
     const {label:_,...me}=hubs[id]||{};hubs[id]=label?{...me,label}:me;return D.sanitizeWiring({...w,hubs});}
   const setSpmCount=(wiring,n)=>{const D=H(),w=D.wiringOf({wiring}),want=Math.max(0,Math.min(D.MAX_SPM,Math.round(+n)||0)),hubs={...w.hubs};if(want)hubs.spm=want;else delete hubs.spm;return D.sanitizeWiring({...w,hubs});};
   const setSpm=(wiring,key,n)=>setDevice(wiring,key,e=>{e.spm=+n||undefined;});
+  // Configure from CAD: each board the CAD shows that the chassis does not have yet, added; none is ever taken off. kinds: the
+  // kind of each board found in the CAD, one for each copy (DeckDiscovery.sensorsInCad). Its Expansion Hubs are the boards
+  // named so and every hub-shaped one past its one Control Hub (the two look alike, and some CADs name both "Control Hub");
+  // then its Servo Hubs, Servo Power Modules, and each camera, IMU board, OctoQuad and driver, within Torque's limits.
+  // Returns {robot (DeckSimConfig.robot not applied), found: [{kind, name, n: how many the CAD has, added}]}.
+  function boardsFromCad(robot,kinds){const D=H(),P=SP(),count=k=>(kinds||[]).filter(x=>x===k).length;let r={...robot};const found=[];
+    const hubs=[['expansion','Expansion Hub',count('expansionHub')+Math.max(0,count('controlHub')-1)],['servoHub','Servo Hub',count('servoHub')]];
+    for(const [hub,name,n] of hubs){if(!n)continue;const have=D.hubsOfKind(D.wiringOf(r).hubs,hub).length;if(n>have)r={...r,wiring:setHubCount(r.wiring,hub,n)};
+      found.push({kind:hub,name,n,added:Math.max(0,D.hubsOfKind(D.wiringOf(r).hubs,hub).length-have)});}
+    {const n=count('spm'),have=D.wiringOf(r).hubs.spm||0;if(n){if(n>have)r={...r,wiring:setSpmCount(r.wiring,n)};found.push({kind:'spm',name:'Servo Power Module',n,added:Math.max(0,(D.wiringOf(r).hubs.spm||0)-have)});}}
+    for(const b of P.BOARDS.filter(b=>b.from==='own')){const n=count(b.kind);if(!n)continue;let added=0;
+      for(let have=P.boardIds(r).filter(id=>P.boardKind(id)===b.kind).length;have<n;have++){const got=P.addBoard(r,b.kind);if(!got.id)break;r=got.robot;added++;}
+      found.push({kind:b.kind,name:b.name,n,added});}
+    return {robot:r,found};}
   function setSensor(wiring,id,change){const D=H(),w=D.wiringOf({wiring});return D.sanitizeWiring({...w,sensors:w.sensors.map(s=>{if(s.id!==id)return s;const e={...s};change(e,D.SENSOR_MODELS[s.model]);return e;}).filter(Boolean)});}
   const removeSensor=(wiring,id)=>{const D=H(),w=D.wiringOf({wiring});return D.sanitizeWiring({...w,sensors:w.sensors.filter(s=>s.id!==id)});};
   const setSensorPort=(wiring,id,value)=>{const D=H(),s=D.wiringOf({wiring}).sensors.find(x=>x.id===id),md=s&&D.SENSOR_MODELS[s.model];return setSensor(md?withHub(wiring,parsePort(value,md.family)):wiring,id,(e,m)=>{delete e.hub;delete e.port;delete e.bus;Object.assign(e,parsePort(value,m.family)||{});});};
@@ -413,5 +427,5 @@
       if(s){const D=H(),hubs=D.wiringOf({wiring:w}).hubs,kind=s.dataset.wireHubStep,dir=+s.dataset.step;apply(kind==='spm'?setSpmCount(w,(hubs.spm||0)+dir):setHubCount(w,kind,D.hubsOfKind(hubs,kind).length+dir));return;}
       const b=e.target.closest('[data-wire-sensor-remove]');if(b)apply(removeSensor(w,b.dataset.wireSensorRemove));});
     if(focus)host.addEventListener('focusin',e=>{const r=e.target.closest('[data-wire-row]');if(r)focus(r.dataset.wireRow);});}
-  return {clashes,clashSaid,placedAt,placedParts,podsOf,podTitle,podNum:num,centreOf,state,stepOf,focusRefs,sharedWith,shareable,TYPES,typeOf,red,problemsOf,modelChoices,portChoices,chassisHtml,senseHtml,imuHtml,boardsHtml,boardItem,removeHub,removeSpm,setChassisEncoder,hubIdOf,portRoles,encoderRoles,unassigned,loosePortProblems,setupEncoder,encoderCable,encoderNotes,moduleEncoder,encoderOf,moduleLabel,mechRowHtml,linkHtml,linked,assignSensor,setMechSensor,scanHtml,readoutHtml,setModel,setRatio,setFrom,addSensor,setPort,setHub,setHubCount,setHubAddress,setHubLabel,setSpmCount,setSpm,setSensor,setSensorPort,removeSensor,bind,esc};
+  return {clashes,clashSaid,placedAt,placedParts,podsOf,podTitle,podNum:num,centreOf,state,stepOf,focusRefs,sharedWith,shareable,TYPES,typeOf,red,problemsOf,modelChoices,portChoices,chassisHtml,senseHtml,imuHtml,boardsHtml,boardItem,removeHub,removeSpm,setChassisEncoder,hubIdOf,portRoles,encoderRoles,unassigned,loosePortProblems,setupEncoder,encoderCable,encoderNotes,moduleEncoder,encoderOf,moduleLabel,mechRowHtml,linkHtml,linked,assignSensor,setMechSensor,scanHtml,readoutHtml,setModel,setRatio,setFrom,addSensor,setPort,setHub,setHubCount,setHubAddress,setHubLabel,setSpmCount,setSpm,boardsFromCad,setSensor,setSensorPort,removeSensor,bind,esc};
 });
