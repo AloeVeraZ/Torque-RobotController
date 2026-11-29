@@ -3,9 +3,11 @@
 // that turns to the sensors it moves, on the real robot. Laid out like Simulate's robot: the chassis and every device in
 // the robot's configuration as tiles on the left, the picked one on the right, and under them a board that joins each
 // motor or servo to what it moves, as lines a student taps to draw.
-//  - The chassis comes first: its drivetrain (the same setting as Simulate's) and which motor, steering servo and steering
-//    encoder is each wheel. Its links are planned from that: a drive motor counts on its own encoder port (unless
-//    Configure says its encoder cable is out), a steering servo moves its steering encoder.
+//  - Setup comes first, in two steps. Wheels: the drivetrain (the same setting as Simulate's) and which motor, steering servo
+//    and steering encoder is each wheel, with Configure's word on each encoder cable. Its links are planned from that: a
+//    drive motor counts on its own encoder port (unless Configure says its encoder cable is out), a steering servo moves its
+//    steering encoder. Links: the board, only on a robot with something to link beyond its drivetrain (needsLinks).
+//  - The heading sensors (each hub's IMU, a Pinpoint) are listed together under IMUs, each turned left by hand.
 //  - Each motor or servo is moved in a burst at its own speed, direction and length (a continuous servo gets a short
 //    wake-up pulse first; a positional servo is enabled first), while every encoder, digital, analog and I2C reading is
 //    watched. A motor's own encoder counting is checked off by itself; anything else that followed is linked with a tap.
@@ -235,6 +237,15 @@
   // is not this robot's: the chassis is guessed again from the names that are here. Nothing read yet says nothing.
   function staleChassis(chassis,devs){if(!chassis?.slots||!devs?.actuators?.length)return false;const act=n=>devs.actuators.some(a=>a.name===n),enc=n=>devs.sensors.some(x=>x.key===`a:${n}`);
     return Object.values(chassis.slots).some(x=>!!x&&(!!x.motor&&!act(x.motor)||!!x.servo&&!act(x.servo)||!!x.encoder&&!enc(x.encoder)));}
+  // Setup → Electronics has a second step, Links, only when the robot has something to link beyond its drivetrain: a motor
+  // that drives no wheel, a servo that steers none, or a sensor other than a drive motor's own encoder, a wheel's steering
+  // encoder and the heading sensors (an IMU, a Pinpoint, an OTOS), which are turned by hand and need no link.
+  const HEADING=new Set(['imu','pinpoint','otos']);
+  function needsLinks(chassis,devs){const sl=Object.values(chassis?.slots||{}).filter(Boolean),motors=new Set(sl.map(s=>s.motor).filter(Boolean)),steer=new Set(sl.map(s=>s.servo).filter(Boolean)),enc=new Set(sl.map(s=>s.encoder).filter(Boolean));
+    return (devs?.actuators||[]).some(a=>a.kind==='motor'?!motors.has(a.name):!steer.has(a.name))||(devs?.sensors||[]).some(s=>s.kind==='motor'?!motors.has(s.name):s.kind==='analog'?!enc.has(s.name):!HEADING.has(s.kind));}
+  // A heading sensor's title in Electronics' list, by where it is: "Control Hub IMU", "Expansion Hub 2 IMU", "Pinpoint".
+  // d: a readout device ({kind, hub, hubName}) or a hub the scan found ({hub}).
+  const imuTitle=d=>d?.kind==='pinpoint'?'Pinpoint':`${hubWords(d)} IMU`;
   // The links without those that were never tried and name something this configuration does not have: they were planned
   // for another robot. One that was tried stays, as what was seen on the robot it was seen on.
   function hereLinks(links,devs){if(!devs?.actuators?.length)return links;const act=n=>devs.actuators.some(a=>a.name===n),sen=k=>devs.sensors.some(x=>x.key===k);
@@ -277,7 +288,7 @@
     return {encoders:enc.some(v=>v===false)?false:names.length>0&&enc.every(v=>v===true)?true:undefined,
       fused:moved.some(v=>v===true)?true:(!!read&&!pins.length)||(moved.length>0&&moved.every(v=>v===false))?false:undefined,
       wheels:(drive||[]).length>0&&drive.every(d=>!!pods[d.key]?.drive),noPinpoint:!!read&&!pins.length};}
-  const api={sensingOf,staleChassis,hereLinks,devices,sentence,judge,changes,configured,resultText,missing,wordsOf,newId,progress,slotsOf,guessChassis,chassisLinks,plan,fromDebug,wordsIn,simDevices,byHand,handCheck,statusWords,aloneWords,BY_HAND,PIECE,leftTurn,setupUp,headingSign,liveSign,leftOf,keepLeft,leftWords,hubWords,staleIn,mountOf,leftFlips,leftChanged,LEFT_MIN};
+  const api={needsLinks,imuTitle,sensingOf,staleChassis,hereLinks,devices,sentence,judge,changes,configured,resultText,missing,wordsOf,newId,progress,slotsOf,guessChassis,chassisLinks,plan,fromDebug,wordsIn,simDevices,byHand,handCheck,statusWords,aloneWords,BY_HAND,PIECE,leftTurn,setupUp,headingSign,liveSign,leftOf,keepLeft,leftWords,hubWords,staleIn,mountOf,leftFlips,leftChanged,LEFT_MIN};
   if(typeof module==='object'&&module.exports){module.exports=api;return;}
 
   // ---- the panel ----
@@ -287,10 +298,13 @@
   const settingsOf=(kind,raw)=>{const d=DEFAULTS[kind]||{},r=raw&&typeof raw==='object'?raw:{},pick=(v,list,def)=>list.includes(+v)?+v:def;
     return kind==='servo'?{from:pick(r.from,POSITIONS,d.from),to:pick(r.to,POSITIONS,d.to),secs:pick(r.secs,BURSTS,d.secs)}:{dir:r.dir===-1?-1:1,speed:pick(r.speed,SPEEDS,d.speed),secs:pick(r.secs,BURSTS,d.secs)};};
   const KIND_WORD={motor:'Motor',crservo:'Continuous servo',servo:'Servo',analog:'Analog',digital:'Digital',touch:'Touch sensor',imu:'IMU',pinpoint:'Pinpoint',otos:'OTOS',color:'Color sensor',distance:'Distance sensor',octoquad:'OctoQuad'};
-  const GROUPS=[['Motors',d=>d.kind==='motor'],['Servos',d=>d.kind==='servo'||d.kind==='crservo'],['Digital',d=>d.kind==='digital'||d.kind==='touch'],['Analog',d=>d.kind==='analog'],['I2C',d=>d.bus!==undefined||['imu','pinpoint','otos','color','distance','octoquad'].includes(d.kind)]];
-  const CHASSIS='@setup';
+  const GROUPS=[['Motors',d=>d.kind==='motor'],['Servos',d=>d.kind==='servo'||d.kind==='crservo'],['Digital',d=>d.kind==='digital'||d.kind==='touch'],['Analog',d=>d.kind==='analog'],['I2C',d=>!IMUS.has(d.kind)&&(d.bus!==undefined||['otos','color','distance','octoquad'].includes(d.kind))],['IMUs',d=>IMUS.has(d.kind)]];
+  // Setup's two steps: Wheels (CHASSIS, '@setup' as it always was) and Links. A hub's IMU the scan found and the configuration
+  // does not name is listed under IMUs as SCAN_IMU and its hub's id.
+  const CHASSIS='@setup',LINKS='@links',SCAN_IMU='@imu:',IMUS=new Set(['imu','pinpoint']);
   // opts: box, debug (DeckLiveDebug: running, start, send, listen, latest, found), project(), save(), readout(), config(),
-  // encoder(name) (Configure's "Encoder cable plugged in": false when out), drives ({type: name}), setChassis({type, names}), toConfigure()
+  // encoder(name) (Configure's "Encoder cable plugged in": false when out), drives ({type: name}), setChassis({type, names}), toConfigure(),
+  // hubImus() (each hub's IMU the scan found that the configuration does not name: [{hub}])
   function create(opts){
     const {box,debug}=opts,p=()=>opts.project(),cal=()=>p().calibration||(p().calibration={}),el=()=>cal().electronics||(cal().electronics={});
     // zeroed: said this session (it is physical); picked: the tile on the right; seen: what followed its last move;
@@ -331,28 +345,54 @@
     function rows(d,pr){const r=read(),list=r.length?r:[...d.actuators.map(a=>({name:a.name,kind:a.kind})),...[...new Set(d.sensors.filter(s=>s.kind!=='motor').map(s=>s.name))].map(n=>({name:n,kind:d.sensors.find(s=>s.name===n).kind}))];
       return list.filter(x=>ACT.has(x.kind)||d.sensors.some(s=>s.name===x.name)).map(x=>{const act=pr.acts.find(a=>a.name===x.name),sens=pr.sens.filter(s=>s.name===x.name&&!(x.kind==='motor'&&s.key===`m:${x.name}:pos`));
         const skip=(el().skipped||[]).includes(x.name),hand=byHand(x.kind)&&el().moved?.[x.name],left=byHand(x.kind)&&leftOf(cal(),x.name,mountNow()),turned=!!left&&!left.stale&&(x.kind==='imu'||!!left.alone),old=turned&&left.from==='tuning';
-        const done=act?act.done:sens.length>0&&sens.every(s=>s.done),what=skip?'skipped':old?'left from an earlier IMU tuning; turn it left by hand to confirm':turned?'turned left by hand':hand?.ok&&x.kind!=='imu'?'moved by hand':act?(act.links.length?`→ ${act.links.map(l=>d.sensors.find(s=>s.key===l.effect.key)?.label||l.effect.key).join(', ')}`:act.none?'no sensor on it':act.noEncoder?(act.spins?'turns · no encoder':'no encoder'):''):sens.filter(s=>s.done).map(s=>`← ${s.links.map(l=>l.causes.map(causeName).join(' and ')).join(', ')}`).join(' ');
-        const way=x.kind==='motor'&&el().dir?.[x.name]?'direction answered':'';return {...x,act:!!act,done,what:[what,way].filter(Boolean).join(' · ')};});}
+        // An IMU (or a Pinpoint alone, the robot's IMU) is done by its left turn by hand, as IMU tuning reads it: a motor that moved its heading says nothing about which way is left.
+        const byLeft=x.kind==='imu'||x.kind==='pinpoint'&&handKind(x)==='pinpointImu',done=byLeft?skip||turned&&!old:act?act.done:sens.length>0&&sens.every(s=>s.done),what=skip?'skipped':old?'left from an earlier IMU tuning; turn it left by hand to confirm':turned?'turned left by hand':hand?.ok&&x.kind!=='imu'?'moved by hand':act?(act.links.length?`→ ${act.links.map(l=>d.sensors.find(s=>s.key===l.effect.key)?.label||l.effect.key).join(', ')}`:act.none?'no sensor on it':act.noEncoder?(act.spins?'turns · no encoder':'no encoder'):''):sens.filter(s=>s.done).map(s=>`← ${s.links.map(l=>l.causes.map(causeName).join(' and ')).join(', ')}`).join(' ');
+        // A wheel's motor is done once its own check is and the student has said which way its wheel rolled (or skipped it).
+        const wheel=x.kind==='motor'?wheelOf(x.name):null,done2=wheel&&act&&!skip?done&&!!dirOf(x.name):done;
+        // What the tile says while it is not done: skipped, no encoder (Configure says so), or to do.
+        const state=skip?'skipped':done2?'':act?.noEncoder?'no encoder':'to do';
+        return {...x,act:!!act,wheel,done:done2,skipped:skip,state,what};});}
     const badge=x=>x.bus!==undefined?`I2C ${x.bus}`:Number.isInteger(x.port)?`${{motor:'M',servo:'S',crservo:'S',digital:'D',touch:'D',analog:'A'}[x.kind]||''}${x.port}`:'—';
-    const tile=(x,extra='')=>`<button type="button" class="sim-tile cal-elec-tile${x.done?' done':''}" data-elec-pick="${esc(x.name)}" aria-pressed="${x.name===picked}"><span class="cal-elec-badge" aria-hidden="true">${esc(x.badge??badge(x))}</span><span class="sim-tile-text"><b>${x.done?'<i class="cal-elec-tick" aria-label="done">✓</i> ':''}${esc(x.title||x.name)}</b><small>${esc(x.sub??(KIND_WORD[x.kind]||x.kind))}${x.what?` · ${esc(x.what)}`:x.done?'':' · to do'}</small></span>${extra}</button>`;
-    function chassisDone(d){const c=chassis(),wanted=chassisLinks(c,d,encoderOf);return Object.values(c.slots).some(s=>s.motor)&&wanted.every(w=>{const l=joined(links(),w.causes[0].name,w.effect.key);return l?.result?.state==='pass'&&!l.planned;})&&wanted.length>0;}
+    // A tile: what it is (the wheel for a drive motor, else its kind) and, while it is not done, its state. A done one has a tick.
+    const tile=x=>`<button type="button" class="sim-tile cal-elec-tile${x.done&&!x.skipped?' done':''}" data-elec-pick="${esc(x.name)}" aria-pressed="${x.name===picked}"><span class="cal-elec-badge" aria-hidden="true">${esc(x.badge??badge(x))}</span><span class="sim-tile-text"><b>${x.done&&!x.skipped?'<i class="cal-elec-tick" aria-label="done">✓</i> ':''}${esc(x.title||x.name)}</b><small>${esc([x.sub??(KIND_WORD[x.kind]||x.kind),x.state].filter(Boolean).join(' · '))}</small></span></button>`;
+    // Wheels, Setup's first step, is done once every wheel has its drive motor (and a swerve module its steering) and each
+    // wheel's motor has been checked.
+    function wheelsDone(d,all){const c=chassis(),slots=slotsOf(c.type);if(!slots.length)return false;
+      return slots.every(s=>{const x=c.slots?.[s.key]||{},m=all.find(r=>r.name===x.motor&&r.kind==='motor');return !!m&&m.done&&(!s.steer||!!x.servo);});}
+    // Links, the second step, is done once every link on the board has been seen to work.
+    const linksDone=()=>links().length>0&&links().every(l=>!l.planned&&l.result?.state==='pass');
+    // A hub's IMU the robot reported that the configuration does not name (opts.hubImus: [{hub}]), by its hub's id.
+    const scanImus=d=>{const named=new Set(d.sensors.filter(s=>s.kind==='imu').map(s=>hubWords(read().find(x=>x.name===s.name)||{})));return (opts.hubImus?.()||[]).filter(h=>h?.hub&&!named.has(hubWords(h)));};
     // On a robot with more than one hub each tile says which hub its port is on: M0 on the Control Hub is not M0 on an Expansion Hub.
-    function listHtml(d,pr){const all=rows(d,pr),many=new Set(all.map(hubOf)).size>1,drive=opts.drives?.[p().robot?.drivetrain]||p().robot?.drivetrain||'';
-      return `<h3>Setup</h3><div class="sim-garage-rail">${tile({name:CHASSIS,title:'Setup',badge:'SET',sub:drive.split(' · ')[0],done:chassisDone(d),what:''})}</div>`+GROUPS.map(([title,test])=>{const g=all.filter(test);if(!g.length)return '';return `<h3>${title}</h3><div class="sim-garage-rail">${g.map(x=>tile(many?{...x,sub:`${KIND_WORD[x.kind]||x.kind} · ${hubOf(x)}`}:x)).join('')}</div>`;}).join('');}
+    function listHtml(d,pr){const all=rows(d,pr),many=new Set(all.map(hubOf)).size>1,drive=opts.drives?.[p().robot?.drivetrain]||p().robot?.drivetrain||'',two=needsLinks(chassis(),d),w=wheelsDone(d,all),by=turnsBy();
+      const steps=tile({name:CHASSIS,title:'Wheels',badge:two?'1':'SET',sub:drive.split(' · ')[0],done:w,state:w?'':'to do'})+(two?tile({name:LINKS,title:'Links',badge:'2',sub:'Motors to sensors',done:linksDone(),state:linksDone()?'':'to do'}):'');
+      const shown=x=>IMUS.has(x.kind)?{...x,title:imuTitle(x),sub:x.name+(x.name===by?' · the robot’s heading':'')}:x.wheel?{...x,sub:x.wheel.label+(many?` · ${hubOf(x)}`:'')}:many?{...x,sub:`${KIND_WORD[x.kind]||x.kind} · ${hubOf(x)}`}:x;
+      const scanned=scanImus(d).map(h=>tile({name:SCAN_IMU+h.hub,title:imuTitle(h),badge:'IMU',sub:'Not in the configuration',done:false}));
+      return `<h3>Setup</h3><div class="sim-garage-rail">${steps}</div>`+GROUPS.map(([title,test])=>{const g=all.filter(test),more=title==='IMUs'?scanned:[];if(!g.length&&!more.length)return '';return `<h3>${title}</h3><div class="sim-garage-rail">${g.map(x=>tile(shown(x))).join('')}${more.join('')}</div>`;}).join('');}
     function linkHtml(l,d){const gone=missing(l,d),r=l.result,on=checking===l.id,c=l.causes[0],conf=configured(c,l.effect.key),pieceNow=on&&c?.kind==='piece';
       return `<li class="cal-link" data-link="${esc(l.id)}"><div class="cal-link-head">${on?pill('','Checking…'):l.planned?pill('','Planned'):r?pill(r.state,stateWords[r.state]||r.state):pill('','Not checked')}<span>${esc(sentence(l,d))}</span>${conf==='own'?'<span class="rs-pill ok" title="A motor’s encoder is on its own port in the configuration">Matches Configure</span>':''}</div>
         ${gone.length?`<p class="cal-sense-note bad">The robot’s configuration no longer has ${esc(gone.join(' or '))}.</p>`:''}${pieceNow?`<p class="hint" role="status" data-elec-ready="${ready?1:0}">${ready?'Put the game piece in now. You have 30 s.':'Keep everything still while Torque takes a first reading…'}</p>`:''}${r&&!on&&r.state!=='pass'?`<p class="cal-sense-note bad">${esc(r.text)}</p>`:''}
         <div class="button-row"><button type="button" class="secondary" data-link-check${!live()||!zeroed||checking||busy||gone.length?' disabled':''}>${c?.kind==='piece'?'Check with a game piece':l.planned?'Check':'Check again'}</button>${r?.state==='backwards'?'<button type="button" class="secondary" data-link-match>Match the robot</button>':''}<button type="button" class="secondary" data-link-delete>Delete</button></div></li>`;}
+    // Readings that changed on a move, each with Link it (or Linked once it is): [{key, label, delta, dir}].
+    function changedList(c,list,d){const has=key=>{const l=joined(links(),c.name,key);return l&&!l.planned&&l.result?.state==='pass';};
+      return `<ul class="cal-seen-list">${list.map(x=>{const s=d.sensors.find(y=>y.key===x.key);
+        return `<li data-seen-key="${esc(x.key)}"><span><b>${esc(x.label)}</b> ${esc(wordsOf(s,x.dir))} (${fix2(x.delta)})</span>${has(x.key)?'<span class="rs-pill ok">Linked</span>':`<button type="button" class="secondary" data-seen-link="${esc(x.key)}">Link it</button>`}</li>`;}).join('')}</ul>`;}
+    // What followed a servo's, continuous servo's or game piece's move.
     function seenHtml(d){if(!seen)return '';const c=seen.cause,who=causeName(c);
       if(seen.error)return `<p class="cal-sense-note bad">${esc(seen.error)}</p>`;
-      const enc=c.kind==='motor'?encoderOf(c.name):undefined;
-      if(!seen.changes.length)return `<div class="cal-seen" data-seen><p class="cal-sense-note">${c.kind==='piece'?'Nothing changed while Torque watched for a game piece.':`Nothing changed when ${esc(who)} ${esc(causeWords(c))}.${c.kind==='motor'?(enc===false?' Configure says it has no encoder, so nothing should count. If it turned, it works.':' Configure says its encoder cable is plugged in. If the motor turned, check that the encoder cable is in this motor’s port and that the motor has an encoder. If it didn’t turn, try more speed or a longer burst.'):' If it didn’t move, try more speed or a longer burst. If it moved and still nothing changed, no sensor reads it.'}`}</p>
-        ${c.kind==='piece'?'':c.kind==='motor'&&enc===false?'<div class="button-row"><button type="button" class="primary" data-elec-spins>It turned</button></div>':`<div class="button-row"><button type="button" class="secondary" data-seen-none>It has no sensor</button></div>`}</div>`;
-      const has=key=>{const l=joined(links(),c.name,key);return l&&!l.planned&&l.result?.state==='pass';};
-      return `<div class="cal-seen" data-seen><p class="hint">When ${esc(who)} ${esc(causeWords(c))}, these readings changed. Link the ones that are really on it.</p><ul class="cal-seen-list">${seen.changes.map(x=>{const conf=configured(c,x.key),s=d.sensors.find(y=>y.key===x.key);
-        return `<li data-seen-key="${esc(x.key)}"><span><b>${esc(x.label)}</b> ${esc(wordsOf(s,x.dir))} (${fix2(x.delta)})</span>${conf==='own'?' <span class="rs-pill ok">Matches Configure: its own port</span>':conf==='other'?` <span class="rs-pill warn">Configure has this encoder on ${esc(x.key.split(':')[1])}’s port</span>`:''}
-          ${has(x.key)?'<span class="rs-pill ok">Linked</span>':`<button type="button" class="primary" data-seen-link="${esc(x.key)}">Link it</button>`}</li>`;}).join('')}</ul>
-        ${seen.changes.some(x=>configured(c,x.key)==='other')&&!seen.changes.some(x=>configured(c,x.key)==='own')?'<p class="cal-sense-note bad">Its own encoder did not count, but another motor’s did, so the encoder cables may be swapped. Check the ports in Setup → Configure.</p>':''}</div>`;}
+      if(!seen.changes.length)return `<div class="cal-seen" data-seen><p>${c.kind==='piece'?'Nothing changed while Torque watched for a game piece.':`Nothing changed when ${esc(who)} ${esc(causeWords(c))}. If it moved, press It has no sensor.`}</p>${c.kind==='piece'?'':'<div class="button-row"><button type="button" class="secondary" data-seen-none>It has no sensor</button></div>'}</div>`;
+      return `<div class="cal-seen" data-seen><p>Link what ${esc(who)} really moves.</p>${changedList(c,seen.changes,d)}</div>`;}
+    // What followed a motor's move: what its own encoder did, then which way it went. A motor counting on another motor's
+    // encoder means the cables may be swapped. Other readings that changed show only when there are any.
+    function motorSeen(a,d){if(!seen||seen.cause.name!==a.name)return '';if(seen.error)return `<p class="cal-sense-note bad">${esc(seen.error)}</p>`;
+      const c=seen.cause,enc=encoderOf(a.name),own=seen.changes.find(x=>x.key===`m:${a.name}:pos`),swapped=seen.changes.filter(x=>configured(c,x.key)==='other'),rest=seen.changes.filter(x=>x!==own),wheel=wheelOf(a.name);
+      const said=own?`<p data-elec-enc-said>Its encoder ${esc(wordsOf(d.sensors.find(s=>s.key===own.key),own.dir).replace(/^counts/,'counted'))} ${Math.abs(Math.round(own.delta))}.</p>`
+        :enc===false?`<p data-elec-enc-said>Configure says it has no encoder.</p>${(el().spins||[]).includes(a.name)?'':'<div class="button-row"><button type="button" class="secondary" data-elec-spins>It turned</button></div>'}`
+        :swapped.length?`<p class="cal-sense-note bad" data-elec-enc-said>Its encoder did not count, but ${esc(swapped.map(x=>x.key.split(':')[1]).join(' and '))}’s did, so the encoder cables may be swapped. Check the ports in Setup → Configure.</p>`
+        :`<p class="cal-sense-note bad" data-elec-enc-said>Its encoder did not count. If ${wheel?'the wheel':'it'} turned, check the encoder cable in this motor’s port. If not, try more speed or a longer burst.</p>`;
+      const ask=`<div data-elec-dir-ask><p><b>${wheel?`Did the ${esc(wheel.label.toLowerCase())} wheel roll forward?`:'Did it go forward: up, out or in?'}</b></p><div class="button-row"><button type="button" class="primary" data-elec-dir="yes">Yes</button><button type="button" class="secondary" data-elec-dir="no">No</button></div></div>`;
+      const none=!seen.changes.length&&!wheel&&enc!==false?'<div class="button-row"><button type="button" class="secondary" data-seen-none>It has no sensor</button></div>':'';
+      return `<div class="cal-seen" data-seen>${said}${ask}${rest.length?`<p class="hint cal-seen-also">Also changed</p>${changedList(c,rest,d)}`:''}${none}</div>`;}
     const lockText=()=>!live()?'Start live readings first.':!zeroed?'Zero the encoders first, at the top of this page.':'';
     // Which way a motor turns is checked here, one motor at a time: it is moved, and the student says whether that was
     // forward. A drive motor's wheel rolling forward is the robot driving forward; any other motor's forward is the way its
@@ -360,35 +400,39 @@
     // sign), and a wheel's goes to Setup and to Mechanisms, which then only checks the wheels together.
     const wheelOf=name=>{const c=chassis(),sl=slotsOf(c.type).find(x=>c.slots?.[x.key]?.motor===name);return sl||null;};
     const dirOf=name=>el().dir?.[name]||null;
-    function dirHtml(a){const wheel=wheelOf(a.name),got=dirOf(a.name),moved=seen&&seen.cause.name===a.name&&!seen.error;
-      const look=wheel?`Watch the ${esc(wheel.label.toLowerCase())} wheel${wheel.steer?' (point it straight ahead by hand first)':''}. Forward is the way it rolls when the robot drives forward.`:'Forward is the way you want it to go on positive power: up for a lift, out for a slide, in for an intake.';
-      const have=got?`<p class="hint" data-elec-dir-kept><i class="cal-elec-tick" aria-label="done">✓</i> Answered. Move it again to check it once more.</p>`:'';
-      if(!moved)return `<h4 class="cal-group-title">Which way it turns</h4><p class="hint">${look}</p>${have||'<p class="hint">Press Move it, then say which way it went.</p>'}`;
-      return `<h4 class="cal-group-title">Which way it turns</h4><p class="hint">${look}</p><div class="cal-seen" data-elec-dir-ask><p><b>${wheel?'Did the wheel roll forward?':'Did it go forward?'}</b></p><div class="button-row"><button type="button" class="primary" data-elec-dir="yes">Yes, forward</button><button type="button" class="secondary" data-elec-dir="no">No, backwards</button></div></div>`;}
+    // Once answered, one line in place of the question (until it is moved again).
+    function keptHtml(a){const got=dirOf(a.name);if(!got||seen?.cause?.name===a.name)return '';
+      return `<p data-elec-dir-kept><i class="cal-elec-tick" aria-label="done">✓</i> ${wheelOf(a.name)?'It rolls':'It goes'} forward on ${got.reversed?'negative':'positive'} power.</p>`;}
+    // The drivetrains whose wheels are the photo's four (DeckImuLeft.photo marks one of them).
+    const PHOTO_WHEELS=['backLeft','backRight','frontLeft','frontRight'];
+    const photoFits=()=>{const k=slotsOf(chassis().type).map(s=>s.key).sort();return k.length===4&&k.every((x,i)=>x===PHOTO_WHEELS[i]);};
     // The picked device: its controls, what followed its last move, and its links.
     function deviceHtml(d,pr){const a=d.actuators.find(x=>x.name===picked),sensorsHere=d.sensors.filter(s=>s.name===picked&&!(a?.kind==='motor'&&s.key===`m:${picked}:pos`)),dev=read().find(x=>x.name===picked)||{name:picked,kind:a?.kind||sensorsHere[0]?.kind},act=a&&pr.acts.find(x=>x.name===a.name);
-      const lock=!a&&byHand(dev.kind)?(live()?"":"Start live readings first."):lockText(),done=a?act?.done:sensorsHere.length&&sensorsHere.every(s=>pr.sens.find(x=>x.key===s.key)?.done);
-      const skipped=(el().skipped||[]).includes(picked);
-      const head=`<div class="cal-hub-head"><div><h3>${esc(picked)}</h3><small class="hint">${esc(KIND_WORD[dev.kind]||dev.kind||'')}${dev.port!==undefined||dev.bus!==undefined?` · ${esc(place(dev))}`:''}</small></div><div class="cal-elec-skip">${skipped?'<span class="rs-pill">Skipped</span><button type="button" class="text-button" data-elec-skip="off">Check it after all</button>':`${done?'<span class="rs-pill ok">Done</span>':''}<button type="button" class="secondary" data-elec-skip="on" title="Leave this one unchecked for now and count it as done">Skip this check</button>`}</div></div>`;
+      const lock=!a&&byHand(dev.kind)?(live()?"":"Start live readings first."):lockText(),row=rows(d,pr).find(x=>x.name===picked),done=row?.done,wheel=a?.kind==='motor'?wheelOf(a.name):null;
+      const skipped=(el().skipped||[]).includes(picked),where=IMUS.has(dev.kind)&&dev.bus!==undefined?`I2C ${dev.bus}`:dev.port!==undefined||dev.bus!==undefined?place(dev):'';
+      const what=wheel?`${wheel.label}${/\d/.test(wheel.label)?'':' wheel'}`:IMUS.has(dev.kind)?imuTitle(dev):KIND_WORD[dev.kind]||dev.kind||'';
+      const head=`<div class="cal-hub-head"><div><h3>${esc(picked)}</h3><small class="hint">${esc([what,where].filter(Boolean).join(' · '))}</small></div><div class="cal-elec-skip">${skipped?'<span class="rs-pill">Skipped</span><button type="button" class="text-button" data-elec-skip="off">Check it after all</button>':`${done?'<span class="rs-pill ok">Done</span>':''}<button type="button" class="text-button" data-elec-skip="on">Skip this check</button>`}</div></div>`;
       let controls='';
-      if(a&&a.kind!=='servo'){const s=set(a.name,a.kind),enc=a.kind==='motor'?encoderOf(a.name):undefined;
-        controls=`${a.kind==='motor'?`<p class="cal-elec-enc">Encoder cable: <b>${enc===false?'not plugged in':'plugged in'}</b>, as Configure says. ${enc===false?'It only has to turn. Move it, and once you see it turn, press It turned.':'Move it. When its own encoder counts, Torque checks it off.'} <button type="button" class="text-button" data-elec-configure>Change in Configure</button></p>`:''}
+      if(a&&a.kind!=='servo'){const s=set(a.name,a.kind);
+        controls=`${wheel?.steer?'<p class="hint">Point the wheel straight ahead by hand first.</p>':''}${wheel&&photoFits()?`<div class="cal-elec-photo">${globalThis.DeckImuLeft?.photo?.({wheel:wheel.key})||''}</div>`:''}
           <div class="cal-elec-controls"><label>Direction<select data-elec-set="dir">${opt(1,'Positive',s.dir>0)}${opt(-1,'Negative',s.dir<0)}</select></label><label>Speed<select data-elec-set="speed">${SPEEDS.map(v=>opt(v,`${v}%`,v===s.speed)).join('')}</select></label><label>Burst<select data-elec-set="secs">${BURSTS.map(v=>opt(v,`${v} s`,v===s.secs)).join('')}</select></label>
-          <button type="button" class="primary" data-elec-go${lock||busy||checking?' disabled':''}>${busy==='move'?'Moving…':'Move it'}</button>${a.kind==='motor'&&enc===false&&!act?.spins?`<button type="button" class="secondary" data-elec-spins${lock?' disabled':''}>It turns</button>`:''}</div>${s.speed>70?'<p class="cal-debug-warn">Above 70%, make sure nothing can hit a hard stop.</p>':''}${a.kind==='crservo'?'<p class="hint">Torque sends a short pulse to wake it up before the burst.</p>':''}`;}
+          <button type="button" class="primary" data-elec-go${lock||busy||checking?' disabled':''}>${busy==='move'?'Moving…':'Move it'}</button></div>${s.speed>70?'<p class="cal-debug-warn">Above 70%, make sure nothing can hit a hard stop.</p>':''}`;}
       else if(a){const s=set(a.name,'servo'),on=enabled.has(a.name);
         controls=`<div class="cal-elec-controls"><label class="check cal-elec-enable"><input type="checkbox" data-elec-enable${lock?' disabled':''}${on?' checked':''}> Enabled</label><label>From<select data-elec-set="from">${POSITIONS.map(v=>opt(v,v.toFixed(2),v===s.from)).join('')}</select></label><label>To<select data-elec-set="to">${POSITIONS.map(v=>opt(v,v.toFixed(2),v===s.to)).join('')}</select></label><label>Hold<select data-elec-set="secs">${BURSTS.map(v=>opt(v,`${v} s`,v===s.secs)).join('')}</select></label>
-          <button type="button" class="primary" data-elec-go${lock||!on||busy||checking||s.from===s.to?' disabled':''}>${busy==='move'?'Moving…':'Move it'}</button></div><p class="hint">${on?`It is holding ${s.from.toFixed(2)}. Move it sends it to ${s.to.toFixed(2)} and back.`:'Tick Enabled first. The servo goes to From and holds there.'}</p>`;}
+          <button type="button" class="primary" data-elec-go${lock||!on||busy||checking||s.from===s.to?' disabled':''}>${busy==='move'?'Moving…':'Move it'}</button></div>${on?'':'<p class="hint">Tick Enabled first. The servo goes to From and holds there.</p>'}`;}
       else if(byHand(dev.kind))controls=handHtml(dev,lock);
-      else controls=`<p class="hint">No motor or servo moves this sensor, but a game piece can. Press Watch for a game piece, then put one in by hand.</p><div class="cal-elec-controls"><button type="button" class="primary" data-elec-piece${lock||busy||checking?' disabled':''}>Watch for a game piece</button></div>`;
+      else controls=`<p class="hint">Press Watch for a game piece, then put one in by hand.</p><div class="cal-elec-controls"><button type="button" class="primary" data-elec-piece${lock||busy||checking?' disabled':''}>Watch for a game piece</button></div>`;
       const watching=busy==='watch'?`<div class="cal-elec-controls"><p class="hint" role="status" data-elec-ready="${ready?1:0}">${ready?'Torque is watching every sensor. Put the game piece in now. You have 30 s.':'Keep everything still while Torque reads every sensor…'}</p><button type="button" class="secondary" data-elec-stop>Stop watching</button></div>`:'';
-      const mine=links().filter(l=>l.causes.some(c=>c.name===picked)||sensorsHere.some(s=>s.key===l.effect.key));
-      return `<section class="cal-elec-device" data-elec-device="${esc(picked)}">${head}${lock?`<p class="hint">${esc(lock)}</p>`:''}${controls}${watching}${a?.kind==='motor'&&!lock?dirHtml(a):''}${seen&&(seen.cause.name===picked||seen.cause.kind==='piece')?seenHtml(d):''}${mine.length?`<h4 class="cal-group-title">Its links</h4><ol class="cal-link-list">${mine.map(l=>linkHtml(l,d)).join('')}</ol>`:''}
-        ${rows(d,pr).some(x=>!x.done)?'<div class="button-row"><button type="button" class="secondary" data-elec-next>Next to do</button></div>':''}</section>`;}
+      // A motor's own encoder is Links' to show, and checks itself off here: only its other links are listed.
+      const mine=links().filter(l=>(l.causes.some(c=>c.name===picked)||sensorsHere.some(s=>s.key===l.effect.key))&&!(a?.kind==='motor'&&l.effect.key===`m:${picked}:pos`&&l.causes.length===1));
+      const after=a?.kind==='motor'?motorSeen(a,d)+keptHtml(a):seen&&(seen.cause.name===picked||seen.cause.kind==='piece')?seenHtml(d):'';
+      return `<section class="cal-elec-device" data-elec-device="${esc(picked)}">${head}${lock?`<p class="hint">${esc(lock)}</p>`:''}${controls}${watching}${after}${mine.length?`<h4 class="cal-group-title">Its links</h4><ol class="cal-link-list">${mine.map(l=>linkHtml(l,d)).join('')}</ol>`:''}
+        ${rows(d,pr).some(x=>!x.done)&&(!a||a.kind!=='motor'||!!dirOf(a.name)&&!seen)?'<div class="button-row"><button type="button" class="secondary" data-elec-next>Next to do</button></div>':''}</section>`;}
     // An IMU, Pinpoint or OTOS: move it by hand while Torque watches, then every reading before and after.
     // What a device is moved by hand as: its kind, but a Pinpoint alone (by the robot's sensing in Setup) as the IMU it is (BY_HAND.pinpointImu).
     const handKind=dev=>dev.kind==='pinpoint'&&globalThis.DeckSimConfig?.pinpointAlone?.(p().robot,p().sensors?.localization,p().controller)?'pinpointImu':dev.kind;
-    const HAND_SAY={pinpoint:'The odometry pods only count when they roll. Press Watch while I move it and keep the robot still for a moment, then roll the X (forward) pod and the Y (sideways) pod by hand, or push the robot forward and then sideways.',
-      otos:'The OTOS tracks the floor under it. Press Watch while I move it and keep the robot still for a moment, then slide the robot a little forward and then sideways.'};
+    const HAND_SAY={pinpoint:'Press Watch while I move it, keep the robot still for a moment, then roll the X (forward) pod and the Y (sideways) pod by hand, or push the robot forward and then sideways.',
+      otos:'Press Watch while I move it, keep the robot still for a moment, then slide the robot a little forward and then sideways.'};
     const num=(v,u)=>Number.isFinite(v)?`${Math.abs(v)>=100?Math.round(v):(+v).toFixed(1)}${u==='°'?'°':` ${u}`}`:'—';
     function handTable(rows){return `<table class="cal-elec-slots cal-hand-table"><thead><tr><th scope="col">Reading</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Change</th><th scope="col"></th></tr></thead><tbody>${rows.map(r=>r.unread?`<tr><th scope="row">${esc(r.label)}</th><td colspan="4" class="hint">No reading</td></tr>`:`<tr data-hand-row="${esc(r.k||r.label)}"><th scope="row">${esc(r.label)}</th><td>${num(r.before,r.unit)}</td><td>${num(r.after,r.unit)}</td><td>${num(r.after-r.before,r.unit)}</td><td>${r.moved?'<span class="rs-pill ok">Moved</span>':'<span class="rs-pill">Still</span>'}</td></tr>`).join('')}</tbody></table>`;}
     // An IMU, or a Pinpoint the robot turns by: one turn to the left by hand, in a pop-up (leftDialog). What it found is kept in
@@ -406,23 +450,32 @@
     // Simulate's mechanisms as planned links (opts.simLinks): only those whose motor or servo and sensor this configuration
     // has, each cause as the configuration has it; the student can still change or delete each one.
     function simWanted(d){return (opts.simLinks?.()||[]).map(w=>{const a=d.actuators.find(x=>x.name===w.causes[0].name);return a&&d.sensors.some(s=>s.key===w.effect.key)?{...w,causes:[{name:a.name,kind:a.kind,dir:1}]}:null;}).filter(Boolean).filter(w=>!joined(links(),w.causes[0].name,w.effect.key));}
-    // The chassis: its drivetrain (Simulate's own setting) and which device is each wheel; its links are planned from them.
-    function chassisHtml(d){const c=chassis(),type=p().robot?.drivetrain||'mecanum',slots=slotsOf(type),motors=d.actuators.filter(a=>a.kind==='motor'),servos=d.actuators.filter(a=>a.kind!=='motor'),analogs=d.sensors.filter(s=>s.kind==='analog');
+    // Wheels, Setup's first step: the drivetrain (Simulate's own setting), which motor (and for swerve which steering servo and
+    // encoder) is each wheel, and whether Configure has its encoder cable plugged in. Each drive motor's own encoder is planned
+    // as a link from this (autoChassis), and each wheel's motor is then checked by itself.
+    function wheelsHtml(d,pr){const c=chassis(),type=p().robot?.drivetrain||'mecanum',slots=slotsOf(type),motors=d.actuators.filter(a=>a.kind==='motor'),servos=d.actuators.filter(a=>a.kind!=='motor'),analogs=d.sensors.filter(s=>s.kind==='analog');
       const sel=(slot,field,list,label)=>`<select data-elec-slot="${slot.key}" data-elec-field="${field}" aria-label="${esc(slot.label)}: ${esc(label)}">${opt('','Not on this robot',!c.slots[slot.key]?.[field])}${list.map(x=>opt(x.name,x.name,x.name===c.slots[slot.key]?.[field])).join('')}</select>`;
-      const wanted=chassisLinks(c,d,encoderOf),have=wanted.filter(w=>joined(links(),w.causes[0].name,w.effect.key)).length,passed=wanted.filter(w=>{const l=joined(links(),w.causes[0].name,w.effect.key);return l?.result?.state==='pass'&&!l.planned;}).length;
-      return `<section class="cal-elec-device" data-elec-device="${CHASSIS}"><div class="cal-hub-head"><div><h3>Setup</h3><small class="hint">Pick your drivetrain and the motor on each wheel, then join each motor and servo to what it moves. Ctrl+Z undoes, Ctrl+Shift+Z redoes, and Esc lets go of what you picked.</small></div>${chassisDone(d)?'<span class="rs-pill ok">Chassis done</span>':''}</div>
-        <h4 class="cal-group-title">Chassis</h4><p class="hint">This is the drivetrain from Setup → Mechanisms. Change it here and Setup changes too.</p>
+      const all=rows(d,pr),rowOf=n=>all.find(r=>r.name===n&&r.kind==='motor'),next=slots.map(s=>c.slots[s.key]?.motor).find(n=>n&&rowOf(n)&&!rowOf(n).done),done=wheelsDone(d,all),two=needsLinks(c,d);
+      const tick='<i class="cal-elec-tick" aria-label="done">✓</i> ';
+      return `<section class="cal-elec-device" data-elec-device="${CHASSIS}"><div class="cal-hub-head"><div><h3>Wheels</h3></div>${done?'<span class="rs-pill ok">Done</span>':''}</div>
         <div class="cal-elec-controls"><label>Drivetrain<select data-elec-drive>${Object.entries(opts.drives||{}).map(([k,n])=>opt(k,n,k===type)).join('')}</select></label></div>
-        <table class="cal-elec-slots"><thead><tr><th scope="col">Wheel</th><th scope="col">Drive motor</th>${slots[0]?.steer?'<th scope="col">Steering servo</th><th scope="col">Steering encoder</th>':''}<th scope="col">Encoder</th></tr></thead><tbody>
-        ${slots.map(s=>{const m=c.slots[s.key]?.motor;return `<tr><th scope="row">${esc(s.label)}</th><td>${sel(s,'motor',motors,'drive motor')}</td>${s.steer?`<td>${sel(s,'servo',servos,'steering servo')}</td><td>${sel(s,'encoder',analogs,'steering encoder')}</td>`:''}<td>${m?(encoderOf(m)===false?'<span class="rs-pill">None</span>':'<span class="rs-pill ok">Plugged in</span>'):''}</td></tr>`;}).join('')}</tbody></table>
-        <p class="hint">${wanted.length?`That makes ${wanted.length} link${wanted.length===1?'':'s'}: each drive motor’s own encoder should count when it turns${slots[0]?.steer?', and each steering servo should move its steering encoder':''}. ${have<wanted.length?'Press Use these to put them on the board.':passed<wanted.length?`Torque guessed these from the names and put them on the board. None of them counts until you have seen it work: ${passed} of ${wanted.length} checked. Pick each motor in the list and move it to check it.`:`All ${wanted.length} checked.`}`:'No motor’s name says which wheel it drives. Pick the motor on each wheel.'}</p>
-        <div class="button-row"><button type="button" class="primary" data-elec-chassis-use${wanted.length&&have<wanted.length?'':' disabled'}>Use these</button>${(n=>n?`<button type="button" class="secondary" data-board-import>Add what Debug found (${n})</button>`:'')(fromDebug(links(),debug?.found?.()||[],d).added)}</div>${(n=>n?`<div class="cal-elec-sim" data-elec-sim-plan><p class="hint">Your mechanisms in Setup add ${n===1?'one more link':`${n} more links`}: a motor’s encoder, or a sensor on a mechanism.</p><div class="button-row"><button type="button" class="primary" data-elec-sim-use>Add the mechanisms’ links (${n})</button></div></div>`:'')(simWanted(d).length)}${boardHtml(d)}</section>`;}
+        ${slots.some(s=>c.slots[s.key]?.motor)?'':'<p class="hint">No motor’s name says which wheel it drives. Pick the motor on each wheel.</p>'}
+        <table class="cal-elec-slots"><thead><tr><th scope="col">Wheel</th><th scope="col">Drive motor</th>${slots[0]?.steer?'<th scope="col">Steering servo</th><th scope="col">Steering encoder</th>':''}<th scope="col">Encoder cable</th></tr></thead><tbody>
+        ${slots.map(s=>{const m=c.slots[s.key]?.motor;return `<tr><th scope="row">${m&&rowOf(m)?.done?tick:''}${esc(s.label)}</th><td>${sel(s,'motor',motors,'drive motor')}</td>${s.steer?`<td>${sel(s,'servo',servos,'steering servo')}</td><td>${sel(s,'encoder',analogs,'steering encoder')}</td>`:''}<td data-elec-cable>${m?(encoderOf(m)===false?'Not plugged in':'Plugged in'):''}</td></tr>`;}).join('')}</tbody></table>
+        <div class="button-row">${next?`<button type="button" class="primary" data-elec-next="${esc(next)}">Check ${esc(next)}</button>`:done&&two?`<button type="button" class="primary" data-elec-next="${LINKS}">Go to Links</button>`:''}<button type="button" class="text-button" data-elec-configure>Change in Configure</button></div></section>`;}
+    // Links, Setup's second step: the board, with each drive motor's own encoder on it already, and what Setup's mechanisms
+    // and Debug's checks add when there is any.
+    function linksHtml(d){const sim=simWanted(d).length,found=fromDebug(links(),debug?.found?.()||[],d).added;
+      return `<section class="cal-elec-device" data-elec-device="${LINKS}"><div class="cal-hub-head"><div><h3>Links</h3><small class="hint">Ctrl+Z undoes, Ctrl+Shift+Z redoes, and Esc lets go.</small></div>${linksDone()?'<span class="rs-pill ok">Done</span>':''}</div>
+        ${sim||found?`<div class="button-row">${sim?`<button type="button" class="primary" data-elec-sim-use>Add the mechanisms’ links (${sim})</button>`:''}${found?`<button type="button" class="secondary" data-board-import>Add what Debug found (${found})</button>`:''}</div>`:''}${boardHtml(d)}</section>`;}
+    // A hub's IMU the robot reported that its configuration does not name: nothing can read it until Configure does.
+    function scanImuHtml(hub){return `<section class="cal-elec-device" data-elec-device="${esc(SCAN_IMU+hub)}"><div class="cal-hub-head"><div><h3>${esc(imuTitle({hub}))}</h3></div></div>
+      <p>The robot’s configuration doesn’t name this IMU. To turn it left here, add it in Setup → Configure.</p><div class="button-row"><button type="button" class="secondary" data-elec-configure>Change in Configure</button></div></section>`;}
     // The board: every cause on the left, every reading on the right, and a line for each link. Tap a cause, then what it moves.
     function boardHtml(d){const list=links();
       const causes=[...d.actuators.map(a=>({name:a.name,label:a.name,kind:KIND_WORD[a.kind]})),{name:PIECE,label:'A game piece',kind:'by hand'}];
       const count=key=>list.filter(l=>l.effect.key===key).length,from=name=>list.filter(l=>l.causes.some(c=>c.name===name)).length;
-      return `<div class="cal-board-card"><div class="cal-hub-head"><h4 class="cal-group-title">Connect them</h4></div>
-        <p class="hint"${d.sensors.length?'':' hidden'}>${tapped?`Now tap each reading that <b>${esc(tapped===PIECE?'a game piece':tapped)}</b> moves. Tap a reading again to take its link away, or tap ${esc(tapped===PIECE?'a game piece':tapped)} again to let go of it.`:'Tap a motor or servo on the left, then tap each reading on the right that it moves.'}</p>
+      return `<div class="cal-board-card"><p class="hint"${d.sensors.length?'':' hidden'}>${tapped?`Now tap each reading that <b>${esc(tapped===PIECE?'a game piece':tapped)}</b> moves. Tap a reading again to take its link away, or tap ${esc(tapped===PIECE?'a game piece':tapped)} again to let go of it.`:'Tap a motor or servo on the left, then tap each reading on the right that it moves.'}</p>
         <div class="cal-board" data-board><div class="cal-board-col">${causes.map(c=>`<button type="button" class="cal-board-node cause${tapped===c.name?' on':''}" data-board-cause="${esc(c.name)}" aria-pressed="${tapped===c.name}"><b>${esc(c.label)}</b><small>${esc(c.kind)}${from(c.name)?` · ${from(c.name)}`:''}</small></button>`).join('')}</div><svg class="cal-board-lines" aria-hidden="true"></svg>
           <div class="cal-board-col">${d.sensors.map(s=>`<button type="button" class="cal-board-node effect${tapped?' target':''}${tapped&&joined(list,tapped,s.key)?' joined':''}" data-board-effect="${esc(s.key)}"${tapped?'':' disabled'}><b>${esc(s.label)}</b>${count(s.key)?`<small>${count(s.key)} linked</small>`:''}</button>`).join('')||'<p class="hint">Nothing on this robot gives a reading yet. Each sensor, and each motor with an encoder, in the robot’s configuration shows up here.</p>'}</div></div>
         <p class="cal-board-key hint"><span class="k planned"></span> planned <span class="k pass"></span> checked <span class="k bad"></span> check failed</p></div>`;}
@@ -436,12 +489,13 @@
       let html;
       if(d.actuators.length)autoChassis(d);
       if(!d.actuators.length&&!d.sensors.length)html=`<section class="cal-card"><h2>Electronics calibration</h2><p class="hint">Nothing to check yet. Read your robot’s configuration in Setup → Hubs, and every motor, servo and sensor in it shows up here.</p></section>`;
-      else{const all=rows(d,pr);if(picked!==CHASSIS&&!all.some(x=>x.name===picked))picked=chassisDone(d)?(all.find(x=>!x.done)||all[0])?.name||CHASSIS:CHASSIS;
+      else{const all=rows(d,pr),two=needsLinks(chassis(),d),ok=picked===CHASSIS||picked===LINKS&&two||picked.startsWith(SCAN_IMU)&&scanImus(d).some(h=>SCAN_IMU+h.hub===picked)||all.some(x=>x.name===picked);
+        if(!ok)picked=picked===LINKS?CHASSIS:wheelsDone(d,all)?(all.find(x=>!x.done)||all[0])?.name||CHASSIS:CHASSIS;
         const at=e.zeroedAt&&zeroed?new Date(e.zeroedAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'',doneTiles=all.filter(x=>x.done).length;
         html=`<div class="cal-elec2"><aside class="sim-garage cal-elec-list" aria-label="The robot’s configuration"><div class="cal-elec-listhead"><b>${esc(opts.config?.()||'Configuration')}</b><span class="rs-pill${doneTiles===all.length?' ok':''}">${doneTiles} of ${all.length} done</span></div>${listHtml(d,pr)}</aside>
-          <div class="cal-elec-main"><section class="cal-card cal-links"><div class="cal-elec-zero"><div><b>${zeroed?'Encoders are at zero':'Before you start'}</b><small class="hint">${zeroed?`Zeroed at ${esc(at)}. Each motor’s position counts from where it was then.`:'Put the robot on a stand so its wheels are off the ground, and move every arm, lift and slide back to where it starts. Torque counts each motor’s position from there.'}</small></div>
+          <div class="cal-elec-main"><section class="cal-card cal-links"><div class="cal-elec-zero"><p data-elec-zero-said>${zeroed?`Zeroed at ${esc(at)}.`:`Put the robot on a stand with its wheels off the ground and every arm, lift and slide where it starts, then ${live()?'zero the encoders':'start live readings'}.`}</p>
             ${live()?`<button type="button" class="${zeroed?'secondary':'primary'}" data-elec-zero${busy||checking?' disabled':''}>${zeroed?'Zero again':'Zero the encoders'}</button>`:debugGoing()?`<span class="hint" role="status" data-elec-starting>${esc(debugGoing())}</span>`:'<button type="button" class="primary" data-link-live>Start live readings</button>'}</div>${!live()&&debug?.state?.()?.problem?`<p class="cal-sense-note bad">${esc(debug.state().problem)}</p>`:''}
-            ${picked===CHASSIS?chassisHtml(d):picked?deviceHtml(d,pr):''}</section></div></div>`;}
+            ${picked===CHASSIS?wheelsHtml(d,pr):picked===LINKS?linksHtml(d):picked.startsWith(SCAN_IMU)?scanImuHtml(picked.slice(SCAN_IMU.length)):picked?deviceHtml(d,pr):''}</section></div></div>`;}
       if(box.dataset.html===html){drawBoard();return;}const focus=document.activeElement,fset=focus?.dataset?.elecSet,fpick=focus?.dataset?.elecPick;
       // On a wide window the list and the pane scroll on their own, and this redraw replaces both: each keeps its place,
       // except a pane now showing another part, which opens at its top.
@@ -526,13 +580,15 @@
       opts.save();paint();}
     box?.addEventListener('change',e=>{const t=e.target,d=devs(),a=d.actuators.find(x=>x.name===picked);
       if(t.hasAttribute('data-elec-drive')){opts.setChassis?.({type:t.value});const c=guessChassis(t.value,d);edit(()=>{el().chassis=c;});return;}
-      if(t.dataset.elecSlot){const c=chassis(),slot=t.dataset.elecSlot,field=t.dataset.elecField;return edit(()=>{el().chassis={type:c.type,slots:{...c.slots,[slot]:{...c.slots[slot],[field]:t.value}}};});}
+      // A wheel picked here goes to Setup, and its drive motor's own encoder is planned on the board.
+      if(t.dataset.elecSlot){const c=chassis(),slot=t.dataset.elecSlot,field=t.dataset.elecField,use={type:c.type,slots:{...c.slots,[slot]:{...c.slots[slot],[field]:t.value}}};opts.setChassis?.({devices:simDevices(use)});return edit(()=>{el().chassis=use;cal().links=plan(links(),chassisLinks(use,d,encoderOf));});}
       if(t.dataset.elecSet&&a){const k=t.dataset.elecSet,v=+t.value;setSet(a.name,a.kind,{[k]:k==='dir'?(v>0?1:-1):v});seen=null;
         if(a.kind==='servo'&&k==='from'&&enabled.has(a.name))void send(`S\t${a.name}\t${v.toFixed(3)}`);return paint();}
       if(t.hasAttribute('data-elec-enable')&&a){if(t.checked){enabled.add(a.name);void send(`S\t${a.name}\t${set(a.name,'servo').from.toFixed(3)}`);}else{enabled.delete(a.name);void send(`E\t${a.name}\t0`);}return paint();}});
     box?.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const li=b.closest('[data-link]'),l=li&&byId(li.dataset.link),d=devs();
       if(b.hasAttribute('data-elec-camera'))return opts.toCamera?.();
       if(b.dataset.elecPick!==undefined){if(b.dataset.elecPick!==picked){picked=b.dataset.elecPick;seen=null;}return paint();}
+      if(b.dataset.elecNext){picked=b.dataset.elecNext;seen=null;return paint();}
       if(b.hasAttribute('data-elec-next')){const all=rows(d,progress(links(),d,el(),encoderOf,mountNow()));picked=(all.find(x=>!x.done&&x.name!==picked)||all.find(x=>!x.done))?.name||picked;seen=null;return paint();}
       if(b.hasAttribute('data-link-live'))return void debug?.start?.();
       if(b.hasAttribute('data-elec-configure'))return opts.toConfigure?.();
@@ -545,9 +601,8 @@
       if(b.hasAttribute('data-elec-stop'))return void stopWatch?.();
       // What was seen, against the power it was moved on: backwards on positive power (or forward on negative) is a reversed motor.
       if(b.dataset.elecDir&&seen){const name=seen.cause.name,dir=seen.cause.dir<0?-1:1,forward=b.dataset.elecDir==='yes',reversed=forward!==(dir>0),own=seen.changes.find(x=>x.key===`m:${name}:pos`),enc=own&&own.dir?(own.dir*dir<0?-1:1):1,wheel=wheelOf(name);
-        edit(()=>{el().dir={...el().dir,[name]:{reversed,enc,at:new Date().toISOString()}};seen=null;});if(wheel)opts.setWheel?.(wheel.key,{reversed,enc});return;}
+        edit(()=>{el().dir={...el().dir,[name]:{reversed,enc,at:new Date().toISOString()}};if(seen.cause.kind==='motor'&&encoderOf(name)===false)el().spins=[...new Set([...(el().spins||[]),name])];seen=null;});if(wheel)opts.setWheel?.(wheel.key,{reversed,enc});return;}
       if(b.hasAttribute('data-elec-spins'))return edit(()=>{el().spins=[...new Set([...(el().spins||[]),picked])];seen=null;});
-      if(b.hasAttribute('data-elec-chassis-use')){const c=chassis();opts.setChassis?.({devices:simDevices(c)});return edit(()=>{el().chassis=c;cal().links=plan(links(),chassisLinks(c,d,encoderOf));});}
       if(b.hasAttribute('data-elec-sim-use'))return edit(()=>{cal().links=plan(links(),simWanted(d));});
       if(b.hasAttribute('data-board-import'))return edit(()=>{cal().links=fromDebug(links(),debug?.found?.()||[],d).links;});
       if(b.dataset.boardCause!==undefined){tapped=tapped===b.dataset.boardCause?'':b.dataset.boardCause;return paint();}

@@ -212,3 +212,23 @@ test('a second left turn that says the heading counts the other way, on a tuned 
   assert.equal(L.leftFlips(cal,{...old,axis:'Y'},mount),false,'about another axis: the facing note says so instead');
   L.keepLeft(cal,{...old,sign:-1});L.leftChanged(cal);const t=cal.chassis.turnTune;assert.equal(t.checked,undefined);assert.ok(t.leftChanged.at);assert.equal(t.standard.top,.9,'the tuning’s numbers stay');
   assert.equal(require('../ui/sim-chassis-cal.js').imuDone(cal.chassis),false,'IMU tuning is not done until it runs again');});
+
+test('Setup has a second step, Links, only for what there is to link beyond the drivetrain',()=>{
+  const d=L.devices(READOUT,null),chassis=L.guessChassis('mecanum',d);
+  assert.equal(L.needsLinks(chassis,d),false,'four drive motors, their own encoders and the IMU: Wheels is all of Setup');
+  assert.equal(L.needsLinks(chassis,L.devices([...READOUT,{name:'pinpoint',kind:'pinpoint',hub:'control',bus:1},{name:'otos',kind:'otos',hub:'control',bus:2}],null)),false,'a Pinpoint and an OTOS are turned by hand');
+  assert.equal(L.needsLinks(chassis,L.devices([...READOUT,{name:'claw',kind:'servo',hub:'control',port:0}],null)),true,'a servo that steers no wheel');
+  assert.equal(L.needsLinks(chassis,L.devices([...READOUT,{name:'beam',kind:'digital',hub:'control',port:0}],null)),true,'a sensor');
+  assert.equal(L.needsLinks(chassis,L.devices([...READOUT,{name:'lift',kind:'motor',hub:'control',port:4}],null)),true,'a motor that drives no wheel');
+  assert.equal(L.needsLinks({...chassis,slots:{...chassis.slots,backRight:{motor:''}}},d),true,'a drive motor no wheel has is linked by hand');
+  // A swerve module's steering servo and its encoder are the drivetrain's.
+  const sw=L.devices([...READOUT,...['frontLeft','frontRight','backLeft','backRight'].flatMap((k,i)=>[{name:`${k}Steer`,kind:'crservo',hub:'control',port:i},{name:`${k}Enc`,kind:'analog',hub:'control',port:i}])],null);
+  const swc=L.guessChassis('swerve',sw);assert.deepEqual(Object.values(swc.slots).map(s=>[s.servo,s.encoder]),[['frontLeftSteer','frontLeftEnc'],['frontRightSteer','frontRightEnc'],['backLeftSteer','backLeftEnc'],['backRightSteer','backRightEnc']]);
+  assert.equal(L.needsLinks(swc,sw),false);});
+
+test('each heading sensor is named in the list by where it is',()=>{
+  assert.equal(L.imuTitle({name:'imu',kind:'imu',hub:'control'}),'Control Hub IMU');
+  assert.equal(L.imuTitle({name:'imu2',kind:'imu',hub:'expansion'}),'Expansion Hub IMU');
+  assert.equal(L.imuTitle({name:'imu3',kind:'imu',hub:'expansion2'}),'Expansion Hub 2 IMU');
+  assert.equal(L.imuTitle({hub:'expansion2'}),'Expansion Hub 2 IMU','one the scan found and the configuration does not name');
+  assert.equal(L.imuTitle({name:'pp',kind:'pinpoint',hub:'control',bus:1}),'Pinpoint');});
