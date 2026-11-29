@@ -230,7 +230,7 @@ test('Send to robot scans the hubs and saves a new configuration as the active o
   assert.equal(robot2.sim.configurations.find(c=>c.name==='competition').xml,CONFIG_XML,'the configuration it came from is kept as it was');
   const after=await read();assert.equal(after.active.name,'competition Torque');assert.deepEqual(after.configurations,['competition','competition Torque']);
   assert.ok(after.devices.some(d=>d.name==='kicker'&&d.kind==='servo'&&d.hub==='Control Hub'&&d.port===0));
-  await assert.rejects(write('Competition deck',xml),/already has a configuration named “Competition deck”/);assert.equal(robot2.sim.restarts,1);
+  await assert.rejects(write('Competition Torque',xml),/already has a configuration named “Competition Torque”/);assert.equal(robot2.sim.restarts,1);
   await assert.rejects(write('bad;name',xml),/letters, digits, spaces/);
   await assert.rejects(write('other',xml.replace('"kicker"','"a;b"')),/cannot take a configuration with a ;/);
   // A robot with no configuration at all.
