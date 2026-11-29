@@ -110,3 +110,13 @@ test('a robot may hold no pollen, no nectar, or nothing at all, and then starts 
   const nectarOnly=M.sanitize({enabled:true,intakes:[],shooters:[{type:'fixed',pieces:'both',mount:'back'}],capacity:{pollen:0,nectar:3},preload:{pollen:2}});
   assert.deepEqual([nectarOnly.capacity,nectarOnly.preload.pollen,nectarOnly.storage],[{pollen:0,nectar:3},0,3]);
 });
+
+test('two servos on a turret the CAD counted are two, not three, toward the game limit (R503)',()=>{
+  // Lunala Red: each turret is two Axon MINIs on one gear. Its CAD count (2) made the second servo (turretMotor2), so the
+  // second is not counted on top: 1 ramp + 2 + 2 turret + 3 other servos is 8, inside the limit (it was counted as 10).
+  const m=mech({shooter:{turretMotor2:'turretb'}});m.shooters[1].turretMotor2='turret2b';
+  m.power={'shooters.0.turretMotor':{refs:['#1'],count:2},'shooters.1.turretMotor':{refs:['#2'],count:2}};m.others=[1,2,3].map(n=>({name:'Servo '+n,kind:'servo'}));
+  const limit=W.state(project(m)).problems.find(p=>p.level==='limit'&&/servos/.test(p.text));assert.equal(limit,undefined,limit?.text);
+  m.others.push({name:'Servo 2',kind:'servo'});
+  assert.match(W.state(project(m)).problems.find(p=>p.level==='limit'&&/servos/.test(p.text))?.text||'',/9 servos/,'one more servo is over');
+});
