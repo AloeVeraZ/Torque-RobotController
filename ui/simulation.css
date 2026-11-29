@@ -860,6 +860,8 @@
 #mech-add-chassis [data-sensor-card="encoders"],#mech-add-chassis #sim-odometry-note{display:none}
 .sim-add-dialog-head [data-add-back]{margin-right:auto}.sim-add-dialog-head h2{flex:1}
 .sim-add-kinds{margin:4px 0 8px}.sim-add-cad:empty{display:none}
+/* + Add to Chassis: each group's name and the line under the cards take a whole row of the grid. */
+.sim-add-kinds>.sim-setup-group,.sim-add-kinds>[data-add-limit]{grid-column:1/-1;margin:8px 0 0}.sim-add-kinds>[data-add-limit]:empty{display:none}
 
 /* + Add mechanism: a pop-up library of picture cards, by category and by where it comes from (Generic or a vendor). */
 .driver-station dialog.sim-mech-add-dialog{width:min(1120px,calc(100% - 32px));height:min(820px,88vh)}

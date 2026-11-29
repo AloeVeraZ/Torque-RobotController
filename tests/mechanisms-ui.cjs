@@ -123,8 +123,8 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     await page.waitForSelector('[data-garage^="chassis:pinpoint"][aria-pressed="true"]');assert.equal(await page.locator('[data-module^="pinpoint"]:visible').count(),1,'the Pinpoint or its pod 1 opens');
     assert.deepEqual(await page.$$eval('#mech-rail [data-garage^="chassis:pinpoint"]',l=>l.map(b=>b.dataset.garage)),['chassis:pinpoint','chassis:pinpoint:x','chassis:pinpoint:y'],'with its two wheels under it');
     assert.equal(await page.inputValue('#sim-localization'),'fused','the same setting');assert.equal(await page.locator('#mech-controller #sim-ctl-sensors').count(),1,'its section went back under Chassis → Robot controller');await page.keyboard.press('Escape');
-    // The robot controller is the chassis's first part; right-click Delete takes the Pinpoint off again, not the chassis.
-    {const kids=await page.locator('#mech-rail [data-garage^="chassis:"]').evaluateAll(l=>l.map(b=>b.dataset.garage));assert.equal(kids[0],'chassis:controller','the robot controller on top');}
+    // The wheels come first, then the robot controller, and odometry last; right-click Delete takes the Pinpoint off again, not the chassis.
+    {const kids=await page.locator('#mech-rail [data-garage^="chassis:"]').evaluateAll(l=>l.map(b=>b.dataset.garage)),at=kids.indexOf('chassis:controller');assert.ok(at>0&&kids.slice(0,at).every(k=>!/^chassis:(pinpoint|otos|pod:)/.test(k)),`the wheels, then the robot controller: ${kids}`);assert.ok(/^chassis:(pinpoint|otos|pod:)/.test(kids[kids.length-1]),'odometry last');}
     await page.click('[data-garage="chassis"]',{button:'right'});assert.equal(await page.locator('#mech-tile-menu [data-tile-act=delete]').isDisabled(),true,'the chassis stays');await page.keyboard.press('Escape');
     await page.click('[data-garage="chassis:pinpoint"]',{button:'right'});await page.click('#mech-tile-menu [data-tile-act=delete]');await page.waitForTimeout(300);
     // Without odometry the wheels' Encoder ticks decide: the Test setup ticks none, so the robot drives its route by time.

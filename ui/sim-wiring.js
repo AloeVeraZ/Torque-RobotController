@@ -19,12 +19,17 @@
     for(const row of rows.filter(x=>x.role==='drive'&&!/B$/.test(x.key))){const k=row.key.replace(/^robot\./,''),at=r.wheelPos?.[k];if(!at||!Number.isFinite(at.x)||!Number.isFinite(at.y))continue;
       out.push({kind:'wheel',item:k,title:`${row.label.replace(/ drive motor$/,'').replace(/, motor 1$/,'').replace(/ drive$/,'')} ${module?'module':'wheel'}`,x:at.x,y:at.y});}
     for(const q of podsOf({project:p}))if(Number.isFinite(q.x)&&Number.isFinite(q.y))out.push({kind:'pod',item:q.key,title:q.title,x:q.x+c.x,y:q.y+c.y});
-    const b=P.of(r,C),boardAt=(key,item,title)=>{const q=b[key];if(!q.placed)return;const m=P.middle(q);if(Number.isFinite(m.x)&&Number.isFinite(m.y))out.push({kind:'board',item,title,x:m.x,y:m.y});};
-    boardAt('imu','controller',{controlHub:'Control Hub',expansionHub:'Expansion Hub'}[b.imu.kind]||P.KINDS[b.imu.kind].short);if(loc==='fused')boardAt('pinpoint','pinpoint','goBILDA Pinpoint');
+    const b=P.of(r,C),boardAt=(key,item,title)=>{const q=b[key];if(!q.placed)return;const m=P.middle(q);if(Number.isFinite(m.x)&&Number.isFinite(m.y))out.push({kind:'board',item,title,x:m.x,y:m.y,...(Number.isFinite(m.z)?{z:m.z}:{})});};
+    // Each board under its own item; the one holding the robot's IMU is placed by the IMU's record (DeckSensorPlace.imuBoard).
+    const imuAt=P.imuBoard(r),itemOf=id=>id==='control'?'controller':id,named=id=>id==='control'?'Control Hub':P.boardTitle(r,id);
+    boardAt('imu',itemOf(imuAt),imuAt==='control'?{controlHub:'Control Hub',expansionHub:'Expansion Hub'}[b.imu.kind]||P.KINDS[b.imu.kind].short:named(imuAt));if(loc==='fused')boardAt('pinpoint','pinpoint','goBILDA Pinpoint');
+    for(const id of P.boardIds(r))if(id!==imuAt)boardAt(id,itemOf(id),named(id));
     if(loc==='optical'&&(r.odometry?.otos||r.sensorPlace?.otos))out.push({kind:'board',item:'otos',title:'SparkFun OTOS',x:b.otos.x,y:b.otos.y});
     return out;}
   function clashes(p,rows=null){const parts=placedParts(p,rows),out=[];
     for(let i=0;i<parts.length;i++)for(let j=i+1;j<parts.length;j++){const a=parts[i],q=parts[j];if(a.kind!==q.kind||Math.hypot(a.x-q.x,a.y-q.y)>CLASH_IN[a.kind])continue;
+      // Boards are often stacked (an Expansion Hub over the Control Hub): with both heights known and an inch apart, they are not on one place.
+      if(a.kind==='board'&&Number.isFinite(a.z)&&Number.isFinite(q.z)&&Math.abs(a.z-q.z)>=1)continue;
       out.push({kind:a.kind,noun:a.kind==='wheel'?(/module$/.test(a.title)?'module':'wheel'):a.kind==='pod'?'pod':'board',a:{item:a.item,title:a.title},b:{item:q.item,title:q.title}});}
     return out;}
   // What an item in a clash says, one plain sentence each.
@@ -175,17 +180,41 @@
   // directions, picked as the Control Hub's logo and USB are.
   const SP=()=>globalThis.DeckSensorPlace||require('./sim-sensor-place.js');
   // A board is named by its kind's short name, a hub without its IMU: "Find the Control Hub in the CAD".
-  const boardName=kind=>({controlHub:'Control Hub',expansionHub:'Expansion Hub',pinpoint:'Pinpoint',otos:'OTOS'}[kind]||SP().KINDS[kind]?.short||'board');
+  const boardName=kind=>({controlHub:'Control Hub',expansionHub:'Expansion Hub',pinpoint:'Pinpoint',otos:'OTOS'}[kind]||SP().BOARD_OF[kind]?.name||SP().KINDS[kind]?.short||'board');
   // The point the numbers are measured from, named as the page's frame line names it.
   const centreOf=robot=>{const C=globalThis.DeckSimConfig||require('./sim-config.js'),c=C.turnCentre(robot),four=(C.WHEELS_OF[robot?.drivetrain||'mecanum']||[]).length===4;return {...c,words:!c.wheels?'the middle of the chassis':four?'the centre of the robot':c.words};};
-  function boardHtml(key,st,opts={}){const P=SP(),robot=st.project?.robot||{},p=P.of(robot)[key],K=P.KINDS[p.kind],name=K.short.replace(/ Hub IMU$/,' Hub'),centre=centreOf(robot);
+  function boardHtml(key,st,opts={}){const P=SP(),robot=st.project?.robot||{},p=P.of(robot)[key],K=P.specOf(p),name=K.short.replace(/ Hub IMU$/,' Hub'),centre=centreOf(robot);
     const tilt=P.tiltSaid(p);
-    return `<div class="sim-sense-board" data-sense-board="${esc(key)}">${actions(placeBtn('sense:'+key,name,opts),findBtn(key,`Find the ${boardName(p.kind)} in the CAD`,opts),key==='otos'?'':resetBtn(key,st,name,p.kind))}${saidLine(key,{...opts,clash:opts.clash&&{[key]:opts.clash[key==='imu'?'controller':key]}})}${P.posHtml(key,p,{centre})}${P.facesHtml(key,p,{fixed:key==='pinpoint'&&st.project?.robotPreset==='startermecanum'})}${tilt?`<p class="hint" data-sense-tilt>${esc(tilt)}</p>`:''}${key!=='otos'&&P.chipSaid(p,centre)?`<p class="hint" data-sense-chip>${esc(P.chipSaid(p,centre))}</p>`:''}${P.warnings(p).map(t=>`<p class="cal-sense-note bad">${esc(t)}</p>`).join('')}</div>`;}
+    return `<div class="sim-sense-board" data-sense-board="${esc(key)}">${actions(placeBtn('sense:'+key,name,opts),findBtn(key,`Find the ${boardName(p.kind)} in the CAD`,opts),key==='otos'?'':resetBtn(key,st,name,p.kind))}${saidLine(key,{...opts,clash:opts.clash&&{[key]:opts.clash[boardItem(robot,key)]}})}${P.posHtml(key,p,{centre})}${P.facesHtml(key,p,{fixed:key==='pinpoint'&&st.project?.robotPreset==='startermecanum'})}${tilt?`<p class="hint" data-sense-tilt>${esc(tilt)}</p>`:''}${key!=='otos'&&P.chipSaid(p,centre)?`<p class="hint" data-sense-chip>${esc(P.chipSaid(p,centre))}</p>`:''}${P.warnings(p).map(t=>`<p class="cal-sense-note bad">${esc(t)}</p>`).join('')}</div>`;}
   // The hub on Chassis → Control Hub: where it sits and which way it faces, nothing else. Which IMU the robot uses and the
   // I2C bus it is on are set in Setup → Configure (a device marked as the robot's IMU, ui/sim-config-editor.js roleSelect),
   // or come from the robot's configuration.
-  function imuHtml(st,read,opts={}){const row=st.rows.find(r=>r.role==='imu');if(!row)return '';
-    return `<div class="sim-imu-port" data-wire-row="${esc(row.key)}">${boardHtml('imu',st,opts)}</div>`;}
+  function imuHtml(st,read,opts={}){const row=st.rows.find(r=>r.role==='imu');if(!row)return '';const P=SP(),robot=st.project?.robot||{};
+    return `<div class="sim-imu-port" data-wire-row="${esc(row.key)}">${boardHtml(P.imuBoard(robot)==='control'?'imu':'control',st,opts)}</div>`;}
+  // The chassis item a board's record belongs to: 'imu' is the item of the board holding the robot's IMU; the Control Hub's is 'controller'.
+  function boardItem(robot,key){const P=SP(),id=key==='imu'?P.imuBoard(robot):key;return id==='control'?'controller':id;}
+  // Every board but the Control Hub, each an item of its own under Chassis, as the wheels' and the Pinpoint's are: its
+  // buttons, where it is and, with an IMU, which way it faces. A hub with devices on it says where those go when it comes off.
+  function boardsHtml(st,opts={}){const P=SP(),D=H(),robot=st.project?.robot||{},w=st.wiring;
+    return P.boardIds(robot).filter(id=>id!=='control').map(id=>{const kind=P.boardKind(id),title=P.boardTitle(robot,id),key=P.boardKey(robot,id);
+      const on=D.hubKind(id)?Object.values(w.devices).filter(e=>e.hub===id).length+w.sensors.filter(s=>s.hub===id).length:kind==='spm'?Object.values(w.devices).filter(e=>e.spm===+id.slice(3)).length:0;
+      const said=[kind==='expansionHub'&&D.hubsOfKind(w.hubs,'expansion').length>1?(st.problems.find(x=>/R701/.test(x.text))?.text||''):'',
+        on?(kind==='spm'?`${on===1?'One servo goes':`${on} servos go`} through it. Deleting it takes them off it, and Setup → Configure is where you pick their power again.`:`${on===1?'One device is':`${on} devices are`} plugged into it. Deleting it unplugs them, and Setup → Configure is where they get new ports.`):''].filter(Boolean);
+      return `<div class="sim-chassis-module" data-module="${esc(id)}" data-module-title="${esc(title)}" data-board="${esc(kind)}"><div class="sim-chassis-module-head"><b>${esc(title)}</b></div>${boardHtml(key,st,opts)}${said.map(t=>`<p class="hint" data-board-said>${esc(t)}</p>`).join('')}</div>`;}).join('');}
+  // ---- a hub or a Servo Power Module taken off the chassis --------------------------------------------------------------
+  // Only that one comes off: its devices and sensors lose their ports (Setup → Configure gives them new ones), and the hubs
+  // of its kind after it move down one id with everything plugged into them, so the same hub keeps the same ports and address.
+  // The last Expansion Hub leaves expansion false, so a robot never gets one back by itself. Returns {wiring, moved: {old id: new id}}.
+  function removeHub(wiring,id){const D=H(),w=D.wiringOf({wiring}),kind=D.hubKind(id);if(!kind||kind==='control'||!w.hubs[id])return {wiring:D.sanitizeWiring(w),moved:{}};
+    const ids=D.hubsOfKind(w.hubs,kind),at=ids.indexOf(id),moved={[id]:null},hubs={...w.hubs};for(let i=at+1;i<ids.length;i++)moved[ids[i]]=ids[i-1];
+    for(const k of ids.slice(at))delete hubs[k];for(let i=at+1;i<ids.length;i++)hubs[ids[i-1]]=w.hubs[ids[i]];if(kind==='expansion'&&ids.length===1)hubs.expansion=false;
+    const move=e=>{if(e.hub===id){const {hub,port,bus,...rest}=e;return rest;}return moved[e.hub]?{...e,hub:moved[e.hub]}:e;};
+    return {wiring:D.sanitizeWiring({...w,hubs:{...hubs,layout:'custom'},devices:Object.fromEntries(Object.entries(w.devices).map(([k,e])=>[k,move(e)])),sensors:w.sensors.map(move)}),moved};}
+  // Servo Power Module n off: the servos through it go straight to their hub's port, and those through the later ones keep theirs.
+  function removeSpm(wiring,n){const D=H(),w=D.wiringOf({wiring}),count=w.hubs.spm||0;if(!(n>=1&&n<=count))return {wiring:D.sanitizeWiring(w),moved:{}};
+    const moved={[`spm${n}`]:null};for(let k=n+1;k<=count;k++)moved[`spm${k}`]=`spm${k-1}`;const hubs={...w.hubs};if(count>1)hubs.spm=count-1;else delete hubs.spm;
+    const devices=Object.fromEntries(Object.entries(w.devices).map(([k,e])=>{if(e.spm===n){const {spm,...rest}=e;return [k,rest];}return [k,e.spm>n?{...e,spm:e.spm-1}:e];}));
+    return {wiring:D.sanitizeWiring({...w,hubs,devices}),moved};}
   // ---- Setup → Configure: what each port is used as ---------------------------------------------------------------------
   // Mechanisms says what the robot has and where it sits; Configure says where each part is plugged in and what the robot's
   // configuration calls it. These decide; ui/simulation.js writes the choice, as reading the robot's configuration does.
@@ -373,5 +402,5 @@
       if(s){const D=H(),hubs=D.wiringOf({wiring:w}).hubs,kind=s.dataset.wireHubStep,dir=+s.dataset.step;apply(kind==='spm'?setSpmCount(w,(hubs.spm||0)+dir):setHubCount(w,kind,D.hubsOfKind(hubs,kind).length+dir));return;}
       const b=e.target.closest('[data-wire-sensor-remove]');if(b)apply(removeSensor(w,b.dataset.wireSensorRemove));});
     if(focus)host.addEventListener('focusin',e=>{const r=e.target.closest('[data-wire-row]');if(r)focus(r.dataset.wireRow);});}
-  return {clashes,clashSaid,placedAt,placedParts,podsOf,podTitle,podNum:num,centreOf,state,stepOf,focusRefs,sharedWith,shareable,TYPES,typeOf,red,problemsOf,modelChoices,portChoices,chassisHtml,senseHtml,imuHtml,setChassisEncoder,hubIdOf,portRoles,encoderRoles,unassigned,loosePortProblems,setupEncoder,encoderCable,encoderNotes,moduleEncoder,encoderOf,moduleLabel,mechRowHtml,linkHtml,linked,assignSensor,setMechSensor,scanHtml,readoutHtml,setModel,setRatio,setFrom,addSensor,setPort,setHub,setHubCount,setHubAddress,setHubLabel,setSpmCount,setSpm,setSensor,setSensorPort,removeSensor,bind,esc};
+  return {clashes,clashSaid,placedAt,placedParts,podsOf,podTitle,podNum:num,centreOf,state,stepOf,focusRefs,sharedWith,shareable,TYPES,typeOf,red,problemsOf,modelChoices,portChoices,chassisHtml,senseHtml,imuHtml,boardsHtml,boardItem,removeHub,removeSpm,setChassisEncoder,hubIdOf,portRoles,encoderRoles,unassigned,loosePortProblems,setupEncoder,encoderCable,encoderNotes,moduleEncoder,encoderOf,moduleLabel,mechRowHtml,linkHtml,linked,assignSensor,setMechSensor,scanHtml,readoutHtml,setModel,setRatio,setFrom,addSensor,setPort,setHub,setHubCount,setHubAddress,setHubLabel,setSpmCount,setSpm,setSensor,setSensorPort,removeSensor,bind,esc};
 });

@@ -802,7 +802,7 @@
   // The part a click means when placing a sensor (Mechanisms → Chassis): the smallest assembly round the clicked part
   // whose name says it is one (a hub, an IMU, a Pinpoint, an OTOS, a navX), else the clicked part itself. Its box in the
   // CAD's frame, {lo, hi, leaves, name}, or null.
-  const SENSOR_NAMES=/control ?hub|expansion ?hub|\bhub\b|\bimu\b|pinpoint|\botos\b|navx|odometry computer|REV-31-1595|REV-31-1153|3110-0002|REV-31-3332|9[- ]?axis|SEN-24904/i;
+  const SENSOR_NAMES=/control ?hub|expansion ?hub|servo ?hub|servo power module|limelight|webcam|octoquad|blinkin|spark ?mini|REV-11-1855|REV-11-1144|\bhub\b|\bimu\b|pinpoint|\botos\b|navx|odometry computer|REV-31-1595|REV-31-1153|3110-0002|REV-31-3332|9[- ]?axis|SEN-24904/i;
   function partBox(ctx,leaf){if(!Number.isInteger(leaf)||leaf<0||leaf>=ctx.leaves)return null;{let boards=ctx.cache.get('sensorsInCad');if(!boards){boards=sensorsInCad(ctx);ctx.cache.set('sensorsInCad',boards);}const board=boards.find(b=>b.leaves.includes(leaf));if(board)return {lo:board.lo,hi:board.hi,leaves:board.leaves,name:board.name};}const nodes=ctx.parts.nodes||[];let at=ctx.tree?.leaf?.[leaf],set=[leaf],name=nameOf(ctx,leaf);
     while(at>=0&&nodes[at]){const all=ctx.parts.leavesUnder(nodes[at]);if(all.length>Math.max(3,ctx.leaves*.2))break;if(SENSOR_NAMES.test(String(nodes[at].name||''))){set=all;name=String(nodes[at].name).replace(/\s*<\d+>$/,'');break;}at=nodes[at].parent;}
     const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];for(const k of set){const f=feature(ctx,k);if(!f)continue;for(let q=0;q<3;q++){lo[q]=Math.min(lo[q],f.lo[q]);hi[q]=Math.max(hi[q],f.hi[q]);}}
@@ -811,7 +811,9 @@
   // is not a big share of the robot, its box in the CAD's frame. Returns [{kind, name, lo, hi, leaves}]; kind as
   // DeckSensorPlace names it (controlHub, expansionHub, navx, externalImu, pinpoint, otos).
   const SENSOR_KINDS=[['controlHub',/control ?hub|REV-31-1595|REV-31-1152/i],['expansionHub',/expansion ?hub|REV-31-1153/i],['pinpoint',/pinpoint|odometry computer|3110-0002/i],
-    ['otos',/\botos\b|optical tracking odometry|SEN-24904/i],['navx',/navx/i],['externalImu',/REV-31-3332|9[- ]?axis imu|external imu/i]];
+    ['otos',/\botos\b|optical tracking odometry|SEN-24904/i],['navx',/navx/i],['externalImu',/REV-31-3332|9[- ]?axis imu|external imu/i],
+    // The chassis's other boards (DeckSensorPlace.BOARDS), found by name for their own items' Find … in the CAD.
+    ['servoHub',/servo ?hub|REV-11-1855/i],['spm',/servo power module|REV-11-1144/i],['limelight',/limelight/i],['webcam',/webcam|\bC270\b|\bC920\b/i],['octoquad',/octoquad/i],['blinkin',/blinkin|REV-11-1105/i],['sparkmini',/spark ?mini|REV-31-1230/i]];
   function sensorsInCad(ctx){const nodes=ctx.parts.nodes||[],out=[],taken=new Set();
     for(const [kind,re] of SENSOR_KINDS)for(const n of nodes){if(!re.test(String(n.name||'')))continue;const all=ctx.parts.leavesUnder(n);if(!all.length||all.length>Math.max(3,ctx.leaves*.2)||all.some(k=>taken.has(k)))continue;
       // The highest one so named: its parent named the same way holds it.

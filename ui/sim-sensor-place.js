@@ -84,6 +84,70 @@
   // The IMU's two directions are the robot's hubLogo/hubUsb (as before: RevHubOrientationOnRobot); the OTOS's x, y and
   // which way it faces are its odometry offset (robot.odometry.otos x, y, heading). Neither is kept twice.
   const KEYS=['imu','pinpoint','otos'],POD_KEYS=['x','y','par','perp','par_left','par_right'];
+  // ---- the chassis's boards: every hub, power module, IMU board, camera and driver a team places on it ----
+  // One row a kind, in the order they are listed under Chassis and offered by + Add to Chassis (group: the dialog's group).
+  // Sizes are the makers' (mm, across X, along Y, through Z): REV's drawings and quick-start guides, Limelight's docs,
+  // Logitech's C270 page (clip included). The OctoQuad's case and the navX2-Micro are not published, so theirs are only
+  // about right (sizeKnown: false).
+  // from: where the robot says it has one. 'hub': Setup → Hubs (robot.wiring.hubs, by hub id: expansion, expansion2…,
+  // servoHub…); 'spm': wiring.hubs.spm, a count (spm1…spm4); 'own': its own record here (sensorPlace.boards[<kind><n>]).
+  // faces: it has an IMU, so which way it faces is picked (logo and USB for a hub); every other board is placed by position.
+  // photo: its DevicePhotos tag (ui/ftc/device-art.js PHOTOS). max: how many Torque takes (hubs: DeckHardware's limits).
+  const BOARDS=[
+    {kind:'expansionHub',from:'hub',hub:'expansion',group:'hub',name:'Expansion Hub',part:'REV-31-1153',photo:'#ExpansionHub',faces:true,size:[143,103,29.5],blurb:'Four more motor ports, six servo ports and sensor ports, on the RS485 cable.'},
+    {kind:'servoHub',from:'hub',hub:'servoHub',group:'hub',name:'Servo Hub',part:'REV-11-1855',photo:'#ServoHub',size:[85.7,47.6,18.3],blurb:'Six servo ports at 6 V, on the RS485 cable.'},
+    {kind:'spm',from:'spm',group:'power',name:'Servo Power Module',part:'REV-11-1144',photo:'#ServoPowerModule',size:[91.4,38.6,20.6],blurb:'Powers up to six servos at 6 V from a hub’s servo signals.'},
+    {kind:'externalImu',from:'own',group:'imu',name:'REV 9-Axis IMU',part:'REV-31-3332',photo:'RevExternalImu',faces:true,size:[41.5,15,16.8],max:4,blurb:'An IMU board on an I2C port.'},
+    {kind:'navx',from:'own',group:'imu',name:'navX2-Micro',part:'am-3554a',photo:'KauaiLabsNavxMicro',faces:true,size:[33,23,4],sizeKnown:false,max:4,blurb:'Kauai Labs’ IMU board on an I2C port.'},
+    {kind:'limelight',from:'own',group:'camera',name:'Limelight 3A',part:'LL_3A',photo:'EthernetDevice',size:[72.11,48.11,16.8],max:4,blurb:'A vision camera on a USB port.'},
+    {kind:'webcam',from:'own',group:'camera',name:'Webcam',part:'Logitech C270',photo:'Webcam',size:[72.9,31.9,66.6],max:4,blurb:'A USB webcam, such as a Logitech C270.'},
+    {kind:'octoquad',from:'own',group:'octoquad',name:'OctoQuad',part:'OctoQuad FTC Edition MK2',photo:'OctoQuadFTC',size:[55,40,14],sizeKnown:false,max:2,blurb:'Reads up to eight encoders on an I2C port.'},
+    {kind:'blinkin',from:'own',group:'driver',name:'REV Blinkin LED driver',part:'REV-11-1105',photo:'RevBlinkinLedDriver',size:[64,32,13],max:4,blurb:'Drives an LED strip from a servo port.'},
+    {kind:'sparkmini',from:'own',group:'driver',name:'REV SPARKmini',part:'REV-31-1230',photo:'RevSPARKMini',size:[60,22,12],max:4,blurb:'Runs one more brushed motor from a servo port.'}];
+  // The dialog's groups, in order. Odometry is + Add to Chassis's own flow (the Pinpoint, the OTOS or pods), listed last on the rail.
+  const BOARD_GROUPS=[['hub',''],['power','Servo Power Module'],['odometry','Odometry'],['imu','External IMUs'],['camera','Cameras'],['octoquad','OctoQuad'],['driver','LED and motor drivers']];
+  const BOARD_OF=Object.fromEntries(BOARDS.map(b=>[b.kind,b])),OWN=BOARDS.filter(b=>b.from==='own').map(b=>b.kind);
+  // What a board is drawn and measured as. A board's position is its middle (no chip offset): when it holds the robot's
+  // IMU its card edits the IMU's record (key 'imu') instead, with the chip as KINDS has it.
+  const BOARD_SPEC=Object.fromEntries([['controlHub',{name:'Control Hub',size:[143,103,29.5],faces:true}],...BOARDS.map(b=>[b.kind,b])].map(([k,b])=>{const K=KINDS[k];
+    return [k,{short:b.name,size:b.size,chip:[0,0,0],faces:!!b.faces,sizeKnown:b.sizeKnown,a:K?.a||{label:'Top faces',word:'top'},b:K?.b||{label:'Its front points',word:'front',hidden:true}}];}));
+  const specOf=p=>p?.board?BOARD_SPEC[p.kind]||BOARD_SPEC.spm:KINDS[p?.kind]||KINDS.controlHub;
+  const HW=()=>globalThis.DeckHardware||require('./sim-hardware.js');
+  const OWN_ID=new RegExp(`^(${OWN.join('|')})([1-9])$`),BOARD_ID=new RegExp(`^(control|expansion(?:[2-9]|10)?|servoHub(?:[2-9]|10)?|spm[1-4]|(?:${OWN.join('|')})[1-9])$`);
+  const isBoard=key=>BOARD_ID.test(String(key));
+  // A board id's kind: control → controlHub, expansion2 → expansionHub, spm3 → spm, webcam2 → webcam.
+  function boardKind(id){const s=String(id);if(s==='control')return 'controlHub';if(/^expansion/.test(s))return 'expansionHub';if(/^servoHub/.test(s))return 'servoHub';if(/^spm\d$/.test(s))return 'spm';const m=OWN_ID.exec(s);return m?m[1]:null;}
+  // Every board a robot has, in the rail's order: the Control Hub, its Expansion Hubs and Servo Hubs (Setup → Hubs), its
+  // Servo Power Modules, then each board of its own record, kind by kind as BOARDS lists them.
+  function boardIds(robot){const h=robot?.wiring?.hubs||{},D=HW(),own=Object.keys(robot?.sensorPlace?.boards||{}).filter(k=>OWN_ID.test(k));
+    const spm=Math.max(0,Math.min(D.MAX_SPM,Math.round(+h.spm)||0));
+    return ['control',...D.hubsOfKind(h,'expansion'),...D.hubsOfKind(h,'servoHub'),...Array.from({length:spm},(_,i)=>`spm${i+1}`),
+      ...OWN.flatMap(k=>own.filter(x=>OWN_ID.exec(x)[1]===k).sort((a,b)=>+a.slice(k.length)-+b.slice(k.length)))];}
+  // A board's name, as Setup → Hubs names a hub (DeckHardware.hubName: by its address once there are two of a kind),
+  // "Servo Power Module 1", or its kind's name, numbered once there are two.
+  function boardTitle(robot,id){const D=HW(),kind=boardKind(id);if(D.hubKind(id))return D.hubName(id,D.wiringOf(robot||{}));if(kind==='spm')return `Servo Power Module ${id.slice(3)}`;
+    const b=BOARD_OF[kind];if(!b)return id;const same=boardIds(robot).filter(x=>boardKind(x)===kind);return same.length>1?`${b.name} ${same.indexOf(id)+1}`:b.name;}
+  // Which board holds the robot's IMU (Setup → Configure's pick, sensorPlace.imu.kind): the Control Hub, the first Expansion
+  // Hub, or the first board of that IMU's kind. That board's card edits the IMU's record ('imu'), so there is one copy of its
+  // place and facings; with no such board on the chassis it stays the Control Hub's, as it always was.
+  function imuBoard(robot){const kind=sanitize(robot?.sensorPlace).imu?.kind||'controlHub';if(kind==='controlHub')return 'control';
+    return boardIds(robot).find(id=>boardKind(id)===kind)||'control';}
+  // The record a board's card edits: 'imu' for the board holding the robot's IMU, else its own id.
+  const boardKey=(robot,id)=>id===imuBoard(robot)?'imu':id;
+  // A robot with a board of its own added (kind: a BOARDS 'own' row): {robot, id}, or {robot, id: null} at its limit.
+  function addBoard(robot,kind){const b=BOARD_OF[kind];if(!b||b.from!=='own')return {robot,id:null};const all=sanitize(robot?.sensorPlace),boards={...(all.boards||{})};
+    let n=1;while(boards[kind+n])n++;if(n>(b.max||9))return {robot,id:null};boards[kind+n]={};all.boards=boards;return {robot:{...robot,sensorPlace:sanitize(all)},id:kind+n};}
+  // A robot with its board records renamed (map: {old id: new id, or null to drop it}), as a hub taken out of the middle moves
+  // the ones after it down: each keeps its own place.
+  function renameBoards(robot,map){const all=sanitize(robot?.sensorPlace);if(!all.boards)return robot;const was=all.boards,out={};
+    for(const [k,v] of Object.entries(was)){if(Object.hasOwn(map,k)){if(map[k])out[map[k]]=v;}else if(!Object.values(map).includes(k))out[k]=v;}
+    if(Object.keys(out).length)all.boards=out;else delete all.boards;const r={...robot,sensorPlace:sanitize(all)};if(!Object.keys(r.sensorPlace).length)delete r.sensorPlace;return r;}
+  // A robot without the places of hubs and Servo Power Modules it no longer has (Setup → Hubs' − takes the last one off).
+  function pruneBoards(robot){const have=new Set(boardIds(robot)),gone=Object.keys(robot?.sensorPlace?.boards||{}).filter(k=>!have.has(k)&&!OWN_ID.test(k));
+    return gone.length?renameBoards(robot,Object.fromEntries(gone.map(k=>[k,null]))):robot;}
+  // A robot with one board of its own taken off, the others of its kind moved down a number so they keep their places.
+  function removeBoard(robot,id){const kind=boardKind(id),m=OWN_ID.exec(id);if(!m)return renameBoards(robot,{[id]:null});const n=+m[2],map={[id]:null};
+    for(let k=n+1;k<=9;k++)if(robot?.sensorPlace?.boards?.[kind+k])map[kind+k]=kind+(k-1);return renameBoards(robot,map);}
   // A unit quaternion {w, x, y, z} with w not negative, or null.
   function unitQ(q){if(!q||typeof q!=='object')return null;const v=['w','x','y','z'].map(k=>+q[k]);if(!v.every(Number.isFinite))return null;const n=Math.hypot(...v);if(!(n>1e-6))return null;const k=(v[0]<0?-1:1)/n;
     return Object.fromEntries(['w','x','y','z'].map((a,i)=>[a,+(v[i]*k).toFixed(6)]));}
@@ -97,6 +161,11 @@
       // pod1 (an older save's "pod 1 is the Y pod") only named which pod was shown first: the X and Y pods' places were kept
       // by their roles all along, so it is dropped and nothing moves.
       if(Object.keys(e).length)out[key]=e;}
+    const boards=raw.boards;if(boards&&typeof boards==='object'){const e={};for(const [k,v] of Object.entries(boards)){if(!isBoard(k)||!v||typeof v!=='object')continue;const p={},kind=boardKind(k);
+        for(const n of ['x','y','z'])if(finite(v[n])&&Math.abs(v[n])<=48)p[n]=round(v[n]);if(v.from==='cad'||v.from==='typed')p.from=v.from;if(typeof v.part==='string'&&v.part.trim())p.part=v.part.trim().slice(0,80);
+        if(BOARD_SPEC[kind]?.faces){if(FACES.includes(v.a)||FACES.includes(v.b)){const f=faces(kind,v.a,v.b);p.a=f.a;p.b=f.b;}const q=unitQ(v.q);if(q&&finite(v.off)&&v.off>=0&&v.off<=180){p.q=q;p.off=+(+v.off).toFixed(1);}}
+        // A board of its own is kept with nothing set: its record is what says the robot has it.
+        if(Object.keys(p).length||OWN_ID.test(k))e[k]=p;}if(Object.keys(e).length)out.boards=e;}
     const pods=raw.pods;if(pods&&typeof pods==='object'){const e={};for(const k of POD_KEYS){const v=pods[k]||{},z=v.z,p={};if(finite(z)&&z>=-12&&z<=48)p.z=round(z);if(v.rolls==='forward'||v.rolls==='sideways')p.rolls=v.rolls;if(Object.keys(p).length)e[k]=p;}if(Object.keys(e).length)out.pods=e;}
     return out;}
   // The OTOS's heading (SparkFun's offset h: where its X arrow points, degrees counterclockwise from the robot's front)
@@ -110,7 +179,11 @@
     const imu=own.imu||{},kind=imu.kind||'controlHub',fi=faces(kind,hub.hubLogo,hub.hubUsb),pp=own.pinpoint||{},fp=faces('pinpoint',pp.a,pp.b),ot=own.otos||{};
     return {imu:{kind,...pick(imu),a:fi.a,b:fi.b,...tilt(imu),placed:finite(imu.x)&&finite(imu.y)},
       pinpoint:{kind:'pinpoint',...pick(pp),a:fp.a,b:fp.b,...tilt(pp),placed:finite(pp.x)&&finite(pp.y)},
-      otos:{kind:'otos',x:odo.otos.x,y:odo.otos.y,...(finite(ot.z)?{z:ot.z}:{}),...(ot.from?{from:ot.from}:{}),...(ot.part?{part:ot.part}:{}),a:'up',b:otosArrow(odo.otos.heading),placed:true}};}
+      otos:{kind:'otos',x:odo.otos.x,y:odo.otos.y,...(finite(ot.z)?{z:ot.z}:{}),...(ot.from?{from:ot.from}:{}),...(ot.part?{part:ot.part}:{}),a:'up',b:otosArrow(odo.otos.heading),placed:true},
+      ...Object.fromEntries(boardIds(robot).map(id=>[id,boardOf(id,own.boards?.[id])]))};}
+  // One board as of() gives it: {kind, board: true, x, y, z, from, part, a, b, q, off, placed}; facings only where it has an IMU.
+  function boardOf(id,rec={}){const kind=boardKind(id),f=BOARD_SPEC[kind]?.faces?faces(kind,rec.a||'up',rec.b||'forward'):{a:'up',b:'forward'};
+    return {kind,board:true,...pick(rec),a:f.a,b:f.b,...tilt(rec),placed:finite(rec.x)&&finite(rec.y)};}
   const pick=v=>Object.fromEntries(['x','y','z','from','part'].filter(k=>v[k]!==undefined).map(k=>[k,v[k]]));
   const tilt=v=>v.q?{q:v.q,off:v.off}:{};
   // Each pod's height over the floor (inches), by the Pinpoint's x or y pod or the motor-port pod's key; undefined when not given.
@@ -130,8 +203,8 @@
   function exactMount(robot,C){const p=of(robot,C).imu;return p.q&&p.off>SQUARE_DEG?{logo:p.a,usb:p.b,off:p.off,quaternion:p.q}:null;}
   // A robot with one device placed or turned. patch: {x, y, z, from, part, a, b, kind}; null for a field clears it.
   // The IMU's a/b go to hubLogo/hubUsb and the OTOS's x, y, b to its odometry. Returns the new robot (C.robot not applied).
-  function place(robot,key,patch,C){C=C||globalThis.DeckSimConfig||require('./sim-config.js');if(!KEYS.includes(key))return robot;
-    const r={...robot},all=sanitize(r.sensorPlace),cur={...all[key]};
+  function place(robot,key,patch,C){C=C||globalThis.DeckSimConfig||require('./sim-config.js');const board=isBoard(key);if(!KEYS.includes(key)&&!board)return robot;
+    const r={...robot},all=sanitize(r.sensorPlace),cur={...(board?all.boards?.[key]:all[key])};if(board&&patch)patch={...patch,kind:undefined};
     for(const [k,v] of Object.entries(patch||{})){if(v===null||v===undefined){delete cur[k];continue;}if(['x','y','z'].includes(k)&&finite(v))cur[k]=round(v);else if(k==='from'||k==='part'||k==='kind')cur[k]=v;else if(k==='off'&&finite(v))cur.off=v;else if(k==='q'){const q=unitQ(v);if(q)cur.q=q;else delete cur.q;}}
     // Another kind of board drops the exact turn found in the CAD; a facing picked by hand keeps its tilt (refaced, below).
     // Only Reset (which puts the board back as it started) clears it.
@@ -140,32 +213,33 @@
     if(key==='imu'&&(patch?.a||patch?.b)){const was=C.hubMounting(r),f=faces(cur.kind||'controlHub',patch.a||was.hubLogo,patch.b||was.hubUsb);Object.assign(r,C.hubMounting({hubLogo:f.a,hubUsb:f.b}));}
     if(key==='imu'&&patch?.kind){const f=faces(patch.kind,r.hubLogo,r.hubUsb);Object.assign(r,C.hubMounting({hubLogo:f.a,hubUsb:f.b}));}
     if(key==='pinpoint'&&(patch?.a||patch?.b)){const f=faces('pinpoint',patch.a||cur.a,patch.b||cur.b);cur.a=f.a;cur.b=f.b;}
+    if(board&&BOARD_SPEC[boardKind(key)]?.faces&&(patch?.a||patch?.b)){const was=of(robot,C)[key]||{},f=faces(boardKind(key),patch.a||was.a,patch.b||was.b);cur.a=f.a;cur.b=f.b;}
     // The facing changed by hand on a board found tilted: the same tilt, with its sides named the new way.
     if(before&&cur.q&&patch.q===undefined&&(patch?.a||patch?.b)){const now=key==='imu'?{a:r.hubLogo,b:r.hubUsb}:{a:cur.a,b:cur.b};if(now.a!==before.a||now.b!==before.b){const q=refaced(cur.q,before.a,before.b,now.a,now.b);if(q)cur.q=q;}}
     if(key==='otos'){const odo=structuredClone(C.odometryOf(r));let touched=false;for(const k of ['x','y'])if(finite(cur[k])){odo.otos[k]=cur[k];delete cur[k];touched=true;}
       if(patch?.b){odo.otos.heading=otosHeading(faces('otos','up',patch.b).b);touched=true;}if(touched)r.odometry=C.odometry(odo);}
     // Turned, or changed for another kind, without being moved: it stays over the same spot and still rests on what it
     // was screwed to (its bottom stays, so a hub stood on its edge rises instead of sinking into the frame), and its chip goes round it.
-    if(key!=='otos'&&(patch?.a||patch?.b||patch?.kind)&&!['x','y','z'].some(k=>patch[k]!==undefined)&&finite(cur.x)&&finite(cur.y)){const was=of(robot,C)[key],now=of({...r,sensorPlace:{...all,[key]:cur}},C)[key],o0=chipOffset(was),o1=chipOffset(now);
-      const tall=p=>{const K=KINDS[p.kind]||KINDS.controlHub;return Math.abs(apply(matrix(p.a,p.b),K.size.map(v=>v*MM))[2]);},rise=(tall(now)-tall(was))/2;
+    if(key!=='otos'&&(patch?.a||patch?.b||patch?.kind)&&!['x','y','z'].some(k=>patch[k]!==undefined)&&finite(cur.x)&&finite(cur.y)){const was=of(robot,C)[key],now=of({...r,sensorPlace:board?{...all,boards:{...all.boards,[key]:cur}}:{...all,[key]:cur}},C)[key],o0=chipOffset(was),o1=chipOffset(now);
+      const tall=p=>{const K=specOf(p);return Math.abs(apply(matrix(p.a,p.b),K.size.map(v=>v*MM))[2]);},rise=(tall(now)-tall(was))/2;
       ['x','y','z'].forEach((k,i)=>{if(finite(cur[k]))cur[k]=round(cur[k]-o0[i]+o1[i]+(i===2?rise:0));});}
-    all[key]=cur;r.sensorPlace=sanitize(all);if(!Object.keys(r.sensorPlace).length)delete r.sensorPlace;return r;}
+    if(board)all.boards={...all.boards,[key]:cur};else all[key]=cur;r.sensorPlace=sanitize(all);if(!Object.keys(r.sensorPlace).length)delete r.sensorPlace;return r;}
   // A part clicked on the CAD: its box (robot inches, {lo:[x,y,z], hi:[x,y,z]}) gives where the device is: the box's middle,
   // and for an IMU inside a box the chip's place in it turned the way the team says the box faces.
   function fromBox(box,kind,a,b){if(!box||!Array.isArray(box.lo)||!Array.isArray(box.hi))return null;const mid=[0,1,2].map(i=>(box.lo[i]+box.hi[i])/2);if(!mid.every(finite))return null;
     const K=KINDS[kind],chip=K?apply(matrix(...Object.values(faces(kind,a,b))),K.chip.map(v=>v*MM)):[0,0,0];return {x:round(mid[0]+chip[0]),y:round(mid[1]+chip[1]),z:round(mid[2]+chip[2])};}
   // How big the CAD box is against what the kind measures, so a click on a screw or the whole chassis is caught.
-  function boxFits(box,kind){const K=KINDS[kind];if(!K||!box)return true;const got=[0,1,2].map(i=>Math.abs(box.hi[i]-box.lo[i])).sort((p,q)=>q-p),want=K.size.map(v=>v*MM).sort((p,q)=>q-p);return got[0]<=want[0]*2.2&&got[0]>=want[0]*.35;}
+  function boxFits(box,kind){const K=KINDS[kind]||BOARD_SPEC[kind];if(!K||!box||K.sizeKnown===false)return true;const got=[0,1,2].map(i=>Math.abs(box.hi[i]-box.lo[i])).sort((p,q)=>q-p),want=K.size.map(v=>v*MM).sort((p,q)=>q-p);return got[0]<=want[0]*2.2&&got[0]>=want[0]*.35;}
   // The marker on the model: the device's case round its chip (origin: the case's middle; chip: where the IMU is), the way its a face looks (a lit dot, like a status LED, on that face) and
   // the way its b arrow points. Robot inches.
-  function marker(p){const K=KINDS[p.kind]||KINDS.controlHub,m=turnOf(p),half=K.size.map(v=>v*MM/2),chip=[p.x,p.y,finite(p.z)?p.z:2],off=apply(m,K.chip.map(v=>v*MM)),o=chip.map((v,i)=>v-off[i]);
+  function marker(p){const K=specOf(p),m=turnOf(p),half=K.size.map(v=>v*MM/2),chip=[p.x,p.y,finite(p.z)?p.z:2],off=apply(m,K.chip.map(v=>v*MM)),o=chip.map((v,i)=>v-off[i]);
     const up=apply(m,[0,0,1]),along=apply(m,[0,1,0]),led=o.map((v,i)=>v+up[i]*(half[2]+.15));
     return {origin:o,chip,face:up,arrow:along,led,size:apply(m,K.size.map(v=>v*MM)).map(Math.abs),arrowLength:Math.max(2,half[1]+1.2)};}
   // Every position is kept from the chassis centre (the robot frame the CAD and the model use); Setup shows it, and the
   // exports write it, from the point the robot turns about (DeckSimConfig.turnCentre). A chip's is two
   // offsets added: its device's middle from the chassis's middle, and the chip from its device's middle (KINDS chip,
   // turned the way the device faces). chipOffset: the second, robot inches. middle: the first, from a kept chip position.
-  function chipOffset(p){const K=KINDS[p.kind]||KINDS.controlHub;return apply(turnOf(p),K.chip.map(v=>v*MM));}
+  function chipOffset(p){const K=specOf(p);return apply(turnOf(p),K.chip.map(v=>v*MM));}
   // ---- a board's exact turn (q: robot from board, ui/sim-hub-mount.js's frames: the robot's X right, Y forward, Z up) ----
   const HM=()=>globalThis.DeckHubMount||require('./sim-hub-mount.js');
   // A quaternion as a turn (rows).
@@ -190,20 +264,20 @@
   function refaced(q,a,b,a2,b2){const H=HM(),R=qMatrix(q),S0=H.squareMatrix(a,b),S1=H.squareMatrix(a2,b2),T=mmul(R,tr(S0));return unitQ(H.quat(mmul(T,S1)));}
   function middle(p){const o=chipOffset(p);return {x:finite(p.x)?round(p.x-o[0]):undefined,y:finite(p.y)?round(p.y-o[1]):undefined,z:finite(p.z)?round(p.z-o[2]):undefined};}
   // In words: "Logo up, USB ports forward".
-  function words(p){const K=KINDS[p.kind]||KINDS.controlHub,cap=s=>s[0].toUpperCase()+s.slice(1);return `${cap(K.a.word)} ${p.a}${K.b.hidden?'':`, ${K.b.word} ${p.b}`}`;}
+  function words(p){const K=specOf(p),cap=s=>s[0].toUpperCase()+s.slice(1);return `${cap(K.a.word)} ${p.a}${K.b.hidden?'':`, ${K.b.word} ${p.b}`}`;}
   // The same on screen, in the view cube's names: "Logo toward Top, USB ports toward Front".
-  function cubeWords(p){const K=KINDS[p.kind]||KINDS.controlHub,cap=s=>s[0].toUpperCase()+s.slice(1);return `${cap(K.a.word)} toward ${cubeName(p.a)}${K.b.hidden?'':`, ${K.b.word} toward ${cubeName(p.b)}`}`;}
+  function cubeWords(p){const K=specOf(p),cap=s=>s[0].toUpperCase()+s.slice(1);return `${cap(K.a.word)} toward ${cubeName(p.a)}${K.b.hidden?'':`, ${K.b.word} toward ${cubeName(p.b)}`}`;}
   // Where, in words: "3.25 in forward, 1.00 in left, 4.50 in up". centre: the point it is measured from (DeckSimConfig.turnCentre,
   // robot inches), else the chassis centre.
   function where(p,centre){if(!finite(p.x)||!finite(p.y))return 'Not placed yet';if(centre&&(centre.x||centre.y))p={...p,x:p.x-centre.x,y:p.y-centre.y};const f=(v,pos,neg)=>{const t=Math.abs(v).toFixed(2);return `${t} in ${v>=0||+t===0?pos:neg}`;};return `${f(p.x,'forward','back')}, ${f(p.y,'left','right')}${finite(p.z)?`, ${p.z.toFixed(2)} in up`:''}`;}
   // Which way the Pinpoint's heading counts: its IMU turns about its own Z, so a board label down counts a left turn as a right one.
   const pinpointYawSign=a=>a==='down'?-1:1;
   // What to tell the team about a pick: a mounting the maker does not support, an IMU the exports cannot read.
-  function warnings(p){const out=[];if(p.kind==='pinpoint'&&p.a==='down')out.push('goBILDA says to mount the Pinpoint sticker side up. Upside down, its heading counts the wrong way: turn it over, or check the quarter turn in Calibrate.');
+  function warnings(p){const out=[];if(p?.board)return out;if(p.kind==='pinpoint'&&p.a==='down')out.push('goBILDA says to mount the Pinpoint sticker side up. Upside down, its heading counts the wrong way: turn it over, or check the quarter turn in Calibrate.');
     if(KINDS[p.kind]?.sdkImu===false)out.push('The FTC SDK reads a navX2-Micro as a gyroscope, not as an IMU, so Torque’s exports and Calibrate cannot use it for heading. To use the Control Hub’s built-in IMU instead, open it in Setup → Configure and set Robot uses it as to The robot’s IMU (which way it faces). The navX sets which way is up on the board itself (OmniMount).');
     if(p.kind==='expansionHub')out.push('Expansion Hubs bought after December 2021 have no IMU. The robot’s Manage page says whether this one has one.');return out;}
   // Said beside it, not as a warning: where the chip is taken to be when its maker does not say.
-  const chipNote=p=>KINDS[p.kind]?.chipKnown===false?`${KINDS[p.kind].maker} does not publish where the IMU chip is, so Torque uses the board’s centre. That is close enough, because heading does not depend on it.`:'';
+  const chipNote=p=>!p?.board&&KINDS[p.kind]?.chipKnown===false?`${KINDS[p.kind].maker} does not publish where the IMU chip is, so Torque uses the board’s centre. That is close enough, because heading does not depend on it.`:'';
   // ---- Road Runner ----
   // The values Road Runner 1.0's quickstart takes, from a TeamCode export's hardware (DeckFtc.hardware): MecanumDrive.PARAMS'
   // logo and USB directions and inPerTick, and the localizer's Params. Road Runner's frame is x forward, y left, and its pod
@@ -246,7 +320,7 @@
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   // key: the robot key (imu, pinpoint, otos). attr: the data attribute the page listens on, data-sense-face="key:a|b".
   // fixed: the board is bolted as the kit's CAD has it (the Starter Mecanum's Pinpoint), so which way it faces is said, not picked.
-  function facesHtml(key,p,{fixed=false}={}){if(fixed){const K=KINDS[p.kind]||KINDS.controlHub;return `<p class="hint" data-sense-fixed="${esc(key)}">${esc(K.a.label)} ${esc(cubeName(p.a))}, as it is bolted on this kit.</p>`;}const K=KINDS[p.kind]||KINDS.controlHub,sel=(which,label,list,now,other)=>{const id=`sense-face-${key}-${which}`;
+  function facesHtml(key,p,{fixed=false}={}){if(p?.board&&!specOf(p).faces)return '';if(fixed){const K=specOf(p);return `<p class="hint" data-sense-fixed="${esc(key)}">${esc(K.a.label)} ${esc(cubeName(p.a))}, as it is bolted on this kit.</p>`;}const K=specOf(p),sel=(which,label,list,now,other)=>{const id=`sense-face-${key}-${which}`;
       return `<div><label for="${id}">${esc(label)}</label><select id="${id}" data-sense-face="${key}:${which}"${list.length<2?' disabled':''}>${list.map(d=>`<option value="${d}"${d===now?' selected':''}${which==='b'&&axis(d)===axis(other)?' disabled':''}>${cubeName(d)}</option>`).join('')}</select></div>`;};
     return `<div class="start-xy sim-sense-faces">${sel('a',K.a.label,K.a.only||FACES,p.a)}${K.b.hidden?'':sel('b',K.b.label,K.b.only||FACES,p.b,p.a)}</div>`;}
   // A device is placed by its middle: forward and left from the point the robot turns about, and its height over the floor
@@ -259,12 +333,12 @@
   // What a number box shows: two decimals, as everywhere else in Torque (4.25, not 4.250 or 4.2496).
   const two=v=>+(+v).toFixed(2);
   // Said when a board was found tilted off square: how far, and that its exact turn is kept (exactMount).
-  function tiltSaid(p){if(!p?.q||!(p.off>SQUARE_DEG))return '';const K=KINDS[p.kind]||KINDS.controlHub,name=p.kind==='controlHub'?'the Control Hub':p.kind==='expansionHub'?'the Expansion Hub':`the ${K.short}`;
+  function tiltSaid(p){if(!p?.q||!(p.off>SQUARE_DEG))return '';const K=specOf(p),name=p.kind==='controlHub'?'the Control Hub':p.kind==='expansionHub'?'the Expansion Hub':`the ${K.short}`;
     return `Torque found ${name} tilted ${Math.round(p.off)}° from square in the CAD${K.role==='imu'?', and the robot’s code uses that exact angle':''}. The facings above are the nearest square ones, and picking others keeps the tilt.`;}
   // Said under the boxes when the IMU chip is not at the board's centre (a hub's sits towards its sensor ports): where the
   // chip is, a distance with its direction word (never a negative one). The boxes already say where the board's centre is.
   // Nothing for a board whose chip is taken at its centre, or whose maker does not say where it is.
-  function chipSaid(p,centre){if(!finite(p.x)||!finite(p.y))return '';const K=KINDS[p.kind]||KINDS.controlHub;if(K.chipKnown===false||K.chip.every(v=>!v))return '';const c=centre||{x:0,y:0,words:'the chassis centre'},m=middle(p),d=(v,pos,neg)=>{const t=Math.abs(v).toFixed(2);return `${t} in ${v<0&&+t!==0?neg:pos}`;};
+  function chipSaid(p,centre){if(!finite(p.x)||!finite(p.y))return '';const K=specOf(p);if(K.chipKnown===false||K.chip.every(v=>!v))return '';const c=centre||{x:0,y:0,words:'the chassis centre'},m=middle(p),d=(v,pos,neg)=>{const t=Math.abs(v).toFixed(2);return `${t} in ${v<0&&+t!==0?neg:pos}`;};
     return `The IMU chip inside it is ${d(p.x-c.x,'forward','back')} and ${d(p.y-c.y,'left','right')} of ${c.words||'the chassis centre'}.`;}
-  return {toGravity,podRolls,placePod,refaced,turnOf,SQUARE_DEG,POD_KEYS,podZ,placePodZ,exactMount,tiltSaid,unitQ,FACES,CUBE,cubeName,cubeWords,KINDS,IMU_KINDS,KEYS,kindOfTag,rolesOf,faces,matrix,sanitize,of,place,fromBox,boxFits,marker,words,where,otosHeading,otosArrow,pinpointYawSign,warnings,chipNote,chipOffset,middle,chipSaid,roadRunner,facesHtml,posHtml,esc};
+  return {BOARDS,BOARD_GROUPS,BOARD_OF,BOARD_SPEC,specOf,isBoard,boardKind,boardIds,boardTitle,imuBoard,boardKey,addBoard,renameBoards,removeBoard,pruneBoards,toGravity,podRolls,placePod,refaced,turnOf,SQUARE_DEG,POD_KEYS,podZ,placePodZ,exactMount,tiltSaid,unitQ,FACES,CUBE,cubeName,cubeWords,KINDS,IMU_KINDS,KEYS,kindOfTag,rolesOf,faces,matrix,sanitize,of,place,fromBox,boxFits,marker,words,where,otosHeading,otosArrow,pinpointYawSign,warnings,chipNote,chipOffset,middle,chipSaid,roadRunner,facesHtml,posHtml,esc};
 });
