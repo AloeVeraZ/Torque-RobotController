@@ -54,7 +54,7 @@ test('mechanisms belted to one motor count once against R503; over the limit is 
   const limit=list=>H.conflicts(list,null).filter(p=>/R503/.test(p.text));
   assert.deepEqual(limit([...drive,...mech,row('shooters.1.indexer','indexer','motor','feeder')]),[],'the two feeders share “indexer”: 8 motors');
   const over=limit([...drive,...mech,row('shooters.1.indexer','indexer2','motor','feeder')]);
-  assert.equal(over.length,1);assert.equal(over[0].level,'limit');assert.match(over[0].text,/9 motors; the game allows 8 \(R503\)\. Take 1 off/);
+  assert.equal(over.length,1);assert.equal(over[0].level,'limit');assert.match(over[0].text,/9 motors, and the game allows 8 \(R503\)\. Take 1 off/);
 });
 
 test('a servo in the CAD that powers nothing modelled counts against R503; a motor’s stray pieces do not',()=>{
@@ -64,7 +64,7 @@ test('a servo in the CAD that powers nothing modelled counts against R503; a mot
   assert.deepEqual(M.sanitize({others}).others,others,'kept with the mechanisms');
   const servo=n=>({key:'s'+n,name:'s'+n,family:'servo',role:'hood',kind:'servo'}),limit=(n,o)=>H.conflicts(Array.from({length:n},(_,i)=>servo(i)),null,{others:o}).filter(p=>/R503/.test(p.text));
   assert.deepEqual(limit(7,others),[],'7 and this one: 8 servos');
-  assert.match(limit(8,others)[0].text,/9 servos; the game allows 8 \(R503\)\. Take 1 off/);
+  assert.match(limit(8,others)[0].text,/9 servos, and the game allows 8 \(R503\)\. Take 1 off/);
 });
 
 test('a device the CAD does not show never makes a legal robot illegal; one the team picked counts',()=>{
