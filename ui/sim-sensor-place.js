@@ -155,14 +155,14 @@
     for(const key of KEYS){const v=raw[key];if(!v||typeof v!=='object')continue;const e={};
       if(key==='imu'&&IMU_KINDS.includes(v.kind))e.kind=v.kind;
       for(const n of key==='otos'?['z']:['x','y','z'])if(finite(v[n])&&Math.abs(v[n])<=48)e[n]=round(v[n]);
-      if(v.from==='cad'||v.from==='typed')e.from=v.from;if(typeof v.part==='string'&&v.part.trim())e.part=v.part.trim().slice(0,80);
+      if(v.from==='cad'||v.from==='typed')e.from=v.from;if(typeof v.part==='string'&&v.part.trim())e.part=v.part.trim().slice(0,80);if(v.clicked===true&&e.from==='cad')e.clicked=true;
       if(key==='pinpoint'&&(FACES.includes(v.a)||FACES.includes(v.b))){const f=faces('pinpoint',v.a,v.b);e.a=f.a;e.b=f.b;}
       if(key!=='otos'){const q=unitQ(v.q);if(q&&finite(v.off)&&v.off>=0&&v.off<=180){e.q=q;e.off=+(+v.off).toFixed(1);}}
       // pod1 (an older save's "pod 1 is the Y pod") only named which pod was shown first: the X and Y pods' places were kept
       // by their roles all along, so it is dropped and nothing moves.
       if(Object.keys(e).length)out[key]=e;}
     const boards=raw.boards;if(boards&&typeof boards==='object'){const e={};for(const [k,v] of Object.entries(boards)){if(!isBoard(k)||!v||typeof v!=='object')continue;const p={},kind=boardKind(k);
-        for(const n of ['x','y','z'])if(finite(v[n])&&Math.abs(v[n])<=48)p[n]=round(v[n]);if(v.from==='cad'||v.from==='typed')p.from=v.from;if(typeof v.part==='string'&&v.part.trim())p.part=v.part.trim().slice(0,80);
+        for(const n of ['x','y','z'])if(finite(v[n])&&Math.abs(v[n])<=48)p[n]=round(v[n]);if(v.from==='cad'||v.from==='typed')p.from=v.from;if(typeof v.part==='string'&&v.part.trim())p.part=v.part.trim().slice(0,80);if(v.clicked===true&&p.from==='cad')p.clicked=true;
         if(BOARD_SPEC[kind]?.faces){if(FACES.includes(v.a)||FACES.includes(v.b)){const f=faces(kind,v.a,v.b);p.a=f.a;p.b=f.b;}const q=unitQ(v.q);if(q&&finite(v.off)&&v.off>=0&&v.off<=180){p.q=q;p.off=+(+v.off).toFixed(1);}}
         // A board of its own is kept with nothing set: its record is what says the robot has it.
         if(Object.keys(p).length||OWN_ID.test(k))e[k]=p;}if(Object.keys(e).length)out.boards=e;}
@@ -179,12 +179,12 @@
     const imu=own.imu||{},kind=imu.kind||'controlHub',fi=faces(kind,hub.hubLogo,hub.hubUsb),pp=own.pinpoint||{},fp=faces('pinpoint',pp.a,pp.b),ot=own.otos||{};
     return {imu:{kind,...pick(imu),a:fi.a,b:fi.b,...tilt(imu),placed:finite(imu.x)&&finite(imu.y)},
       pinpoint:{kind:'pinpoint',...pick(pp),a:fp.a,b:fp.b,...tilt(pp),placed:finite(pp.x)&&finite(pp.y)},
-      otos:{kind:'otos',x:odo.otos.x,y:odo.otos.y,...(finite(ot.z)?{z:ot.z}:{}),...(ot.from?{from:ot.from}:{}),...(ot.part?{part:ot.part}:{}),a:'up',b:otosArrow(odo.otos.heading),placed:true},
+      otos:{kind:'otos',x:odo.otos.x,y:odo.otos.y,...(finite(ot.z)?{z:ot.z}:{}),...(ot.from?{from:ot.from}:{}),...(ot.part?{part:ot.part}:{}),...(ot.clicked?{clicked:true}:{}),a:'up',b:otosArrow(odo.otos.heading),placed:true},
       ...Object.fromEntries(boardIds(robot).map(id=>[id,boardOf(id,own.boards?.[id])]))};}
   // One board as of() gives it: {kind, board: true, x, y, z, from, part, a, b, q, off, placed}; facings only where it has an IMU.
   function boardOf(id,rec={}){const kind=boardKind(id),f=BOARD_SPEC[kind]?.faces?faces(kind,rec.a||'up',rec.b||'forward'):{a:'up',b:'forward'};
     return {kind,board:true,...pick(rec),a:f.a,b:f.b,...tilt(rec),placed:finite(rec.x)&&finite(rec.y)};}
-  const pick=v=>Object.fromEntries(['x','y','z','from','part'].filter(k=>v[k]!==undefined).map(k=>[k,v[k]]));
+  const pick=v=>Object.fromEntries(['x','y','z','from','part','clicked'].filter(k=>v[k]!==undefined).map(k=>[k,v[k]]));
   const tilt=v=>v.q?{q:v.q,off:v.off}:{};
   // Each pod's height over the floor (inches), by the Pinpoint's x or y pod or the motor-port pod's key; undefined when not given.
   const podZ=robot=>Object.fromEntries(Object.entries(sanitize(robot?.sensorPlace).pods||{}).map(([k,v])=>[k,v.z]));
@@ -201,11 +201,13 @@
   // DeckHubMount.javaOf takes it.
   const SQUARE_DEG=2;
   function exactMount(robot,C){const p=of(robot,C).imu;return p.q&&p.off>SQUARE_DEG?{logo:p.a,usb:p.b,off:p.off,quaternion:p.q}:null;}
-  // A robot with one device placed or turned. patch: {x, y, z, from, part, a, b, kind}; null for a field clears it.
+  // A robot with one device placed or turned. patch: {x, y, z, from, part, a, b, kind, clicked}; null for a field clears it.
   // The IMU's a/b go to hubLogo/hubUsb and the OTOS's x, y, b to its odometry. Returns the new robot (C.robot not applied).
   function place(robot,key,patch,C){C=C||globalThis.DeckSimConfig||require('./sim-config.js');const board=isBoard(key);if(!KEYS.includes(key)&&!board)return robot;
     const r={...robot},all=sanitize(r.sensorPlace),cur={...(board?all.boards?.[key]:all[key])};if(board&&patch)patch={...patch,kind:undefined};
-    for(const [k,v] of Object.entries(patch||{})){if(v===null||v===undefined){delete cur[k];continue;}if(['x','y','z'].includes(k)&&finite(v))cur[k]=round(v);else if(k==='from'||k==='part'||k==='kind')cur[k]=v;else if(k==='off'&&finite(v))cur.off=v;else if(k==='q'){const q=unitQ(v);if(q)cur.q=q;else delete cur.q;}}
+    // clicked: placed by a click on the model, which nothing Torque finds by itself moves; a place from anywhere else drops it.
+    if(patch&&'from' in patch&&!('clicked' in patch))delete cur.clicked;
+    for(const [k,v] of Object.entries(patch||{})){if(v===null||v===undefined||v===false){if(v!==false||k==='clicked')delete cur[k];continue;}if(['x','y','z'].includes(k)&&finite(v))cur[k]=round(v);else if(k==='from'||k==='part'||k==='kind')cur[k]=v;else if(k==='clicked')cur.clicked=true;else if(k==='off'&&finite(v))cur.off=v;else if(k==='q'){const q=unitQ(v);if(q)cur.q=q;else delete cur.q;}}
     // Another kind of board drops the exact turn found in the CAD; a facing picked by hand keeps its tilt (refaced, below).
     // Only Reset (which puts the board back as it started) clears it.
     if(patch?.kind&&patch.kind!==all[key]?.kind&&patch.q===undefined){delete cur.q;delete cur.off;}if(!cur.q)delete cur.off;

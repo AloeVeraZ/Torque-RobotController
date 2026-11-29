@@ -89,3 +89,15 @@ test('a Servo Hub is found on the REV board, never on a goBILDA servo horn or hu
   for(const n of ['REV Servo Hub','REV-11-1855','Servo Hub','Control Hub','Expansion Hub','REV-31-1595'])assert.equal(H.mechanicalHub(n),false,n);
   assert.equal(H.cadSensors([{name:'Servo Hub (GB)'},{name:'Servo Hub Shaft - 16mm (GB)'}]).servoHub,false,'Configure from CAD adds no Servo Hub for a horn');
   assert.equal(H.cadSensors([{name:'REV Servo Hub'}]).servoHub,true);});
+
+test('a place clicked on the model is kept as the team’s: marked clicked until Find, typing or Reset puts it somewhere else',()=>{
+  let r=C.robot({wiring:{hubs:{servoHub:{address:3}}}},'ftc');
+  r=C.robot(SP.place(r,'servoHub',{x:1,y:2,z:3,from:'cad',part:'Servo Hub (GB)',clicked:true}),'ftc');
+  assert.deepEqual(r.sensorPlace.boards.servoHub,{x:1,y:2,z:3,from:'cad',part:'Servo Hub (GB)',clicked:true},'whatever part is clicked is taken as it is');
+  assert.equal(SP.of(r).servoHub.clicked,true);
+  r=C.robot(SP.place(r,'pinpoint',{x:1,y:1,from:'cad',part:'GB Pinpoint Computer',clicked:true}),'ftc');r=C.robot(SP.place(r,'pinpoint',{a:'up',b:'left'}),'ftc');
+  assert.equal(SP.of(r).pinpoint.clicked,true,'turning it keeps the mark');
+  assert.equal(C.robot(SP.place(r,'servoHub',{x:4,y:5,from:'cad',part:'REV Servo Hub'}),'ftc').sensorPlace.boards.servoHub.clicked,undefined,'Find takes the mark off');
+  assert.equal(C.robot(SP.place(r,'pinpoint',{x:2,from:'typed'}),'ftc').sensorPlace.pinpoint.clicked,undefined,'so does typing');
+  assert.equal(C.robot(SP.place(r,'servoHub',{x:null,y:null,z:null,from:null,part:null}),'ftc').sensorPlace?.boards?.servoHub,undefined,'and Reset');
+  assert.deepEqual(SP.sanitize({boards:{servoHub:{x:1,y:1,from:'typed',clicked:true}}}),{boards:{servoHub:{x:1,y:1,from:'typed'}}},'only a place from the CAD can be a click');});

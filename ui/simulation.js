@@ -3462,6 +3462,10 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const board=key=>{const p=P.of(r)[key];if(!p||!p.placed&&key!=='otos'||key==='otos'&&project.sensors.localization!=='optical')return;
       // The kit's CAD has its Control Hub and Pinpoint only.
       if(kit){const part=parts.find(x=>x.key===(key==='imu'&&p.kind==='controlHub'||key==='control'?'hub':key==='pinpoint'?'pinpoint':null));if(part)out.kit.push(part.uuid);return;}
+      // One the team clicked onto a part: that part, the copy of its name nearest where it was put (a turret's four servo horns share one name).
+      if(p.clicked&&p.part){const tree=model.geometry?.userData?.parts;if(tree){const idx=window.DeckKinematics.partIndex(tree),m=P.middle(p),bare=n=>String(n||'').replace(/\s*<\d+>$/,'');let best=null,d=Infinity;
+        for(const n of idx.nodes.filter(x=>bare(x.name)===p.part))for(const k of idx.leavesUnder(n)){const b=joints.partBoxAt({part:k});if(!b)continue;const e=Math.hypot((b.lo[0]+b.hi[0])/2-m.x,(b.lo[1]+b.hi[1])/2-m.y);if(e<d){d=e;best=b;}}
+        if(best){out.leaves.push(best.leaves);return;}}}
       // Another board: the board of its kind the CAD names that is nearest its place (two hubs may share a name); an
       // Expansion Hub's may be any hub-shaped one, as Find takes.
       if(p.board){const m=P.middle(p),hubs=['controlHub','expansionHub'],same=f=>f.kind===p.kind||hubs.includes(p.kind)&&hubs.includes(f.kind);let best=null,d=3;
@@ -3581,10 +3585,11 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // A board found in the CAD before Torque knew that a goBILDA servo horn ("Servo Hub (GB)") or hub shaft is not one of the
   // robot's hubs (DeckHardware.mechanicalHub) is looked for again by its name once its CAD is shown: Lunala's Servo Hub had
   // been put on its intake's "Servo Hub Shaft - 16mm (GB)". With no real one of its kind free in the CAD, it stays where it is.
+  // A board the team clicked onto a part stays on it, whatever the part (clicked).
   // It waits for the model to be placed on the preview (cadBoards), looking again a few times a second for up to 15 s.
   let hubsRefinding=false,hubsWait=null,hubsTries=0;
   function refindHubs(again=false){if(!again)hubsTries=0;if(hubsRefinding||!ownCad()||project.controller!=='ftc')return;
-    const P=SP(),r=project.robot,now=P.of(r),H=window.DeckHardware,on=P.boardIds(r).filter(id=>P.boardKey(r,id)!=='imu'&&now[id]?.from==='cad'&&H.mechanicalHub(now[id].part));if(!on.length)return;
+    const P=SP(),r=project.robot,now=P.of(r),H=window.DeckHardware,on=P.boardIds(r).filter(id=>P.boardKey(r,id)!=='imu'&&now[id]?.from==='cad'&&!now[id].clicked&&H.mechanicalHub(now[id].part));if(!on.length)return;
     if(!joints.placed()){if(!hubsWait&&hubsTries<60){hubsTries++;hubsWait=setTimeout(()=>{hubsWait=null;refindHubs(true);},250);}return;}
     const mid=f=>[(f.lo[0]+f.hi[0])/2,(f.lo[1]+f.hi[1])/2],free=(id,f)=>!takenBy('sense:'+id,'board',...mid(f))&&!ownerOf('sense:'+id,f.leaves,null);
     const wrong=on.filter(id=>cadBoards().some(f=>f.kind===now[id].kind&&free(id,f)));
@@ -3630,10 +3635,10 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function podFound(pts){const L=LOC();if(!L?.pod||!pts)return null;const got=tryLoc(()=>L.pod(pts));return got&&[got.x,got.y].every(Number.isFinite)?got:null;}
   // In words, after a board is placed: where its centre is and, when Torque could tell, which way it faces.
   // Each fact once: where it is and which part it is are in the boxes and the line under them; this says how it went.
-  function boardWords(key,{sure,why='',point=false}){const P=SP(),p=P.of(project.robot)[key],K=P.specOf(p);
+  function boardWords(key,{sure,why='',point=false,clicked=false}){const P=SP(),p=P.of(project.robot)[key],K=P.specOf(p);
     const faced=`its ${K.a.word} facing ${P.cubeName(p.a)}${K.b.hidden?'':` and its ${K.b.word} facing ${P.cubeName(p.b)}`}`;
     // A board with no IMU (a Servo Hub, a Servo Power Module, a camera) has no facing to pick.
-    return `${point?'Placed it where you clicked':'Found it in your CAD'}${sure?`, with ${faced}`:''}.${sure?'':why?` ${why}`:p?.board&&!K.faces?'':' Pick which way it faces below.'}`;}
+    return `${point||clicked?'Placed it where you clicked':'Found it in your CAD'}${sure?`, with ${faced}`:''}.${sure?'':why?` ${why}`:p?.board&&!K.faces?'':' Pick which way it faces below.'}`;}
   // ---- Find … in the CAD, one item at a time ----
   // A board (key: 'imu', 'pinpoint' or 'otos') by its part's name or part number (joints.sensorsFromCad): the Control Hub, or
   // whichever board Setup → Configure says the robot's IMU is in. On the kit, where the kit has it. auto: Torque looking by
@@ -3645,14 +3650,16 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     let found=[];try{found=joints.sensorsFromCad();}catch{}
     const f=key==='imu'?(()=>{const imus=found.filter(x=>P.KINDS[x.kind]?.role==='imu');return imus.find(x=>x.kind===now.kind)||imus.find(x=>x.kind==='controlHub')||imus[0];})():found.find(x=>x.kind===key);
     if(!f)return auto?'':sayFor(key,`Your CAD names no ${what}. Press Click it on the model and click it there, or type where it is.`);
-    if(auto&&now.from==='typed')return '';
+    if(auto&&(now.from==='typed'||now.clicked))return '';
     const kind=key==='imu'?f.kind:key,located=boardPatch(key,kind,partPoints(f.leaves),f.name),fc=P.faces(kind,now.a,now.b);
     const patch=located?.patch||{...fromBoxAt(f,kind,fc.a,fc.b),from:'cad',part:f.name};if(key==='imu')patch.kind=kind;
     project.robot=C.robot(P.place(project.robot,key,patch),project.controller);
     return sayFor(key,boardWords(key,{sure:!!located?.got.sure,why:located?.got.why||''}));}
   // A board other than the IMU's (a hub, a Servo Power Module, a camera…) by its part's name: one of its kind, or for an
   // Expansion Hub any hub-shaped board, that no other item has (the Control Hub's is the Control Hub's). Kept at its middle.
+  // auto: Torque looking by itself, which leaves a board the team typed or clicked.
   function findOtherBoard(key,{auto=false}={}){const P=SP(),now=P.of(project.robot)[key],title=key==='control'?'Control Hub':P.boardTitle(project.robot,key),name=key==='control'?'Control Hub':P.BOARD_OF[now.kind]?.name||title;
+    if(auto&&(now.from==='typed'||now.clicked))return '';
     if(!model?.holder)return auto?'':sayFor(key,'Import the robot’s CAD first, or type where it is.');
     const hubs=['controlHub','expansionHub'],same=f=>f.kind===now.kind||hubs.includes(now.kind)&&hubs.includes(f.kind),list=cadBoards().filter(same).sort((a,b)=>(b.kind===now.kind)-(a.kind===now.kind));
     if(!list.length)return auto?'':sayFor(key,`Your CAD names no ${name}. Press Click it on the model and click it there, or type where it is.`);
@@ -3880,7 +3887,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // A sensor board placed by clicking its part on the model: any part of its assembly (joints.partBoxAt) is read from its own
   // shape (DeckCadLocate.board: where it is, which way it faces when that is clear, and its exact turn), or else its box says
   // where it is (ui/sim-sensor-place.js fromBox) and which way it faces stays the team's pick. On the kit, its part gives
-  // where the kit has it, as Find does.
+  // where the kit has it, as Find does. Whatever part is clicked is taken as it is, and kept (clicked): nothing Torque finds
+  // by itself moves it, only Find, Reset or typing.
   const KIT_PART={imu:'hub',control:'hub',pinpoint:'pinpoint'};
   function hoverSensor(hit){const key=wheelPlacing.slice(6),b=hit?joints.partBoxAt(hit):null;mechPreview?.hoverMark?.(b?new Set(b.leaves):null);mechPreview?.kitMark?.(hit?.kit?[hit.kit.uuid]:null,'hover');
     const t=(b&&!hit?.kit?takenBy(wheelPlacing,'board',(b.lo[0]+b.hi[0])/2,(b.lo[1]+b.hi[1])/2):null)||(hit?ownerOf(wheelPlacing,b?.leaves||[],hit.kit?.uuid):null);if(t)return status('#mech-model-help',`That is the ${t.title}’s part.`);
@@ -3898,9 +3906,9 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     {const mx=(b.lo[0]+b.hi[0])/2,my=(b.lo[1]+b.hi[1])/2,t=b.point?null:takenBy(wheelPlacing,'board',mx,my)||takenBy(wheelPlacing,'pod',mx,my)||ownerOf(wheelPlacing,b.leaves||[],null);if(t)return refuse(wheelPlacing,t);}
     wheelPlacing=null;status('#mech-model-help','');
     const own=now.board,located=b.point||own&&!P.BOARD_SPEC[now.kind]?.faces?null:boardPatch(key,now.kind,partPoints(b.leaves),b.name,{middle:own});
-    if(located){project.robot=C.robot(P.place(project.robot,key,located.patch),project.controller);sayFor(key,boardWords(key,{sure:!!located.got.sure,why:located.got.why||''}));}
-    else{const at=fromBoxAt(b,own?null:now.kind,now.a,now.b);project.robot=C.robot(P.place(project.robot,key,{...at,from:'cad',part:b.point?null:b.name}),project.controller);
-      sayFor(key,`${boardWords(key,{sure:false,point:!!b.point})}${b.point||P.boxFits(b,now.kind)?'':` That part is not the size of a ${P.KINDS[now.kind].short}, so check it is the right one.`}`);}
+    if(located){project.robot=C.robot(P.place(project.robot,key,{...located.patch,clicked:true}),project.controller);sayFor(key,boardWords(key,{sure:!!located.got.sure,why:located.got.why||'',clicked:true}));}
+    else{const at=fromBoxAt(b,own?null:now.kind,now.a,now.b);project.robot=C.robot(P.place(project.robot,key,{...at,from:'cad',part:b.point?null:b.name,clicked:true}),project.controller);
+      sayFor(key,boardWords(key,{sure:false,point:!!b.point,clicked:true}));}
     save();reload();robotPanel();mechanismsPanel();flashPlaced(itemOf('sense:'+key));}
   function placeWheel(hit){const k=wheelPlacing;if(!k||!hit)return;flashOff();if(k.startsWith('sense:'))return placeSensor(hit);hovered=null;
     // A kit's pod clicked: where the kit has that pod (findOnKit). The kit's other pod is not placed on this item: it says
@@ -3969,7 +3977,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // The pods in the CAD as the chosen sensor's offsets (robot inches from the robot's centre, as goBILDA's setOffsets takes
   // them). Returns what it set, or '' when the CAD shows no pods for it.
   // The Pinpoint or OTOS just picked, placed from the part its name says it is (as findSensors does), unless the team placed it. Returns what it said.
-  function boardFromCad(){const v=project.sensors.localization,key=v==='fused'?'pinpoint':v==='optical'?'otos':null;if(!key||!ownCad())return '';const P=SP(),r=project.robot,now=P.of(r)[key];if(['typed','click'].includes(now?.from))return '';
+  function boardFromCad(){const v=project.sensors.localization,key=v==='fused'?'pinpoint':v==='optical'?'otos':null;if(!key||!ownCad())return '';const P=SP(),r=project.robot,now=P.of(r)[key];if(now?.from==='typed'||now?.clicked)return '';
     let f=null;try{f=joints.sensorsFromCad().find(x=>x.kind===key);}catch{}if(!f)return '';const at=fromBoxAt(f,key,now?.a,now?.b);project.robot=C.robot(P.place(r,key,{...at,from:'cad',part:f.name}),project.controller);save();
     return `The ${P.KINDS[key].short} is placed at “${f.name}”, the part your CAD names that way.`;}
   function podsToOdometry(){const v=project.sensors.localization;if(!['fused','odometry','odometry3'].includes(v)||!model?.holder)return '';let pods=[];try{pods=joints.podsFromCad();}catch{}
