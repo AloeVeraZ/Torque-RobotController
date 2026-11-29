@@ -2123,11 +2123,12 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     // A swerve module's steering is a continuous servo unless its model says otherwise: a servo or a motor takes the first model of its kind.
     if(/^steer/.test(k.robot||'')&&want!=='crservo'&&window.DeckHardware.MODELS[model]?.kind!==want)model=firstOf(want);
     project.robot=C.robot({...project.robot,wiring:W.setModel(project.robot.wiring,key,model)},project.controller);save();robotPanel();mechanismsPanel();reload();}
-  // A robot starts with a Control Hub and one Expansion Hub, until the team takes it away or the robot says it has none.
-  // A robot starts with its Control Hub alone: an Expansion Hub, a Servo Hub or a Servo Power Module is there once the team
-  // adds it (+ Add to Chassis, or Setup → Hubs). A saved robot keeps the hubs it has. Setup → Configure says when the
-  // Control Hub's ports run out.
-  function hubDefaults(){}
+  // A new robot starts with its Control Hub alone: an Expansion Hub, a Servo Hub or a Servo Power Module is there once the
+  // team adds it (+ Add to Chassis, or Setup → Hubs), so newSetup and the Starter Mecanum demo write expansion:false.
+  // Setup → Configure says when the Control Hub's ports run out. A robot saved before that, whose Expansion Hub was never
+  // written either way, still gets the one it always had, so its motors stay on the ports they were planned on.
+  function hubDefaults(){const h=project.robot.wiring?.hubs?.expansion;if(project.controller!=='ftc'||h||h===false)return;
+    project.robot=C.robot({...project.robot,wiring:window.DeckWiring.setHub(project.robot.wiring,'expansion',true)},project.controller);save();}
   function wiringPanel(){hubDefaults();
     const ftc=project.controller==='ftc';$('#sim-drive-cad').textContent=driveFromCad();$('#sim-ctl-ports').hidden=!ftc;
     // A Control Hub's step is one column: models and electronics are Setup's and Calibrate's. A MotionModule's timed driving and
@@ -3197,7 +3198,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(project.setups.length<2||builtin(id))return;if(id!==project.setupId){project.setups=project.setups.filter(s=>s.id!==id);save();setupPanel();return;}
     clearRun();const bank=project.setups.filter(s=>s.id!==id),entry=bank[0];project=sanitize({...entry.data,setups:bank,setupId:entry.id,setupName:entry.name});model=null;save();setupPanel();openSetupAt();void switchLayout(project.active).then(()=>{refreshAll();resumePlace();});
   }
-  async function newSetup(){if(!keepVirtualDraft())return false;clearRun();keepPlace();save();if(project.setups.length>=20){status('#start-status','You can have up to 20 robots.');return false;}const next=defaults(),bank=project.setups,names=new Set(bank.map(s=>s.name));let n=1;while(names.has(`Robot ${n}`))n++;next.setupName=`Robot ${n}`;next.needsCad=true;next.robot.appearance='plain';next.setups=bank;project=next;save();setupPanel();model=null;modelPreview?.dispose();modelPreview=null;openSetupAt();await switchLayout(project.active);refreshAll();return true;}
+  async function newSetup(){if(!keepVirtualDraft())return false;clearRun();keepPlace();save();if(project.setups.length>=20){status('#start-status','You can have up to 20 robots.');return false;}const next=defaults(),bank=project.setups,names=new Set(bank.map(s=>s.name));let n=1;while(names.has(`Robot ${n}`))n++;next.setupName=`Robot ${n}`;next.needsCad=true;next.robot=C.robot({...next.robot,appearance:'plain',wiring:window.DeckWiring.setHub(next.robot.wiring,'expansion',false)},next.controller);next.setups=bank;project=next;save();setupPanel();model=null;modelPreview?.dispose();modelPreview=null;openSetupAt();await switchLayout(project.active);refreshAll();return true;}
   $('#sim-setup-new').onclick=async()=>{if(await newSetup())renameSetup();};
   function renameSetup(){const input=document.createElement('input'),sel=$('#sim-setup')?.offsetParent?$('#sim-setup'):$('#sim-active-setup>button');input.value=project.setupName;input.maxLength=40;input.setAttribute('aria-label','Setup name');sel.hidden=true;sel.after(input);input.focus();input.select();let done=false;const finish=keep=>{if(done)return;done=true;if(keep&&input.value.trim())project.setupName=input.value.trim();input.remove();sel.hidden=false;save();setupPanel();};input.onblur=()=>finish(true);input.onkeydown=e=>{if(e.key==='Enter')finish(true);if(e.key==='Escape')finish(false);};}
   // Deleting cannot be undone, so it always asks first, naming the setup; "No" is focused so Enter keeps it.
