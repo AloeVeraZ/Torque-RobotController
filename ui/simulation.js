@@ -2127,7 +2127,13 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // team adds it (+ Add to Chassis, or Setup → Hubs), so newSetup and the Starter Mecanum demo write expansion:false.
   // Setup → Configure says when the Control Hub's ports run out. A robot saved before that, whose Expansion Hub was never
   // written either way, still gets the one it always had, so its motors stay on the ports they were planned on.
-  function hubDefaults(){const h=project.robot.wiring?.hubs?.expansion;if(project.controller!=='ftc'||h||h===false)return;
+  // The built-in Starter Mecanum demo was given that old Expansion Hub too. It is taken off again while it is still only that
+  // default: nobody changed the hubs (+ Add to Chassis and Setup → Hubs mark them layout:'custom'), it is at its default
+  // address, nothing is plugged into it, it was never placed, and it does not hold the robot's IMU.
+  function hubDefaults(){const w=project.robot.wiring,h=w?.hubs?.expansion;if(project.controller!=='ftc')return;
+    if(project.setupId==='preset:startermecanum'){const on=e=>e?.hub==='expansion',auto=h&&h.address===2&&w.hubs.layout!=='custom'&&!h.label&&!Object.values(w.devices||{}).some(on)&&!(w.sensors||[]).some(on)&&!project.robot.sensorPlace?.boards?.expansion&&project.robot.sensorPlace?.imu?.kind!=='expansionHub';
+      if(h==null||auto){project.robot=C.robot({...project.robot,wiring:window.DeckWiring.setHub(w,'expansion',false)},project.controller);save();}return;}
+    if(h||h===false)return;
     project.robot=C.robot({...project.robot,wiring:window.DeckWiring.setHub(project.robot.wiring,'expansion',true)},project.controller);save();}
   function wiringPanel(){hubDefaults();
     const ftc=project.controller==='ftc';$('#sim-drive-cad').textContent=driveFromCad();$('#sim-ctl-ports').hidden=!ftc;
