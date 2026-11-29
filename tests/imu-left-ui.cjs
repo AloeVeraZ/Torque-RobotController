@@ -76,8 +76,8 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
     // The pop-up never scrolls, and the film stays under 60% of its height.
     // Back, on a plate: where its middle is in the film's own pixels (720×720), and what it looks like.
     const back=sel=>page.evaluate(s=>{const f=document.querySelector(s),w=f?.querySelector('.robot-photo-back');if(!w)return null;const a=f.getBoundingClientRect(),b=w.getBoundingClientRect(),cs=getComputedStyle(w);
-      return {text:w.textContent.trim(),x:(b.left+b.width/2-a.left)/a.width*720,y:(b.top+b.height/2-a.top)/a.height*720,opacity:+cs.opacity,shape:cs.cornerShape,radius:cs.borderTopLeftRadius,bg:cs.backgroundColor,font:cs.fontFamily};},sel);
-    const plate=(b,what)=>{assert.ok(b,`${what}: Back is there`);assert.equal(b.text,'Back',what);assert.match(b.shape,/superellipse\(2\)|squircle/,`${what}: continuous corners`);assert.equal(b.radius,'4px',`${what}: a tag's radius`);assert.match(b.bg,/\/ 0\.8/,`${what}: a translucent plate`);};
+      return {text:w.textContent.trim(),x:(b.left+b.width/2-a.left)/a.width*720,y:(b.top+b.height/2-a.top)/a.height*720,opacity:+cs.opacity,shape:cs.cornerShape,radius:cs.borderTopLeftRadius,tag:getComputedStyle(document.documentElement).getPropertyValue('--r-tag').trim(),bg:cs.backgroundColor,font:cs.fontFamily};},sel);
+    const plate=(b,what)=>{assert.ok(b,`${what}: Back is there`);assert.equal(b.text,'Back',what);assert.match(b.shape,/superellipse\(2\)|squircle/,`${what}: continuous corners`);assert.equal(b.radius,b.tag,`${what}: a tag's radius (tokens.css --r-tag)`);assert.match(b.bg,/\/ 0\.8/,`${what}: a translucent plate`);};
     // The robot's back in the film, read from its frames independently of the app: the battery's middle (720×720) and how far the
     // robot has turned to its left. The word stands on the robot side of it, so it is within reach of the battery and ahead of it.
     const MEASURED=[[1.5,440,524,28],[4.5,580,430,80]],near=(b,[t,x,y,deg],what)=>{const r=deg*Math.PI/180,ex=x-80*Math.sin(r),ey=y-80*Math.cos(r),d=Math.hypot(b.x-ex,b.y-ey);
@@ -147,7 +147,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
     // The wheel photo beside a motor's controls: Back under its near side, on the same plate.
     await pick('leftBack');await page.waitForSelector('[data-elec-device="leftBack"] .robot-photo[data-wheel]');
     {const b=await page.evaluate(()=>{const f=document.querySelector('[data-elec-device="leftBack"] .robot-photo[data-wheel] img'),w=f.closest('.robot-photo').querySelector('.robot-photo-back'),a=f.getBoundingClientRect(),r=w.getBoundingClientRect(),cs=getComputedStyle(w);
-      return {text:w.textContent.trim(),x:(r.left+r.width/2-a.left)/a.width*960,top:(r.top-a.top)/a.height*521,shape:cs.cornerShape,radius:cs.borderTopLeftRadius,bg:cs.backgroundColor};});
+      return {text:w.textContent.trim(),x:(r.left+r.width/2-a.left)/a.width*960,top:(r.top-a.top)/a.height*521,shape:cs.cornerShape,radius:cs.borderTopLeftRadius,tag:getComputedStyle(document.documentElement).getPropertyValue('--r-tag').trim(),bg:cs.backgroundColor};});
       plate(b,'photo');assert.ok(b.x>380&&b.x<600&&b.top>440&&b.top<521,`Back under the near crossbar (${JSON.stringify(b)})`);}
     assert.deepEqual(errors,[]);console.log('imu-left-ui: ok');
   }finally{run=false;await app.close().catch(()=>{});}
