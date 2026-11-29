@@ -56,7 +56,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/cad-tab
     {const p=await project();assert.equal(p.robot.driveRpm,416,'the wheels keep the RPM typed');}
     await page.click('[data-garage="chassis"]');
     await page.screenshot({path:path.join(out,'chassis.png')});
-    const modules=()=>page.$$eval('#mech-drive-ports [data-module]',l=>l.filter(x=>!/^(pod:|pinpoint|otos)/.test(x.dataset.module)).map(x=>x.dataset.moduleTitle));
+    const modules=()=>page.$$eval('#mech-drive-ports [data-module]',l=>l.filter(x=>!x.dataset.board&&!/^(pod:|pinpoint|otos)/.test(x.dataset.module)).map(x=>x.dataset.moduleTitle));
     // Kiwi swerve: three modules, each a drive motor with its steering.
     await page.selectOption('#sim-drivetrain','kiwiSwerve');await page.waitForFunction(()=>document.querySelector('#mech-drive-ports').textContent.includes('Front module'),null,{timeout:15000});
     assert.deepEqual(await modules(),['Front module','Back left module','Back right module']);
@@ -76,7 +76,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/cad-tab
     assert.match(await page.textContent('#sim-drive-parts'),/^3 drive motors, 3 steering servos, and an absolute encoder on each module if it has one\.$/);
     // Each module is a part of the chassis: a tile under Chassis that opens it alone, where it is typed or clicked on the model.
     await page.waitForFunction(()=>document.querySelectorAll('#mech-rail .sim-tile-sub[data-garage]').length>=3);
-    assert.deepEqual(await page.$$eval('#mech-rail .sim-tile-sub[data-garage]',l=>l.map(b=>b.dataset.garage).filter(k=>/^chassis:/.test(k)&&!/^chassis:(pod:|pinpoint|otos$)/.test(k))),['chassis:front','chassis:backLeft','chassis:backRight','chassis:controller'],'the modules first, then what runs the robot');
+    assert.deepEqual(await page.$$eval('#mech-rail .sim-tile-sub[data-garage]',l=>l.map(b=>b.dataset.garage).filter(k=>/^chassis:/.test(k)&&!/^chassis:(pod:|pinpoint|otos$|expansion|servoHub|spm)/.test(k))),['chassis:front','chassis:backLeft','chassis:backRight','chassis:controller'],'the modules first, then what runs the robot');
     assert.equal(await page.locator('[data-module="front"]').isVisible(),false,'Chassis shows the drivetrain, not each module');
     await page.click('[data-garage="chassis:front"]');assert.equal(await page.locator('[data-module="front"]').isVisible(),true);assert.equal(await page.locator('[data-module="backLeft"]').isVisible(),false);
     await page.fill('[data-wheel-pos="front"][data-wheel-axis="x"]','6');await page.press('[data-wheel-pos="front"][data-wheel-axis="x"]','Tab');
