@@ -25,7 +25,10 @@ const launchArgs=[root,...(process.env.DECK_ELECTRON_TEST_NO_SANDBOX==='1'?['--n
     const layouts=[[1280,800,'lcd'],[1366,768,'laptop'],[1920,1080,'desktop'],[3840,2160,'4k'],[390,844,'portrait']];for(const [width,height,name]of process.env.DECK_UI_QUICK?layouts.slice(0,1):layouts){
       await window.evaluate((w,s)=>{w.setMinimumSize(0,0);w.setContentSize(s.width,s.height);},{width,height});await page.waitForTimeout(120);
       const dims=await page.evaluate(()=>({w:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));assert.ok(dims.scroll<=dims.w+1,`${name} has horizontal overflow: ${JSON.stringify(dims)}`);
-      const boxes=await page.locator('header').evaluate(h=>[...h.querySelectorAll('.brand,nav,.header-right')].map(e=>{const r=e.getBoundingClientRect();return {left:r.left,right:r.right};}));assert.ok(boxes[0].right<=boxes[1].left&&boxes[1].right<=boxes[2].left&&boxes[2].right<=width,name+' header controls overlap');
+      // The name, the page tabs and the controls on the right never cover each other and stay in the window: side by side when
+      // it is wide, and on a narrow one (portrait) the tabs take a row of their own under the other two.
+      const boxes=await page.locator('header').evaluate(h=>[...h.querySelectorAll('.brand,nav,.header-right')].map(e=>{const r=e.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};}));
+      const covers=(a,b)=>a.left<b.right-1&&b.left<a.right-1&&a.top<b.bottom-1&&b.top<a.bottom-1;assert.ok(boxes.length===3&&!boxes.some((a,i)=>boxes.some((b,j)=>j>i&&covers(a,b)))&&boxes.every(b=>b.left>=-1&&b.right<=width+1),name+' header controls overlap: '+JSON.stringify(boxes));
       if(name==='lcd'||name==='laptop'){const open=await page.locator('#open-robot').boundingBox();assert.ok(open.y+open.height<=height,name+' primary setup action below fold');}
       await page.screenshot({path:path.join(out,'connect-'+name+'.png'),fullPage:true,scale:'css'});
     }
