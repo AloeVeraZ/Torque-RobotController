@@ -793,6 +793,9 @@
 .cal-elec-zero>p{flex:1 1 280px;min-width:0;margin:0;font-size:var(--text-md)}
 .cal-elec-device{display:grid;gap:12px;margin-top:12px}.cal-elec-device h3{margin:0;font-size:20px}.cal-elec-device>.cal-hub-head small{display:block}
 .cal-elec-controls{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px}.cal-elec-controls>label:not(.check){display:flex;flex-direction:column;gap:4px;margin:0;font-size:var(--text-sm);color:var(--muted)}.cal-elec-controls select{width:auto;min-width:110px;margin:0;min-height:40px}
+/* What a person moves a part with (Direction, Speed, Burst, Move it; a servo's Enabled, From, To, Hold; Watch for a game
+   piece) is one group, in a box of its own on the pane's ground: the one box on the pane. */
+.cal-elec-controls.cal-elec-move{padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-box);background:var(--surface)}
 .cal-elec-controls>.cal-elec-enable{display:flex;align-items:center;gap:8px;min-height:40px;margin:0;font-size:var(--text-base);color:var(--text)}.driver-station .cal-elec-controls>button{flex:0 0 auto;min-width:140px;min-height:40px}.cal-elec-controls>.hint{margin:0}
 .cal-elec-main .cal-link-diagram{max-width:640px}.driver-station .cal-elec-device>.button-row>button{flex:0 0 auto}
 /* Calibrate → Electronics: the chassis's wheels, a motor's encoder, and the board that joins what moves to what it moves. */

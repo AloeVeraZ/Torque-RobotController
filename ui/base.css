@@ -1,6 +1,20 @@
 /* The default look of every element and shared control, on the tokens in tokens.css. Both pages load it: the app
    shell and the Driver Station. A screen's own stylesheet lays its parts out; it does not redraw these. */
 @layer base {
+  /* Corners (tokens.css rule 3): every rounded corner is continuous, a squircle, at the --r-* radii. What is meant to be
+     round stays exactly round: each dot, knob, round button and switch thumb below, wherever its stylesheet is (shell.css
+     and workspace.css too). tests/design-audit.cjs measures both on every screen. */
+  :where(*) { corner-shape: squircle; }
+  *::before, *::after { corner-shape: squircle; }
+  :where(input[type=radio], .dot, .loader, .colour-dot, .go, .update-dot, .bug-images .icon-button, #robot-fullscreen-exit,
+    .servo-test-dot, .sim-check-dot, .sim-report-icon, .sim-path-swatch, .sim-tabs button span, .sim-help-btn, .sim-link-dot,
+    .cal-num, .cal-dial, .cal-switch-track > i, .rt-track > i[data-rt-dot],
+    .axon-chip > i, [data-axon-mark], [data-swyft-mark], .axon-toggle input, .switch i) { corner-shape: round; }
+  :where(.dot.live, .switch i, .sim-settings-tabs > button.has-news, .sim-setup-steps button[data-state], header .tab[data-state],
+    .sim-tile[data-state], .sim-run-row .sim-record, body[data-robot-state=running] #status-line)::after,
+  :where(.go, .sim-checklist li, .sim-hub-result li, .cal-sense-step, .cal-debug-steps li, .axon-toggle input,
+    body[data-robot-state=running] #status-line)::before { corner-shape: round; }
+
   html { background: var(--bg); }
   body { margin: 0; background: var(--bg); color: var(--text); font: 400 var(--text-md)/1.45 var(--font); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
   /* A moving theme's ground (DEV, FIRST, NYC FIRST; ui/theme-ascii.js) is drawn under the page, on every page that can show
