@@ -243,15 +243,6 @@
 @keyframes wheel-turn { 0%, 70% { rotate: 0deg; } 85% { rotate: -4deg; } 100% { rotate: 0deg; } }
 @keyframes view-in { from { opacity: 0; } }
 @keyframes toast-in { from { opacity: 0; translate: -50% 8px; } }
-/* Calibrate's left turn by hand (ui/sim-imu-left.css): the robot seen from behind turns to its left on the floor. Squashed to
-   a view from above (1/0.55), turned, and tilted back, so it turns on the floor and does not tip. It holds, fades, and starts
-   again from straight: it never turns back, which would read as a turn to the right. */
-@keyframes robot-turn-left {
-  0% { opacity: 0; transform: scaleY(.55) rotate(0deg) scaleY(1.8182); }
-  8%, 18% { opacity: 1; transform: scaleY(.55) rotate(0deg) scaleY(1.8182); animation-timing-function: cubic-bezier(.45, 0, .55, 1); }
-  58%, 84% { opacity: 1; transform: scaleY(.55) rotate(-35deg) scaleY(1.8182); }
-  94%, 100% { opacity: 0; transform: scaleY(.55) rotate(-35deg) scaleY(1.8182); }
-}
 
 /* Settings → Text: the computer's own face instead of Inter. Barlow Condensed stays for titles and readings. */
 :root[data-font=system] { --font: system-ui, -apple-system, 'Segoe UI Variable Text', 'Segoe UI', Roboto, sans-serif; }

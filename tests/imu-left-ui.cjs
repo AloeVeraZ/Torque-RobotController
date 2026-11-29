@@ -1,8 +1,8 @@
 'use strict';
 // Calibrate → Electronics' left turn by hand, in the real app, on a stubbed robot with three heading sensors: the Control Hub's
-// IMU, an Expansion Hub's IMU and a Pinpoint. Each has its own step: the robot from behind turning to its left, one sentence,
-// and the button that opens the pop-up. The pop-up turns the same picture (a still one, turned partway, under reduced motion),
-// reads the turn live, and keeps it on Done. Tiles are picked by data-elec-pick only.
+// IMU, an Expansion Hub's IMU and a Pinpoint. Each has its own step: the team's film of the robot turned to its left, one
+// sentence, and the button that opens the pop-up. The pop-up plays the same film (its still, with an arrow, under reduced
+// motion), reads the turn live, and keeps it on Done. It fits at 1280×800 and 1024×600. Tiles are picked by data-elec-pick only.
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright node tests/imu-left-ui.cjs
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
 const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.join(__dirname,'..'),wait=ms=>new Promise(r=>setTimeout(r,ms)),SERIAL='24677c4269e7e709';
@@ -67,8 +67,16 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
     for(const [name,title] of imus){await pick(name);const said=(await page.textContent(`[data-elec-device="${name}"] [data-elec-left-by]`)).trim(),what=name==='pinpoint'?'Pinpoint':'IMU';
       assert.equal(said,name===by[0][0]?`The robot turns by this ${what}.`:`The robot turns by the ${by[0][1]}, not this ${what}.`);
       if(name!=='pinpoint')assert.equal((await page.textContent(`[data-elec-device="${name}"] .cal-hub-head h3`)).trim(),title,'its title heads its step');}
-    const animations=sel=>page.evaluate(s=>{const e=document.querySelector(s);return e?e.getAnimations().map(a=>({name:a.animationName,state:a.playState,iterations:a.effect?.getComputedTiming().iterations})):null;},sel);
-    const transform=sel=>page.evaluate(s=>getComputedStyle(document.querySelector(s)).transform,sel);
+    // The film of the turn: what it is, and whether it plays (still in the page, not paused, and its time moving on).
+    const film=sel=>page.evaluate(async s=>{const v=document.querySelector(s);if(!v)return null;const t0=v.currentTime;await new Promise(r=>setTimeout(r,600));
+      return {src:v.getAttribute('src'),poster:v.getAttribute('poster'),muted:v.muted,loop:v.loop,controls:v.controls,hidden:v.getAttribute('aria-hidden'),paused:v.paused,connected:v.isConnected,moved:v.currentTime-t0,still:getComputedStyle(v.parentElement.querySelector('.robot-photo-still')).display!=='none'};},sel);
+    const plays=async(what,sel)=>{let last;await soon(`${what}: the film plays`,async()=>{last=await film(sel);return last&&!last.paused&&last.connected&&last.moved>.2;},10000).catch(e=>{throw Error(e.message+' '+JSON.stringify(last));});return last;};
+    const isFilm=(x,what)=>{assert.equal(x.src,'assets/calibrate/imu-turn-left.webm',what);assert.equal(x.poster,'assets/calibrate/imu-turn-left.avif',what);assert.equal(x.muted,true,what);assert.equal(x.loop,true,what);assert.equal(x.controls,false,what);assert.equal(x.hidden,'true',what);};
+    const stands=async(what,sel)=>{await wait(600);const x=await film(sel);isFilm(x,what);assert.equal(x.paused,true,`${what}: reduced motion, no film playing`);assert.ok(Math.abs(x.moved)<.01,what);assert.equal(x.still,true,`${what}: the arrow on the still`);};
+    // The pop-up never scrolls, and the film stays under 60% of its height.
+    const fits=async(what,dlg)=>{const box=await page.locator(`${dlg} .robot-photo`).boundingBox(),win=await page.locator(dlg).boundingBox();
+      assert.ok(Math.abs(box.width-box.height)<1.5,`${what}: square (${JSON.stringify(box)})`);assert.ok(box.width<=win.width&&box.height<win.height*.6,`${what}: the film does not take over the pop-up (${JSON.stringify(box)} in ${JSON.stringify(win)})`);
+      assert.equal(await page.$eval(dlg,d=>d.scrollHeight<=d.clientHeight+1),true,`${what}: the pop-up does not scroll`);};
     const kept=()=>page.evaluate(()=>(JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration?.electronics?.left||[]).map(x=>x.name).sort());
     // The Pinpoint the robot turns by has pods: rolling them is not enough, it is done once it is turned left too.
     const ticked=name=>page.textContent(`[data-elec-pick="${name}"] b`).then(t=>t.includes('✓'));
@@ -78,16 +86,15 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
     for(const [i,name] of ['imu','imu2','pinpoint'].entries()){
       const reduced=i===1;await page.emulateMedia({reducedMotion:reduced?'reduce':'no-preference'});
       await pick(name);const pane=`[data-elec-device="${name}"]`;await page.waitForSelector(`${pane} [data-elec-left]`);
-      // The step: the picture turning to its left with the way drawn on the floor, one sentence, the button. Nothing that explains IMU tuning.
-      assert.equal(await page.locator(`${pane} .robot-photo[data-turn=left] img[src$="robot-back.avif"]`).count(),1,`${name}: the robot from behind`);
-      assert.equal(await page.locator(`${pane} .robot-photo .robot-photo-floor`).count(),1,`${name}: the way it turns, on the floor`);
+      // The step: the film of the turn, one sentence, the button. Nothing that explains IMU tuning.
+      assert.equal(await page.locator(`${pane} .robot-photo[data-turn=left][role=img] video`).count(),1,`${name}: the film of the turn`);
+      assert.match(await page.getAttribute(`${pane} .robot-photo[data-turn=left]`,'aria-label'),/above.*quarter turn to its left/);
+      assert.equal(await page.locator(`${pane} .robot-photo[data-turn=left] img`).count(),0,'no photo in its place');
       assert.equal((await page.textContent(`${pane} [data-elec-left-hint]`)).trim(),'Stand behind the robot and turn it to its left by hand, about a quarter turn.');
       assert.equal((await page.textContent(`${pane} [data-elec-left]`)).trim(),'Turn it left');
       assert.doesNotMatch(await page.textContent(pane),/IMU tuning uses it|Nothing turns the IMU/,`${name}: no explaining`);
       if(name==='pinpoint')assert.match(await page.textContent(pane),/Which way is left/,'a Pinpoint with pods: only its left turn is this part');
-      const paneAnim=await animations(`${pane} .robot-photo-body`);
-      if(reduced){assert.deepEqual(paneAnim,[],'reduced motion: a still picture');assert.notEqual(await transform(`${pane} .robot-photo-body`),'none','turned partway');}
-      else assert.ok(paneAnim.some(a=>a.name==='robot-turn-left'&&a.state==='running'&&a.iterations===Infinity),`${name}: the picture turns, again and again (${JSON.stringify(paneAnim)})`);
+      if(reduced)await stands(`${name} pane`,`${pane} .robot-photo video`);else{const x=await plays(`${name} pane`,`${pane} .robot-photo video`);isFilm(x,name);assert.equal(x.still,false,'no arrow while it plays');}
       // The pop-up: title, the sentence, the picture, the live turn, Done and Cancel.
       await page.click(`${pane} [data-elec-left]`);await page.waitForSelector('dialog.cal-left-dialog[open]');const dlg='dialog.cal-left-dialog';
       assert.equal((await page.textContent('#cal-left-title')).trim(),'Turn the robot to its left');
@@ -95,12 +102,8 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
       assert.equal(await page.locator(`${dlg} .robot-photo[data-turn=left]`).count(),1,'the turning picture in the pop-up');
       assert.match(await page.getAttribute(`${dlg} [data-left-turned]`,'class'),/\breading\b/,'the turn in the display face');
       assert.deepEqual(await page.$$eval(`${dlg} [data-left-buttons] button`,l=>l.map(b=>b.textContent.trim())),['Done','Cancel']);
-      const dlgAnim=await animations(`${dlg} .robot-photo-body`);
-      if(reduced){assert.deepEqual(dlgAnim,[],'reduced motion: still in the pop-up too');assert.notEqual(await transform(`${dlg} .robot-photo-body`),'none');}
-      else assert.ok(dlgAnim.some(a=>a.name==='robot-turn-left'&&a.state==='running'),`${name}: the pop-up's picture turns`);
-      const box=await page.locator(`${dlg} .robot-photo`).boundingBox(),win=await page.locator(dlg).boundingBox();
-      assert.ok(box.width<=win.width&&box.height<win.height*.6,`the picture does not take over the pop-up (${JSON.stringify(box)} in ${JSON.stringify(win)})`);
-      assert.equal(await page.$eval(dlg,d=>d.scrollHeight<=d.clientHeight+1),true,'the pop-up does not scroll');
+      if(reduced)await stands(`${name} pop-up`,`${dlg} .robot-photo video`);else isFilm(await plays(`${name} pop-up`,`${dlg} .robot-photo video`),name);
+      await fits(`${name} at 1280×800`,dlg);
       // Done before turning keeps it open; a turn to the left is read live and kept.
       await page.click(`${dlg} [data-left=done]`);assert.match(await page.textContent(`${dlg} [data-left-said]`),/hardly changed|No reading/);
       rate=60;await soon(`${name} turned`,async()=>+(await page.textContent(`${dlg} [data-left-turned]`))>=45,15000);rate=0;await wait(300);
@@ -113,6 +116,15 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
       await page.click(`${pane} [data-elec-left]`);await page.waitForSelector(`${dlg}[open]`);await page.keyboard.press('Escape');await soon('Esc closes it',async()=>await page.locator(dlg).count()===0);
     }
     await page.emulateMedia({reducedMotion:'no-preference'});
+    // A small window (1024×600): the pop-up still fits without scrolling. Reduced motion turned on while it is open pauses the
+    // film and shows the arrow; turned off, it plays again.
+    await page.setViewportSize({width:1024,height:600});{const dlg='dialog.cal-left-dialog',v=`${dlg} .robot-photo video`;
+      await pick('imu');await page.click('[data-elec-device="imu"] [data-elec-left]');await page.waitForSelector(`${dlg}[open]`);
+      await plays('pop-up at 1024×600',v);await fits('pop-up at 1024×600',dlg);
+      await page.emulateMedia({reducedMotion:'reduce'});await stands('reduced motion turned on while open',v);
+      await page.emulateMedia({reducedMotion:'no-preference'});await plays('reduced motion turned off again',v);
+      await page.keyboard.press('Escape');await soon('closed',async()=>await page.locator(dlg).count()===0);}
+    await page.setViewportSize({width:1280,height:800});
     assert.deepEqual(await kept(),['imu','imu2','pinpoint'],'each heading sensor keeps its own turn');
     assert.equal(await ticked('pinpoint'),true,'pods rolled and turned left: done');
     assert.deepEqual(errors,[]);console.log('imu-left-ui: ok');
