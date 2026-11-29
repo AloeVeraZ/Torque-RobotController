@@ -2102,7 +2102,9 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       if(row.role==='roller'||row.role==='feeder'&&spins)for(const j of mine)j.rpm=round(free(row,model)*(j.ratio||1));
       else if(row.role==='feeder')for(const j of mine)j.speed=round(sweep(model));
       else if(row.role==='flywheel')for(const j of mine){const top=free(row,model)*(j.ratio||1),had=free(row,before[row.key]?.model)*(j.ratio||1);j.rpm=round(top);if(m.shooter.rpm>top||only&&m.shooter.rpm>=had*.95)m.shooter.rpm=Math.max(100,Math.round(top));}
-      else if(row.role==='turret')m.turret.speed=Math.max(5,Math.min(2000,Math.round((spins?free(row,model)*6:sweep(model))/(gearRatio(m.turret.gears)||1))));
+      else if(row.role==='turret'){m.turret.speed=Math.max(5,Math.min(2000,Math.round((spins?free(row,model)*6:sweep(model))/(gearRatio(m.turret.gears)||1))));
+        // A servo's range through the gears, as Configure from CAD works it out: a goBILDA 5-Turn turns a turret further than a 300° servo.
+        if(row.kind==='servo'&&H.MODELS[model]?.range)m.turret.servoDegrees=Math.max(10,H.MODELS[model].range/(gearRatio(m.turret.gears)||1));}
       else if(row.role==='hood'&&row.kind==='servo')for(const j of mine)j.speed=round(sweep(model)/stepUp(j.id));
       else if((row.role==='ramp'||row.role==='kicker')&&row.kind==='servo'){const i=m.intakes[row.setting?.index];if(i)for(const j of mine){const range=Math.abs((j.states?.lowered??0)-(j.states?.raised??0))||i.travel||0;if(range)i.down=i.up=Math.min(3,Math.max(.05,round(range*stepUp(j.id)/sweep(model),2)));}}
       else if(/^kin-/.test(row.role)&&H.MODELS[model]){const a=kin.actuators.find(x=>x.id===H.parseKey(row.key)?.kin),j=a&&kin.joints.find(x=>x.id===a.joint),md=H.MODELS[model],ratio=Math.abs(a?.ratio)||1;if(a&&j&&(md.kind==='linear')===(j.type==='prismatic')&&!(md.kind==='dcmotor'&&j.type==='prismatic'))a.speed=round((md.rpm?md.rpm*6:md.speed)/ratio);}}
@@ -4181,6 +4183,8 @@ r.sensorPlace=sp;
   let saidFor='',saidSetup=null;
   function forgetSaid(){const key=JSON.stringify([project.setupId,project.model?.id||null,project.robotPreset||null]);if(saidFor===key)return;saidFor=key;
     wheelsSaid='';itemSaid={};chassisAdding=false;if(saidSetup!==project.setupId){if(saidSetup!==null){trainSaid=[];for(const id of ['#mech-list-status','#mech-model-help'])if($(id))$(id).textContent='';}saidSetup=project.setupId;}}
+  // A model picked on a card this session stays there while it is being chosen, though Torque now knows it.
+  const modelPicked=new Set();document.addEventListener('change',e=>{const k=e.target?.dataset?.wireModel;if(k&&e.target.closest('.sim-mech-main'))modelPicked.add(k);},true);
   function wireBlocks(){forgetSaid();
     hubDefaults();const W=window.DeckWiring,ftc=project.controller==='ftc',st=ftc?W.state(project):null,focus=document.activeElement?.id;
     for(const box of $$('[data-wire-for]')){box.hidden=!ftc;if(!ftc){box.innerHTML='';box.dataset.html='';continue;}
@@ -4189,9 +4193,11 @@ r.sensorPlace=sp;
       const second=r=>{const k=window.DeckHardware.parseKey(r.key),word=project.mechanisms.turret.kind==='motor'?'Motors':'Servos',two=!!project.mechanisms.shooters[k?.index]?.turretMotor2;
         return k?.field==='turretMotor'?`<div class="sim-turret-step" data-turret-step="${k.index}">${countStepper(word,two?2:1,two?`data-turret-second-off="${k.index}"`:'',two?'':`data-turret-second="${k.index}"`)}</div>`:'';};
       const onIntake=['intake','intakeRoller','intakeRamp'].includes(kind);
+      // The Change button a device's model waits behind: its intake's, its shooter's, the turret's or the feeder's.
+      const cardKey=(kind,id)=>onIntake?`intake:${id}`:kind==='shooter'?`shooter:${id}`:kind==='turret'||kind==='feeder'?kind:null;
       // A flywheel on one motor or two (motor2), driven together.
       const fly=r=>{const k=window.DeckHardware.parseKey(r.key),s=k&&project.mechanisms.shooters[k.index];return kind==='shooter'&&k?.field==='motor'&&s?countStepper('Flywheel motors',s.motor2?2:1,s.motor2?`data-flywheel-motors="${k.index}:1"`:'',s.motor2?'':`data-flywheel-motors="${k.index}:2"`):'';};
-      const html=(onIntake?moreButtons(+id,kind):'')+(kind==='turret'?rows.map(second).join(''):'')+rows.map(fly).join('')+rows.map(r=>W.mechRowHtml(kind==='feeder'?{...r,label:'Feeder'}:r,st,{model:kind!=='kin',slim:true})+(onIntake?moreRow(r,kind):'')).join('');
+      const html=(onIntake?moreButtons(+id,kind):'')+(kind==='turret'?rows.map(second).join(''):'')+rows.map(fly).join('')+rows.map(r=>W.mechRowHtml(kind==='feeder'?{...r,label:'Feeder'}:r,st,{model:kind!=='kin',slim:true,worked:cardKey(kind,id),open:workedOpen.has(cardKey(kind,id)),modelOnCard:!r.model||modelPicked.has(r.key)})+(onIntake?moreRow(r,kind):'')).join('');
       drawCard(box,html);}
     {const box=$('#mech-drive-ports'),rows=ftc?st.rows.filter(r=>['drive','steer'].includes(r.role)):[],sense=ftc?st.rows.filter(r=>['pod','pinpoint','otos'].includes(r.role)):[],opts=itemOpts();
       // The wheels and modules, then what tells the robot where it is: each a part of the chassis, opened from its own item under Chassis.

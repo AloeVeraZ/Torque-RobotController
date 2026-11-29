@@ -130,3 +130,10 @@ test('two servos on a turret the CAD counted are two, not three, toward the game
   m.others.push({name:'Servo 2',kind:'servo'});
   assert.match(W.state(project(m)).problems.find(p=>p.level==='limit'&&/servos/.test(p.text))?.text||'',/9 servos/,'one more servo is over');
 });
+
+test('a device’s model waits behind its card’s Change button, and is asked on the card only when Torque does not know it',()=>{
+  const st=W.state(project(mech())),row=st.rows.find(r=>r.key==='shooters.0.turretMotor');
+  const later=W.mechRowHtml(row,st,{slim:true,worked:'turret'});assert.match(later,/<div class="start-xy sim-worked-fields" data-worked-fields="turret" hidden>[^]*data-wire-model="shooters\.0\.turretMotor"/);
+  assert.match(W.mechRowHtml(row,st,{slim:true,worked:'turret',open:true}),/data-worked-fields="turret">/,'shown while Change is open');
+  const asked=W.mechRowHtml(row,st,{slim:true,worked:'turret',modelOnCard:true});assert.ok(asked.includes('data-wire-model')&&!asked.includes('data-worked-fields'),'on the card when not worked out');
+});

@@ -55,8 +55,12 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     const labels=async key=>page.locator(`[data-wire-row="${key}"] label`).evaluateAll(l=>l.map(x=>x.textContent));
     // Mechanisms says what a part is, not which product: Runs on and its sensors. Its model comes from the CAD or the robot's
     // configuration (Setup → Configure), and Powered by shows only while it shares another's motor.
-    const roller=await labels('intakes.0.motor');for(const want of ['Runs on','Feedback sensor'])assert.ok(roller.includes(want),`${want} on the roller: ${roller}`);for(const gone of ['Model','Servo type','Turns at · rpm'])assert.ok(!roller.includes(gone),`no ${gone} on the roller: ${roller}`);
-    assert.equal(await page.locator('.sim-mech-main [data-wire-model]').count(),0,'no model picker on any mechanism');
+    const roller=await labels('intakes.0.motor');for(const want of ['Runs on','Feedback sensor'])assert.ok(roller.includes(want),`${want} on the roller: ${roller}`);for(const gone of ['Servo type','Turns at · rpm'])assert.ok(!roller.includes(gone),`no ${gone} on the roller: ${roller}`);
+    // A model Torque knows waits behind the card's Change button; only one it could not work out is asked on the card.
+    {const p=await project(),shown=await page.locator('.sim-mech-main [data-wire-model]').evaluateAll(l=>l.filter(s=>!s.closest('[hidden]')).map(s=>s.dataset.wireModel));
+      for(const k of shown)assert.ok(!p.robot.wiring?.devices?.[k]?.model,`${k}: a model Torque knows is not asked on the card`);
+      const known=Object.entries(p.robot.wiring?.devices||{}).filter(([k,d])=>d.model&&/^(intakes|shooters)\./.test(k)).map(([k])=>k);
+      for(const k of known){const s=page.locator(`.sim-mech-main [data-wire-model="${k}"]`);if(await s.count())assert.equal(await s.evaluate(x=>!!x.closest('[data-worked-fields][hidden]')),true,`${k}: its model is behind Change`);}}
     // Mechanisms lists what it runs on and what measures it; its port and name are Setup → Configure's.
     assert.ok(!roller.includes('Plugged into'),'no port here');assert.equal(await page.locator('[data-wire-row="intakes.0.motor"] [data-wire-linked]').count(),0,'nothing about linking');assert.equal(await page.locator('[data-wire-row="intakes.0.motor"] select[data-wire-port],[data-wire-row="intakes.0.motor"] select[data-wire-assign]').count(),0);
     assert.equal(await page.locator('[data-wire-row="intakes.0.motor"] code').count(),0);assert.equal(await page.locator('[data-wire-row="intakes.0.motor"] .sim-wire-explain,[data-wire-row="intakes.0.motor"] .sim-wire-why').count(),0,'no sentences');
