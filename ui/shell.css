@@ -458,6 +458,10 @@
        as each one's name for a screen reader. */
     :root[data-font-wide] .tab { font-size: 0; gap: 0; }
     :root[data-font-wide] .tab .ui-icon { display: block; width: 20px; height: 20px; }
+    /* The name in OpenDyslexic (drawn at Inter's height, but "Torque" half as wide again) or a wide face of the user's own
+       gives way too, so it never reaches the controls beside it: on some systems the face's letters come out a pixel or two
+       wider than on others. */
+    :root:is([data-font-wide], [data-font=dyslexic]) .brand { font-size: 18px; }
   }
 
   /* A narrow window's bar has two rows (--bar-rows, set below with its height): the name and what the station is
