@@ -4,8 +4,6 @@
    it names, with a rule under the name where rows follow; the strip is the only thing with a ground. Colour is only
    ever the hardware's state, and the one measured line in a graph. */
 @layer features {
-.driver-station .flow-steps > .flow-axon { margin-left: auto; }
-
 .rs-axon { min-width: 0; }
 .axon-tab { display: flex; flex-direction: column; min-width: 0; }
 

@@ -2,10 +2,6 @@
    tabs are one design. What is SWYFT's own is here: five servos and two modes on one row, and Simple / Advanced as a
    pick-one at the end of the title's row. */
 @layer features {
-/* The two programmer tabs are a pair at the right of the steps: SWYFT sits close beside Axon. */
-.driver-station .flow-steps > .flow-swyft { gap: var(--space-2); margin-left: -8px; }
-/* The optional tools (no number) sit a little in from the right edge. */
-.driver-station .flow-steps > .flow-tool:last-child { margin-right: 32px; }
 .rs-swyft { min-width: 0; }
 
 /* Simple / Advanced. */

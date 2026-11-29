@@ -8,7 +8,9 @@
 // bar's four places are all in view, a finger's size, and never scroll sideways (a narrow window gives them a row). Below the sizes
 // above a page may scroll down, as its columns stack. They come in an order that grows, shrinks and grows the window.
 // At every size nothing inside a page scrolls sideways either: a row of steps, tabs or parts that does not fit takes
-// another row, so every place in it is in view. Only what is meant to scroll along may (ALONG).
+// another row, so every place in it is in view. Only what is meant to scroll along may (ALONG). A row of steps or tabs
+// (Calibrate's, Setup's, Simulate's) that takes another row breaks into even lines: no place is cut off at its edge and
+// none stands alone on a line.
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright node tests/window-fit-ui.cjs
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
 const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright');
@@ -46,9 +48,14 @@ function check(along){
     if(r.left<-.5||r.right>innerWidth+.5||r.top<-.5||r.bottom>innerHeight+.5)bar.push(`${label} is not all in the window`);
     if(r.width<43.5||r.height<43.5)bar.push(`${label} is ${Math.round(r.width)}×${Math.round(r.height)}, under a finger's 44`);
     const at=document.elementFromPoint(Math.min(innerWidth-1,Math.max(0,r.left+r.width/2)),Math.min(innerHeight-1,Math.max(0,r.top+r.height/2)));if(!at||!t.contains(at))bar.push(`${label} is covered at its middle`);}
+  // A row of steps or tabs breaks into even lines: each place is inside its row, and none stands alone on a line of its own.
+  const rails=[];for(const rail of document.querySelectorAll('.flow-steps,.sim-tabs')){if(!shown(rail,true))continue;
+    const places=[...rail.querySelectorAll('button')].filter(b=>b.getClientRects().length),rr=rail.getBoundingClientRect(),lines=new Map();
+    for(const b of places){const r=b.getBoundingClientRect(),top=Math.round(r.top);if(!lines.has(top))lines.set(top,[]);lines.get(top).push(b);if(r.left<rr.left-.5||r.right>rr.right+.5)rails.push(`${name(b)} is cut off at the edge of its row`);}
+    if(lines.size>1)for(const l of lines.values())if(l.length===1)rails.push(`${name(l[0])} stands alone on a row of its own (${places.length} places)`);}
   // Nothing in the page scrolls sideways, Drive included, but what ALONG lists.
   const sideways=[...document.querySelectorAll('body *')].filter(e=>scrolls(getComputedStyle(e).overflowX)&&e.scrollWidth>e.clientWidth+1&&!e.matches(along)&&shown(e,true)).map(e=>`${name(e)} scrolls sideways (${e.scrollWidth}px in ${e.clientWidth}px)`);
-  return {stretched,bar,sideways,down:Math.round(document.scrollingElement.scrollHeight-innerHeight),across:Math.round(document.scrollingElement.scrollWidth-innerWidth),cut};}
+  return {stretched,bar,sideways,rails,down:Math.round(document.scrollingElement.scrollHeight-innerHeight),across:Math.round(document.scrollingElement.scrollWidth-innerWidth),cut};}
 
 (async()=>{
   const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-window-fit-')),env={...process.env,DECK_HEADLESS:'1',DECK_CONTROLLER_TEST:'1',DECK_DATA_DIR:data,ADB:process.platform==='win32'?path.join(process.env.SystemRoot||'C:\\Windows','System32','where.exe'):'/bin/false'};delete env.ELECTRON_RUN_AS_NODE;
@@ -82,13 +89,13 @@ function check(along){
     for(const [W,H] of SIZES){await page.setViewportSize({width:W,height:H});
       for(const [label,open] of screens){await open();await page.waitForTimeout(700);const r=await page.evaluate(check,along);
         if(r.down>2)problems.push(`${W}×${H} ${label}: the page scrolls ${r.down}px`);if(r.across>2)problems.push(`${W}×${H} ${label}: the page scrolls ${r.across}px sideways`);
-        for(const c of [...r.cut,...r.bar,...r.sideways])problems.push(`${W}×${H} ${label}: ${c}`);
+        for(const c of [...r.cut,...r.bar,...r.sideways,...r.rails])problems.push(`${W}×${H} ${label}: ${c}`);
         if(W===1280&&H===718)await page.screenshot({path:path.join(out,`${label.replace(/[^a-z]+/gi,'-').toLowerCase()}.png`)});}}
     assert.deepEqual(problems,[],'every screen fits the window');
     screens.push(['Drive',()=>go('drive')]);
     for(const [W,H] of MORE){await page.setViewportSize({width:W,height:H});
       for(const [label,open] of screens){await open();await page.waitForTimeout(500);const r=await page.evaluate(check,along);
-        if(r.across>2)problems.push(`${W}×${H} ${label}: the page scrolls ${r.across}px sideways`);for(const c of [...r.cut,...r.bar,...r.sideways])problems.push(`${W}×${H} ${label}: ${c}`);for(const c of r.stretched)problems.push(`${W}×${H} ${label}: ${c}`);}}
+        if(r.across>2)problems.push(`${W}×${H} ${label}: the page scrolls ${r.across}px sideways`);for(const c of [...r.cut,...r.bar,...r.sideways,...r.rails])problems.push(`${W}×${H} ${label}: ${c}`);for(const c of r.stretched)problems.push(`${W}×${H} ${label}: ${c}`);}}
     assert.deepEqual(problems,[],'every screen works at every window size');
     // Drive at a laptop's size: Open robot shows without scrolling anything.
     await page.setViewportSize({width:1280,height:718});await go('drive');await page.evaluate(()=>scrollTo(0,0));const open=await page.locator('#open-robot').boundingBox();assert.ok(open&&open.y>=0&&open.y+open.height<=718,'Open robot is in view');
