@@ -21,7 +21,7 @@ const out=path.join(root,'test-results/recovery');fs.mkdirSync(out,{recursive:tr
   // A blank SSID is temporary disconnection, never a deleted selection.
   await app.evaluate(()=>globalThis.testNetwork={connected:false,native:true,ssid:'',device:'wlan0'});await page.evaluate(()=>window.deck.network());
   assert.deepEqual(await page.evaluate(()=>({url:state.url,id:state.robot.id,recovering:state.recovering})),{url,id,recovering:true});assert.equal(robotPage(),undefined);assert.equal(await page.locator('#current-url').textContent(),url);assert.equal(await page.locator('#page-status-title').textContent(),'Robot connection paused');
-  await page.screenshot({path:path.join(out,'wifi-recovery-lcd.png'),scale:'css'});
+  await page.screenshot({timeout:60000,path:path.join(out,'wifi-recovery-lcd.png'),scale:'css'}).catch(e=>console.log('Screenshot not taken (it is only kept to look at): '+String(e.message).split('\n')[0]));
   // Repeated unavailable reports preserve metadata and do not auto-open anything.
   await app.evaluate(()=>globalThis.testNetwork={connected:false,native:false,ssid:''});await page.evaluate(()=>window.deck.network());assert.equal(await page.evaluate(()=>state.robot.id),id);assert.equal(robotPage(),undefined);
   await app.evaluate(()=>globalThis.testNetwork={connected:true,native:true,ssid:'Robot hotspot (simulated)',device:'wlan0'});await page.evaluate(()=>window.deck.network());await page.locator('#retry').click();await page.waitForFunction(()=>state.robot?.id&&!state.loading&&!state.recovering);

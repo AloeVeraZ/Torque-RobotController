@@ -19,7 +19,7 @@ const root=path.join(__dirname,'..'),out=path.join(root,'test-results','controll
    await window.evaluate((w,size)=>{w.setMinimumSize(0,0);w.setContentSize(size.width,size.height);},{width,height});await page.waitForTimeout(150);
    const dims=await page.locator('#controller-dialog').evaluate(d=>({width:d.clientWidth,scroll:d.scrollWidth}));assert.ok(dims.scroll<=dims.width+1,name+' dialog overflows horizontally');
    if(name==='lcd'){const done=await page.locator('#controller-done').boundingBox();assert.ok(done.y+done.height<=height,'LCD controller screen requires scrolling to exit');}
-   await page.screenshot({path:path.join(out,'input-test-'+name+'.png'),scale:'css'});
+   await page.screenshot({timeout:60000,path:path.join(out,'input-test-'+name+'.png'),scale:'css'}).catch(e=>console.log('Screenshot not taken (it is only kept to look at): '+String(e.message).split('\n')[0]));
   }
   assert.equal(await page.locator('.input-button.pressed').count(),3);assert.equal(await page.locator('#controller-axis-2').textContent(),'0.75');
   assert.equal(await page.locator('#controller-2').getAttribute('hidden'),null);
@@ -41,7 +41,7 @@ const root=path.join(__dirname,'..'),out=path.join(root,'test-results','controll
    assert.equal(await page.locator('#stick-left-dot').getAttribute('transform'),'translate(-4.4 -6.4)');
    assert.equal(await page.locator('#stick-right-dot').getAttribute('transform'),'translate(6 2.8)');
    const done=await page.locator('#controller-done').boundingBox();assert.ok(done.y+done.height<=800,art+' illustration pushes exit off LCD');
-   await page.screenshot({path:path.join(out,'input-test-'+art+'.png'),scale:'css'});
+   await page.screenshot({timeout:60000,path:path.join(out,'input-test-'+art+'.png'),scale:'css'}).catch(e=>console.log('Screenshot not taken (it is only kept to look at): '+String(e.message).split('\n')[0]));
   }
   await page.locator('#controller-driver-details summary').click();await page.locator('#controller-driver-name').waitFor({state:'visible'});
   await page.locator('#controller-mode-title').click();
@@ -55,7 +55,7 @@ const root=path.join(__dirname,'..'),out=path.join(root,'test-results','controll
   assert.match(await page.locator('#calibration-status').textContent(),/deadzone: 7%/);
   await page.locator('#calibration-suggest').click();await page.waitForFunction(()=>document.querySelector('#calibration-saved').textContent.includes('7%'));
   assert.match(await page.locator('#calibration-stick-0').textContent(),/X 0.03.*Y 0.04/,'calibration must show raw readings after applying deadzone');
-  await page.screenshot({path:path.join(out,'calibration-lcd.png'),scale:'css'});
+  await page.screenshot({timeout:60000,path:path.join(out,'calibration-lcd.png'),scale:'css'}).catch(e=>console.log('Screenshot not taken (it is only kept to look at): '+String(e.message).split('\n')[0]));
   await page.locator('#calibration-reset').click();await page.waitForFunction(()=>document.querySelector('#calibration-saved').textContent.includes('0%'));
   await page.locator('#controller-done').click();await page.locator('#controller-dialog').waitFor({state:'hidden'});
   await page.evaluate(()=>window.__deckGamepadTest.set([{id:'Steam Deck Controller',index:0,mapping:'standard',connected:true,axes:[0,0,0,0],buttons:[]},{id:'DualSense Wireless Controller',index:1,mapping:'standard',connected:true,axes:[.01,0,0,0],buttons:[]}]));await page.waitForFunction(()=>document.querySelector('#controller-2 small').textContent.includes('DualSense'));

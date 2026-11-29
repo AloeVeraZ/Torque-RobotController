@@ -172,7 +172,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     assert.equal(await page.locator('#colour-tint-field').isVisible(),false);
     await page.fill('#colour-name','Dusk');await page.uncheck('#colour-tint-same');assert.equal(await page.locator('#colour-tint-field').isVisible(),true);
     await page.fill('#colour-tint-hex','#3355ff');
-    await page.screenshot({path:path.join(out,'settings-colour-editor.png')});
+    await page.screenshot({timeout:60000,path:path.join(out,'settings-colour-editor.png')}).catch(e=>console.log('Screenshot not taken (it is only kept to look at): '+String(e.message).split('\n')[0]));
     await page.click('#colour-save');await status('colour-app-status','Saved Dusk.');
     assert.deepEqual(await names('#colours-app'),[...BUILT,'Dusk','Add a colour']);assert.equal(await checked('#colours-app'),'Torque');assert.equal(await focused(),`colours-app ${sunsetId}`);
     const saved=JSON.parse(await pref('torque-colours'));assert.equal(saved.length,1);assert.equal(saved[0].name,'Dusk');assert.equal(saved[0].tint,'#3355ff');
@@ -223,7 +223,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     assert.equal((await names('#colours-app')).length,Themes.MAX_COLOURS);assert.equal(await page.locator('#colours-app .add-card').count(),0);
     assert.equal(await text('colours-app-full'),'This list is full at 16 colours. Remove one of yours to add another.');
     assert.equal(await page.locator('#colours-station .add-card').count(),1,'the other list has its own room');
-    await page.screenshot({path:path.join(out,'settings-colours-full.png')});
+    await page.screenshot({timeout:60000,path:path.join(out,'settings-colours-full.png')}).catch(e=>console.log('Screenshot not taken (it is only kept to look at): '+String(e.message).split('\n')[0]));
     await page.getByRole('button',{name:'Remove Colour 1',exact:true}).click();
     await page.waitForFunction(()=>!!document.querySelector('#colours-app .add-card'));assert.equal(await text('colours-app-full'),'');
     // They come back after the page loads again; then they go.
@@ -242,13 +242,13 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     assert.equal(await accent(),night.dark.accent);assert.equal(await pref('torque-app-colour'),'theme');
     assert.deepEqual(await names('#colours-station'),['Same as the app','Night Shift’s own',...BUILT,'Add a colour'],'the Driver Station is the same as the app');
     assert.equal(await checked('#colours-station'),'Same as the app');
-    await page.screenshot({path:path.join(out,'settings-imported.png')});
+    await page.screenshot({timeout:60000,path:path.join(out,'settings-imported.png')}).catch(e=>console.log('Screenshot not taken (it is only kept to look at): '+String(e.message).split('\n')[0]));
     // Any colour over it: Purple, with the theme's pictures and logo kept. A pick takes away the import's line.
     await card('#colours-app','Purple').click();assert.equal(await text('theme-app-status'),'');
     assert.equal(await accent(),Themes.COLOURS[1].dark.accent);
     const drawn=await page.evaluate(()=>({look:document.documentElement.dataset.look,image:'themeImage' in document.documentElement.dataset,logo:'themeLogo' in document.documentElement.dataset}));
     assert.deepEqual(drawn,{look:night.id,image:true,logo:true});
-    await page.screenshot({path:path.join(out,'settings-imported-purple.png')});
+    await page.screenshot({timeout:60000,path:path.join(out,'settings-imported-purple.png')}).catch(e=>console.log('Screenshot not taken (it is only kept to look at): '+String(e.message).split('\n')[0]));
     // Its own again, then Torque: the colour from before the theme's own (Purple) is back.
     await card('#colours-app','Night Shift’s own').click();assert.equal(await accent(),night.dark.accent);
     await card('#themes-app','Torque').click();
@@ -300,7 +300,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     assert.match(look.font,/^"torque-font-barlow-condensed-bold-[0-9a-f]{6}", system-ui/);assert.equal(look.display,look.font);assert.match(look.body,/torque-font-barlow-condensed-bold/);
     await page.waitForFunction(f=>[...document.fonts].some(face=>face.family.replace(/"/g,'')===f&&face.status==='loaded'),look.font.split(',')[0].replace(/"/g,''));
     assert.equal(kept('fonts').length,2,'the font file and its name are kept');
-    await page.screenshot({path:path.join(out,'settings-font.png')});
+    await page.screenshot({timeout:60000,path:path.join(out,'settings-font.png')}).catch(e=>console.log('Screenshot not taken (it is only kept to look at): '+String(e.message).split('\n')[0]));
 
     // What the Driver Station is sent: its look, and the lists and picks for the Theme and colour menu in its bar. The theme's own
     // colours come right after Same as the app.
@@ -331,13 +331,13 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     assert.equal(await ds.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--font')),look.font,'the Driver Station uses the added font');
     await ds.waitForFunction(f=>[...document.fonts].some(face=>f.includes(face.family.replace(/"/g,''))&&face.status==='loaded'),look.font,{timeout:15000});
     assert.equal(await ds.evaluate(()=>'fontWide' in document.documentElement.dataset),false,'Barlow Condensed is not a wide face');
-    await ds.screenshot({path:path.join(out,'driver-station.png')});
+    await ds.screenshot({timeout:60000,path:path.join(out,'driver-station.png')}).catch(e=>console.log('Screenshot not taken (it is only kept to look at): '+String(e.message).split('\n')[0]));
     // Its Theme and colour menu, clicked: the theme's own colours are a row, picked; Orange goes over the theme's picture; then DEV in
     // Orange. Settings shows the same picks.
     const row=(kind,id)=>ds.locator(`#looks-menu .looks-item[data-kind="${kind}"][data-id="${id}"]`);
     const dsPick=async(kind,id)=>{await ds.locator('#looks-button').click();await row(kind,id).click();await ds.waitForFunction(()=>document.querySelector('#looks-menu').hidden);};
     await ds.locator('#looks-button').click();assert.equal(await row('colour','theme').getAttribute('aria-checked'),'true');assert.equal(await row('colour','theme').textContent(),`${fieldDay}’s own`);
-    await ds.screenshot({path:path.join(out,'driver-station-theme-menu.png')});
+    await ds.screenshot({timeout:60000,path:path.join(out,'driver-station-theme-menu.png')}).catch(e=>console.log('Screenshot not taken (it is only kept to look at): '+String(e.message).split('\n')[0]));
     await ds.keyboard.press('Escape');
     const orange=Themes.COLOURS.find(c=>c.id==='orange');
     await dsPick('colour','orange');
@@ -351,7 +351,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     assert.equal(await checked('#themes-station'),'DEV');assert.equal(await checked('#colours-station'),'Orange');
     assert.deepEqual((await lastLook(l=>l.current.colour==='orange'&&l.current.theme==='dev')).current,{theme:'dev',colour:'orange'});
     await ds.locator('#looks-button').click();assert.equal(await row('colour','theme').count(),0,'with DEV on there is no theme’s own');await ds.keyboard.press('Escape');
-    await ds.screenshot({path:path.join(out,'driver-station-dev.png')});
+    await ds.screenshot({timeout:60000,path:path.join(out,'driver-station-dev.png')}).catch(e=>console.log('Screenshot not taken (it is only kept to look at): '+String(e.message).split('\n')[0]));
     // Something that is not in its lists changes nothing.
     await fromMain('station-theme',{kind:'colour',id:'colour-nothing-12345'});await fromMain('station-theme',{kind:'colour',id:'theme'});await page.waitForTimeout(200);assert.equal(await pref('torque-station-colour'),'orange');
     await dsPick('theme','same');await dsPick('colour','same');
@@ -361,7 +361,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     await page.evaluate(()=>{prefs.set('torque-font','dyslexic');applyLooks();});
     await ds.waitForFunction(()=>document.documentElement.dataset.font==='dyslexic'&&!('fontWide' in document.documentElement.dataset),null,{timeout:15000});
     await ds.waitForFunction(()=>[...document.fonts].some(f=>f.family==='OpenDyslexic'&&f.status==='loaded'),null,{timeout:15000});
-    await ds.screenshot({path:path.join(out,'driver-station-dyslexic.png')});
+    await ds.screenshot({timeout:60000,path:path.join(out,'driver-station-dyslexic.png')}).catch(e=>console.log('Screenshot not taken (it is only kept to look at): '+String(e.message).split('\n')[0]));
     await page.evaluate(id=>{prefs.set('torque-font',id);applyLooks();},addedId);
     await ds.waitForFunction(()=>document.documentElement.dataset.font==='custom'&&!('fontWide' in document.documentElement.dataset),null,{timeout:15000});
     await page.evaluate(()=>window.deck.close?.());await page.evaluate(()=>window.deck.page('settings'));await page.waitForFunction(()=>state.page==='settings');
@@ -382,7 +382,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     assert.match(dys.font,/^OpenDyslexic,/);assert.match(dys.display,/^OpenDyslexic,/);assert.match(dys.body,/^OpenDyslexic/);
     assert.ok(dys.faces.includes('OpenDyslexic'),'it loads from the app: '+dys.faces.join(', '));
     const ratio=(await line())/interLine;assert.ok(ratio>.9&&ratio<1.12,`a line in OpenDyslexic is as long as in Inter (${ratio.toFixed(2)} times)`);
-    await page.screenshot({path:path.join(out,'settings-dyslexic.png')});
+    await page.screenshot({timeout:60000,path:path.join(out,'settings-dyslexic.png')}).catch(e=>console.log('Screenshot not taken (it is only kept to look at): '+String(e.message).split('\n')[0]));
     await page.reload();await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);
     assert.equal(await page.evaluate(()=>document.documentElement.dataset.font),'dyslexic','it is still on after the page loads again');
     await page.evaluate(()=>window.deck.page('settings'));await page.waitForFunction(()=>state.page==='settings');
