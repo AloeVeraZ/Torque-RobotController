@@ -137,6 +137,14 @@
     g.userData={...geometry.userData};g.computeBoundingBox();g.computeBoundingSphere();return g;
   }
   // ---- parts: what the team clicks ---------------------------------------------------------
+  // Each part's vertices in a body, worked out once for each _part attribute (a rig's pieces all share the body's): {start,
+  // order}, the vertices of part k being order[start[k]] … order[start[k+1] − 1]; null with no parts.
+  const VERTS=new WeakMap();
+  function vertsOf(geometry){const a=geometry?.attributes?._part;if(!a)return null;let by=VERTS.get(a);if(by&&by.version===a.version)return by;
+    const n=a.count,raw=!a.isInterleavedBufferAttribute&&a.itemSize===1?a.array:null;let most=-1;const id=new Int32Array(n);for(let i=0;i<n;i++){const k=Math.round(raw?raw[i]:a.getX(i));id[i]=k;if(k>most)most=k;}
+    const start=new Int32Array(most+2);for(let i=0;i<n;i++)if(id[i]>=0)start[id[i]+1]++;for(let k=0;k<=most;k++)start[k+1]+=start[k];
+    const at=start.slice(0,most+1),order=new Int32Array(start[most+1]);for(let i=0;i<n;i++)if(id[i]>=0)order[at[id[i]]++]=i;
+    by={start,order,version:a.version};VERTS.set(a,by);return by;}
   // The assembly tree of a stored body: each node's key (names from the top, joined by "/"), children and parts.
   function partTree(geometry){
     const t=geometry?.userData?.parts,attr=geometry?.attributes?._part;if(!t?.nodes?.length||!attr)return null;
@@ -683,10 +691,14 @@
     // forward, y left, z up from the floor), for working out where a part sits and how it is turned (ui/sim-cad-locate.js).
     // ids: kit parts' object uuids (kitParts, a hit's kit.uuid) and/or a CAD's numbered parts (a hit's part). Returns a flat
     // Float32Array [x0,y0,z0, x1,y1,z1, ...]; the highlights drawn over parts are not parts and are left out.
-    function partPoints(ids){if(!body)return new Float32Array(0);body.updateMatrixWorld(true);const list=[].concat(ids??[]),out=[],v=new T.Vector3(),leaves=new Set(list.filter(Number.isInteger));
-      const take=(m,want)=>{const p=(cuts.get(m)?.full||m.geometry)?.attributes?.position;if(!p)return;for(let i=0;i<p.count;i++){if(want&&!want(i))continue;v.fromBufferAttribute(p,i).applyMatrix4(m.matrixWorld);out.push(v.x,v.y,v.z);}};
+    // A CAD's vertices, part by part (vertsOf), so a wheel's few thousand are read without going through the robot's millions.
+    // A rig's pieces share the body's vertices: those placed alike are read once (the same points again would add nothing).
+    function partPoints(ids){if(!body)return new Float32Array(0);body.updateMatrixWorld(true);const list=[].concat(ids??[]),out=[],v=new T.Vector3(),leaves=[...new Set(list.filter(Number.isInteger))];
+      const take=(m,only)=>{const g=cuts.get(m)?.full||m.geometry,p=g?.attributes?.position;if(!p)return;const put=i=>{v.fromBufferAttribute(p,i).applyMatrix4(m.matrixWorld);out.push(v.x,v.y,v.z);};
+        if(!only){for(let i=0;i<p.count;i++)put(i);return;}const by=vertsOf(g);if(!by)return;for(const k of only){if(!(k>=0&&k+1<by.start.length))continue;for(let j=by.start[k];j<by.start[k+1];j++)put(by.order[j]);}};
       for(const id of list.filter(x=>typeof x==='string'))body.getObjectByProperty('uuid',id)?.traverse(m=>{if(m.isMesh&&!m.userData.glow)take(m);});
-      if(leaves.size)for(const m of partMeshes()){const ids=(cuts.get(m)?.full||m.geometry).attributes._part;take(m,i=>leaves.has(Math.round(ids.getX(i))));}
+      if(leaves.length){const seen=new Map();for(const m of partMeshes()){const g=cuts.get(m)?.full||m.geometry,key=g.attributes.position,at=m.matrixWorld.elements,was=seen.get(key)||[];
+        if(was.some(e=>e.every((x,i)=>x===at[i])))continue;was.push([...at]);seen.set(key,was);take(m,leaves);}}
       return new Float32Array(out);}
     // Looking into a team's own CAD (never a kit robot's): zoom right in toward the pointer, move the view with a right-drag or
     // Shift-drag, click a part to select it and press V to hide it (Shift+V: its sub-assembly). Hiding is only for looking: nothing is saved, and the page

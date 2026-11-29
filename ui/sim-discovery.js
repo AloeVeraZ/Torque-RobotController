@@ -807,7 +807,12 @@
   const SENSOR_NAMES=/control ?hub|expansion ?hub|servo ?hub|servo power module|limelight|webcam|octoquad|blinkin|spark ?mini|REV-11-1855|REV-11-1144|\bhub\b|\bimu\b|pinpoint|\botos\b|navx|odometry computer|REV-31-1595|REV-31-1153|3110-0002|REV-31-3332|9[- ]?axis|SEN-24904/i;
   const HW=()=>root.DeckHardware||(typeof require==='function'?require('./sim-hardware.js'):null);
   const mechanical=name=>!!HW()?.mechanicalHub?.(name);
-  const leavesBox=(ctx,set)=>{const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];for(const k of set){const f=feature(ctx,k);if(!f)continue;for(let q=0;q<3;q++){lo[q]=Math.min(lo[q],f.lo[q]);hi[q]=Math.max(hi[q],f.hi[q]);}}
+  // A part's box alone, its vertices' bounds as feature gives them (null for a part with no triangles), without working out
+  // its whole shape: a click or a board's box needs only this, and a big CAD has thousands of parts.
+  function bounds(ctx,k){const key='box:'+k;if(ctx.cache.has(key))return ctx.cache.get(key);const f=ctx.cache.get(k);let b=null;
+    if(f!==undefined)b=f&&{lo:f.lo,hi:f.hi};else if(ctx.trisOf(k).length){const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];for(const v of ctx.vertsOf(k))for(let q=0;q<3;q++){const x=ctx.positions[3*v+q];if(x<lo[q])lo[q]=x;if(x>hi[q])hi[q]=x;}b={lo,hi};}
+    ctx.cache.set(key,b);return b;}
+  const leavesBox=(ctx,set)=>{const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];for(const k of set){const f=bounds(ctx,k);if(!f)continue;for(let q=0;q<3;q++){lo[q]=Math.min(lo[q],f.lo[q]);hi[q]=Math.max(hi[q],f.hi[q]);}}
     return lo.every(Number.isFinite)?{lo,hi}:null;};
   function partBox(ctx,leaf,{inch=null}={}){if(!Number.isInteger(leaf)||leaf<0||leaf>=ctx.leaves)return null;{const board=sensorsInCad(ctx,{inch}).find(b=>b.leaves.includes(leaf));if(board)return {lo:board.lo,hi:board.hi,leaves:board.leaves,name:board.name};}const nodes=ctx.parts.nodes||[];let at=ctx.tree?.leaf?.[leaf],set=[leaf],name=nameOf(ctx,leaf);
     while(at>=0&&nodes[at]){const all=ctx.parts.leavesUnder(nodes[at]);if(all.length>Math.max(3,ctx.leaves*.2))break;const named=String(nodes[at].name||'');
@@ -817,7 +822,7 @@
   // name and so one node of the tree (Lunala's two REV Servo Hubs, one beside each hub): parts whose boxes touch, within a
   // fiftieth of the whole's size, are one thing, and a piece much smaller than the biggest (a screw on its own) goes with
   // the nearest one. Returns [[leaves], ...] in the order of their first part.
-  function copiesOf(ctx,leaves){if(leaves.length<2)return [leaves];const box=leaves.map(k=>feature(ctx,k)),whole=leavesBox(ctx,leaves);if(!whole)return [leaves];
+  function copiesOf(ctx,leaves){if(leaves.length<2)return [leaves];const box=leaves.map(k=>bounds(ctx,k)),whole=leavesBox(ctx,leaves);if(!whole)return [leaves];
     const tol=.02*len(sub(whole.hi,whole.lo)),up=leaves.map((_,i)=>i),head=i=>{while(up[i]!==i)i=up[i]=up[up[i]];return i;};
     const touch=(a,b)=>a&&b&&[0,1,2].every(q=>a.lo[q]-tol<=b.hi[q]&&b.lo[q]-tol<=a.hi[q]);
     for(let i=0;i<leaves.length;i++)for(let j=i+1;j<leaves.length;j++)if(touch(box[i],box[j]))up[head(j)]=head(i);
