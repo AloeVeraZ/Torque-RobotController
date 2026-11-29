@@ -644,7 +644,7 @@
         // the second is not counted again.
         if(/\.turretMotor2$/.test(r.key)&&(power?.[r.key.slice(0,-1)]?.count||1)>1&&rs.some(x=>x.key===r.key.slice(0,-1)))continue;byName.set(r.name||r.key,Math.max(byName.get(r.name||r.key)||1,power?.[r.key]?.count||1));}return [...byName.values()].reduce((a,b)=>a+b,0);},otherMotors=(others||[]).filter(o=>o.kind==='dcmotor').length,extra={motor:otherMotors,servo:(others||[]).length-otherMotors};
     for(const [family,word,fix] of [['motor','motors',', or belt two mechanisms to one motor'],['servo','servos','']]){const all=list.filter(r=>r.family===family&&r.role!=='pod'&&r.role!=='sensor'),sure=all.filter(r=>!isGuess(r)),count=units(sure)+extra[family],total=units(all)+extra[family];
-      if(count>8)out.push(problem('limit',sure.map(r=>r.key),`The robot has ${count} ${word}; the game allows 8 (R503). Take ${count-8} off${fix}.`));
+      if(count>8)out.push(problem('limit',sure.map(r=>r.key),`The robot has ${count} ${word}, and the game allows 8 (R503). Take ${count-8} off${fix}.`));
       else if(total>8)out.push({...problem('amber',all.filter(isGuess).map(r=>r.key),`Your CAD does not show what powers ${all.filter(isGuess).map(r=>lowerLabel(r.label)).join(', ')}. Pick a motor or servo for each.`),check:true});}
     // R701: a Control Hub and at most one Expansion Hub. A bench robot may have more, so it is a warning.
     const exp=hubsOfKind(w.hubs,'expansion').length;if(exp>1)out.push(problem('amber',[],`${exp} Expansion Hubs work on the bench, but a competition robot may have only one with its Control Hub (R701).`));

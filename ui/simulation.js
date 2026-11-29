@@ -794,7 +794,7 @@ public class MyAuto implements DeckAutonomous {
     // Mechanisms is marked by the rail's own rule (mechChecks), naming the item to open.
     {let c=null;try{c=mechChecks();railMarks(c);}catch{}if(c?.step)marks.mechanisms=[c.step[0],c.step[1],()=>{openMechItem(c.step[2]);return null;}];}
     {const byStep={};for(const k of check)(byStep[$(NEEDS[k][0]).closest('[data-setup-page]').dataset.setupPage]||=[]).push(k);
-      for(const [step,keys] of Object.entries(byStep))if(!marks[step])marks[step]=['attention',`Your CAD has no ${keys.map(k=>NEEDS[k][1]).join(', ').replace(/, ([^,]*)$/,' or $1')}. Check the amber box${keys.length>1?'es':''}; to keep the number shown, click into ${keys.length>1?'each one':'it'} and out again.`,()=>$(NEEDS[keys[0]][0])];}
+      for(const [step,keys] of Object.entries(byStep))if(!marks[step])marks[step]=['attention',`Your CAD has no ${keys.map(k=>NEEDS[k][1]).join(', ').replace(/, ([^,]*)$/,' or $1')}. Check the amber box${keys.length>1?'es':''}. To keep the number shown, click into ${keys.length>1?'each one':'it'} and out again.`,()=>$(NEEDS[keys[0]][0])];}
     for(const step of SETUP_ORDER){const b=$(`#sim-setup-step-${step}`),[state,note]=marks[step]||['',''];if(!b)continue;b.dataset.state=state;if(!b.disabled)b.title=note;}
     const box=$('#sim-setup-flags'),list=Object.entries(marks).filter(([step,[state]])=>!(step==='mechanisms'&&held!=='mechanisms'));if(!box)return;const key=JSON.stringify(list.map(([s,[st,t]])=>[s,st,t]));if(box.dataset.key===key)return;box.dataset.key=key;box.hidden=!list.length;
     box.replaceChildren(...list.map(([step,[state,text,target]])=>{const b=document.createElement('button');b.type='button';b.className=`sim-setup-flag ${state}`;b.innerHTML='<b></b> <span></span>';b.querySelector('b').textContent=SETUP_NAMES[step]+':';b.querySelector('span').textContent=text;
@@ -4578,7 +4578,7 @@ r.sensorPlace=sp;
       if(p.level==='red'&&!p.port)for(const k of p.keys)put(at(keyItem(k)),'bad',p.text);
       else if(p.level==='limit'){const ks=[...new Set(p.keys.map(keyItem).filter(Boolean))];for(const k of ks.length?ks:[home])put(k,'bad',p.text);}
       else if(p.check){const ks=[...new Set(p.keys.map(keyItem).filter(Boolean))];for(const k of ks.length?ks:[home])put(k,'warn',p.text,true);}}
-    {const keys=unconfirmed().filter(k=>page?.contains($(NEEDS[k][0])));for(const k of keys)put(at(elItem($(NEEDS[k][0]))),'warn',`Your CAD has no ${NEEDS[k][1]}. Check the amber box; to keep the number shown, click into it and out again.`,true);}
+    {const keys=unconfirmed().filter(k=>page?.contains($(NEEDS[k][0])));for(const k of keys)put(at(elItem($(NEEDS[k][0]))),'warn',`Your CAD has no ${NEEDS[k][1]}. Check the amber box. To keep the number shown, click into it and out again.`,true);}
     for(const [i,scope] of scopes){if(own[i.key]?.[0]==='bad'||i.key==='chassis:controller')continue;const shown=x=>!x.closest('[hidden]')||x.closest('[hidden]')===scope,mine=x=>i.key!=='chassis'||!x.closest('[data-module],#mech-controller');
       const said=typeof i.line==='function'?String(i.line()).replace(/<[^>]*>/g,''):'',unplaced=i.placed!==undefined?!(typeof i.placed==='function'?i.placed():i.placed):i.module&&!SENSE_ITEM.test(i.module)&&!project.robot.wheelPos?.[i.module]||/^chassis/.test(i.parent||'')&&/^Not placed yet/.test(said);
       const pos=[...scope.querySelectorAll('[data-pod-pos],[data-pinpoint-pos],[data-wheel-pos]')].filter(x=>mine(x)&&shown(x)).some(x=>x.value==='');

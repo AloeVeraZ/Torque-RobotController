@@ -46,6 +46,8 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     await shots('locked-calibrate');
     const listed=(await gate()).items;
     await toMech();{const r=await rail(),bad=agree(r,'over the limit');assert.equal(r.step,'incomplete');assert.match(r.why,/servos.*R503/);assert.ok(bad.length>=listed.length);
+      // The count under Your robot and the R503 sentence say the same number of servos.
+      {const said=await page.locator('#mech-count').textContent();assert.equal(/and (\d+) servos?/.exec(said)?.[1],/(\d+) servos/.exec(r.why)?.[1],`${said} / ${r.why}`);}
       for(const k of listed)assert.equal(r.tiles[k],'bad',`${k}, listed by Calibrate, is red in the rail`);
       // A family is red when a part under it is: the Intake over its ramp, a turret over its shooter.
       for(const [k,s] of Object.entries(r.tiles))if(s==='bad'){const fam=await page.evaluate(k=>{const t=document.querySelector(`#mech-rail [data-garage="${CSS.escape(k)}"]`);let x=t.closest('.sim-tile-fam')||t;for(let p=x.previousElementSibling;p;p=p.previousElementSibling){const own=p.matches('.sim-tile-fam')?p.querySelector('[data-garage]'):p.matches('[data-garage]')?p:null;if(own&&!own.classList.contains('sim-tile-sub')&&t.classList.contains('sim-tile-sub'))return own.dataset.garage;if(own&&!own.classList.contains('sim-tile-sub'))return null;}return null;},k);if(fam)assert.equal(r.tiles[fam],'bad',`${fam} is red over ${k}`);}}
