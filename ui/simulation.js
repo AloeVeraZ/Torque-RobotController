@@ -4600,7 +4600,7 @@ r.sensorPlace=sp;
   // The items marked red, for the step's resume and Calibrate's lock. Torque's own robots are never held.
   function mechRed(){if(builtin(project.setupId))return [];try{return mechChecks().bad;}catch{return [];}}
   // Opens an item in Setup → Mechanisms, with what is wrong on it in view.
-  function openMechItem(key){showSetupStep('mechanisms');garagePick=key;garage();requestAnimationFrame(()=>{const el=$('#mech-stats .notice')||$(`#mech-rail [data-garage="${CSS.escape(key)}"]`);el?.scrollIntoView({block:'center'});$(`#mech-rail [data-garage="${CSS.escape(key)}"]`)?.focus({preventScroll:true});});}
+  function openMechItem(key){showSetupStep('mechanisms');garagePick=key;garage();setTimeout(()=>{const tile=$(`#mech-rail [data-garage="${CSS.escape(key)}"]`);tile?.scrollIntoView({block:'nearest'});$('#mech-stats .notice')?.scrollIntoView({block:'nearest'});tile?.focus({preventScroll:true});},300);}
   function garage(){const items=garageItems(),checks=mechChecks(items),keys=new Set(items.map(i=>i.key)),picking=garagePick==='picker'&&!$('#mech-picker').hidden;
     // A part just added opens by itself.
     const fresh=garageKeys?items.find(i=>!garageKeys.has(i.key)):null;garageKeys=keys;if(fresh&&garagePick==='picker')garagePick=fresh.key;
