@@ -303,6 +303,9 @@
       for(const s of d.sensors){if(!(s.kind==='imu'&&s.key.endsWith(':yaw')||s.kind==='pinpoint'&&s.key.endsWith(':h')))continue;if(liveSign(leftOf(cal(),s.name,mountNow()))===-1)s.words=[s.words[1].replace('goes down','goes up'),s.words[0].replace('goes up','goes down')];}
       return d;};
     const mountNow=()=>globalThis.DeckSimConfig?.hubMounting?.(p().robot||{})||{hubLogo:'up',hubUsb:'forward'};
+    // The heading sensor the robot turns by, as IMU tuning reads it (DeckChassisCal.chassisOf): a Pinpoint on a fused robot or one
+    // with no pods, else the hub IMU Setup → Configure names. '' when it turns by neither.
+    const turnsBy=()=>{const K=globalThis.DeckChassisCal,c=K?.chassisOf?.(p(),globalThis.DeckSimConfig);if(!c)return '';return K.pinHeading(c)?c.pinpoint:K.hubHeading(c)?c.imu:'';};
     const links=()=>Array.isArray(cal().links)?cal().links:[];
     const encoderOf=name=>opts.encoder?.(name);
     const live=()=>!!debug?.running?.();
@@ -390,11 +393,10 @@
     function handTable(rows){return `<table class="cal-elec-slots cal-hand-table"><thead><tr><th scope="col">Reading</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Change</th><th scope="col"></th></tr></thead><tbody>${rows.map(r=>r.unread?`<tr><th scope="row">${esc(r.label)}</th><td colspan="4" class="hint">No reading</td></tr>`:`<tr data-hand-row="${esc(r.k||r.label)}"><th scope="row">${esc(r.label)}</th><td>${num(r.before,r.unit)}</td><td>${num(r.after,r.unit)}</td><td>${num(r.after-r.before,r.unit)}</td><td>${r.moved?'<span class="rs-pill ok">Moved</span>':'<span class="rs-pill">Still</span>'}</td></tr>`).join('')}</tbody></table>`;}
     // An IMU, or a Pinpoint the robot turns by: one turn to the left by hand, in a pop-up (leftDialog). What it found is kept in
     // electronics.left, where IMU tuning and the rest of Calibrate read which way is left.
-    function leftHtml(dev,lock,{alone=false,section=false}={}){const l=leftOf(cal(),dev.name,mountNow()),w=leftWords(l,mountNow()),old=l?.from==='tuning'&&!w.stale?' Torque took this from an earlier IMU tuning. Turn it left by hand to confirm it.':'';
-      const how=dev.kind==='imu'?'Nothing turns the IMU by itself, so you turn the robot once by hand. That tells Torque which way is left, and IMU tuning uses it.'
-        :alone?'This Pinpoint has no pods, so it is the robot’s IMU. Turn the robot once by hand to tell Torque which way is left. IMU tuning uses it.'
-        :'The robot turns by this Pinpoint’s heading. Turn the robot once by hand to tell Torque which way is left. IMU tuning uses it.';
-      return `${section?'<h4 class="cal-group-title">Which way is left</h4>':''}<p class="hint">${how}</p><div class="cal-elec-controls"><button type="button" class="${l||section?'secondary':'primary'}" data-elec-left${lock||busy||checking?' disabled':''}>${l?'Turn it left again':'Turn it left by hand'}</button></div>${l?`<p class="${w.stale?'cal-sense-note bad':'cal-sense-result'}" data-elec-left-said>${esc(w.said+old)}</p>${w.note?`<p class="cal-sense-note bad" data-elec-left-note>${esc(w.note)}</p>`:''}`:''}`;}
+    // The step itself is drawn by ui/sim-imu-left.js (DeckImuLeft.pane): this hands it what Electronics knows. The button it
+    // draws is [data-elec-left], which opens the pop-up (leftMove).
+    function leftHtml(dev,lock,{alone=false,section=false}={}){const mount=mountNow(),l=leftOf(cal(),dev.name,mount);
+      return globalThis.DeckImuLeft.pane({name:dev.name,kind:dev.kind,where:dev.kind==='imu'?hubWords(dev):'',alone,section,turnsBy:turnsBy()===dev.name,left:l,words:leftWords(l,mount),old:l?.from==='tuning',disabled:!!(lock||busy||checking)});}
     function handHtml(dev,lock){const k=handKind(dev);if(k==='imu'||k==='pinpointImu')return leftHtml(dev,lock,{alone:k==='pinpointImu'});
       return podsHtml(dev,lock)+(k==='pinpoint'&&p().sensors?.localization==='fused'?leftHtml(dev,lock,{section:true}):'');}
     function podsHtml(dev,lock){const m=el().moved?.[dev.name],watching=busy==='hand';
@@ -512,7 +514,7 @@
     // The left turn: the pop-up measures it from the live readings, and it is kept when it is a turn.
     function leftMove(){const d=devs(),dev=read().find(x=>x.name===picked)||{name:picked,kind:d.sensors.find(s=>s.name===picked)?.kind};if(!live()||busy||!['imu','pinpoint'].includes(dev.kind))return;
       const kind=dev.kind==='imu'?'hub':'pinpoint';busy='left';seen=null;paint();
-      leftDialog({listen:fn=>debug.listen(fn),kind,name:dev.name,where:kind==='hub'?hubWords(dev):'',mount:kind==='hub'?mountNow():null,alone:handKind(dev)==='pinpointImu',
+      globalThis.DeckImuLeft.leftDialog({listen:fn=>debug.listen(fn),kind,name:dev.name,where:kind==='hub'?hubWords(dev):'',mount:kind==='hub'?mountNow():null,alone:handKind(dev)==='pinpointImu',
         flips:rec=>leftFlips(cal(),rec,mountNow()),done:(rec,{flipped}={})=>{busy=null;edit(()=>{keepLeft(cal(),rec);if(flipped)leftChanged(cal());});},cancel:()=>{busy=null;paint();}});}
     async function check(l){const d=devs();if(!live()||!zeroed||checking||busy||missing(l,d).length)return;checking=l.id;paint();let r;
       const causes=l.planned?l.causes.map(c=>{const a=d.actuators.find(x=>x.name===c.name);return a?causeOf(a):c;}):l.causes;
@@ -560,40 +562,6 @@
     // Each device's check, for Calibrate → Mechanisms → Control Hub: done, and what it was seen to do.
     const status=()=>{const d=devs();return rows(d,progress(links(),d,el(),encoderOf,mountNow())).map(x=>({name:x.name,kind:x.kind,done:!!x.done,what:x.what||''}));};
     return {refresh:paint,status,check:id=>{const l=byId(id);return l?check(l):Promise.resolve();}};}
-  // The left turn's pop-up, for Electronics and for IMU tuning. Nothing moves by itself: the person turns the robot and presses
-  // Done, and Torque measures the turn from the live readings (leftTurn). o: {listen(fn) -> stop, kind:'hub'|'pinpoint', name,
-  // where (the hub, in words), mount (Setup's facing of the hub, DeckSimConfig.hubMounting), alone, flips(record) (true when it
-  // says the heading counts the other way from the turn IMU tuning ran with: the pop-up asks before keeping it), done(record,
-  // {flipped}), cancel()}.
-  // Enter is Done, Esc is Cancel. -> {close}
-  function leftDialog(o){const dlg=document.createElement('dialog'),samples=[];let off=null,shut=false;
-    dlg.className='cal-hand-dialog cal-left-dialog';dlg.setAttribute('aria-labelledby','cal-left-title');
-    dlg.innerHTML=`<h2 id="cal-left-title">Turn the robot to its left</h2><p>Stand behind the robot, facing the way it faces. Keep it flat on the floor. Turn it about a quarter turn to your left, then press Done.</p><p class="cal-sense-result">Turned: <b class="reading" data-left-turned>0.0</b>°</p><p class="hint" role="status" data-left-said></p><div class="button-row" data-left-buttons><button type="button" class="primary" data-left="done">Done</button><button type="button" class="secondary" data-left="cancel">Cancel</button></div>`;
-    const say=t=>{const x=dlg.querySelector('[data-left-said]');if(x)x.textContent=t;};
-    // A turn that flips a tuned robot is not kept until the person says it was a turn to the left.
-    let pending=null;const BUTTONS='<button type="button" class="primary" data-left="done">Done</button><button type="button" class="secondary" data-left="cancel">Cancel</button>';
-    // Redrawn buttons take the focus with them: it goes to the safe one (Turn it again on the question, Done after it), never to Keep it.
-    const buttons=(html,focus)=>{const x=dlg.querySelector('[data-left-buttons]');if(x){x.innerHTML=html;x.querySelector(`[data-left="${focus}"]`)?.focus();}};
-    const close=()=>{if(shut)return;shut=true;off?.();if(dlg.open)dlg.close();dlg.remove();};
-    off=o.listen((f,v)=>{if(shut||pending)return;samples.push({t:Number.isFinite(f?.t)?f.t:performance.now(),v:v||{}});if(samples.length>3000)samples.shift();const r=leftTurn(o.kind,o.name,samples),x=dlg.querySelector('[data-left-turned]');if(x)x.textContent=r.turned.toFixed(1);if(r.ok)say('');});
-    const done=()=>{const r=leftTurn(o.kind,o.name,samples);
-      if(!samples.length)return say('No reading from the robot yet. Wait a moment, then turn it.');
-      if(r.unread)return say(o.kind==='pinpoint'?`Torque Debug gets no reading from ${o.name}. Check that it is in the active configuration and plugged into an I2C port.`:`Torque Debug gets no reading from ${o.name}. Check that it is in the robot’s active configuration.`);
-      // Tipped, or a rate and a yaw that disagree: nothing is kept, and the next turn is measured from where it is now.
-      if(r.tilted){samples.length=0;return say('The robot tipped while it turned. Keep it flat on the floor and turn it to your left again.');}
-      if(r.disagree){samples.length=0;return say('The IMU’s turn rate and its heading disagreed about which way the robot turned, so Torque did not keep it. Turn it to your left again.');}
-      if(r.turned<3)return say(`It has hardly changed (${r.turned.toFixed(1)}°). Keep turning the robot to your left, about a quarter turn in all.`);
-      if(!r.ok)return say(`It has turned ${r.turned.toFixed(1)}° so far. Keep turning it to your left, about a quarter turn in all, then press Done.`);
-      const rec={name:o.name,kind:o.kind,axis:r.axis,sign:r.sign,turned:+r.turned.toFixed(1),...(o.where?{where:o.where}:{}),...(o.mount&&(!o.where||o.where==='Control Hub')?{mount:mountOf(o.mount)}:{}),...(o.alone?{alone:true}:{}),at:new Date().toISOString()};
-      if(o.flips?.(rec)){pending=rec;say('This turn says left is the other way from the turn Torque tuned with. If you turned it to your left, press Keep it, then press Run test again in Calibrate → Mechanisms → IMU tuning. If not, press Turn it again.');
-        buttons('<button type="button" class="primary" data-left="again">Turn it again</button><button type="button" class="secondary" data-left="keep">Keep it</button><button type="button" class="secondary" data-left="cancel">Cancel</button>','again');return;}
-      close();o.done?.(rec,{flipped:false});};
-    const keep=()=>{const rec=pending;if(!rec)return;close();o.done?.(rec,{flipped:true});};
-    const again=()=>{pending=null;samples.length=0;say('');buttons(BUTTONS,'done');const x=dlg.querySelector('[data-left-turned]');if(x)x.textContent='0.0';};
-    const cancel=()=>{close();o.cancel?.();};
-    dlg.addEventListener('cancel',e=>{e.preventDefault();cancel();});
-    dlg.addEventListener('click',e=>{const b=e.target.closest('[data-left]');if(!b)return;const a=b.dataset.left;if(a==='done')done();else if(a==='keep')keep();else if(a==='again')again();else cancel();});
-    dlg.addEventListener('keydown',e=>{if(e.key==='Enter'&&!pending&&!e.target?.closest?.('button')){e.preventDefault();done();}});
-    document.body.append(dlg);dlg.showModal();return {close,done};}
-  root.DeckLinks={...api,create,settingsOf,leftDialog};
+  // The left turn's pop-up lives with the rest of the left turn (ui/sim-imu-left.js); IMU tuning opens it from here as before.
+  root.DeckLinks={...api,create,settingsOf,leftDialog:o=>root.DeckImuLeft.leftDialog(o)};
 })(typeof globalThis==='object'?globalThis:this);

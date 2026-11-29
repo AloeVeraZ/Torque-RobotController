@@ -1,0 +1,6 @@
+/* The left turn by hand (ui/sim-imu-left.js): the robot seen from behind, one wheel marked or the robot turning to its left,
+   in Calibrate → Electronics and in the pop-up that measures the turn. */
+@layer features {
+.robot-photo { margin: 0; }
+.robot-photo img { display: block; width: 100%; max-width: 420px; height: auto; }
+}
