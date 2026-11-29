@@ -3435,9 +3435,10 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     try{for(const f of joints.sensorsFromCad()){const role=P.KINDS[f.kind]?.role==='imu'?'imu':f.kind;if(['imu','pinpoint','otos'].includes(role))list.push({role,kind:f.kind,name:f.name,leaves:f.leaves});}}catch{}
     try{for(const p of joints.podsFromCad())list.push({role:'pod',name:p.name,leaves:p.leaves,forward:p.forward});}catch{}
     cadFound={id,list};return list;}
-  // Every board the CAD's names say (joints.sensorsFromCad), its box in robot inches: found once for each CAD.
+  // Every board the CAD's names say (joints.sensorsFromCad), its box in robot inches: found once for each CAD, once the
+  // model is placed on the preview (before that its points are still the CAD file's own, not the robot's).
   let boardsFound=null;
-  function cadBoards(){const id=project.model?.id;if(!model?.holder||!id)return [];if(boardsFound?.id===id)return boardsFound.list;let list=[];try{list=joints.sensorsFromCad();}catch{}boardsFound={id,list};return list;}
+  function cadBoards(){const id=project.model?.id;if(!model?.holder||!id||!joints.placed())return [];if(boardsFound?.id===id)return boardsFound.list;let list=[];try{list=joints.sensorsFromCad();}catch{}boardsFound={id,list};return list;}
   // Nothing on the chassis stays lit while its item is open (the user found a wheel kept purple in the accent confusing):
   // only what the pointer is over while placing lights up, in white (hoverWheel, hoverSensor). Earlier versions lit the
   // part being set up ('seen' on a kit, seeThrough on a team's CAD); both are put out here. A mechanism's card does the same
@@ -3461,8 +3462,10 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const board=key=>{const p=P.of(r)[key];if(!p||!p.placed&&key!=='otos'||key==='otos'&&project.sensors.localization!=='optical')return;
       // The kit's CAD has its Control Hub and Pinpoint only.
       if(kit){const part=parts.find(x=>x.key===(key==='imu'&&p.kind==='controlHub'||key==='control'?'hub':key==='pinpoint'?'pinpoint':null));if(part)out.kit.push(part.uuid);return;}
-      // Another board: the board the CAD names that is nearest its place (two hubs may share a name).
-      if(p.board){const m=P.middle(p);let best=null,d=3;for(const f of cadBoards()){const e=Math.hypot((f.lo[0]+f.hi[0])/2-m.x,(f.lo[1]+f.hi[1])/2-m.y);if(e<=d){best=f;d=e;}}if(best){out.leaves.push(best.leaves);return;}}
+      // Another board: the board of its kind the CAD names that is nearest its place (two hubs may share a name); an
+      // Expansion Hub's may be any hub-shaped one, as Find takes.
+      if(p.board){const m=P.middle(p),hubs=['controlHub','expansionHub'],same=f=>f.kind===p.kind||hubs.includes(p.kind)&&hubs.includes(f.kind);let best=null,d=3;
+        for(const f of cadBoards().filter(same)){const e=Math.hypot((f.lo[0]+f.hi[0])/2-m.x,(f.lo[1]+f.hi[1])/2-m.y);if(e<=d){best=f;d=e;}}if(best){out.leaves.push(best.leaves);return;}}
       // The IMU: the board its kind names first (the Expansion Hub's, when Configure puts the IMU there).
       const role=key==='imu'?'imu':key,named=p.board?null:(key==='imu'&&cadSensors().find(f=>f.role==='imu'&&f.kind===p.kind))||cadSensors().find(f=>f.role===role);if(named){out.leaves.push(named.leaves);return;}
       const tree=model.geometry?.userData?.parts,name=p.part;if(!tree||!name)return;const idx=window.DeckKinematics.partIndex(tree),n=idx.nodes.find(x=>x.name===name);if(n)out.leaves.push(idx.leavesUnder(n));};
@@ -3575,6 +3578,18 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const FOUND_FOR='torque-cad-sensors-found';
   function autoFindSensors(){const id=project.model?.id;if(!id||!model?.holder||project.robotPreset==='startermecanum'||project.controller!=='ftc')return;let done=[];try{done=JSON.parse(localStorage.getItem(FOUND_FOR)||'[]');}catch{}if(!Array.isArray(done))done=[];if(done.includes(id))return;
     if(!cadSensors().length)return;try{localStorage.setItem(FOUND_FOR,JSON.stringify([...done.slice(-40),id]));}catch{}setTimeout(()=>findSensors({auto:true}),0);}
+  // A board found in the CAD before Torque knew that a goBILDA servo horn ("Servo Hub (GB)") or hub shaft is not one of the
+  // robot's hubs (DeckHardware.mechanicalHub) is looked for again by its name once its CAD is shown: Lunala's Servo Hub had
+  // been put on its intake's "Servo Hub Shaft - 16mm (GB)". With no real one of its kind free in the CAD, it stays where it is.
+  // It waits for the model to be placed on the preview (cadBoards), looking again a few times a second for up to 15 s.
+  let hubsRefinding=false,hubsWait=null,hubsTries=0;
+  function refindHubs(again=false){if(!again)hubsTries=0;if(hubsRefinding||!ownCad()||project.controller!=='ftc')return;
+    const P=SP(),r=project.robot,now=P.of(r),H=window.DeckHardware,on=P.boardIds(r).filter(id=>P.boardKey(r,id)!=='imu'&&now[id]?.from==='cad'&&H.mechanicalHub(now[id].part));if(!on.length)return;
+    if(!joints.placed()){if(!hubsWait&&hubsTries<60){hubsTries++;hubsWait=setTimeout(()=>{hubsWait=null;refindHubs(true);},250);}return;}
+    const mid=f=>[(f.lo[0]+f.hi[0])/2,(f.lo[1]+f.hi[1])/2],free=(id,f)=>!takenBy('sense:'+id,'board',...mid(f))&&!ownerOf('sense:'+id,f.leaves,null);
+    const wrong=on.filter(id=>cadBoards().some(f=>f.kind===now[id].kind&&free(id,f)));
+    if(!wrong.length)return;hubsRefinding=true;
+    setTimeout(()=>{try{for(const id of wrong){const t=findOtherBoard(id,{auto:true});if(t)sayFor(id,t.replace(/^Found it in your CAD/,'Torque looked through your CAD again and found it'));}save();reload();robotPanel();mechanismsPanel();}finally{hubsRefinding=false;}},0);}
   // A distance with its direction word, never a negative one: "3.00 in back", not "−3.00 in forward". axis: 'x' (forward or
   // back) or 'y' (left or right).
   // One that rounds to nothing is 0, never "0.00 in back": it takes the forward or left word, as a positive one does.
@@ -3617,7 +3632,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Each fact once: where it is and which part it is are in the boxes and the line under them; this says how it went.
   function boardWords(key,{sure,why='',point=false}){const P=SP(),p=P.of(project.robot)[key],K=P.specOf(p);
     const faced=`its ${K.a.word} facing ${P.cubeName(p.a)}${K.b.hidden?'':` and its ${K.b.word} facing ${P.cubeName(p.b)}`}`;
-    return `${point?'Placed it where you clicked':'Found it in your CAD'}${sure?`, with ${faced}`:''}.${sure?'':why?` ${why}`:' Pick which way it faces below.'}`;}
+    // A board with no IMU (a Servo Hub, a Servo Power Module, a camera) has no facing to pick.
+    return `${point?'Placed it where you clicked':'Found it in your CAD'}${sure?`, with ${faced}`:''}.${sure?'':why?` ${why}`:p?.board&&!K.faces?'':' Pick which way it faces below.'}`;}
   // ---- Find … in the CAD, one item at a time ----
   // A board (key: 'imu', 'pinpoint' or 'otos') by its part's name or part number (joints.sensorsFromCad): the Control Hub, or
   // whichever board Setup → Configure says the robot's IMU is in. On the kit, where the kit has it. auto: Torque looking by
@@ -4209,7 +4225,7 @@ r.sensorPlace=sp;
       const find=$('#mech-wheels-find'),fhtml=rows.length?`<div class="button-row"><button type="button" class="secondary" data-wheels-find>Find all the wheels in the CAD</button></div><p class="hint" data-wheels-naming>${W.esc(wheelNaming())}</p><p class="hint" data-wheels-said role="status">${W.esc(wheelsSaid)}</p>${wheelCentre()}`:'';find.hidden=!fhtml;drawCard(find,fhtml);}
     // The Control Hub (or the board the robot's IMU is in): where it sits and which way it faces.
     {const box=$('#mech-controller-imu'),html=ftc?W.imuHtml(st,null,itemOpts()):'';drawCard(box,html);}
-    sensorGlow();if(ftc)autoFindSensors();
+    sensorGlow();if(ftc){autoFindSensors();refindHubs();}
     if(focus&&document.activeElement?.id!==focus)document.getElementById(focus)?.focus();}
   // cardFocus: the open card's own parts (its focus refs, with everything under it), which its click flashes.
   let cardFocus=null,glowFrame=0;

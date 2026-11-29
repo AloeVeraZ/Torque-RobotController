@@ -63,3 +63,29 @@ test('a hub with devices on it says where they go when it comes off, and a secon
   assert.match(of('expansion'),/One device is plugged into it\. Deleting it unplugs that device, and Setup → Configure is where it gets a new port\./);
   assert.doesNotMatch(of('expansion2'),/plugged into it/);assert.match(of('expansion2'),/R701/);
   assert.match(of('spm1'),/One servo goes through it\./);});
+
+test('a Servo Hub is found on the REV board, never on a goBILDA servo horn or hub shaft, and two copies under one name are two',()=>{
+  // Lunala's CAD: two REV Servo Hubs beside the Control Hub and the Expansion Hub, under one name in one assembly (so one
+  // node of the tree), and goBILDA's "Servo Hub (GB)" horns and "Servo Hub Shaft - 16mm (GB)" on its mechanisms.
+  const D=require('../ui/sim-discovery.js'),S=require('./fixtures/mechanism-shapes.cjs'),b=S.builder(),root=b.node('main assembly'),drive=b.node('drivetrain <1>',root),intake=b.node('intake v4 <1>',root),turret=b.node('turret final <2>',root),other=b.node('claw <1>',root);
+  b.add(b.node('Frame',drive),S.box([-14,-8,0],[4,8,1]));
+  const control=b.add(b.node('Control Hub',drive),S.box([-10.9,-2.72,8.44],[-6.84,2.91,9.6])),screw=b.add(b.node('Control Hub',drive),S.box([-7,2.9,9.6],[-6.9,3,9.8]));
+  const expansion=b.add(b.node('Expansion Hub',drive),S.box([-1.81,-1.93,8.44],[2.24,3.7,9.6]));
+  const hub1=b.add(b.node('REV Servo Hub',drive),S.box([-10.33,3.01,8.44],[-6.94,4.9,9.15])),hub2=b.add(b.node('REV Servo Hub',drive),S.box([-1.71,3.8,8.44],[1.68,5.69,9.15]));
+  const shaft=b.add(b.node('Servo Hub Shaft - 16mm (GB)',intake),S.box([-12.13,-6.9,9.5],[-11.51,-5.64,10.76]));
+  const horns=[[-.88,-3.83],[-9.15,5.32]].map(([x,y])=>b.add(b.node('Servo Hub (GB)',turret),S.box([x,y,11.83],[x+1.26,y+1.26,12.14])));
+  const plain=b.add(b.node('Servo Hub',other),S.box([5,5,12],[6.26,6.26,12.3]));
+  const ctx=D.prepare(b.arrays()),found=D.sensorsInCad(ctx,{inch:1}),servo=found.filter(f=>f.kind==='servoHub');
+  assert.deepEqual(servo.map(f=>f.leaves),[[hub1],[hub2]],'each REV Servo Hub is its own board');
+  assert.deepEqual(servo.map(f=>f.name),['REV Servo Hub','REV Servo Hub']);
+  assert.ok(Math.abs((servo[0].lo[0]+servo[0].hi[0])/2-(-8.635))<.01,'its middle is its own, not halfway to the other');
+  assert.ok(!found.some(f=>f.leaves.some(k=>[shaft,...horns,plain].includes(k))),'no horn, shaft or horn-sized “Servo Hub” is a board');
+  assert.deepEqual(found.find(f=>f.kind==='controlHub').leaves,[control,screw],'a hub and its screw stay one board');
+  assert.deepEqual(found.find(f=>f.kind==='expansionHub').leaves,[expansion]);
+  assert.deepEqual(D.partBox(ctx,hub2,{inch:1}).leaves,[hub2],'clicking one Servo Hub takes that one only');
+  assert.deepEqual([D.partBox(ctx,horns[0],{inch:1}).leaves,D.partBox(ctx,horns[0],{inch:1}).name],[[horns[0]],'Servo Hub (GB)'],'clicking a horn takes that horn, not every horn of its name');
+  assert.ok(D.sensorsInCad(ctx).some(f=>f.leaves.includes(plain)),'with the CAD’s units unknown, a part named only “Servo Hub” is still taken by its name');
+  for(const n of ['Servo Hub (GB)','Servo Hub Shaft - 16mm (GB)','1-Side 2-Post Servo Hub (25 Tooth Spline)','Hex Hub','Sonic Hub 8mm'])assert.equal(H.mechanicalHub(n),true,n);
+  for(const n of ['REV Servo Hub','REV-11-1855','Servo Hub','Control Hub','Expansion Hub','REV-31-1595'])assert.equal(H.mechanicalHub(n),false,n);
+  assert.equal(H.cadSensors([{name:'Servo Hub (GB)'},{name:'Servo Hub Shaft - 16mm (GB)'}]).servoHub,false,'Configure from CAD adds no Servo Hub for a horn');
+  assert.equal(H.cadSensors([{name:'REV Servo Hub'}]).servoHub,true);});

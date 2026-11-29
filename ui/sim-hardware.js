@@ -315,11 +315,17 @@
   const CAD_SENSORS=[[/break ?beam|beam ?break/,'Break-beam sensor',null],[/color sensor|colou?r v3|rev-?31-?1557/,'Color sensor','rev-color-v3'],[/2m distance|rev-?31-?1505|time.of.flight|\btof\b/,'Distance sensor','rev-2m-distance'],
     [/through ?bore|rev-?11-?1271/,'Through Bore encoder','rev-through-bore'],[/absolute encoder|\bmag ?encoder|\bma3\b/,'Absolute encoder','analog-absolute'],[/touch sensor|rev-?31-?1425/,'Touch sensor','rev-touch'],
     [/magnetic limit|rev-?31-?1462/,'Magnetic limit switch','rev-magnetic-limit'],[/limit switch|micro ?switch|3103-0001/,'Limit switch','limit-switch'],[/potentiometer|rev-?31-?1155/,'Potentiometer','rev-potentiometer']];
+  // "Hub" also names mechanical parts: goBILDA's servo horns are "Servo Hub (GB)" and its shafts "Servo Hub Shaft - 16mm
+  // (GB)", and there are hex hubs, sonic hubs and wheel hubs. A part named so is never one of the robot's hubs; REV's own
+  // names and part numbers ("REV Servo Hub", REV-11-1855, "Control Hub", "Expansion Hub") always are.
+  const ELECTRONIC_HUB=/control ?hub|expansion ?hub|rev-?11-?1855|rev-?31-?(1595|1152|1153)/i,REV=/\bREV\b/;
+  const MECHANICAL_HUB=/\(gb\)|gobilda|\bshaft|spline|horn|\bhex\b|sonic|wheel ?hub|hub ?(mount|adapter|spacer)|clamp|\b\d+ ?(t|tooth|teeth)\b|\d ?mm\b|\bbore\b|bearing|sprocket|pulley|\bgear/i;
+  function mechanicalHub(name){const s=String(name||'');return /hub/i.test(s)&&!ELECTRONIC_HUB.test(s)&&!REV.test(s)&&MECHANICAL_HUB.test(s);}
   function cadSensors(parts){
     const out={expansion:false,servoHub:false,localization:null,sensors:[]},seen=new Set();let pods=0;
     for(const p of parts||[]){const s=String(p.name||'').toLowerCase();if(!s)continue;
       if(/expansion hub|rev-?31-?1153/.test(s))out.expansion=true;
-      if(/rev-?11-?1855|rev servo hub/.test(s))out.servoHub=true;
+      if(/rev-?11-?1855|rev servo hub/.test(s)&&!mechanicalHub(p.name))out.servoHub=true;
       if(/pinpoint/.test(s))out.localization='fused';else if(/\botos\b|optical (tracking )?odometry/.test(s)&&out.localization!=='fused')out.localization='optical';
       else if(/odometry pod|odo pod|swingarm odometry|dead ?wheel|3110-0001/.test(s))pods++;
       const hit=CAD_SENSORS.find(([re])=>re.test(s));if(!hit)continue;const key=hit[1]+'|'+(p.path||[]).slice(0,2).join('/');if(seen.has(key))continue;seen.add(key);
@@ -676,5 +682,5 @@
     return `${thing} "${row.name}"${at}${tells.length?'; '+tells.join('; '):''}.${from}${ROLES[row.role]?.explain&&!row.hub&&!tells.length&&!from?' '+ROLES[row.role].explain:''}`;
   }
   return {HUBS,SPM,MAX_CHAINED,MAX_SPM,hubKind,hubSpec,hubIndex,hubId,hubIds,hubsOfKind,FAMILIES,MODELS,ACTUATORS,MOTORS,SERVOS,CRSERVOS,LINEARS,SENSORS,SENSOR_MODELS,ROLES,USES,DEVICE_KEYS,DRIVE_SLOTS,steerDefault,modelsFor,sensorsFor,xmlTypeOf,familyOfKind,
-    fromCadName,assignCad,chainOf,powerOf,feedersByShooter,cadOthers,cadSensors,driveTrain,spinPlan,pictureTag,transmissionOf,settingKey,parseKey,sanitizeWiring,wiringOf,reindex,prune,hubName,portLabel,rows,plan,placed,conflicts,wire,needs,explain};
+    fromCadName,assignCad,chainOf,powerOf,feedersByShooter,cadOthers,cadSensors,mechanicalHub,driveTrain,spinPlan,pictureTag,transmissionOf,settingKey,parseKey,sanitizeWiring,wiringOf,reindex,prune,hubName,portLabel,rows,plan,placed,conflicts,wire,needs,explain};
 });

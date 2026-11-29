@@ -801,25 +801,52 @@
   }
   // The part a click means when placing a sensor (Mechanisms → Chassis): the smallest assembly round the clicked part
   // whose name says it is one (a hub, an IMU, a Pinpoint, an OTOS, a navX), else the clicked part itself. Its box in the
-  // CAD's frame, {lo, hi, leaves, name}, or null.
+  // CAD's frame, {lo, hi, leaves, name}, or null. A part named like a hub that is a mechanical one (a goBILDA servo horn,
+  // "Servo Hub (GB)"; a hex hub: DeckHardware.mechanicalHub) is never one, and of copies of one board sharing a name (two
+  // REV Servo Hubs) only the one clicked is taken. inch: CAD units in an inch, when known (sensorsInCad's size check).
   const SENSOR_NAMES=/control ?hub|expansion ?hub|servo ?hub|servo power module|limelight|webcam|octoquad|blinkin|spark ?mini|REV-11-1855|REV-11-1144|\bhub\b|\bimu\b|pinpoint|\botos\b|navx|odometry computer|REV-31-1595|REV-31-1153|3110-0002|REV-31-3332|9[- ]?axis|SEN-24904/i;
-  function partBox(ctx,leaf){if(!Number.isInteger(leaf)||leaf<0||leaf>=ctx.leaves)return null;{let boards=ctx.cache.get('sensorsInCad');if(!boards){boards=sensorsInCad(ctx);ctx.cache.set('sensorsInCad',boards);}const board=boards.find(b=>b.leaves.includes(leaf));if(board)return {lo:board.lo,hi:board.hi,leaves:board.leaves,name:board.name};}const nodes=ctx.parts.nodes||[];let at=ctx.tree?.leaf?.[leaf],set=[leaf],name=nameOf(ctx,leaf);
-    while(at>=0&&nodes[at]){const all=ctx.parts.leavesUnder(nodes[at]);if(all.length>Math.max(3,ctx.leaves*.2))break;if(SENSOR_NAMES.test(String(nodes[at].name||''))){set=all;name=String(nodes[at].name).replace(/\s*<\d+>$/,'');break;}at=nodes[at].parent;}
-    const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];for(const k of set){const f=feature(ctx,k);if(!f)continue;for(let q=0;q<3;q++){lo[q]=Math.min(lo[q],f.lo[q]);hi[q]=Math.max(hi[q],f.hi[q]);}}
-    return lo.every(Number.isFinite)?{lo,hi,leaves:set,name}:null;}
+  const HW=()=>root.DeckHardware||(typeof require==='function'?require('./sim-hardware.js'):null);
+  const mechanical=name=>!!HW()?.mechanicalHub?.(name);
+  const leavesBox=(ctx,set)=>{const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];for(const k of set){const f=feature(ctx,k);if(!f)continue;for(let q=0;q<3;q++){lo[q]=Math.min(lo[q],f.lo[q]);hi[q]=Math.max(hi[q],f.hi[q]);}}
+    return lo.every(Number.isFinite)?{lo,hi}:null;};
+  function partBox(ctx,leaf,{inch=null}={}){if(!Number.isInteger(leaf)||leaf<0||leaf>=ctx.leaves)return null;{const board=sensorsInCad(ctx,{inch}).find(b=>b.leaves.includes(leaf));if(board)return {lo:board.lo,hi:board.hi,leaves:board.leaves,name:board.name};}const nodes=ctx.parts.nodes||[];let at=ctx.tree?.leaf?.[leaf],set=[leaf],name=nameOf(ctx,leaf);
+    while(at>=0&&nodes[at]){const all=ctx.parts.leavesUnder(nodes[at]);if(all.length>Math.max(3,ctx.leaves*.2))break;const named=String(nodes[at].name||'');
+      if(SENSOR_NAMES.test(named)&&!mechanical(named)){set=copiesOf(ctx,all).find(c=>c.includes(leaf))||all;name=named.replace(/\s*<\d+>$/,'');break;}at=nodes[at].parent;}
+    const b=leavesBox(ctx,set);return b?{lo:b.lo,hi:b.hi,leaves:set,name}:null;}
+  // The separate things a node's parts make. A CAD's two copies of one part, side by side under one assembly, share its
+  // name and so one node of the tree (Lunala's two REV Servo Hubs, one beside each hub): parts whose boxes touch, within a
+  // fiftieth of the whole's size, are one thing, and a piece much smaller than the biggest (a screw on its own) goes with
+  // the nearest one. Returns [[leaves], ...] in the order of their first part.
+  function copiesOf(ctx,leaves){if(leaves.length<2)return [leaves];const box=leaves.map(k=>feature(ctx,k)),whole=leavesBox(ctx,leaves);if(!whole)return [leaves];
+    const tol=.02*len(sub(whole.hi,whole.lo)),up=leaves.map((_,i)=>i),head=i=>{while(up[i]!==i)i=up[i]=up[up[i]];return i;};
+    const touch=(a,b)=>a&&b&&[0,1,2].every(q=>a.lo[q]-tol<=b.hi[q]&&b.lo[q]-tol<=a.hi[q]);
+    for(let i=0;i<leaves.length;i++)for(let j=i+1;j<leaves.length;j++)if(touch(box[i],box[j]))up[head(j)]=head(i);
+    const groups=new Map();leaves.forEach((k,i)=>{const r=head(i);if(!groups.has(r))groups.set(r,[]);groups.get(r).push(k);});
+    if(groups.size<2)return [leaves];
+    const parts=[...groups.values()].map(set=>{const b=leavesBox(ctx,set);return {set,b,size:b?len(sub(b.hi,b.lo)):0,mid:b?scale(add(b.lo,b.hi),.5):null};});
+    const big=Math.max(...parts.map(p=>p.size)),keep=parts.filter(p=>p.mid&&p.size>=.5*big),rest=parts.filter(p=>!keep.includes(p));
+    for(const p of rest){if(!p.mid){keep[0].set.push(...p.set);continue;}let best=keep[0],d=Infinity;for(const q of keep){const e=len(sub(p.mid,q.mid));if(e<d){d=e;best=q;}}best.set.push(...p.set);}
+    return keep.map(p=>p.set.sort((x,y)=>x-y)).sort((x,y)=>x[0]-y[0]);}
   // The IMUs and odometry computers in a CAD, by their parts' names or part numbers: each the highest assembly so named that
   // is not a big share of the robot, its box in the CAD's frame. Returns [{kind, name, lo, hi, leaves}]; kind as
-  // DeckSensorPlace names it (controlHub, expansionHub, navx, externalImu, pinpoint, otos).
+  // DeckSensorPlace names it (controlHub, expansionHub, navx, externalImu, pinpoint, otos). Copies of one board under one
+  // name are each one (copiesOf). A goBILDA servo horn ("Servo Hub (GB)") or hub shaft is not a Servo Hub, nor is a part
+  // named only "Servo Hub" that is far smaller than one, when the CAD's units are known (inch).
   const SENSOR_KINDS=[['controlHub',/control ?hub|REV-31-1595|REV-31-1152/i],['expansionHub',/expansion ?hub|REV-31-1153/i],['pinpoint',/pinpoint|odometry computer|3110-0002/i],
     ['otos',/\botos\b|optical tracking odometry|SEN-24904/i],['navx',/navx/i],['externalImu',/REV-31-3332|9[- ]?axis imu|external imu/i],
     // The chassis's other boards (DeckSensorPlace.BOARDS), found by name for their own items' Find … in the CAD.
     ['servoHub',/servo ?hub|REV-11-1855/i],['spm',/servo power module|REV-11-1144/i],['limelight',/limelight/i],['webcam',/webcam|\bC270\b|\bC920\b/i],['octoquad',/octoquad/i],['blinkin',/blinkin|REV-11-1105/i],['sparkmini',/spark ?mini|REV-31-1230/i]];
-  function sensorsInCad(ctx){const nodes=ctx.parts.nodes||[],out=[],taken=new Set();
-    for(const [kind,re] of SENSOR_KINDS)for(const n of nodes){if(!re.test(String(n.name||'')))continue;const all=ctx.parts.leavesUnder(n);if(!all.length||all.length>Math.max(3,ctx.leaves*.2)||all.some(k=>taken.has(k)))continue;
+  // The least a board so named can measure along its longest side, in inches (REV's Servo Hub is 3.37 in long; a servo horn
+  // is about 1.3 in across).
+  const LEAST_LONG={servoHub:2};
+  function sensorsInCad(ctx,{inch=null}={}){const key='sensorsInCad:'+(inch||'');if(ctx.cache.has(key))return ctx.cache.get(key);const nodes=ctx.parts.nodes||[],out=[],taken=new Set();
+    const named=(re,n)=>{const s=String(n?.name||'');return re.test(s)&&!mechanical(s);};
+    for(const [kind,re] of SENSOR_KINDS)for(const n of nodes){if(!named(re,n))continue;const all=ctx.parts.leavesUnder(n);if(!all.length||all.length>Math.max(3,ctx.leaves*.2)||all.some(k=>taken.has(k)))continue;
       // The highest one so named: its parent named the same way holds it.
-      const up=nodes[n.parent];if(up&&re.test(String(up.name||''))&&ctx.parts.leavesUnder(up).length<=Math.max(3,ctx.leaves*.2))continue;
-      const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];for(const k of all){const f=feature(ctx,k);if(!f)continue;for(let q=0;q<3;q++){lo[q]=Math.min(lo[q],f.lo[q]);hi[q]=Math.max(hi[q],f.hi[q]);}}
-      if(!lo.every(Number.isFinite))continue;for(const k of all)taken.add(k);out.push({kind,name:String(n.name).replace(/\s*<\d+>$/,''),lo,hi,leaves:all});}
-    return out;}
-  return {prepare,feature,partBox,sensorsInCad,roundAbout,fitAt,fitCircle,ransacCircle,eigen,swingToFloor,discover,coaxial,teethOfName,wheelsNear,driveWheels,odometryPods,podFor,WORDS};
+      const up=nodes[n.parent];if(up&&named(re,up)&&ctx.parts.leavesUnder(up).length<=Math.max(3,ctx.leaves*.2))continue;
+      for(const set of copiesOf(ctx,all)){const b=leavesBox(ctx,set);if(!b)continue;
+        if(inch>0&&LEAST_LONG[kind]&&Math.max(...sub(b.hi,b.lo))/inch<LEAST_LONG[kind]&&!/REV-11-1855|\bREV\b/.test(String(n.name)))continue;
+        for(const k of set)taken.add(k);out.push({kind,name:String(n.name).replace(/\s*<\d+>$/,''),lo:b.lo,hi:b.hi,leaves:set});}}
+    ctx.cache.set(key,out);return out;}
+  return {prepare,feature,partBox,sensorsInCad,copiesOf,roundAbout,fitAt,fitCircle,ransacCircle,eigen,swingToFloor,discover,coaxial,teethOfName,wheelsNear,driveWheels,odometryPods,podFor,WORDS};
 });
