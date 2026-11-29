@@ -4586,7 +4586,8 @@ r.sensorPlace=sp;
       const el=page?.querySelector(`[data-wire-row="${CSS.escape(key)}"]`);if(el)return elItem(el);
       const s=/^(intakes|shooters)\.(\d)\.(\w+)$/.exec(key);if(!s)return null;const n=+s[2],has=k=>items.some(i=>i.key===k)?k:null;
       return s[1]==='intakes'?has(`intake:${n}:${s[3]==='servo'?0:1}`)||has(`intake:${n}`):s[3]==='indexer'?has('feeder'):has(`shooter:${n}`);};
-    const elItem=el=>{const row=el.closest('[data-wire-row]');if(row&&row!==el){const k=keyItem(row.dataset.wireRow);if(k)return k;}
+    // The flywheel's numbers (#mech-flywheel) are shared by the shooters and shown under the open one: a red one is that shooter's.
+    const elItem=el=>{if(el.closest('#mech-flywheel')){const s=items.find(i=>i.key===garagePick&&/^shooter:/.test(i.key))||items.find(i=>/^shooter:/.test(i.key));if(s)return s.key;}const row=el.closest('[data-wire-row]');if(row&&row!==el){const k=keyItem(row.dataset.wireRow);if(k)return k;}
       if(row===el&&/^shooters\.\d\.turretMotor/.test(el.dataset.wireRow)){const t=/^shooters\.(\d)/.exec(el.dataset.wireRow),i=items.find(x=>x.turretOf===+t[1]);if(i)return i.key;}
       let best=null,d=-1;for(const [i,s] of scopes)if(s.contains(el)){const n=depth(s);if(n>d){best=i;d=n;}}return best?.key||null;};
     const home=items.find(i=>i.key==='chassis')?.key||leaves[0]?.key,at=k=>k||home;

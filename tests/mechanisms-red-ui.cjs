@@ -69,9 +69,11 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
 
     // C. A number marked red: on its own item and the step, at once. (It is never kept, so it does not reach Calibrate.)
     {let key=null,box=null;for(const k of await page.locator('#mech-rail [data-garage]').evaluateAll(ts=>ts.map(t=>t.dataset.garage))){if(/^(group:|chassis)/.test(k))continue;await page.click(`[data-garage="${k}"]`);await page.waitForTimeout(250);
-        const b=page.locator('.sim-mech-main input[type=number][min]:visible');if(await b.count()){key=k;box=b.first();break;}}
-      assert.ok(box,'a mechanism has a number');const min=Number(await box.getAttribute('min')),was=await box.inputValue();
-      await box.fill(String(min-1000));await box.press('Tab');await page.waitForTimeout(600);
+        // A number that keeps what was typed (one Torque puts back in range at once, like the flywheel's speed, never shows red).
+        const b=page.locator('.sim-mech-main input[type=number][min]:visible');for(let n=0;n<await b.count()&&!box;n++){const x=b.nth(n),min=Number(await x.getAttribute('min')),was=await x.inputValue();
+          await x.fill(String(min-1000));await x.press('Tab');await page.waitForTimeout(400);if(await x.inputValue()===String(min-1000)){key=k;box=x;box.was=was;}else{await x.fill(was);await x.press('Tab');await page.waitForTimeout(300);}}
+        if(box)break;}
+      assert.ok(box,'a mechanism has a number');const was=box.was;await page.waitForTimeout(200);
       const r=await rail();agree(r,'a red number');assert.equal(r.tiles[key],'bad',`${key} is red`);assert.equal(r.step,'incomplete');assert.match(r.notice,/marked red/);
       await box.fill(was);await box.press('Tab');await page.waitForTimeout(600);
       assert.deepEqual(agree(await rail(),'fixed'),[]);}
