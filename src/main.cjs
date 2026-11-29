@@ -29,7 +29,7 @@ const LEGACY_NAME='Deck Driver Station';
 if(!process.env.DECK_DATA_DIR){const legacy=path.join(app.getPath('appData'),LEGACY_NAME);if(fs.existsSync(legacy)&&!fs.existsSync(path.join(app.getPath('appData'),'Torque')))app.setPath('userData',legacy);}
 // Offline simulator: a utility process started by the Simulation view, never connected to a robot.
 const {DevicePhotos}=require('./device-photos.cjs');let devicePhotos=null;const photos=()=>devicePhotos||=new DevicePhotos(path.join(app.getPath('userData'),'device-photos'));
-const {SimulationHost}=require('./sim-bridge.cjs');let simulation=null;const robotLink=require('./robot-link.cjs'),axonProgrammer=require('./axon-programmer.cjs'),swyftProgrammer=require('./swyft-programmer.cjs'),axonSoftware=require('./axon-software.cjs'),{UsbWatch}=require('./usb-watch.cjs'),HubUsb=require('./hub-usb.cjs');let axon=null,usbWatch=null;const axons={};
+const {SimulationHost}=require('./sim-bridge.cjs');const {RobotNetWatch}=require('./robot-net-watch.cjs');let simulation=null;const robotLink=require('./robot-link.cjs'),axonProgrammer=require('./axon-programmer.cjs'),swyftProgrammer=require('./swyft-programmer.cjs'),axonSoftware=require('./axon-software.cjs'),{UsbWatch}=require('./usb-watch.cjs'),HubUsb=require('./hub-usb.cjs');let axon=null,usbWatch=null;const axons={};
 if(process.env.DECK_DATA_DIR){fs.mkdirSync(process.env.DECK_DATA_DIR,{recursive:true});app.setPath('userData',process.env.DECK_DATA_DIR);}
 // UI checks on GPU-less CI displays: Chromium's software WebGL, which it no longer falls back to on its own.
 if(process.env.DECK_TEST_SOFTWARE_GL==='1')app.commandLine.appendSwitch('enable-unsafe-swiftshader');
@@ -416,7 +416,7 @@ handle('manager-close',closeManager);
 // An FTC robot makes its own Wi-Fi network. Once a robot is saved as FTC, joining that network opens Drive and
 // its Driver Station as soon as the Robot Controller answers. Retries every poll (the hub's Wi-Fi starts before
 // its software); closing the robot stops this until the network changes.
-const auto={ssid:null,dismissed:false,busy:false};
+const auto={ssid:null,dismissed:false,busy:false,net:null,netDismissed:false};let netWatch=null;
 async function autoOpenUsb(){
   if(state.page!=='drive'||suspended||state.recovering||robotView||opening||finding||updater?.busy||!library||auto.usbBusy)return;
   auto.usbBusy=true;
@@ -428,15 +428,27 @@ async function autoOpenUsb(){
 }
 async function autoOpenFtc(){
   const ssid=currentNetwork?.ssid||'';if(auto.ssid!==ssid)Object.assign(auto,{ssid,dismissed:false});
-  if(competition||offlinePage(state.page)||suspended||state.recovering||auto.busy||auto.dismissed||robotView||opening||finding||updater?.busy||network.busy||!library||!ssid)return;
-  const saved=library.list(ssid).filter(r=>r.ssid===ssid&&r.kind==='ftc');if(!saved.length)return;
+  if(competition||offlinePage(state.page)||suspended||state.recovering||auto.busy||auto.dismissed||robotView||opening||finding||updater?.busy||network.busy||!library)return;
+  const saved=ssid?library.list(ssid).filter(r=>r.ssid===ssid&&r.kind==='ftc'):[];if(!saved.length)return autoOpenNet();
   auto.busy=true;
   try{
     const host=await findFtc([...new Set(saved.map(r=>new URL(r.url).hostname))]);const robot=saved.find(r=>new URL(r.url).hostname===host);
     if(robot&&!offlinePage(state.page)&&!suspended&&!state.recovering&&!robotView&&!opening&&!auto.dismissed&&(currentNetwork?.ssid||'')===ssid){auto.busy=false;await openRobot({id:robot.id});}
   }catch(e){emit('notice',e.message);}finally{auto.busy=false;}
 }
-handle('bootstrap',async()=>{await refreshNetwork();setTimeout(()=>void autoOpenFtc(),300);return {state:snapshot(),hardware:hardware(),app:{version:meta.version,channel:meta.updateChannel}};});handle('open',input=>{driveRobot=null;return openRobot(input);});handle('close',async()=>{auto.dismissed=true;driveRobot=null;await closeRobot();});
+// A Control Hub's or a Robot Controller phone's network that no robot is saved for opens as the cable does (autoOpenUsb): on
+// Drive with no robot open, once its Robot Controller answers. It is known by this computer's own address on it (RobotNetWatch),
+// whatever the network is called and however many networks the computer is on; a phone hotspot handing out the same addresses
+// does not answer, so it is never opened. Closing it in Drive keeps it closed until the computer joins a robot network again.
+async function autoOpenNet(){const nets=netWatch?.nets||[],key=nets.map(n=>n.host).join(',');if(auto.net!==key)Object.assign(auto,{net:key,netDismissed:false});
+  if(!nets.length||state.page!=='drive'||auto.netDismissed||competition||suspended||state.recovering||auto.busy||robotView||opening||finding||updater?.busy||network.busy||!library)return;
+  auto.busy=true;
+  try{const host=await findFtc([...new Set(nets.map(n=>n.host))]);if(!host)return;const net=nets.find(n=>n.host===host),wifi=currentNetwork||{};
+    const name=wifi.ssid&&!wifi.nameHidden?wifi.ssid:net?.kind==='phone'?'Robot Controller phone (Wi-Fi)':'Control Hub (Wi-Fi)';
+    if(state.page==='drive'&&!robotView&&!opening&&!suspended&&!state.recovering&&!auto.netDismissed&&(netWatch?.nets||[]).some(n=>n.host===host)){netWatch?.log(`Drive opens ${host} (${name})`);auto.busy=false;await openRobot({url:`http://${host}/`,name,kind:'ftc'});}
+  }catch(e){netWatch?.log(`Drive could not open it: ${e.message}`);}finally{auto.busy=false;}
+}
+handle('bootstrap',async()=>{await refreshNetwork();setTimeout(()=>void autoOpenFtc(),300);return {state:snapshot(),hardware:hardware(),app:{version:meta.version,channel:meta.updateChannel}};});handle('open',input=>{driveRobot=null;return openRobot(input);});handle('close',async()=>{auto.dismissed=true;auto.netDismissed=true;driveRobot=null;await closeRobot();});
 // The open robot stays connected while Settings is shown; it is hidden, not closed. An FTC robot stays connected on Setup and Calibrate too, which talk to it over
 // Drive's link (driveLink), so the whole app has one connection to it. Simulate needs the robot connection itself, so what was open there comes back when Drive does.
 let driveRobot=null;
@@ -643,9 +655,16 @@ handle('robot-link',async(action,data)=>{
     // A robot saved under this network, or a network named like one, is only a guess: without a hub on USB, ask whether it answers. A port already in use is usually this app holding a link to it, Live debug say, which nothing else could be doing.
     // Both ways: by the network's name (a saved robot's, or one named like a robot's), and by this computer's own address on it. A team may have renamed its
     // robot's network, and some systems do not say the name at all, but a Control Hub always hands out 192.168.43.x and a Robot Controller phone 192.168.49.x.
-    const onNet=robotLink.robotNetOf(require('node:os').networkInterfaces())||currentNetwork?.robotHost||'';
-    const robot=!!saved&&!!ssid&&saved.ssid===ssid||/^FTC-|-RC$|^DIRECT-/i.test(ssid)||!!onNet,wifiHost=host||onNet||(phone?'192.168.49.1':'192.168.43.1'),reachable=robot&&!usb.found?await probeFtc(wifiHost,{timeout:700}).then(r=>!!r.ftc||/in use/.test(r.error||"")).catch(()=>false):robot;
+    // Several networks at once (Wi-Fi and Ethernet, two Wi-Fi adapters) are each asked, in turn so no two hold the robot's port
+    // at once: the saved robot's address first, then each robot network the computer is on (RobotNetWatch).
+    const nets=(netWatch?netWatch.check():[]),onNet=nets[0]?.host||robotLink.robotNetOf(require('node:os').networkInterfaces())||currentNetwork?.robotHost||'';
+    const robot=!!saved&&!!ssid&&saved.ssid===ssid||/^FTC-|-RC$|^DIRECT-/i.test(ssid)||!!onNet,hosts=[...new Set([host,...nets.map(n=>n.host),onNet].filter(Boolean))];if(!hosts.length)hosts.push(phone?'192.168.49.1':'192.168.43.1');
+    let wifiHost=hosts[0],reachable=robot;
+    if(robot&&!usb.found){reachable=false;for(const h of hosts){if(await probeFtc(h,{timeout:700}).then(r=>!!r.ftc||/in use/.test(r.error||"")).catch(()=>false)){wifiHost=h;reachable=true;break;}}}
+    const said=`${robot?`robot ${reachable?'answers':'does not answer'} at ${wifiHost}`:'no robot'} (network “${ssid}”${nets.length?`, on ${nets.map(n=>n.host+' via '+n.iface).join(', ')}`:''}${usb.found?', hub on USB':''})`;
+    if(netWatch&&(nets.length||robot)&&said!==auto.detectSaid){auto.detectSaid=said;netWatch.log(`Setup looks: ${said}`);}
     return {usb,wifi:{ssid,robot,reachable,host:wifiHost,name:saved?.name||''},...(drive?{drive}:{})};}
+  if(action==='net-log'){netWatch?.log(String(data?.line||'').slice(0,300));return true;}
   if(action==='check-press')return !!robotCheck?.press(String(data?.button||''));
   if(action==='debug-camera')return !!robotDebug?.camera(data?.on===true);
   if(action==='debug-send')return !!robotDebug?.send(String(data?.line||''));
@@ -838,6 +857,9 @@ app.whenReady().then(async()=>{
       return;}
     robotKeyboard?.close();});win.on('closed',()=>{clearTimeout(windowTimer);robotExitView?.webContents.close();robotExitView=null;});
   pollTimer=setInterval(()=>{if(!network.busy)void refreshNetwork().then(()=>autoOpenFtc());},5000);pollTimer.unref();
+  // Joining or leaving a robot network is seen within a second and a half, and told to the page as the cable is (robot-net):
+  // Setup looks at once, and Drive opens the robot as it does one on the cable. Its lines go to wifi-watch.log.
+  netWatch=new RobotNetWatch({logFile:path.join(app.getPath('userData'),'wifi-watch.log'),onChange:nets=>{void refreshNetwork().catch(()=>{}).then(()=>autoOpenFtc());if(!competition)emit('robot-net',{nets});}});netWatch.start();
   // A hub plugged in is looked for every second and a half while Drive shows empty: one quick ADB question.
   setInterval(()=>void autoOpenUsb(),1500).unref();
 });
