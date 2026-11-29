@@ -7,8 +7,10 @@
       the Simulated robot banner's edge, and DEV's caret and text-character background. Other colour is the robot's
       state (green live, amber look here, red stop) and the two alliances on a field.
    2. One level of boxes. A surface holds rows; nothing boxed sits inside another box.
-   3. Shape follows the job: 2 marks, 4 tags and keys, 6 controls, 10 surfaces, 14 what floats. Only round things
-      are round (a dot, a knob, STOP).
+   3. Shape follows the job: marks, tags and keys, controls, surfaces, what floats, each a step softer (--r-*). Every
+      corner is continuous (corner-shape: squircle, ui/base.css): its curve eases out of the straight edge with no kink, as
+      Apple draws them, so the radii are about 1.75 times what a plain round corner would need to look as soft. Only round
+      things are round, exactly (a dot, a knob, STOP: corner-shape round).
    4. Inter reads; Barlow Condensed is for readings (numbers that matter) and titles. Sentence case, no tracked capitals.
    5. Motion explains: a press (100 ms), something opening (180 ms), a page arriving (260 ms), all easing out; a list
       arrives a row at a time. What is live may breathe. Nothing bounces, and reduced motion turns it all off.
@@ -103,11 +105,12 @@
   --series-5: #d55181;
 
   /* Corners, by job. */
-  --r-mark: 2px;
-  --r-tag: 4px;
-  --r-ctl: 6px;
-  --r-box: 10px;
-  --r-float: 14px;
+  /* Continuous (squircle) corners: about 1.75 times the round radius that looks as soft (2, 4, 6, 10 and 14 px round). */
+  --r-mark: 3px;
+  --r-tag: 7px;
+  --r-ctl: 10px;
+  --r-box: 18px;
+  --r-float: 24px;
   --r-round: 999px;
   --radius: var(--r-box);
   --radius-panel: var(--r-box);

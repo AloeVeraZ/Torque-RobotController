@@ -2,7 +2,7 @@
 // The look, measured. Every screen of the real app, light and dark, is checked for the marks that make an interface read
 // as machine-made: capsules, boxes inside boxes, tiny capitals, glows, blur, a coloured stripe down a card's side, arrows
 // on buttons, code type on plain words, a type face or weight outside the two families (a font's own sample in Settings → Text
-// aside), and text too faint to read.
+// aside), text too faint to read, a corner that is not continuous (squircle) and a round thing that is not exactly round.
 // The rules these stand for are at the top of ui/tokens.css.
 // The Driver Station is driven by a robot kept in memory, so this needs no loopback address and runs on any system.
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright node tests/design-audit.cjs [screen-name-pattern]
@@ -49,6 +49,12 @@ function probe(){
     if(e.matches('button,a,summary,[role=button]')&&/[→←↗↘➜▸►]/.test(own))add('arrow on a button',name(e)+' “'+own.slice(0,28)+'”');
     if(!e.closest('[disabled],:disabled,[aria-disabled=true],[inert]')){const on=ground(e),c=contrast(over(colour(cs.color),on),on),need=size>=18.66||(size>=14&&+cs.fontWeight>=700)?3:4.5;if(c<need-.05)add('faint text',name(e)+' '+c.toFixed(2)+' “'+own.slice(0,24)+'”');}
   }
+  // Corners (rule 3): a rounded corner is continuous (squircle); what is fully round (a dot, a knob, a pill) is exactly round.
+  // Elements and their ::before and ::after, each by its top left corner as drawn; a mark thinner than 6 px has no corner to see.
+  const shapeOf=(cs,w,h,what)=>{const raw=cs.borderTopLeftRadius,v=parseFloat(raw);if(!(v>.5)||!(Math.min(w,h)>=6))return;const full=/%/.test(raw)?v>=50:v>=Math.min(w,h)/2-.01,shape=cs.getPropertyValue('corner-top-left-shape').trim();
+    if(full&&!/^(round|superellipse\(1\))$/.test(shape))add('round thing not round',what+' '+shape);else if(!full&&!/^(squircle|superellipse\(2\))$/.test(shape))add('corner not continuous',what+' '+(shape||'(none)'));};
+  for(const e of all){const cs=getComputedStyle(e),r=e.getBoundingClientRect();shapeOf(cs,r.width,r.height,name(e));
+    for(const p of ['::before','::after']){const ps=getComputedStyle(e,p);if(ps.content==='none'||ps.display==='none')continue;shapeOf(ps,parseFloat(ps.width),parseFloat(ps.height),name(e)+p);}}
   for(const e of boxed)for(let a=e.parentElement;a&&a!==scope;a=a.parentElement)if(boxed.has(a)){add('box inside a box',name(e)+' in '+name(a));break;}
   return Object.fromEntries(Object.entries(found).map(([k,v])=>[k,[...v]]));
 }
