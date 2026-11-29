@@ -123,7 +123,8 @@ function installRoot(appPath,executable,platform){
 // A development copy (npm start) on a Mac installs into the Torque that is installed, never the checkout: Torque.app, then
 // the older Deck Driver Station.app, in /Applications and then ~/Applications, else a new ~/Applications/Torque.app.
 // Tests point DECK_TEST_APPLICATIONS (folders, joined by :) away from both. Windows and Linux checkouts stay protected.
-function macInstalled({home=os.homedir(),exists=fs.existsSync,roots=process.env.DECK_TEST_APPLICATIONS?.split(':').filter(Boolean)||['/Applications',path.join(home,'Applications')]}={}){return roots.flatMap(r=>['Torque.app','Deck Driver Station.app'].map(n=>path.join(r,n))).find(p=>exists(p))||path.join(roots.at(-1),'Torque.app');}
+// A Mac's folders, so its paths are joined with / wherever this runs (the tests run on Windows too).
+function macInstalled({home=os.homedir(),exists=fs.existsSync,roots=process.env.DECK_TEST_APPLICATIONS?.split(':').filter(Boolean)||['/Applications',path.posix.join(home,'Applications')]}={}){return roots.flatMap(r=>['Torque.app','Deck Driver Station.app'].map(n=>path.posix.join(r,n))).find(p=>exists(p))||path.posix.join(roots.at(-1),'Torque.app');}
 // Checked before the app quits, so a folder this account can't change is said here instead of the update just stopping.
 const canWrite=p=>{try{fs.accessSync(p,fs.constants.W_OK);return true;}catch{return false;}};
 function checkWritable(destination,{exists=fs.existsSync,writable=canWrite}={}){let folder=path.dirname(destination);while(!exists(folder)&&path.dirname(folder)!==folder)folder=path.dirname(folder);const there=exists(destination),bad=!writable(folder)?folder:there&&!writable(destination)?destination:null;

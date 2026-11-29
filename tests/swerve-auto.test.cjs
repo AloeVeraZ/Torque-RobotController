@@ -99,7 +99,7 @@ function run(t,pins,podStart='new double[] {0, 0, 0}',{carried=false,zeroed=true
   try{const put=(f,src)=>{const at=path.join(dir,'src',f);fs.mkdirSync(path.dirname(at),{recursive:true});fs.writeFileSync(at,src);list.push(at);};
     for(const [f,src] of Object.entries(out.files))if(!f.startsWith('deck/'))put(f,src);put('deck/sim/BenchClock.java',CLOCK);put('deck/sim/hub/SwerveBench.java',BENCH({pods:swerve.pods,ticksPerInch:out.hardware.drive.ticksPerInch,podStart,carried,zeroed}));
     try{execFileSync(bin('javac'),['-nowarn','-proc:none','-sourcepath',stubs,'-d',path.join(dir,'out'),...list],{stdio:'pipe'});}catch(e){assert.fail('it does not compile: '+String(e.stderr||e.message).slice(0,1500));}
-    const said=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'deck.sim.hub.SwerveBench'],{encoding:'utf8',timeout:120000}),num=(line,word)=>{const m=new RegExp(`^${line}\\b.*?\\b${word} (-?[\\d.eE+-]+)`,'m').exec(said);assert.ok(m,`${line} ${word} in:\n${said}`);return +m[1];};
+    const said=execFileSync(bin('java'),['-Dstdout.encoding=UTF-8','-cp',path.join(dir,'out'),'deck.sim.hub.SwerveBench'],{encoding:'utf8',timeout:120000}),num=(line,word)=>{const m=new RegExp(`^${line}\\b.*?\\b${word} (-?[\\d.eE+-]+)`,'m').exec(said);assert.ok(m,`${line} ${word} in:\n${said}`);return +m[1];};
     return {said,num,legs:(said.match(/^LEG /gm)||[]).length};}
   finally{fs.rmSync(dir,{recursive:true,force:true});}
 }

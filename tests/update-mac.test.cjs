@@ -20,7 +20,7 @@ const version=app=>JSON.parse(fs.readFileSync(path.join(app,'Contents/Resources/
 const devCopy={appPath:checkout,executable:electron,platform:'darwin',development:true};
 
 test('a Mac development copy installs into Torque.app, then Deck Driver Station.app, in /Applications and then ~/Applications',()=>{
-  const roots=['/Sys','/Users/someone/Applications'],has=list=>p=>list.includes(p),at=(r,n)=>path.join(r,n);
+  const roots=['/Sys','/Users/someone/Applications'],has=list=>p=>list.includes(p),at=(r,n)=>path.posix.join(r,n);
   assert.equal(macInstalled({roots,exists:has([at(roots[0],'Torque.app'),at(roots[0],'Deck Driver Station.app'),at(roots[1],'Torque.app')])}),'/Sys/Torque.app');
   assert.equal(macInstalled({roots,exists:has([at(roots[0],'Deck Driver Station.app'),at(roots[1],'Torque.app')])}),'/Sys/Deck Driver Station.app','a Mac with only the older bundle updates that one');
   assert.equal(macInstalled({roots,exists:has([at(roots[1],'Torque.app'),at(roots[1],'Deck Driver Station.app')])}),'/Users/someone/Applications/Torque.app');
@@ -36,7 +36,7 @@ test('a folder or app this account cannot change is named before the app quits',
   assert.throws(()=>checkWritable('/Users/someone/Applications/Torque.app',{exists,writable:p=>p!=='/Users/someone'}),/can't install \/Users\/someone\/Applications\/Torque\.app because this account can't change \/Users\/someone\./);
   checkWritable('/Users/someone/Applications/Torque.app',{exists,writable:()=>true});
 });
-test('a development copy stops with that message before unpacking anything',{skip:process.getuid?.()===0&&'root can write anywhere'},async t=>{
+test('a development copy stops with that message before unpacking anything',{skip:process.platform==='win32'?'Windows folders ignore chmod':process.getuid?.()===0&&'root can write anywhere'},async t=>{
   const root=temp(t,'torque-devcopy-'),locked=path.join(root,'Applications'),folder=path.join(root,'stage');fs.mkdirSync(path.join(locked,'Torque.app'),{recursive:true});fs.mkdirSync(folder);fs.chmodSync(locked,0o555);
   await assert.rejects(prepareInstall({folder,version:'2.4.42',kind:'full',file:path.join(folder,'x.zip')},{...devCopy,roots:[locked]}),new RegExp(`can't replace ${locked}/Torque\\.app because this account can't change ${locked}\\.`));
   assert.ok(!fs.existsSync(path.join(folder,'extracted')));

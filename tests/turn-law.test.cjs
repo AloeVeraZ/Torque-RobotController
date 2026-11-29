@@ -35,6 +35,7 @@ test('a heading that repeats (the IMU had nothing new) does not make the power j
   const jumps=out.slice(10,40).map((p,i,a)=>i?Math.abs(p-a[i-1]):0);assert.ok(Math.max(...jumps)<.05,'the power moved '+Math.max(...jumps).toFixed(3)+' in one step');
 });
 
+// Java is told to write UTF-8 (-Dstdout.encoding): on Windows it writes the system's code page, and a ’ would not come through.
 function javaDir(t){if(!fs.existsSync(bin('javac'))||!fs.existsSync(stubs)){t.skip('the simulator’s JDK is not built here');return null;}return fs.mkdtempSync(path.join(os.tmpdir(),'turn-law-'));}
 const compile=(dir,files)=>{try{execFileSync(bin('javac'),['-nowarn','-proc:none','-sourcepath',[stubs,path.join(root,'src/onbot'),dir].join(path.delimiter),'-d',path.join(dir,'out'),path.join(root,'src/onbot/TorqueDebug.java'),...files.map(f=>path.join(dir,f))],{stdio:'pipe'});}catch(e){assert.fail('the Java does not compile: '+String(e.stderr||e.message).slice(0,1500));}};
 
@@ -53,7 +54,7 @@ test('TorqueDebug’s IMU turning returns the reference law’s power, step for 
       '    worstD = Math.max(worstD, Math.abs(d.step(target, h, t) - want)); n++; }',
       '  System.out.println(n + " " + worstD); } }'].join('\n'));
     compile(dir,['Cross.java']);
-    const [n,d]=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Cross',dir],{encoding:'utf8'}).trim().split(' ').map(Number);
+    const [n,d]=execFileSync(bin('java'),['-Dstdout.encoding=UTF-8','-cp',path.join(dir,'out'),'Cross',dir],{encoding:'utf8'}).trim().split(' ').map(Number);
     assert.ok(n>500,'the run turns');assert.ok(d<1e-9,`TorqueDebug.java differs from the reference law (${d})`);}
   finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
@@ -83,7 +84,7 @@ const SIM=['import java.util.*;','public class Sim implements TorqueDebugTurnRob
 test('a turn that drives away from its target is stopped, not spun for 5 s: a check or turn test by a heading that counts the wrong way',t=>{
   const dir=javaDir(t);if(!dir)return;
   try{fs.writeFileSync(path.join(dir,'Sim.java'),SIM.replace('System.out.println(u.result == null ? "none " + u.state : u.result);','System.out.println("t=" + Math.round(s.t * 10) / 10.0 + " " + (u.result == null ? "none " + u.state : u.result));'));compile(dir,['Sim.java']);
-    const out=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Sim','check:-1','test:-1','check:1'],{encoding:'utf8',timeout:120000}).trim().split('\n');
+    const out=execFileSync(bin('java'),['-Dstdout.encoding=UTF-8','-cp',path.join(dir,'out'),'Sim','check:-1','test:-1','check:1'],{encoding:'utf8',timeout:120000}).trim().split('\n');
     for(const line of out.slice(0,2)){assert.match(line,/none problem: The robot turned away from where it was asked to go, so Torque stopped it\./,line);const secs=+/^t=([\d.]+)/.exec(line)[1];assert.ok(secs<4,`stopped in ${secs} s, not 20`);}
     assert.match(out[2],/"check":true/,'the right way round, the check runs as before: '+out[2]);}
   finally{fs.rmSync(dir,{recursive:true,force:true});}
@@ -91,7 +92,7 @@ test('a turn that drives away from its target is stopped, not spun for 5 s: a ch
 test('no false stops in IMU tuning: a fast robot that coasts a long way, and a single bad heading reading of 0, still finish the tuning',t=>{
   const dir=javaDir(t);if(!dir)return;
   try{fs.writeFileSync(path.join(dir,'Sim.java'),SIM);compile(dir,['Sim.java']);
-    const out=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Sim','tune:1:fast','tune:1:glitch','check:1:glitch','tune:1:flip'],{encoding:'utf8',timeout:180000}).trim().split('\n');
+    const out=execFileSync(bin('java'),['-Dstdout.encoding=UTF-8','-cp',path.join(dir,'out'),'Sim','tune:1:fast','tune:1:glitch','check:1:glitch','tune:1:flip'],{encoding:'utf8',timeout:180000}).trim().split('\n');
     for(const [i,name] of [[0,'fast'],[1,'glitch']]){assert.doesNotMatch(out[i],/^none/,`${name}: the tuning finished with a result: ${out[i]}`);const res=T.turnResultOf(out[i]);assert.ok(res,`${name}: ${out[i]}`);assert.doesNotMatch(out[i],/turned away/);}
     assert.ok(T.turnResultOf(out[1]).best,'with one bad reading now and then, a power still lands');
     assert.match(out[2],/"check":true/,'a check with a bad reading now and then is not stopped: '+out[2]);
@@ -102,7 +103,7 @@ test('no false stops in IMU tuning: a fast robot that coasts a long way, and a s
 test('IMU tuning runs in Torque Debug, start to end, on a simulated robot: from full power down by 5% until a power lands, a heading that counts backwards, the check and the turn test',t=>{
   const dir=javaDir(t);if(!dir)return;
   try{fs.writeFileSync(path.join(dir,'Sim.java'),SIM);compile(dir,['Sim.java']);
-    const out=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Sim','tune:1','tune:-1','check:1','test:1'],{encoding:'utf8',timeout:120000}).trim().split('\n');
+    const out=execFileSync(bin('java'),['-Dstdout.encoding=UTF-8','-cp',path.join(dir,'out'),'Sim','tune:1','tune:-1','check:1','test:1'],{encoding:'utf8',timeout:120000}).trim().split('\n');
     const [std,back]=out.slice(0,2).map(T.turnResultOf),check=JSON.parse(out[2]);
     for(const [name,res] of [['tuning',std],['backwards',back]]){assert.ok(res,`${name}: a result (${out.join(' | ')})`);assert.ok(res.best,`${name}: a power landed: ${JSON.stringify(res.rounds)}`);}
     assert.equal(std.backwards,false);const ladder=[1,.95,.9,.85,.8,.75,.7,.65,.6,.55,.5],tried=std.rounds.map(x=>x.power);assert.deepEqual(tried,ladder.slice(0,tried.length),'from full power down, 5% at a time');assert.equal(std.rounds.filter(x=>x.ok).length,1,'it stops at the first power that lands: '+JSON.stringify(std.rounds));assert.equal(std.rounds.at(-1).ok,true);

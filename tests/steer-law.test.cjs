@@ -101,7 +101,7 @@ test('the robot’s Java and the TeleOp’s Steer class return the reference law
       '  for (String row : Files.readAllLines(Paths.get(a[0], name + ".txt"))) { String[] f = row.trim().split(" "); double e = Double.parseDouble(f[0]), m = Double.parseDouble(f[1]), dt = Double.parseDouble(f[2]), want = Double.parseDouble(f[3]);',
       '    debug = Math.max(debug, Math.abs(td.steer(l, e, m, dt) - want)); tele = Math.max(tele, Math.abs(st.step(e, m, dt) - want)); }','  System.out.println(name + " " + debug + " " + tele); } } }'].join('\n'));
     try{execFileSync(bin('javac'),['-nowarn','-proc:none','-sourcepath',[stubs,path.join(root,'src/onbot'),dir].join(path.delimiter),'-d',path.join(dir,'out'),path.join(dir,'Cross.java')],{stdio:'pipe'});}catch(e){assert.fail('the Java does not compile: '+String(e.stderr||e.message).slice(0,600));}
-    const said=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Cross',dir],{encoding:'utf8'}).trim().split('\n').map(x=>x.split(' '));assert.equal(said.length,2);
+    const said=execFileSync(bin('java'),['-Dstdout.encoding=UTF-8','-cp',path.join(dir,'out'),'Cross',dir],{encoding:'utf8'}).trim().split('\n').map(x=>x.split(' '));assert.equal(said.length,2);
     for(const [name,debug,tele] of said){assert.ok(+debug<1e-9,`TorqueDebug.java differs from the reference (${name}: ${debug})`);assert.ok(+tele<1e-9,`the TeleOp’s Steer differs from the reference (${name}: ${tele})`);}}
   finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
