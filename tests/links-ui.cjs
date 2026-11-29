@@ -81,8 +81,10 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     await page.click('#cal-tab-camera');assert.equal(await page.getAttribute('#cal-tab-camera','aria-selected'),'true');assert.equal(await page.locator('#cal-panel-camera').isVisible(),true);assert.equal(await page.getAttribute('#cal-tab-electronics','aria-selected'),'false');
     await page.focus('#cal-tab-camera');for(let i=0;i<4;i++)await page.keyboard.press('ArrowRight');assert.equal(await page.getAttribute('#cal-tab-electronics','aria-selected'),'true','round to Electronics, past TeleOp, Autonomous and Debug');assert.equal(await page.locator('#cal-links').isVisible(),true);
     assert.deepEqual(await page.$$eval('[data-elec-field=motor]',l=>l.map(s=>s.value)),['leftFront','rightFront','leftBack','rightBack']);
-    assert.deepEqual(await page.$$eval('[data-elec-cable]',l=>l.map(c=>c.textContent)),['Plugged in','Plugged in','Plugged in','Not plugged in'],'each encoder cable, as Configure says');
-    assert.equal(await page.locator('[data-elec-device="@setup"] [data-elec-configure]').count(),1,'one Change in Configure');assert.equal(await page.locator('[data-elec-chassis-use]').count(),0,'nothing to press to use the guess');
+    const cables=()=>page.$$eval('[data-elec-cable-tick]',l=>l.map(i=>[i.dataset.elecCableTick,i.checked]));
+    assert.deepEqual(await page.$$eval('[data-elec-cable-tick]',l=>l.map(i=>[i.dataset.elecCableTick,i.checked,i.getAttribute('aria-label'),i.closest('label').textContent.trim()])),
+      [['leftFront',true,'Front left: encoder cable plugged in','Plugged in'],['rightFront',true,'Front right: encoder cable plugged in','Plugged in'],['leftBack',true,'Back left: encoder cable plugged in','Plugged in'],['rightBack',false,'Back right: encoder cable plugged in','Plugged in']],'each encoder cable, as Configure says, as a tick');
+    assert.equal(await page.locator('[data-elec-device="@setup"] [data-elec-configure]').count(),0,'the ticks are here: nothing to go to Configure for');assert.equal(await page.locator('[data-elec-chassis-use]').count(),0,'nothing to press to use the guess');
     assert.doesNotMatch(await page.textContent('[data-elec-device="@setup"]'),/That makes|Ctrl\+Z/);
     // The guess goes on the board by itself, as planned links to be checked at the end: nothing to press.
     const pick=name=>page.click(`[data-elec-pick="${name}"]`);
@@ -101,9 +103,24 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     await soon('undone in Simulate too',async()=>(await simName('frontRight'))==='rightFront');assert.ok((await savedLinks()).some(l=>l.effect.key==='m:rightFront:pos'&&l.planned));
     await page.keyboard.press('Control+Shift+z');await soon('redone in Simulate too',async()=>(await simName('frontRight'))===undefined);
     await page.keyboard.press('Control+z');await soon('and back',async()=>(await simName('frontRight'))==='rightFront');assert.equal(await page.inputValue('[data-elec-slot="frontRight"][data-elec-field="motor"]'),'rightFront');
-    // Simulate's Encoder tick against Configure: where Simulate says a drive motor reads its encoder and Configure says its cable is out, Electronics says so.
-    // The kit ticks Encoder on every wheel, and Configure has rightBack's cable out.
-    {const ticked=await page.evaluate(()=>(JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.wiring?.sensors||[]).filter(s=>s.model==='motor-encoder').map(s=>s.for).sort());assert.deepEqual(ticked,['robot.backLeft','robot.backRight','robot.frontLeft','robot.frontRight'],'Encoder is ticked on every wheel in Setup');
+    // The encoder cable is one answer, in every tab. rightBack's robot note says it has none; ticked here, it is plugged in, after a
+    // repaint too, its tile and its own encoder's planned link follow at once, and Setup → Configure has it ticked as a change to save.
+    const tick=name=>page.locator(`[data-elec-cable-tick="${name}"]`),cfg='#rs-step-configure';
+    await tick('rightBack').check();await soon('kept ticked',async()=>(await cables()).every(([,on])=>on));
+    assert.deepEqual(await tileText('rightBack'),['rightBack','Back right · to do'],'its tile no longer says no encoder');assert.ok((await savedLinks()).some(l=>l.effect.key==='m:rightBack:pos'&&l.planned),'its own encoder is planned');
+    await pick('leftFront');await pick('@setup');assert.equal(await tick('rightBack').isChecked(),true,'after a repaint');
+    assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.electronics.cables),{robot:{rightBack:true}},'kept with the setup, for this configuration');
+    await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');await page.click('#setup-view .setup-flow [data-flow="configure"]');
+    await page.click(`${cfg} [data-ce-hub="0"]`);await page.click(`${cfg} [data-ce-family="motor"]`);
+    assert.equal(await page.isChecked(`${cfg} [data-ce-encoder="3"]`),true,'Configure has it ticked');assert.equal(await page.getAttribute(`${cfg} [data-ce-save]`,'data-draft'),'1','as a change to save there');
+    await page.screenshot({path:path.join(root,'test-results/links-cable-configure.png')}).catch(()=>{});
+    // Unticked in Configure: Calibrate's Wheels and its tile say no encoder, and the planned link goes.
+    await page.uncheck(`${cfg} [data-ce-encoder="3"]`);
+    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('#cal-tab-electronics');await pick('@setup');
+    assert.equal(await tick('rightBack').isChecked(),false,'Calibrate follows Configure');assert.deepEqual(await tileText('rightBack'),['rightBack','Back right · no encoder']);
+    await soon('its planned link goes',async()=>!(await savedLinks()).some(l=>l.effect.key==='m:rightBack:pos'));
+    // Setup's own wiring follows the same answer: rightBack's cable unticked in Configure takes its encoder off in Setup too.
+    {const ticked=await page.evaluate(()=>(JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.wiring?.sensors||[]).filter(s=>s.model==='motor-encoder').map(s=>s.for).sort());assert.deepEqual(ticked,['robot.backLeft','robot.frontLeft','robot.frontRight'],'Setup has an encoder on every wheel but rightBack’s');
       // Configure's encoder cable tick is the one answer: no second opinion from Setup, and rightBack's says None.
       assert.equal(await page.locator('[data-elec-sim-encoder]').count(),0);assert.doesNotMatch(await page.textContent('[data-elec-device="@setup"]'),/Built-in port|Setup: no encoder/);}
     assert.equal((await page.textContent('[data-elec-zero-said]')).trim(),'Put the robot on a stand with its wheels off the ground and every arm, lift and slide where it starts, then zero the encoders.');
@@ -136,7 +153,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     assert.ok((await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.links)).find(l=>l.effect.key==='m:rightFront:pos').planned,'its own encoder’s link stays planned');
     await pick('leftBack');await moveIt();assert.match(await page.textContent('[data-elec-enc-said]'),/^Its encoder counted up/);
     // rightBack: Configure says no encoder, so it only has to turn.
-    await pick('rightBack');assert.equal(await page.locator('[data-elec-spins]').count(),0,'It turned comes after a move');await moveIt();assert.equal((await page.textContent('[data-elec-enc-said]')).trim(),'Configure says it has no encoder.');
+    await pick('rightBack');assert.equal(await page.locator('[data-elec-spins]').count(),0,'It turned comes after a move');await moveIt();assert.equal((await page.textContent('[data-elec-enc-said]')).trim(),'Its encoder cable is not plugged in.');
     await page.click('[data-elec-spins]');assert.equal(await page.locator('[data-elec-spins]').count(),0);assert.deepEqual(await tileText('rightBack'),['rightBack','Back right · no encoder'],'still to say which way it rolled');
     // The claw: a servo is enabled first (it goes to From and holds), then moved; it moves nothing, so it has no sensor.
     await pick('claw');assert.equal(await page.locator('[data-elec-go]').isDisabled(),true,'enable it first');
@@ -194,8 +211,14 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     {const cards=await page.$$eval('#sim-kit-sensing [data-kit-sense]',l=>Object.fromEntries(l.map(b=>[b.dataset.kitSense,{off:b.disabled,said:b.querySelector('[data-kit-seen]').textContent}])));
       assert.deepEqual(Object.values(cards).map(c=>c.off),[false,false,false],'every choice stays open');assert.deepEqual(Object.keys(cards),['fused','encoders','gyro'],'a Pinpoint comes with its pods');
       assert.match(cards.fused.said,/^The Pinpoint is not in the robot’s configuration yet\. In Configure, add it as an I2C device on bus 1 /,'the Pinpoint card says the configuration has none');assert.match(cards.encoders.said,/^A drive motor moved in Calibrate → Electronics but its encoder did not count\./,'the encoders card says one did not count');}
+    // Motors + encoders in Setup → Mechanisms plugs in every drive motor's encoder cable, in Calibrate too.
+    await page.click('#sim-kit-sensing [data-kit-sense="encoders"]');
     await page.click('#sim-kit-sensing [data-kit-sense="gyro"]');await page.click('#mech-add-chassis [data-dialog-done]');
-    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('#cal-tab-mechanisms');await page.click('[data-mech-pick="chassis-1"]');
+    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');
+    await page.click('#cal-tab-electronics');await pick('@setup');assert.deepEqual(await cables(),[['leftFront',true],['rightFront',true],['leftBack',true],['rightBack',true]],'Mechanisms’ answer is Calibrate’s');
+    // rightBack really has none: unticked here again, before the chassis is checked.
+    await tick('rightBack').uncheck();await soon('unticked',async()=>!(await tick('rightBack').isChecked()));
+    await page.click('#cal-tab-mechanisms');await page.click('[data-mech-pick="chassis-1"]');
     assert.equal(await sensing(),'gyro','no Pinpoint in the configuration and a drive motor with no encoder: motors only');assert.doesNotMatch(await page.textContent('#cal-chassis'),/the hub has nothing by that name/);
     // A mecanum on motors only: nothing Electronics already checked is asked again, and plain motors have nothing to
     // calibrate. Its wheels are checked to roll forward, and it is good to use.
@@ -332,8 +355,12 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     // Kept with the setup: saved, and back after a reload.
     const cal=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration);
     assert.equal(cal.links.length,4);assert.ok(cal.links.some(l=>l.causes[0].kind==='piece'&&l.effect.key==='d:beam'&&l.effect.dir===-1));assert.deepEqual(cal.electronics.none,['claw']);assert.ok(cal.electronics.zeroedAt);assert.ok(cal.chassis.pods.frontLeft.drive&&cal.chassis.pods.backLeft.drive);
+    // A cable ticked in Calibrate stays ticked after a reload, until Configure saves it on the robot.
+    await pick('@setup');await tick('rightBack').check();await soon('ticked',async()=>await tick('rightBack').isChecked());
     run=false;await wait(200);await page.reload();await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);
-    assert.equal((await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.links)).length,4,'kept across a reload');
+    assert.equal((await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.links)).length,5,'kept across a reload, with rightBack’s own encoder planned');
+    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('#cal-tab-electronics');await page.waitForSelector('[data-elec-pick="@setup"]');await pick('@setup');
+    assert.equal(await tick('rightBack').isChecked(),true,'still ticked after a reload');
     assert.deepEqual(errors,[]);
     console.log('links-ui: ok');
   }finally{run=false;await app.close().catch(()=>{});}

@@ -304,13 +304,15 @@
   // does not name is listed under IMUs as SCAN_IMU and its hub's id.
   const CHASSIS='@setup',LINKS='@links',SCAN_IMU='@imu:',IMUS=new Set(['imu','pinpoint']);
   // opts: box, debug (DeckLiveDebug: running, start, send, listen, latest, found), project(), save(), readout(), config(),
-  // encoder(name) (Configure's "Encoder cable plugged in": false when out), drives ({type: name}), setChassis({type, names}), toConfigure(),
+  // encoder(name) (whether its encoder cable is plugged in: false when out), setCable(name, on) (sets it for Configure and Setup
+  // too, never on the robot: what that changed, or why not), drives ({type: name}), setChassis({type, names}), toConfigure(),
   // hubImus() (each hub's IMU the scan found that the configuration does not name: [{hub}])
   function create(opts){
     const {box,debug}=opts,p=()=>opts.project(),cal=()=>p().calibration||(p().calibration={}),el=()=>cal().electronics||(cal().electronics={});
     // zeroed: said this session (it is physical); picked: the tile on the right; seen: what followed its last move;
     // enabled: servos powered now; tapped: the cause picked on the board, waiting for what it moves.
-    let zeroed=false,checking=null,busy=null,picked='',seen=null,stopWatch=null,ready=false,tapped='',pressing=false,pending=false;const enabled=new Set();
+    // cableSaid: what the last encoder cable tick in Wheels changed in Setup (how the route is followed), or why it could not.
+    let cableSaid='',zeroed=false,checking=null,busy=null,picked='',seen=null,stopWatch=null,ready=false,tapped='',pressing=false,pending=false;const enabled=new Set();
     const read=()=>opts.readout?.()||[];
     // Only what the configuration has: what Torque Debug found besides is Debug's to show.
     const devs=()=>{const r=read(),d=devices(r,r.length?null:debug?.latest?.()?.manifest||null);
@@ -329,7 +331,7 @@
     const undo=[],redo=[],snap=()=>JSON.stringify({links:links(),electronics:el()});
     const edit=fn=>{const was=snap();fn();if(snap()!==was){undo.push(was);if(undo.length>100)undo.shift();redo.length=0;}opts.save();paint();};
     // Undoing or redoing a change of wheels tells Simulate too, as the change itself did.
-    const restore=(from,to)=>{if(!from.length)return false;to.push(snap());const was=JSON.stringify(el().chassis??null),v=JSON.parse(from.pop());cal().links=v.links;cal().electronics=v.electronics;seen=null;
+    const restore=(from,to)=>{if(!from.length)return false;to.push(snap());const was=JSON.stringify(el().chassis??null),cables=el().cables,v=JSON.parse(from.pop());cal().links=v.links;cal().electronics={...v.electronics};if(cables)cal().electronics.cables=cables;else delete cal().electronics.cables;seen=null;
       if(JSON.stringify(el().chassis??null)!==was)opts.setChassis?.({devices:simDevices(chassis(),{clear:true})});opts.save();paint();return true;};
     const set=(name,kind)=>settingsOf(kind,el().settings?.[name]);
     const setSet=(name,kind,change)=>{el().settings={...el().settings,[name]:{...set(name,kind),...change}};opts.save();};
@@ -397,7 +399,7 @@
     function motorSeen(a,d){if(!seen||seen.cause.name!==a.name)return '';if(seen.error)return `<p class="cal-sense-note bad">${esc(seen.error)}</p>`;
       const c=seen.cause,enc=encoderOf(a.name),own=seen.changes.find(x=>x.key===`m:${a.name}:pos`),swapped=seen.changes.filter(x=>configured(c,x.key)==='other'),rest=seen.changes.filter(x=>x!==own),wheel=wheelOf(a.name);
       const said=own?`<p data-elec-enc-said>Its encoder ${esc(wordsOf(d.sensors.find(s=>s.key===own.key),own.dir).replace(/^counts/,'counted'))} ${Math.abs(Math.round(own.delta))}.</p>`
-        :enc===false?`<p data-elec-enc-said>Configure says it has no encoder.</p>${(el().spins||[]).includes(a.name)?'':'<div class="button-row"><button type="button" class="secondary" data-elec-spins>It turned</button></div>'}`
+        :enc===false?`<p data-elec-enc-said>Its encoder cable is not plugged in.</p>${(el().spins||[]).includes(a.name)?'':'<div class="button-row"><button type="button" class="secondary" data-elec-spins>It turned</button></div>'}`
         :swapped.length?`<p class="cal-sense-note bad" data-elec-enc-said>Its encoder did not count, but ${esc(swapped.map(x=>x.key.split(':')[1]).join(' and '))}’s did, so the encoder cables may be swapped. Check the ports in Setup → Configure.</p>`
         :`<p class="cal-sense-note bad" data-elec-enc-said>Its encoder did not count. If ${wheel?'the wheel':'it'} turned, check the encoder cable in this motor’s port. If not, try more speed or a longer burst.</p>`;
       const ask=`<div data-elec-dir-ask><p><b>${wheel?`Did the ${esc(wheel.label.toLowerCase())} wheel roll forward?`:'Did it go forward: up, out or in?'}</b></p><div class="button-row"><button type="button" class="primary" data-elec-dir="yes">Yes</button><button type="button" class="secondary" data-elec-dir="no">No</button></div></div>`;
@@ -476,8 +478,8 @@
         <div class="cal-elec-controls"><label>Drivetrain<select data-elec-drive>${Object.entries(opts.drives||{}).map(([k,n])=>opt(k,n,k===type)).join('')}</select></label></div>
         ${slots.some(s=>c.slots[s.key]?.motor)?'':'<p class="hint">No motor’s name says which wheel it drives. Pick the motor on each wheel.</p>'}
         <table class="cal-elec-slots"><thead><tr><th scope="col">Wheel</th><th scope="col">Drive motor</th>${slots[0]?.steer?'<th scope="col">Steering servo</th><th scope="col">Steering encoder</th>':''}<th scope="col">Encoder cable</th></tr></thead><tbody>
-        ${slots.map(s=>{const m=c.slots[s.key]?.motor;return `<tr><th scope="row">${m&&rowOf(m)?.done?tick:''}${esc(s.label)}</th><td>${sel(s,'motor',motors,'drive motor')}</td>${s.steer?`<td>${sel(s,'servo',servos,'steering servo')}</td><td>${sel(s,'encoder',analogs,'steering encoder')}</td>`:''}<td data-elec-cable>${m?(encoderOf(m)===false?'Not plugged in':'Plugged in'):''}</td></tr>`;}).join('')}</tbody></table>
-        <div class="button-row">${next?`<button type="button" class="primary" data-elec-next="${esc(next)}">Check ${esc(next)}</button>`:done&&two?`<button type="button" class="primary" data-elec-next="${LINKS}">Go to Links</button>`:''}<button type="button" class="text-button" data-elec-configure>Change in Configure</button></div></section>`;}
+        ${slots.map(s=>{const m=c.slots[s.key]?.motor;return `<tr><th scope="row">${m&&rowOf(m)?.done?tick:''}${esc(s.label)}</th><td>${sel(s,'motor',motors,'drive motor')}</td>${s.steer?`<td>${sel(s,'servo',servos,'steering servo')}</td><td>${sel(s,'encoder',analogs,'steering encoder')}</td>`:''}<td data-elec-cable>${m?`<label class="check"><input type="checkbox" data-elec-cable-tick="${esc(m)}" aria-label="${esc(s.label)}: encoder cable plugged in"${encoderOf(m)===false?'':' checked'}> Plugged in</label>`:''}</td></tr>`;}).join('')}</tbody></table>
+        ${cableSaid?`<p class="hint" role="status" data-elec-cable-said>${esc(cableSaid)}</p>`:''}${next||done&&two?`<div class="button-row">${next?`<button type="button" class="primary" data-elec-next="${esc(next)}">Check ${esc(next)}</button>`:`<button type="button" class="primary" data-elec-next="${LINKS}">Go to Links</button>`}</div>`:''}</section>`;}
     // Links, Setup's second step: the board, with each drive motor's own encoder on it already, and what Setup's mechanisms
     // and Debug's checks add when there is any.
     function linksHtml(d){const sim=simWanted(d).length,found=fromDebug(links(),debug?.found?.()||[],d).added;
@@ -504,6 +506,9 @@
     function paint(){if(!box)return;if(pressing){pending=true;return;}const d=devs(),list=links(),e=el(),pr=progress(list,d,e,encoderOf,mountNow());
       let html;
       if(d.actuators.length)autoChassis(d);
+      // A motor whose encoder cable is out (set here, in Configure or in Mechanisms) has no own encoder to link: a planned link
+      // to it that was never seen goes. Not undone with Ctrl+Z, as the cable is Setup's.
+      {const out=links().filter(l=>l.planned&&!l.result&&l.causes?.length===1&&l.causes[0].kind==='motor'&&l.effect?.key===`m:${l.causes[0].name}:pos`&&encoderOf(l.causes[0].name)===false);if(out.length){cal().links=links().filter(l=>!out.includes(l));opts.save();}}
       if(!d.actuators.length&&!d.sensors.length)html=`<section class="cal-card"><h2>Electronics calibration</h2><p class="hint">Nothing to check yet. Read your robot’s configuration in Setup → Hubs, and every motor, servo and sensor in it shows up here.</p></section>`;
       else{const all=rows(d,pr),two=needsLinks(chassis(),d),ok=picked===CHASSIS||picked===LINKS&&two||picked.startsWith(SCAN_IMU)&&scanImus(d).some(h=>SCAN_IMU+h.hub===picked)||all.some(x=>x.name===picked);
         if(!ok)picked=picked===LINKS?CHASSIS:wheelsDone(d,all)?(all.find(x=>!x.done)||all[0])?.name||CHASSIS:CHASSIS;
@@ -596,6 +601,11 @@
       opts.save();paint();}
     box?.addEventListener('change',e=>{const t=e.target,d=devs(),a=d.actuators.find(x=>x.name===picked);
       if(t.hasAttribute('data-elec-drive')){opts.setChassis?.({type:t.value});const c=guessChassis(t.value,d);edit(()=>{el().chassis=c;});return;}
+      // A wheel's encoder cable, the one answer Setup → Configure has too (opts.setCable). Not undone with Ctrl+Z: it is Setup's.
+      // The motor's own encoder link follows: planned when the cable goes in, gone when it comes out if it was never seen.
+      if(t.dataset.elecCableTick!==undefined){const name=t.dataset.elecCableTick,on=t.checked;cableSaid=opts.setCable?.(name,on)||'';
+        if(encoderOf(name)===on){const now=devs();if(on){cal().links=plan(links(),chassisLinks(chassis(),now,encoderOf).filter(w=>w.causes[0].name===name));opts.save();}seen=null;}
+        return paint();}
       // A wheel picked here goes to Setup, and its drive motor's own encoder is planned on the board.
       // A motor that no longer drives any wheel loses its own encoder's link if that was only planned, never seen.
       if(t.dataset.elecSlot){const c=chassis(),slot=t.dataset.elecSlot,field=t.dataset.elecField,use={type:c.type,slots:{...c.slots,[slot]:{...c.slots[slot],[field]:t.value}}},was=c.slots[slot]?.[field];

@@ -203,7 +203,7 @@
       if(d.ceAdd!==undefined){addI2c(edit,h,edit.bus);render();[...box.querySelectorAll('.ce-name')].at(-1)?.focus();return;}
       if(d.ceRemove!==undefined){const x=edit.devices.find(v=>sameHub(v,h)&&v.family==='i2c'&&v.bus===edit.bus&&v.port===+d.ceRemove);if(x)edit.devices.splice(edit.devices.indexOf(x),1);edit.dirty=true;render();return;}
       if(d.cePinout!==undefined){note='Drawing the pinout…';render();try{await api.pinout({name:edit.name,config:pinoutConfig(edit),unsaved:edit.dirty,back:()=>box.querySelector('[data-ce-pinout]')?.focus()});note='';}catch(e){note=e.message;}render();return;}
-      if(d.ceCancel!==undefined){const {hub,family,bus}=edit;edit={...load(edit.name,edit.xml,edit.portals),dirty:false,hub,family,bus};note='';render();return;}
+      if(d.ceCancel!==undefined){api.cablesDropped?.(edit.name);const {hub,family,bus}=edit;edit={...load(edit.name,edit.xml,edit.portals),dirty:false,hub,family,bus};note='';render();return;}
       if(d.ceSave!==undefined){let xml;try{if(api.auto)autoApply(edit,api.usb?.());xml=xmlOf(edit);}catch(e){note=e.message;render();return;}busy=true;note=`Saving “${edit.name}”. The robot restarts to use it…`;render();
         try{await api.save(edit.name,xml);const {hub,family,bus,portals}=edit;edit={...load(edit.name,xml,portals),hub,family,bus};note=api.savedText?.()||'Saved to the robot.';}catch(e){note=e.message;}finally{busy=false;render();}}});
     // A name put back after a redraw counts as not typed to the browser, so leaving its box is what takes it.
@@ -223,7 +223,7 @@
       if(d.ceConfig!==undefined){const name=el.value;el.value=edit.name;api.pick?.(name);return;}
       if(d.ceUsbName!==undefined){note=renameWebcam(edit,+d.ceUsbName,el.value)||'';render();return;}
       if(d.ceGear!==undefined){const x=motor(d.ceGear);if(x){x.gear=el.value||undefined;edit.dirty=true;render();}return;}
-      if(d.ceEncoder!==undefined){const x=motor(d.ceEncoder);if(x){x.encoder=el.checked;edit.dirty=true;note=api.setEncoderCable?.(x,h,edit.hubs,el.checked)||'';render();}return;}
+      if(d.ceEncoder!==undefined){const x=motor(d.ceEncoder);if(x){x.encoder=el.checked;edit.dirty=true;note=api.setEncoderCable?.(x,h,edit.hubs,el.checked,edit.name)||'';render();}return;}
       if(d.ceEncUse!==undefined){const x=motor(d.ceEncUse);if(x&&api.setEncoderRole){note=api.setEncoderRole(x,h,edit.hubs,el.value)||'';render();}return;}
       if(d.ceRole!==undefined){const x=edit.devices.find(v=>sameHub(v,h)&&v.family==='i2c'&&v.bus===edit.bus&&v.port===+d.ceRole);if(x&&api.setRole){note=api.setRole(x,h,el.value,edit.hubs)||'';render();}return;}
       if(d.ceUse!==undefined){const [f,p,b]=d.ceUse.split('|'),x=edit.devices.find(v=>sameHub(v,h)&&v.family===f&&v.port===+p&&(b===''||v.bus===+b));if(!x||!api.setPortRole)return;
@@ -243,8 +243,13 @@
     document.addEventListener('keydown',ev=>{if(ev.key!=='Escape'||!edit?.family||menu||!box.offsetParent||document.querySelector('dialog[open]'))return;
       const el=document.activeElement;if(el&&box.contains(el)&&el.matches('input,select,textarea'))el.dispatchEvent(new Event('change',{bubbles:true}));
       ev.preventDefault();edit.family=null;note='';render();});
-    return {render,open(name,xml,portals){edit=load(name,xml,portals);note='';render();},
+    // Each motor's encoder cable as Torque has it for this configuration (api.cables(name): {motor: on}, set in Calibrate or here
+    // and not yet saved on the robot) goes into the draft, so Save shows it as a change to save.
+    function encoders(map){if(!edit||!map)return false;let changed=false;for(const d of edit.devices){const v=map[String(d.name).trim()];if(d.family!=='motor'||typeof v!=='boolean')continue;
+      if(v?d.encoder===false:d.encoder!==false){d.encoder=v;edit.dirty=true;changed=true;}}return changed;}
+    return {render,open(name,xml,portals){edit=load(name,xml,portals);encoders(api.cables?.(name));note='';render();},
       // The same configuration read again: its new contents, on the screen the team was on.
-      refresh(name,xml,portals){const was=edit?.name===name?edit:null;edit=load(name,xml,portals??was?.portals);if(was){edit.hub=Math.min(was.hub,Math.max(0,edit.hubs.length-1));edit.family=was.family;edit.bus=was.bus;}render();},close(){edit=null;note='';render();},say(text){note=text;render();},showUsb,showI2c,autoWrite,current:()=>edit?.name||null,dirty:()=>!!edit?.dirty,edited:()=>!!edit&&edited(edit),usePortals(p){if(edit)withPortals(edit,p);},plan:()=>edit?autoPlan(edit,api.usb?.()):null};}
+      refresh(name,xml,portals){const was=edit?.name===name?edit:null;edit=load(name,xml,portals??was?.portals);encoders(api.cables?.(name));if(was){edit.hub=Math.min(was.hub,Math.max(0,edit.hubs.length-1));edit.family=was.family;edit.bus=was.bus;}render();},
+      encoders(map){if(encoders(map))render();},close(){edit=null;note='';render();},say(text){note=text;render();},showUsb,showI2c,autoWrite,current:()=>edit?.name||null,dirty:()=>!!edit?.dirty,edited:()=>!!edit&&edited(edit),usePortals(p){if(edit)withPortals(edit,p);},plan:()=>edit?autoPlan(edit,api.usb?.()):null};}
   return {create,load,setType,addI2c,addWebcam,renameWebcam,removeWebcam,addLimelight,fixLimelight,removeLimelight,usbRows,usbHtml,autoPlan,autoApply,ruleNotes,edited,withPortals,offerText,xmlOf,pinoutConfig,hubsHtml,familiesHtml,portsHtml,menuTypes,trail};
 });

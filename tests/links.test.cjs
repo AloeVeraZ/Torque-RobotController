@@ -237,3 +237,10 @@ test('a wheel set to Not on this robot reaches Simulate only when asked to clear
   const c={type:'swerve',slots:{frontLeft:{motor:'fl',servo:''},frontRight:{motor:'fr',servo:'frS'},backLeft:{motor:''},backRight:{motor:'br',servo:'brS'}}};
   assert.deepEqual(L.simDevices(c),{frontLeft:'fl',frontRight:'fr',steerFrontRight:'frS',backRight:'br',steerBackRight:'brS'});
   assert.deepEqual(L.simDevices(c,{clear:true}),{frontLeft:'fl',steerFrontLeft:'',frontRight:'fr',steerFrontRight:'frS',backLeft:'',steerBackLeft:'',backRight:'br',steerBackRight:'brS'});});
+
+test('the encoder cable answer: what Torque keeps until Configure saves comes first, then the robot’s note, then Setup',()=>{
+  const W=require('../ui/sim-wiring.js'),st={rows:[{role:'drive',name:'rightBack',key:'robot.backRight'}],wiring:{sensors:[]},project:{sensors:{localization:'gyro'}}};
+  assert.equal(W.encoderCable(st,'rightBack',{}),false,'Setup: no encoder written down');
+  assert.equal(W.encoderCable(st,'rightBack',{rightBack:{encoder:true}}),true,'the robot’s note');
+  assert.equal(W.encoderCable(st,'rightBack',{rightBack:{encoder:true}},{rightBack:false}),false,'kept in Torque, not yet saved on the robot');
+  assert.equal(W.encoderCable(st,'rightBack',{rightBack:{encoder:false}},{other:true}),false);});

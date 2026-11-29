@@ -1913,7 +1913,9 @@ public class MyAuto implements DeckAutonomous {
     // Motors + encoders means an encoder on every drive motor: any Encoder tick that was off goes back on.
     if(b.dataset.kitSense==='encoders'){const W=window.DeckWiring,H=window.DeckHardware,st=W.state(project);let w=H.wiringOf({wiring:project.robot.wiring}),added=false;
       for(const r of st.rows.filter(x=>x.role==='drive'))if(w.sensors.some(x=>x.model==='motor-encoder')&&!w.sensors.some(x=>x.for===r.key&&x.model==='motor-encoder')){w=H.wiringOf({wiring:W.addSensor(w,r,'motor-encoder')});added=true;}
-      if(added)project.robot=C.robot({...project.robot,wiring:H.sanitizeWiring(w)},project.controller);}
+      if(added)project.robot=C.robot({...project.robot,wiring:H.sanitizeWiring(w)},project.controller);
+      // The same answer everywhere: each drive motor's encoder cable is plugged in, for Configure and Calibrate too.
+      const config=cableConfig();for(const r of st.rows.filter(x=>x.role==='drive'&&x.name))keepCable(config,r.name,true);if(configEditor?.current()===config)configEditor.encoders(cablesOf(config));linksCal?.refresh();}
     const to=b.dataset.kitSense;
     if(project.sensors.localization===to){save();robotPanel();mechanismsPanel();reload();}else setLocalization(to);kitSensingPanel();};
   // What a demo robot is, part by part: its chassis and drivetrain, how it senses, each mechanism and what drives it,
@@ -2400,7 +2402,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // A configuration into Setup: its names, ports and hubs become the robot's, as reading a robot's does (with no robot to read).
   function configToSetup(config){const HS=window.DeckHubSetup,result=HS.plan(project,config,{only:project.robotPreset?'chassis':undefined}),next=HS.apply(project,result);
     for(const k of ['robot','sensors','mechanisms','kinematics'])project[k]=next[k];inputValue('#sim-localization',project.sensors.localization);save();robotPanel();mechanismsPanel();if(active)reload();virtualMemo=null;liveDebug?.layout();return HS.summary(result);}
-  async function virtualSave(name,xml){if(editorRobot!==project.setupId)throw Error('This configuration belongs to another robot. Open this robot’s own configuration from Setup → Hubs.');if(setupLocked())throw Error(LOCKED_SAY());const said=configToSetup(RobotConfig.parse(xml));editorXml=virtualConfig()?.xml||editorXml;setupNote(`Saved into this robot’s Setup. ${said}`);setupRender();}
+  async function virtualSave(name,xml){if(editorRobot!==project.setupId)throw Error('This configuration belongs to another robot. Open this robot’s own configuration from Setup → Hubs.');if(setupLocked())throw Error(LOCKED_SAY());const said=configToSetup(RobotConfig.parse(xml));cablesSaved(name);save();editorXml=virtualConfig()?.xml||editorXml;setupNote(`Saved into this robot’s Setup. ${said}`);setupRender();}
   function virtualOpen({go=false}={}){const v=virtualConfig();if(!v||!configEditor)return;if(editorVirtual&&editorRobot===project.setupId&&configEditor.current()===v.name){if(go){flowChosen=true;flowStep='configure';flowMarks();}return setupRender();}if(configEditor.edited()&&!confirm(`Your changes to “${configEditor.current()}” in Configure are not saved. Discard them?`))return;
     configEditor.open(v.name,v.xml,[virtualPortal()]);editorVirtual=true;editorXml=v.xml;editorRobot=project.setupId;if(go){flowChosen=true;flowStep='configure';flowMarks();}setupRender();}
   async function configFileOut(name,xml){if(!xml)return setupNote(`Could not read “${name}”.`);try{const r=await api.simFile('config-save',{name,xml});if(r)setupNote(`Saved “${name}” as ${r.name}.${setupRobot?'':' Put it on your robot here, in Hubs, once the Control Hub is plugged in.'}`);}catch(e){setupNote(e.message);}}
@@ -2496,8 +2498,9 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       if(virt&&!xml){const v=virtualConfig();if(v&&(editorVirtual?!configEditor.edited()&&(configEditor.current()!==v.name||editorXml!==v.xml):!configEditor.current())){if(editorVirtual&&configEditor.current()===v.name)configEditor.refresh(v.name,v.xml,[virtualPortal()]);else configEditor.open(v.name,v.xml,[virtualPortal()]);editorVirtual=true;editorXml=v.xml;editorRobot=project.setupId;}}configLock();if(configSample()&&virt)return;if(editorVirtual)return;}
     if(!configEditor||!xml||configEditor.edited())return;
     if(configEditor.current()!==name)configEditor.open(name,xml,portals);else if(editorRead!==setupRead||editorPortals!==portals)configEditor.refresh(name,xml,portals);editorRead=setupRead;editorPortals=portals;}
-  const setupSave=async(name,xml)=>{await setupDo(()=>api.robotLink('configure',{host:setupConn.host,name,xml,replace:true}));liveDebug?.warm(90000,10000);};
-  function setupEditor(){if(configEditor||!setupRoot)return configEditor;const W=window.DeckWiring;configEditor=window.DeckConfigEditor.create({box:$('#rs-step-configure'),api:{save:(name,xml)=>editorVirtual?virtualSave(name,xml):setupSave(name,xml),virtual:()=>editorVirtual,savedText:()=>editorVirtual?'Saved the names, ports and hubs into this robot’s Setup. Nothing was sent to a real robot.':'',photo:tag=>api.devicePhoto(tag),names:()=>editorVirtual?[virtualName()]:setupRead?.configurations||[],pick:name=>editorVirtual?virtualOpen():void setupSwitch(name),pinout:o=>window.DeckPinoutView.show({...o,photo:native?tag=>api.devicePhoto(tag):null,save:api.savePinout}),usb:hubUsb,auto:()=>autoConfigure(),autoOff:()=>autoBusy||!setupConn,told:()=>autoTold,axon:axonTab,roleOf:sensorRoleOf,setRole:setSensorRole,portRole,setPortRole,setEncoderRole,setEncoderCable,unplaced:cfgUnplaced}});return configEditor;}
+  // Saved on the robot, the configuration's own note is the answer again: what Torque kept for it goes.
+  const setupSave=async(name,xml)=>{await setupDo(()=>api.robotLink('configure',{host:setupConn.host,name,xml,replace:true}));if(setupRead?.files&&Object.hasOwn(setupRead.files,name))setupRead.files[name]=xml;cablesSaved(name);save();liveDebug?.warm(90000,10000);};
+  function setupEditor(){if(configEditor||!setupRoot)return configEditor;const W=window.DeckWiring;configEditor=window.DeckConfigEditor.create({box:$('#rs-step-configure'),api:{save:(name,xml)=>editorVirtual?virtualSave(name,xml):setupSave(name,xml),virtual:()=>editorVirtual,savedText:()=>editorVirtual?'Saved the names, ports and hubs into this robot’s Setup. Nothing was sent to a real robot.':'',photo:tag=>api.devicePhoto(tag),names:()=>editorVirtual?[virtualName()]:setupRead?.configurations||[],pick:name=>editorVirtual?virtualOpen():void setupSwitch(name),pinout:o=>window.DeckPinoutView.show({...o,photo:native?tag=>api.devicePhoto(tag):null,save:api.savePinout}),usb:hubUsb,auto:()=>autoConfigure(),autoOff:()=>autoBusy||!setupConn,told:()=>autoTold,axon:axonTab,roleOf:sensorRoleOf,setRole:setSensorRole,portRole,setPortRole,setEncoderRole,setEncoderCable,cables:cablesOf,cablesDropped:name=>{cablesSaved(name);save();linksCal?.refresh();},unplaced:cfgUnplaced}});return configEditor;}
   // Configure → an I2C bus: an IMU marked as the robot's IMU, or a Pinpoint or OTOS as odometry + IMU (ui/sim-sensor-place.js).
   // It names the device in Setup and, for an IMU, says which kind it is (the hub it is in, a navX); its position and which way
   // it faces are set under Mechanisms → Chassis.
@@ -2566,10 +2569,29 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     // The drive motor's own encoder is what is read when nothing else is.
     if(main?.role==='drive'){const said=setDriveEncoder(main,!row,w);configFollow();return said||(row?`${row.label} is read through “${name}”.`:`${main.label} reads its own encoder.`);}
     applyWiring(w);configFollow();return row?`${row.label} is read through “${name}”.`:'';}
-  function setEncoderCable(d,h,hubs,on){if(setupLocked())return LOCKED_SAY();const W=window.DeckWiring,st=W.state(project),hub=cfgHub(h,hubs),port=d.port,enc=W.encoderRoles(st,{name:d.name,hub,port}),main=st.rows.find(r=>r.key===enc.main);
+  // Whether each motor's encoder cable is plugged in is one answer inside Torque, per configuration and motor, whoever sets it:
+  // Setup → Configure's tick, Calibrate → Electronics → Wheels' tick, Setup → Mechanisms' Motors + encoders. Until Configure
+  // saves the configuration on the robot, the answer is kept in calibration.electronics.cables ({configuration: {motor: on}})
+  // and beats the robot's note (Configure's draft only lives while the app runs); a save clears it. Calibrate never writes to
+  // the robot, which would stop its live readings. Read by one rule: encoderNote (DeckWiring.encoderCable).
+  const cableConfig=()=>setupRead?.active?.name||setupRead?.configurations?.[0]||project.calibration?.hub?.name||'';
+  const cablesOf=config=>{const c=project.calibration?.electronics?.cables?.[config];return c&&typeof c==='object'?c:{};};
+  function keepCable(config,name,on){if(!config||!name)return;const cal=project.calibration||(project.calibration={}),e=cal.electronics||(cal.electronics={});e.cables={...(e.cables||{}),[config]:{...cablesOf(config),[name]:!!on}};}
+  function cablesSaved(config){const e=project.calibration?.electronics;if(e?.cables&&Object.hasOwn(e.cables,config)){const {[config]:_,...rest}=e.cables;e.cables=rest;}}
+  // Setup follows the answer: a drive motor's own encoder in its wiring (which can switch how the route is followed: said), and
+  // a pod or encoder sensor riding on the motor's encoder input comes off when the cable is out.
+  function cableAt(name,hub,port,on){const W=window.DeckWiring,st=W.state(project),enc=W.encoderRoles(st,{name,hub,port}),main=st.rows.find(r=>r.key===enc.main);
     let w=project.robot.wiring;const rider=st.rows.find(r=>r.key===enc.now);if(!on&&rider)w=encoderOff(w,rider,st);
     if(main?.role==='drive'){const said=setDriveEncoder(main,on&&!rider,w);configFollow();return said;}
     if(w!==project.robot.wiring)applyWiring(w);configFollow();return '';}
+  // The one writer. config: the configuration it is about (Configure's draft's, else the robot's active one). hub, port: where
+  // the motor is, else read from the active configuration.
+  function setCable(name,on,{config=cableConfig(),hub,port}={}){name=String(name||'').trim();if(!name)return '';if(setupLocked())return LOCKED_SAY();
+    if(hub===undefined){const d=configReadout().find(x=>x.name===name);hub=d?.hub;port=d?.port;}
+    keepCable(config,name,on);let said='';
+    if(hub&&Number.isInteger(port))said=cableAt(name,hub,port,on);else{const row=window.DeckWiring.state(project).rows.find(r=>r.role==='drive'&&r.name===name);if(row){said=setDriveEncoder(row,on);configFollow();}}
+    if(configEditor?.current()===config)configEditor.encoders(cablesOf(config));save();linksCal?.refresh();return said;}
+  function setEncoderCable(d,h,hubs,on,config){return setCable(d.name,on,{config:config||cableConfig(),hub:cfgHub(h,hubs),port:d.port});}
   // What Setup has on no port of a configuration draft (its devices under Setup's hub ids), and the port problems of the hub on
   // screen that no port's own line shows, because nothing in the draft is on those ports.
   const cfgDevices=e=>e.devices.map(d=>({family:d.family,name:d.name,hub:cfgHub(e.hubs.find(h=>h.portal===d.module?.portal&&h.address===d.module?.address&&(h.tag==='ServoHub')===!!d.module?.servoHub)||{tag:'LynxModule',parent:true},e.hubs),...(d.family==='i2c'?{bus:d.bus}:{port:d.port})}));
@@ -5323,7 +5345,7 @@ function calRender(){if(!calRoot||calRoot.hidden)return;syncChassisNames();if(ca
   // The hubs' IMUs the configuration does not name, worked out again only when the configuration or the scan changes.
   let hubImusWas={};
   linksCal=window.DeckLinks&&calRoot?window.DeckLinks.create({box:$('#cal-links'),debug:{running:()=>!!liveDebug?.running(),start:()=>liveDebug?.begin?liveDebug.begin():liveDebug?.start(),state:()=>liveDebug?.state?.()||{},send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),listen:fn=>liveDebug?liveDebug.listen(fn):()=>{},latest:()=>liveDebug?.latest()||{},found:()=>liveDebug?.found?.()||[],state:()=>({...(liveDebug?.state?.()||{}),problem:calAutoText})},
-    encoder:name=>encoderNote(name),simLinks:()=>simLinks(),
+    encoder:name=>encoderNote(name),setCable:(name,on)=>sampleOn()?'':setCable(name,on),simLinks:()=>simLinks(),
     // Each hub's IMU the scan found that the robot's configuration does not name ([{hub}], Setup's hub ids), so Electronics can list it.
     hubImus:()=>{const portals=setupRobot?.portals,n=project.calibration?.hub?.name||setupRead?.active?.name,xml=n&&setupRead?.files?.[n];if(sampleOn()||!portals?.length||!xml)return [];
       if(hubImusWas.xml===xml&&hubImusWas.portals===portals)return hubImusWas.out;hubImusWas={xml,portals,out:[]};
@@ -5532,7 +5554,7 @@ function calRender(){if(!calRoot||calRoot.hidden)return;syncChassisNames();if(ca
   // With no robot plugged in, this robot's own configuration from its Setup says it.
   function wiringNotes(){const n=setupRead?.active?.name||setupRead?.configurations?.[0],xml=n?setupRead?.files?.[n]:sampleOn()?virtualConfig()?.xml:null;try{return xml?RobotConfig.notesOf(xml):{};}catch{return {};}}
   // The same rule as Configure's tick (DeckWiring.encoderCable): the robot's configuration's note, else what Setup has.
-  function encoderNote(name){if(project.controller!=='ftc')return undefined;return window.DeckWiring.encoderCable(window.DeckWiring.state(project),name,wiringNotes());}
+  function encoderNote(name){if(project.controller!=='ftc')return undefined;return window.DeckWiring.encoderCable(window.DeckWiring.state(project),name,wiringNotes(),sampleOn()?{}:cablesOf(cableConfig()));}
   const liveDebug=window.DeckLiveDebug&&calRoot?window.DeckLiveDebug.create({host:$('#cal-debug'),api,native,project:()=>project,encoder:encoderNote,alsoWanted:()=>calibrating&&calTop==='calibrate',sample:()=>sampleOn()?sampleRobot():null,
     link:()=>{const host=calHost(),sel=$('#sim-send-robot');return {host,label:[...sel.options].find(o=>o.value===host)?.textContent||(host==='usb'?'the Control Hub on USB':`the robot at ${host}`)};},
     onChange:()=>{const m=liveDebug?.latest().manifest;if(m&&calHubHash()!==project.calibration.hub?.hash)calHubRead({source:'live',devices:(m.motors?.length||0)+(m.servos?.length||0)+(m.crservos?.length||0)+(m.digital?.length||0)+(m.touch?.length||0)+(m.analog?.length||0)+(m.i2c?.length||0)});else calRender();}}):null;

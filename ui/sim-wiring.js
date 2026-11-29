@@ -247,7 +247,8 @@
   // follows its route by them with none written down), or a pod or encoder sensor on its encoder input. Else undefined.
   function setupEncoder(st,name){const r=st.rows.find(x=>x.role==='drive'&&x.name===name);if(!r)return undefined;const loc=st.project?.sensors?.localization,none=!st.wiring.sensors.some(s=>s.model==='motor-encoder');
     return loc==='encoders'&&none||st.wiring.sensors.some(s=>s.for===r.key&&s.model==='motor-encoder')||!!r.hub&&st.rows.some(x=>x.key!==r.key&&(x.role==='pod'||x.family==='encoder')&&x.hub===r.hub&&x.port===r.port);}
-  function encoderCable(st,name,notes){const v=notes?.[name]?.encoder;return typeof v==='boolean'?v:setupEncoder(st,name);}
+  // pending: the answer Torque keeps for this configuration until Configure saves it on the robot ({name: on}): it comes first.
+  function encoderCable(st,name,notes,pending){const p=pending?.[name];if(typeof p==='boolean')return p;const v=notes?.[name]?.encoder;return typeof v==='boolean'?v:setupEncoder(st,name);}
   // The notes Setup gives the configuration it builds: each drive motor with no encoder, off.
   const encoderNotes=st=>Object.fromEntries(st.rows.filter(r=>r.role==='drive'&&r.name&&setupEncoder(st,r.name)===false).map(r=>[r.name,{encoder:false}]));
   // Port problems on one hub (Setup's id) whose ports have no device in this configuration, so no port's own line can show them.
