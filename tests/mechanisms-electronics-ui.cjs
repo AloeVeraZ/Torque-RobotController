@@ -62,9 +62,11 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     await toStep('hubs');await page.click('#rs-wire-less-servoHub');await page.click('#rs-wire-more-spm');await page.waitForTimeout(400);await toStep('mechanisms');
     // C. Typed, picked, clicked, reset, found.
     await open('expansion');const exp='#mech-drive-ports [data-module="expansion"]';
+    const mark=k=>page.getAttribute(`#mech-rail [data-garage="chassis:${k}"]`,'data-state');assert.equal(await mark('expansion'),'warn','an Expansion Hub not placed yet is amber, as a wheel not placed is');
     for(const want of ['Click it on the model','Find the Expansion Hub in the CAD','Reset'])assert.ok((await page.locator(`${exp} .sim-item-actions button`).allTextContents()).includes(want),`${want} on the Expansion Hub`);
     await page.fill(`${exp} [data-sense-pos="expansion:x"]`,'2.5');await page.press(`${exp} [data-sense-pos="expansion:x"]`,'Tab');await page.fill(`${exp} [data-sense-pos="expansion:z"]`,'4');await page.press(`${exp} [data-sense-pos="expansion:z"]`,'Tab');
-    await page.selectOption(`${exp} [data-sense-face="expansion:a"]`,'down');await page.waitForTimeout(400);
+    await page.fill(`${exp} [data-sense-pos="expansion:y"]`,'-1');await page.press(`${exp} [data-sense-pos="expansion:y"]`,'Tab');await page.selectOption(`${exp} [data-sense-face="expansion:a"]`,'down');await page.waitForTimeout(400);
+    assert.equal(await mark('expansion'),'done','placed, it is done');assert.equal(await page.textContent('#mech-rail [data-garage="chassis:expansion"] small'),'Placed');
     {const b=(await project()).robot.sensorPlace.boards.expansion;assert.equal(b.from,'typed');assert.equal(b.z,4);assert.equal(b.a,'down','the logo faces down');assert.ok(Number.isFinite(b.x),'forward is saved');}
     assert.equal(await page.locator(`${exp} [data-sense-face="expansion:a"]`).count(),1,'an Expansion Hub has facings');
     await page.click(`${exp} [data-sensors-find="expansion"]`);await page.waitForTimeout(400);assert.match(await page.textContent(`${exp} [data-item-said="expansion"]`),/kit’s CAD has only the Control Hub and the Pinpoint/);

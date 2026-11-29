@@ -72,7 +72,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/cad-tab
     await page.selectOption('#sim-drive-family','swerve');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.drivetrain==='coaxSwerve');
     assert.equal(await page.inputValue('#sim-drive-count'),'4');assert.equal(await page.textContent('#sim-drive-count-label'),'Modules');
     await page.selectOption('#sim-drive-count','3');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.drivetrain==='kiwiSwerve');
-    await page.waitForFunction(()=>document.querySelectorAll('#mech-drive-ports .sim-chassis-module:not([data-module^="pod:"]):not([data-module^=pinpoint]):not([data-module=otos])').length===3,null,{timeout:15000});assert.match(await page.locator('#mech-drive-ports .sim-chassis-module-head').first().innerText(),/Front module/);
+    await page.waitForFunction(()=>document.querySelectorAll('#mech-drive-ports .sim-chassis-module:not([data-module^="pod:"]):not([data-module^=pinpoint]):not([data-module=otos]):not([data-board])').length===3,null,{timeout:15000});assert.match(await page.locator('#mech-drive-ports .sim-chassis-module-head').first().innerText(),/Front module/);
     assert.match(await page.textContent('#sim-drive-parts'),/^3 drive motors, 3 steering servos, and an absolute encoder on each module if it has one\.$/);
     // Each module is a part of the chassis: a tile under Chassis that opens it alone, where it is typed or clicked on the model.
     await page.waitForFunction(()=>document.querySelectorAll('#mech-rail .sim-tile-sub[data-garage]').length>=3);
