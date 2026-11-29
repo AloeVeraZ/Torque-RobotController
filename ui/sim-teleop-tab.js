@@ -69,7 +69,7 @@
     line.setAttribute('y2',String(-len));head.setAttribute('d',on?`M-5 ${-len}L5 ${-len}L0 ${-len-s*8}Z`:'');g.setAttribute('class',on?(len>0?'rt-fwd':'rt-rev'):'rt-idle');}
   const HOW={swerve:'Each pod turns the shortest way to face where the stick points. If that is more than a quarter turn away, the pod stays put and its motor runs backwards instead.',
     mecanum:'Push the drive stick forward or back to drive, left or right to strafe, or anywhere between to go diagonally. The robot can turn at the same time.',xdrive:'Its four wheels sit at 45°, so like a mecanum it can drive in any direction while it turns.',
-    butterfly:'On its mecanum wheels it can drive in any direction while it turns.',kiwi:'Its three omni wheels sit across its corners. Together they can push it in any direction and turn it.',tank:'Forward and back drive both sides. To turn, one side runs against the other. It cannot drive sideways.'};
+    kiwi:'Its three omni wheels sit across its corners. Together they can push it in any direction and turn it.',tank:'Forward and back drive both sides. To turn, one side runs against the other. It cannot drive sideways.'};
   function create(o){const box=o.box,T=o.T,dom=typeof box.querySelectorAll==='function'&&typeof requestAnimationFrame==='function';
     let sending=false,said='',savedNote='',valuesNote='',valuesSending=false,timer=null,drawn='',info=null,raf=0,lastT=0,binding=null,sim={key:'',angles:[],targets:[]},live=null,view='drive',shown='',mechSt={id:'',st:{}};
     const lastSent=()=>{try{return JSON.parse(o.sent.get()||'null')||{};}catch{return {};}};
@@ -94,7 +94,7 @@
       const clashNote=b.clashes.length?`<p class="cal-sense-note bad">${b.clashes.map(c=>`${esc(c.name)} does two things (${esc(c.uses.join(', '))})`).join('; ')}. Pick another control for one of them.</p>`:'';
       // ---- the list ----
       const tile=(key,badge,title,sub,more='')=>`<button type="button" class="sim-tile cal-elec-tile" data-rt-view="${esc(key)}" aria-pressed="${view===key}"${more}><span class="cal-elec-badge" aria-hidden="true">${badge}</span><span class="sim-tile-text"><b>${esc(title)}</b><small>${esc(sub)}</small></span></button>`;
-      const kindName=b.chassis?{swerve:'Swerve',mecanum:'Mecanum',xdrive:'X-drive',butterfly:'Butterfly',kiwi:'Kiwi',tank:'Tank'}[b.chassis.kind]||'Chassis':'Chassis';
+      const kindName=b.chassis?{swerve:'Swerve',mecanum:'Mecanum',xdrive:'X-drive',kiwi:'Kiwi',tank:'Tank'}[b.chassis.kind]||'Chassis':'Chassis';
       const rail=`<div class="cal-elec-listhead"><b>TeleOp</b></div><h3>Drive</h3><div class="sim-garage-rail">${tile('drive','DRV','Driving',`${kindName} · ${T.MAP.drive[m.drive].toLowerCase()} drives`)}</div>
         <h3>Mechanisms</h3><div class="sim-garage-rail">${b.list.length?b.list.map(x=>tile('mech:'+x.id,BADGE[x.kind]||'MEC',x.label,says(T,x),` data-rt-tile data-a="${esc(x.mode==='off'?'':x.a)}" data-b="${esc(x.mode==='off'?'':x.b)}" data-c="${esc(x.mode==='off'?'':x.c)}"`)).join(''):tile('nomech','+','None in Setup yet','Add them in Setup → Mechanisms')}</div>
         <h3>Robot</h3><div class="sim-garage-rail">${tile('send','SEND','Send to robot',sentShort(b))}${tile('code','JAVA','Calibration code','TorqueCalibration.java')}</div>`;

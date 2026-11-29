@@ -141,7 +141,7 @@ test('a swerve gets an autonomous only once Calibrate has its pods, and the othe
   assert.throws(()=>F.hardware(robot,'encoders',{kind:'swerve',pods:[{...swerve.pods[0],zero:undefined}]}),/Set the wheels straight first/);
   const h=F.hardware(robot,'encoders',swerve);assert.equal(h.drive.kind,'swerve');assert.deepEqual(Object.values(h.drive.motors).map(m=>[m.name,m.mount]),[['frontM',1],['leftM',1],['rightM',-1]]);
   // A mecanum is written as before, with or without a swerve's description beside it.
-  const mec={...C.robot({},'ftc'),length:16,width:16};assert.equal(F.hardware(mec,'encoders').drive.kind,'mecanum');assert.throws(()=>F.hardware({...mec,drivetrain:'xdrive'},'encoders'),/X-drive, Kiwi and butterfly/);
+  const mec={...C.robot({},'ftc'),length:16,width:16};assert.equal(F.hardware(mec,'encoders').drive.kind,'mecanum');assert.throws(()=>F.hardware({...mec,drivetrain:'xdrive'},'encoders'),/X-drive and Kiwi/);
   const route=P.plan({start,zones:[],pins:[{x:90,y:24}],style:'sharp',clearance:1},{front:8,rear:8,half:8}),routeJava=X.java(route,layout,{polygon:P.polygon});
   const out=F.onBotJava({route,layout,tuning:{},robot,localization:'encoders',routeJava,swerve,autoName:'Left side'}),s=out.source;
   assert.match(s,/@Autonomous\(name = "Left side", group = "Torque"\)/);assert.match(s,/public static final class RobotDrive implements DeckFollower\.Drivetrain, DeckFollower\.Localizer/);
