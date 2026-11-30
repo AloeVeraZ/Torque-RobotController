@@ -8,7 +8,9 @@
   //       supported() -> '' or why no autonomous is written for this robot, name: {get() -> text ('' = not named), set(text)},
   //       code() -> Promise<{files, name (the file), source, opMode (as the Driver Station shows it)}>,
   //       send(out) -> Promise<text>, sent: {get() -> text, set(text)}, connected(), busy() -> why not now or '', visible(),
-  //       toRun() (opens Simulate → Run & review), saveFile(name, text) -> Promise<path|null>, copy(text)}
+  //       toRun() (opens Simulate → Run & review), saveFile(name, text) -> Promise<path|null>, copy(text),
+  //       fieldCamera: {get() -> bool, set(bool)} (Make this a Field camera run: Calibrate → Field camera compares this route's
+  //       run with its plan; it changes nothing that is sent)}
   const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const sig=t=>{let h=5381;for(let i=0;i<t.length;i++)h=(h*33^t.charCodeAt(i))>>>0;return h.toString(36)+':'+t.length;};
   // A name the Driver Station can show: one line, no quotes or backslashes, 60 characters at most.
@@ -32,6 +34,7 @@
       const routes=o.routes?.()||[],active=o.activeRoute?.(),pickHtml=routes.length>1?`<div class="cal-field at-pick"><label for="at-route-pick">Route</label><select id="at-route-pick" data-at-route>${routes.map(r=>`<option value="${esc(r.id)}"${r.id===active?' selected':''}>${esc(r.name||'Route')}</option>`).join('')}</select></div>`:'';
       const html=`<section class="cal-card rt-card at-card"><h2>Autonomous</h2>${pickHtml}<p class="hint">Send to robot turns the route you planned in Simulate, with its actions and mechanism moves, into an autonomous on the robot.${routes.length>1?' Pick which route above: it is the one Simulate shows too.':' To change it, change the route in Simulate.'} The first time you run it, put the robot on a stand so its wheels are off the ground.</p>
         <div class="at-route"><div class="at-facts"><b>${esc(route.name||'Route')}</b><span>${esc(route.paths?facts(route):'No paths yet')}</span><span class="at-run${route.report?.level?` ${esc(route.report.level)}`:''}">${run}</span></div><div class="button-row"><button type="button" class="secondary" data-at="run">Open Run &amp; review</button></div></div>
+        ${o.fieldCamera?`<label class="check-row at-fieldcam"><input type="checkbox" data-at-fieldcam${o.fieldCamera.get()?' checked':''}><span><b>Make this a Field camera run</b>Calibrate → Field camera watches this route when it runs and compares it with the plan from Simulate.</span></label>`:''}
         ${why?`<p class="cal-sense-note bad">${esc(why)}</p>`:route.problem?`<p class="cal-sense-note bad">${esc(route.problem)}</p>`:codeErr?`<p class="cal-sense-note bad">${esc(codeErr)}</p>`:''}
         <div class="button-row rt-send"><button type="button" class="primary" data-at="send"${can&&!sim?'':' disabled'}>${sending?'Sending…':'Send to robot'}</button><span class="hint at-named">Shows on the Driver Station as “${esc(name)}”. <button type="button" class="text-button" data-at="rename"${ok?'':' disabled'}>Rename…</button></span></div>
         ${sim?'<p class="hint at-sim" data-sim-robot><span class="rs-pill sample">Simulated</span> No Control Hub is connected, so there is no robot to send to. Turn the robot on, then plug in the Control Hub by USB-C or join its Wi-Fi.</p>':`<p class="hint" role="status" data-at-status>${esc(ok?status(route,name):'')}</p>`}
@@ -47,7 +50,7 @@
         Promise.resolve().then(()=>o.code()).then(out=>{code=out;codeKey='';return Promise.resolve(o.send(out)).then(t=>{o.sent.set(JSON.stringify({sig:sig(out.source),name:nameOf(o,o.route()),at:new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}));said=t||'';});})
           .catch(e=>{said=`It was not sent: ${e?.message||e}`;}).finally(()=>{sending=false;drawn='';render();});};
       if(typeof d.showModal==='function')d.showModal();else d.setAttribute('open','');input.focus();input.select?.();}
-    box.addEventListener('change',e=>{const s=e.target.closest?.('[data-at-route]');if(!s||s.value===o.activeRoute?.())return;said='';void Promise.resolve(o.pickRoute?.(s.value)).then(()=>{drawn='';render();});});
+    box.addEventListener('change',e=>{const f=e.target.closest?.('[data-at-fieldcam]');if(f){o.fieldCamera?.set(!!f.checked);drawn='';return render();}const s=e.target.closest?.('[data-at-route]');if(!s||s.value===o.activeRoute?.())return;said='';void Promise.resolve(o.pickRoute?.(s.value)).then(()=>{drawn='';render();});});
     box.addEventListener('click',e=>{const a=e.target.closest?.('[data-at]')?.dataset.at;if(!a)return;const note=t=>{savedNote=t;const n=box.querySelector('[data-at-saved]');if(n)n.textContent=t;drawn='';};
       if(a==='run')return void o.toRun?.();
       if(a==='send')return o.connected()?ask(true):render();if(a==='rename')return ask(false);if(!code)return;

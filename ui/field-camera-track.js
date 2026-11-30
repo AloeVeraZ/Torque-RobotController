@@ -229,13 +229,17 @@
     const L=Math.sqrt(L2)||1,side=L2>0?((x-a.x)*dy-(y-a.y)*dx)/-L:0;
     return {s:a.s+u*(b.s-a.s),d:Math.hypot(x-px,y-py),side,j};
   }
-  // Project a track onto the polyline moving forward only (so a route that crosses itself is not confused).
+  // Project a track onto the polyline moving forward only (so a route that crosses itself is not confused). Where legs lie
+  // on top of each other (out and back along one line), camera noise makes them equally near, so of the segments within
+  // half an inch of the nearest, the first from where the track is now wins: a leg further on is not taken early.
   function project(pl,track){
     let j=0;
     return track.map(p=>{
-      let best=null;const sMax=pl[j].s+30;
-      for(let k=Math.max(0,j-2);k<pl.length&&pl[k].s<=sMax;k++){const r=onSeg(pl,k,p.x,p.y);if(!best||r.d<best.d-1e-9)best=r;}
-      if(!best)best=onSeg(pl,j,p.x,p.y);
+      const cands=[];const sMax=pl[j].s+30;
+      for(let k=Math.max(0,j-2);k<pl.length&&pl[k].s<=sMax;k++)cands.push(onSeg(pl,k,p.x,p.y));
+      if(!cands.length)cands.push(onSeg(pl,j,p.x,p.y));
+      const dMin=Math.min(...cands.map(r=>r.d)),near=cands.filter(r=>r.d<=dMin+.5);
+      const best=near.find(r=>r.j>=j)||near.reduce((a,b)=>b.d<a.d?b:a);
       j=best.j;return best;
     });
   }
@@ -314,7 +318,10 @@
         const ap=accelOf(P,P[r.start].t-.5,P[r.end].t,p=>Math.abs(p.turnRate)),aa=accelOf(A,A[a0].t-.5,A[a1].t,p=>Math.abs(p.turnRate));
         ph.accelRatio=ap&&aa?aa/ap:null;
         const sgn=Math.sign(dp)||1,next=n+1<runs.length?reach(runs[n+1].start+Math.min(3,runs[n+1].end-runs[n+1].start),a1):A.length-1;
-        let over=0;for(let k=a0;k<=Math.max(a1,next);k++)over=Math.max(over,sgn*(A[k].heading-ha)-Math.abs(dp));
+        // Past where the plan itself came to rest: a planned turn that tapers off below the phase's rate still turns a little.
+        const pLimit=n+1<runs.length?runs[n+1].start:P.length-1;let pSet=r.end;while(pSet<pLimit&&Math.abs(P[pSet].turnRate)>=1)pSet++;
+        const dpRest=Math.max(Math.abs(dp),sgn*(P[pSet].heading-P[r.start].heading));
+        let over=0;for(let k=a0;k<=Math.max(a1,next);k++)over=Math.max(over,sgn*(A[k].heading-ha)-dpRest);
         ph.overshootDeg=ph.wrongWay?0:over;ph.headingErrDeg=da-dp;
         ph.lateralIn=null;ph.lagIn=null;ph.speedRatio=null;
         const mid=aSeg[Math.floor(aSeg.length/2)]||A[a0],spot={t:mid.t,x:mid.x,y:mid.y},where=place(mid.x,mid.y),way=d=>d>0?'counter-clockwise':'clockwise';

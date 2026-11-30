@@ -6,7 +6,7 @@ ROOT=Path(__file__).resolve().parents[1]
 META=json.loads((ROOT/'package.json').read_text());VERSION=META['version'];CHANNEL=None;ELECTRON=META['devDependencies']['electron']
 # Bump when anything outside app/ changes in a way installed copies must pick up
 # (runtime layout, launchers, Info.plist keys). Installs whose base differs get the full package.
-BASE_REVISION='2'
+BASE_REVISION='3'
 CACHE=ROOT/'.cache';OUT=ROOT/'dist';BASE=f'https://github.com/electron/electron/releases/download/v{ELECTRON}'
 def download(url,dest):
     if dest.exists():return
@@ -48,7 +48,7 @@ def app_files():
     yield ROOT/'docs'/'CHROMIUM-LICENSE.txt','licenses/CHROMIUM-GAMEPAD.txt'
     yield ROOT/'LICENSE','LICENSE'
     yield ROOT/'THIRD-PARTY-NOTICES.md','THIRD-PARTY-NOTICES.md'
-    for folder in ('src','ui','sim-runtime'):
+    for folder in ('src','ui','sim-runtime','examples/field-camera-pi'):
         for file in sorted((ROOT/folder).rglob('*')):
             relative=file.relative_to(ROOT).as_posix()
             if file.is_file() and not restricted(relative):yield file,relative
@@ -165,7 +165,7 @@ def mac(arch):
                 if '/_CodeSignature/' in e.filename or e.filename.endswith('/_CodeSignature/'):continue
                 name=e.filename.replace('Electron.app',bundle,1) if e.filename.startswith('Electron.app') else bundle+'/Contents/Resources/Runtime licenses/'+e.filename;data=original.read(e.filename)
                 if e.filename=='Electron.app/Contents/Info.plist':
-                    p=plistlib.loads(data);p.update(CFBundleName='Torque',CFBundleDisplayName='Torque',CFBundleIdentifier='dev.deckdriverstation.app',CFBundleShortVersionString=VERSION,CFBundleVersion=VERSION,CFBundleIconFile='deck.icns',NSLocalNetworkUsageDescription='Connect to the robot websites you select on your local Wi-Fi network.');data=plistlib.dumps(p)
+                    p=plistlib.loads(data);p.update(CFBundleName='Torque',CFBundleDisplayName='Torque',CFBundleIdentifier='dev.deckdriverstation.app',CFBundleShortVersionString=VERSION,CFBundleVersion=VERSION,CFBundleIconFile='deck.icns',NSLocalNetworkUsageDescription='Connect to the robot websites you select on your local Wi-Fi network.',NSCameraUsageDescription='Torque uses a camera over the field to track the robot in Calibrate → Field camera.');data=plistlib.dumps(p)
                 info=zipfile.ZipInfo(name,e.date_time);info.external_attr=e.external_attr;info.create_system=3;info.compress_type=zipfile.ZIP_DEFLATED;z.writestr(info,data)
         for src,relative in app_files():
             info=zipfile.ZipInfo(bundle+'/Contents/Resources/app/'+relative);info.create_system=3;info.external_attr=0o100644<<16;info.compress_type=zipfile.ZIP_DEFLATED;z.writestr(info,src.read_bytes())

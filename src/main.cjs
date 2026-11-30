@@ -1,6 +1,6 @@
 'use strict';
 const BugReport=require('./bug-report.cjs');
-const {app,BrowserWindow,WebContentsView,ipcMain,screen,Menu,shell,powerMonitor,powerSaveBlocker,utilityProcess,dialog,net}=require('electron');
+const {app,BrowserWindow,WebContentsView,ipcMain,screen,Menu,shell,powerMonitor,powerSaveBlocker,utilityProcess,dialog,net,systemPreferences}=require('electron');
 const fs=require('node:fs'),path=require('node:path');const {execFile}=require('node:child_process');const {promisify}=require('node:util');const {createHash,randomUUID}=require('node:crypto');
 const {Library,normalizeUrl,cleanSsid}=require('./library.cjs');const {Network}=require('./network.cjs');const {RobotProxy}=require('./robot-proxy.cjs');const {FtcSocket,UsbFtcSocket,probeFtc,findFtc,usbHold,sharedLink}=require('./ftc.cjs');
 const {Updater,prepareInstall,launchInstall,pruneStages}=require('./updater.cjs');const {shortcut}=require('./shortcuts.cjs');let build={};try{build=JSON.parse(fs.readFileSync(path.join(__dirname,'../build.json'),'utf8'));}catch{}const meta=require('../package.json');let updater;
@@ -544,6 +544,23 @@ handle('cursor',(x,y)=>{
 app.on('will-quit',()=>{try{cursorHelper?.kill();}catch{}});
 handle('sim',async(method,args)=>{if(!offlinePage(state.page))throw Error('Open the Simulation view first.');return simulation.call(method,args);});
 handle('sim-file',(action,data)=>simulation.file(dialog,win,action,data));
+// Calibrate → Field camera (src/field-camera.cjs): the camera's permission on macOS, a Raspberry Pi camera's status and its
+// stream (one frame at a time, the next only after the page has taken the last), and the files a team saves for it.
+const FieldCamera=require('./field-camera.cjs');let piStream=null;
+const fieldPi=()=>piStream||=new FieldCamera.PiStream(frame=>emit('field-camera-frame',frame));
+handle('field-camera',async(action,data)=>{
+  if(action==='camera-access'){if(process.platform!=='darwin')return 'granted';const now=systemPreferences.getMediaAccessStatus('camera');if(now==='granted'||now==='denied'||now==='restricted')return now;return await systemPreferences.askForMediaAccess('camera')?'granted':'denied';}
+  if(action==='pi-status')return FieldCamera.status(data);
+  if(action==='pi-start')return fieldPi().start(data);
+  if(action==='pi-ack'){piStream?.ack();return true;}
+  if(action==='pi-stop'){piStream?.stop();return true;}
+  if(action==='save-pi-files'){const r=await dialog.showOpenDialog(win,{title:'Save the Raspberry Pi files',buttonLabel:'Save here',defaultPath:app.getPath('documents'),properties:['openDirectory','createDirectory']});if(r.canceled||!r.filePaths?.[0])return null;return FieldCamera.savePiFiles(r.filePaths[0]);}
+  if(action==='print-tags'){const {html,page}=FieldCamera.tagsPage(data);
+    const r=await dialog.showSaveDialog(win,{title:'Save the tags to print',defaultPath:path.join(app.getPath('documents'),'Torque field camera tags.pdf'),filters:[{name:'PDF',extensions:['pdf']}]});if(r.canceled||!r.filePath)return null;
+    const sheet=new BrowserWindow({show:false,width:900,height:1200,webPreferences:{javascript:false,sandbox:true,contextIsolation:true,nodeIntegration:false,partition:'field-camera-print'}});
+    try{await sheet.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html));const pdf=await sheet.webContents.printToPDF({pageSize:page.name||{width:page.w,height:page.h},printBackground:true,margins:{marginType:'none'},preferCSSPageSize:true});fs.writeFileSync(r.filePath,pdf);return r.filePath;}
+    finally{sheet.destroy();}}
+  throw Error('Unknown field camera action.');});
 // Calibrate → Axon Programmer: Axon servos through Axon's V2 programmer. USB runs only between start and stop, while that tab shows.
 const axonSoftwareFolders=()=>{const home=app.getPath('home'),cloud=process.env.OneDrive;return [app.getPath('downloads'),app.getPath('desktop'),app.getPath('documents'),path.join(home,'Downloads'),path.join(home,'Desktop'),path.join(home,'Documents'),...(cloud?['Downloads','Desktop','Documents'].map(n=>path.join(cloud,n)):[])];};
 // One Axon service per programmer, so a V1 and a V2 programmer can both be plugged in and used side by side. A test that gives
@@ -655,7 +672,7 @@ function hubUnplugged(serial){robotLink.usbForget(serial);
   servoTest?.stop('lost');}
 // Sleep freezes this app, and whatever it drives on the robot stops by the op mode's own watchdog. On waking nothing carries on by itself:
 // what ran from Calibrate or Setup has ended, and is started again only by a press.
-function endRobotWork(why){robotDebug?.stop(why);robotCheck?.stop(why);servoTest?.stop(why);}
+function endRobotWork(why){robotDebug?.stop(why);robotCheck?.stop(why);servoTest?.stop(why);piStream?.stop();}
 // The USB watch (src/usb-watch.cjs), while a tab that works with the Control Hub shows. Its changes arrive as usb-watch events. What is on the hub's own USB ports follows it
 // (src/hub-usb.cjs): the same events carry the list as hubUsb, and a change there is one more event, why 'hub-usb'. It runs while ADB can talk to the hub and stops when the watch does.
 const hubFollower=new HubUsb.HubUsbFollower({onChange:list=>{if(usbWatch?.wanted)emit('usb-watch',{...usbWatch.state(),why:'hub-usb',hubUsb:list});}});
@@ -910,6 +927,15 @@ app.whenReady().then(async()=>{
   const d=screen.getPrimaryDisplay().workAreaSize;
   win=new BrowserWindow({show:process.env.DECK_HEADLESS!=='1',width:Math.min(1280,d.width),height:Math.min(800,d.height),minWidth:360,minHeight:480,title:'Torque',icon:path.join(__dirname,'../ui/icon.png'),backgroundColor:'#080808',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),additionalArguments:[...controllerArguments,'--deck-controller-shell',...(process.env.DECK_TEST_SETUP==='1'?['--deck-test-setup']:[])],partition:'persist:launcher',sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}});
   robotKeyboard=new RobotKeyboard({WebContentsView,ipcMain,window:()=>win,robot:()=>managerView||robotView,allowed:()=>touchKeyboard&&!!win&&!win.isDestroyed()&&state.page==='drive'&&!overlay&&!auth&&!state.error,changed:()=>fitView(),released:()=>{for(const pad of controllerHub.state().slots)if(pad)controllerHub.blocked.add(`${pad.index}:${pad.id}`);}});
+  // The app's own page may use a camera (video only, for Calibrate → Field camera) and keeps the few things it already uses:
+  // copying to the clipboard, pointer lock in the 3D view, and full screen. Every other permission is refused, and only the
+  // app's page (ui/index.html in this window) gets any. Robot pages have their own partitions, which refuse everything.
+  {const page=u=>{let v=String(u||'').split(/[?#]/)[0];try{v=decodeURIComponent(v);}catch{}return process.platform==='win32'?v.toLowerCase():v;};
+    const appPage=page(require('node:url').pathToFileURL(path.join(__dirname,'../ui/index.html')).href),KEEP=new Set(['clipboard-sanitized-write','pointerLock','fullscreen']);
+    const ours=(contents,url)=>!!contents&&contents===win?.webContents&&page(url||contents.getURL())===appPage;
+    win.webContents.session.setPermissionRequestHandler((contents,permission,cb,details)=>{const types=details?.mediaTypes;
+      cb(ours(contents,details?.requestingUrl)&&(KEEP.has(permission)||permission==='media'&&Array.isArray(types)&&types.length>0&&types.every(t=>t==='video')));});
+    win.webContents.session.setPermissionCheckHandler((contents,permission,_origin,details)=>ours(contents,details?.requestingUrl)&&(KEEP.has(permission)||permission==='media'&&details?.mediaType==='video'));}
   controllerSession(win.webContents.session);const controllerTimer=setInterval(()=>{if(lastControllerInput&&performance.now()-lastControllerInput>500)ingestPads([]);sendControllers();},100);controllerTimer.unref();
   // The page is what stops a live debug, a guided check or a Servo Test, and this process is what keeps them alive on the robot
   // (the heartbeat, the servo's count). A page that crashed or was loaded again can no longer stop anything, so they end here.
