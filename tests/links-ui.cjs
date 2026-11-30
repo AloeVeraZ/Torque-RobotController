@@ -91,7 +91,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     // The camera is set up in its own tab only: Electronics lists no Camera tile.
     assert.equal(await page.locator('[data-elec-camera]').count(),0,'no Camera tile in Electronics');assert.equal(await page.locator('#cal-tab-camera').isVisible(),true,'Camera is in Calibrate’s row');
     await page.click('#cal-tab-camera');assert.equal(await page.getAttribute('#cal-tab-camera','aria-selected'),'true');assert.equal(await page.locator('#cal-panel-camera').isVisible(),true);assert.equal(await page.getAttribute('#cal-tab-electronics','aria-selected'),'false');
-    await page.focus('#cal-tab-camera');for(let i=0;i<4;i++)await page.keyboard.press('ArrowRight');assert.equal(await page.getAttribute('#cal-tab-electronics','aria-selected'),'true','round to Electronics, past TeleOp, Autonomous and Debug');assert.equal(await page.locator('#cal-links').isVisible(),true);
+    await page.focus('#cal-tab-camera');for(let i=0;i<4;i++)await page.keyboard.press('ArrowRight');assert.equal(await page.getAttribute('#cal-tab-electronics','aria-selected'),'true','round to Electronics, past Autonomous, TeleOp and Debug');assert.equal(await page.locator('#cal-links').isVisible(),true);
     assert.deepEqual(await page.$$eval('[data-elec-field=motor]',l=>l.map(s=>s.value)),['leftFront','rightFront','leftBack','rightBack']);
     const cables=()=>page.$$eval('[data-elec-cable-tick]',l=>l.map(i=>[i.dataset.elecCableTick,i.checked]));
     assert.deepEqual(await page.$$eval('[data-elec-cable-tick]',l=>l.map(i=>[i.dataset.elecCableTick,i.checked,i.getAttribute('aria-label'),i.closest('label').textContent.trim()])),

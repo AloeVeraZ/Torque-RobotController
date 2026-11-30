@@ -1066,4 +1066,7 @@
 .cal-debug-banner{align-items:center;flex-wrap:wrap;margin:0 0 var(--space-3);padding:14px 16px}.cal-debug-banner[hidden]{display:none}
 .cal-debug-banner>p{flex:1 1 320px;margin:0;color:inherit;font-size:var(--text-xl);font-weight:700;line-height:1.25}.cal-debug-banner>button{flex:none}
 [data-debug-locked]{opacity:.45;transition:opacity var(--dur-slow) ease-out}@media (prefers-reduced-motion:reduce){[data-debug-locked]{transition:none}}
+/* Calibrate → Camera's two sub-tabs (ui/sim-camera.js), and Calibrate → Autonomous' route picker (ui/sim-auto-tab.js). */
+.cal-cam-tabs{margin:0 0 var(--space-3)}.cal-cam-tabs>button{white-space:nowrap}.cal-cam[hidden],.cal-cam-lens[hidden]{display:none}.cal-cam-lens{max-width:720px}
+.at-pick{max-width:360px;margin:0 0 var(--space-3)}.at-pick select{width:100%}
 }
