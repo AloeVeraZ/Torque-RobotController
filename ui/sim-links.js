@@ -577,8 +577,12 @@
     function watch(done){return new Promise(resolve=>{const rec=recorder();let before=null,during=[],timer=null;const end=stopped=>{clearInterval(timer);rec.stop();stopWatch=null;resolve({before:before||[],during,stopped});};stopWatch=()=>end(true);
       ready=false;paint();void rest(rec).then(got=>{before=got;ready=true;paint();const began=performance.now();timer=setInterval(()=>{during.push(...rec.take());if(done(before,during))end(false);else if(performance.now()-began>30000)end(false);},100);});});}
     // The cause the picked device's settings describe (a servo: the way From to To goes).
-    function causeOf(a){if(a.kind==='servo'){const s=set(a.name,'servo');return {name:a.name,kind:'servo',dir:s.to>=s.from?1:-1};}// Always the power the controls say: what the student answers after it moves is what decides forward.
-      return {name:a.name,kind:a.kind,dir:set(a.name,a.kind).dir};}
+    // A motor moves the way its controls say, as Torque knows the motor by then: once the student has answered which way it
+    // went, a motor found reversed gets the opposite power, so Positive is forward from that answer on and nobody flips it by
+    // hand. dir is the sign of the power really sent: the answer, the encoder's sign and every link are worked out from it.
+    // A continuous servo is moved as its controls say.
+    function causeOf(a){if(a.kind==='servo'){const s=set(a.name,'servo');return {name:a.name,kind:'servo',dir:s.to>=s.from?1:-1};}
+      const way=set(a.name,a.kind).dir;return {name:a.name,kind:a.kind,dir:a.kind==='motor'&&dirOf(a.name)?.reversed?-way:way};}
     // A passing link from what was seen: it replaces a planned or failed one between the same two.
     function linkSeen(c,x,d){const s=d.sensors.find(y=>y.key===x.key),dir=x.dir*(c.kind==='piece'?1:c.dir);
       cal().links=[...links().filter(k=>!(k.effect.key===x.key&&k.causes.length===1&&k.causes[0].name===c.name)),{id:newId(),causes:[{...c,dir:c.kind==='piece'?1:1}],effect:{key:x.key,dir:c.kind==='piece'?x.dir:dir},result:{state:'pass',text:`It ${wordsOf(s,x.dir)} (${fix2(x.delta)}) when ${causeName(c)} ${causeWords(c)}.${configured(c,x.key)==='own'?' Matches Configure: its encoder is on its own port.':''}`,at:new Date().toISOString(),delta:x.delta}}];

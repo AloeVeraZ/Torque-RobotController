@@ -250,9 +250,9 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     // Left unset, a left-side drive motor of a mecanum counts as reversed (the SDK default the generated code uses). Electronics moves the motor as it is and takes the answer as seen.
     const way=async(name,answer)=>{await pick(name);await moveIt();await page.waitForSelector('[data-elec-dir-ask]');assert.match(await page.textContent('[data-elec-dir-ask]'),new RegExp(`^Did the ${{leftFront:'front left',rightFront:'front right',leftBack:'back left',rightBack:'back right'}[name]} wheel roll forward\\?`));await page.click(`[data-elec-dir=${answer}]`);await page.waitForSelector('[data-elec-dir-kept]');};
     await way('leftFront','yes');await way('rightFront','yes');await way('leftBack','no');leftBackWay=-1;assert.equal((await page.textContent('[data-elec-device="leftBack"] [data-elec-dir-kept]')).trim(),'✓ Torque runs this motor reversed, so the wheel rolls forward.');
-    // Answered backwards, it stays reversed in Setup.
-    // Move it again moves it on the same positive power, never flipped: only the answer decides which way is forward.
-    motorLines.length=0;await way('leftBack','no');assert.ok(motorLines.some(l=>/^M\tleftBack\t0\.[1-9]/.test(l))&&!motorLines.some(l=>/^M\tleftBack\t-0\.[1-9]/.test(l)),'moved on positive power again');
+    // Answered backwards, Torque flips it there and then: Move it again, its control still on Positive, sends the opposite power,
+    // so the wheel rolls forward, and Yes keeps it reversed in Setup.
+    motorLines.length=0;await way('leftBack','yes');assert.ok(motorLines.some(l=>/^M\tleftBack\t-0\.[1-9]/.test(l))&&!motorLines.some(l=>/^M\tleftBack\t0\.[1-9]/.test(l)),'Positive is forward now: the motor got the opposite power');await pick('leftBack');assert.equal(await page.inputValue('[data-elec-set=dir]'),'1','its control still says Positive');
     assert.ok(await page.evaluate(()=>{const a=document.querySelector('[data-elec-dir-kept]'),b=document.querySelector('#cal-links h4.cal-group-title');return !!a;}));await way('rightBack','yes');
     assert.equal((await page.textContent('[data-elec-dir-kept]')).trim(),'✓ The wheel rolls forward.');assert.equal(await page.locator('[data-elec-dir-ask]').count(),0,'the question goes once answered');
     assert.deepEqual(await tileText('leftBack'),['✓ leftBack','Back left']);assert.deepEqual(await tileText('leftFront'),['✓ leftFront','Front left']);assert.deepEqual(await tileText('rightBack'),['✓ rightBack','Back right'],'its answer says it turned');
@@ -370,7 +370,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     await page.click('#cal-tab-mechanisms');await page.click('[data-mech-pick="chassis-2"]');
     assert.equal((await page.textContent('[data-chassis-left-changed]')).trim(),'Which way is left changed since IMU tuning ran, so its check no longer counts. Press Run test again.');
     assert.equal((await page.textContent('[data-chassis-check-held]')).trim(),'Check it waits until Run test has run again.');assert.doesNotMatch(await page.textContent('#cal-chassis .cal-chassis>.cal-hub-head'),/Calibrated|Good to use/);
-    await page.click('#cal-tab-electronics');await pick('leftBack');await moveIt();assert.match(await page.textContent('[data-elec-enc-said]'),/^Its encoder counted up/,'Electronics works with Simulate unfinished');
+    await page.click('#cal-tab-electronics');await pick('leftBack');await moveIt();assert.match(await page.textContent('[data-elec-enc-said]'),/^Its encoder counted down/,'Electronics works with Simulate unfinished (leftBack runs reversed, so rolling forward counts down)');
     assert.equal(resets.length,4,'zeroed once, not on every redraw');
     // Live readings started again (the link to the robot dropped, and Torque Debug started again by itself): the encoders are zeroed again by themselves.
     await page.click('#calibrate-view [data-flow=debug]');await send({ended:'lost'});await soon('live readings stop',async()=>await page.getAttribute('#cal-debug','data-debug-run')!=='running');
