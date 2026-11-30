@@ -117,7 +117,8 @@ class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map
     debug=await startDebugServer({address:ROBOT,sim:robot.sim,xml:robot.sim.configurations.find(c=>c.name===robot.sim.active).xml});
     await page.click('#calibrate-view [data-flow=debug]');assert.equal(await page.getAttribute('#cal-tab-debug','aria-selected'),'true');await page.evaluate(()=>document.querySelector('[data-debug-install]').click());await until(()=>robot.sim.opModes.some(m=>/^TorqueDebug-/.test(m.name)),30000,'Torque Debug built');
     await page.waitForFunction(()=>/TorqueDebug-[0-9.-]+ is on the robot/.test(document.querySelector('[data-debug-status]').textContent));
-    await page.click('[data-debug-start]');await page.waitForSelector('#cal-debug [data-port="motor:intake"]',{timeout:20000});assert.match(robot.sim.opMode,/^TorqueDebug-/);
+    // It starts by itself once it is on.
+    await page.waitForSelector('#cal-debug [data-port="motor:intake"]',{timeout:20000});assert.match(robot.sim.opMode,/^TorqueDebug-/);
     // What is really on a bus is what the hub heard, not that a read came back.
     {const pill=name=>text(`#cal-debug [data-live="ib:${name}"]`);
       await until(async()=>await pill('pinpoint')==='Connected',8000,'the Pinpoint answers');assert.equal(await pill('imu'),'Connected');
@@ -142,7 +143,8 @@ class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map
     await page.click('#calibrate-view [data-flow=debug]');assert.equal(await page.locator('#cal-tab-camera').isVisible(),true,'Camera is a step, camera or not');await page.click('#cal-sim-cam [data-sim-cam]');assert.equal(await page.getAttribute('#cal-tab-camera','aria-selected'),'true');await page.waitForSelector('#cal-camera [data-cam-canvas]',{state:'visible'});await page.selectOption('#cam-moving','1');await page.selectOption('#cam-rotate','90');assert.ok((await page.locator("#cal-camera [data-cam-canvas]").evaluate(e=>e.style.transform)).includes("rotate(90deg)"));await page.selectOption('#cam-rotate','0');
     await page.click('#cal-camera [data-cam-tune]');await page.waitForFunction(()=>/Best: exposure/.test(document.querySelector('[data-cam-result]').textContent),null,{timeout:20000});assert.match(await text('[data-cam-result]'),/exposure 5 ms, gain 255/);assert.equal(await page.inputValue('#cam-exposure'),'5');
     await page.waitForFunction(()=>/Tag 584/.test(document.querySelector('[data-cam-tags]').textContent),null,{timeout:5000});await page.locator('#cal-camera').evaluate(e=>e.scrollIntoView({block:'start'}));await page.waitForTimeout(200);await page.screenshot({path:path.join(out,'c-camera.png')});
-    await page.click('#calibrate-view [data-flow=debug]');await page.click('[data-debug-start]');await until(()=>robot.sim.opState==='stopped',10000,'Torque Debug stopped');
+    // Opening Drive stops it.
+    await page.evaluate(()=>window.deck.page('drive'));await until(()=>robot.sim.opState==='stopped',10000,'Torque Debug stopped');
     assert.deepEqual(errors,[]);
     console.log('PASS: robot names taken, two devices added to a copy of the configuration with a port swapped, built, Calibrate opened after Torque Debug went on, selected in Drive; a robot with no configuration got one from its scan; Live debug ran a motor and read it back, and the Mechanisms gates confirmed, pulsed and signed the intake.');
   }finally{drive?.close();await debug?.close();await app.close();await robot.close();await onbot.close();fs.rmSync(data,{recursive:true,force:true});}

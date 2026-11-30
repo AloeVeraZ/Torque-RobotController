@@ -47,7 +47,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
     await soon('Calibrate opens',async()=>await page.locator('#cal-gate').isHidden());await soon('Torque Debug started by Calibrate',async()=>(await app.evaluate(()=>global.__starts||0))>0,20000);
     await page.click('#calibrate-view [data-flow=debug]');await soon('the gate opens',()=>page.locator('#cal-gate').isHidden());
     const send=m=>app.evaluate(({BrowserWindow},x)=>{for(const w of BrowserWindow.getAllWindows())w.webContents.send('robot-link-debug',x);},m);
-    await soon('live debug starts by itself over the cable',async()=>/Stop live debug/.test(await page.textContent('[data-debug-start]')));
+    await soon('live debug starts by itself over the cable',async()=>await page.getAttribute('#cal-debug','data-debug-run')==='running');
     await send({manifest:MAN});await page.waitForSelector('#cal-debug [data-port="motor:leftFront"]');
     // The robot stands still until a test turns it: rate (°/s, a turn to the left positive) turns every heading sensor at once,
     // each reading it its own way (the IMUs a yaw and a rate about Z, the Pinpoint a heading).

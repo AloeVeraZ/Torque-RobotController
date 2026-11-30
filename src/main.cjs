@@ -467,8 +467,9 @@ async function setPage(page){
     else {if(robotView&&active)driveRobot={...active};await closeRobot();}}
   // Leaving them ends the simulation's processes, including any running Java program, and a guided check running on a robot.
   else {simulation?.stop();robotCheck?.stop();}
-  // Live debug drives the robot's outputs: it only runs while Calibrate or Setup's hub test shows.
-  if(page!=='calibrate'&&page!=='setup')robotDebug?.stop();if(page!=='calibrate')servoTest?.stop();
+  // Live debug drives the robot's outputs: it only runs while Setup, Calibrate or Simulate shows, and Drive (or Settings) stops it.
+  // A test's claim on it (debug-claim) ends with the page it was on: on the next one it gives way to anything asked of the robot.
+  if(!DEBUG_PAGES.has(page))robotDebug?.stop();else if(robotDebug&&page!==from)robotDebug.auto=true;if(page!=='calibrate')servoTest?.stop();
   if(page==='drive'&&driveRobot)void driveAgain();
   return snapshot();
 }
@@ -597,7 +598,7 @@ async function debugInstall(data,overLink,usbOptions){const usb=data?.host==='us
     if(nobody&&debugTrips()[serial])throw Error('Last time, the Robot Controller app on this robot crashed when it loaded Torque Debug, so Torque will not put it back by itself. Press Try again to put it on once more.');
     await overLink(o=>robotLink.debugIdle(data?.host,o),undefined,usbOptions);here();}
   if(serial&&!nobody)debugTrip(serial,false);
-  const before=usb?await robotLink.usbCrashes({serial}):undefined,opMode=robotLink.debugName(),built=await robotLink.send(data?.host,{[robotLink.DEBUG_FILE]:robotLink.debugSource(opMode)},{remove:[robotLink.OLD_DEBUG_FILE],backupDir:path.join(app.getPath('userData'),'robot-backups'),onProgress:(stage,file)=>emit('robot-link-progress',{stage,file})});
+  const before=usb?await robotLink.usbCrashes({serial}):undefined,opMode=robotLink.debugName(),built=await robotLink.send(data?.host,{[robotLink.DEBUG_FILE]:robotLink.debugSource(opMode)},{retired:robotLink.RETIRED_FILES,backupDir:path.join(app.getPath('userData'),'robot-backups'),onProgress:(stage,file)=>emit('robot-link-progress',{stage,file})});
   if(built.built&&usb)debugWatch(before,serial);
   return {...built,opMode,...(built.fixed?.length?{fixedNote:robotLink.fixNote(built.fixed)}:{}),...(built.built?{}:{problem:robotLink.buildProblem(built.errors)})};}
 // What waits while that runs: a save or a restart would look like a crash to the guard, and a build is not to be interrupted. Reading the hub's files and ports does neither.
@@ -671,12 +672,15 @@ handle('robot-link',async(action,data)=>{
   if(action==='debug-stop'){await debugStop();return true;}
   // Calibrate → Camera runs it by itself, and that gives way to anything a student asks of the robot, until something has driven an output (debug-claim).
   if(action==='debug-claim'){if(robotDebug)robotDebug.auto=false;return true;}
+  if(action==='debug-release'){if(robotDebug)robotDebug.auto=true;return true;}
   if(debugBusy&&DEBUG_HOLDS.has(action))await debugBusy.catch(()=>{});
   if(robotDebug?.auto||robotDebug&&(action==='configure'||action==='activate'))await debugStop();
-  if(robotDebug)throw Error('Live debug is still running. Stop it first.');
+  if(robotDebug)throw Error('Torque Debug is busy with a test in Calibrate. Wait for the test to finish, or open Drive to stop it, then try again.');
   // Resolves once the robot has stopped the check and the connection is free (5 s at most).
   if(action==='check-stop'){const check=robotCheck;if(check){check.stop();await Promise.race([check.ended.catch(()=>{}),delay(5000)]);}return true;}
   if(robotCheck)throw Error('The guided check is still running. Stop it first.');
+  // The robot runs one op mode at a time: Torque Debug waits while the Servo Test runs.
+  if(servoTest&&(action==='debug-install'||action==='debug-start'))throw Error('The Servo Test is using the robot. Torque Debug starts again once it stops.');
   // noStart: nobody pressed anything, so a stopped Robot Controller app stays stopped.
   const usbOptions=data?.noStart===true?{noStart:true,wait:0}:undefined;
   // Over the cable these go through the Driver Station link, as over Wi-Fi. link: for what nobody pressed, which does not start the Robot Controller app.
@@ -701,7 +705,7 @@ handle('robot-link',async(action,data)=>{
     if(data?.host!=='usb')throw Error('The Servo Test runs over the USB cable only.');
     if(state.page!=='calibrate')throw Error('Open Calibrate → Servo Test first.');
     const shared=driveLink('usb');
-    if(robotDebug)throw Error('Live debug is running. Stop it first.');if(robotCheck)throw Error('The guided check is running. Stop it first.');if(servoTest)throw Error('A Servo Test is already running.');
+    if(robotDebug)throw Error('Torque Debug is busy with a test in Calibrate. Wait for the test to finish, then try again.');if(robotCheck)throw Error('The guided check is running. Stop it first.');if(servoTest)throw Error('A Servo Test is already running.');
     robotLink.servoPlanText(data);const say=stage=>emit('robot-link-servo',{stage});
     say('connecting');await robotLink.usbLink(usbOptions);
     if(!await robotLink.servoTestCurrent('usb')){say('building');const built=await robotLink.send('usb',{[robotLink.SERVO_TEST_FILE]:robotLink.servoTestSource()},{fix:false,backupDir:path.join(app.getPath('userData'),'robot-backups')});

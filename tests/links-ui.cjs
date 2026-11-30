@@ -48,7 +48,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     await soon('Calibrate opens',async()=>await page.locator('#cal-gate').isHidden());await soon('Torque Debug started by Calibrate',async()=>(await app.evaluate(()=>global.__starts||0))>0,20000);
     await page.click('#calibrate-view [data-flow=debug]');await soon('the gate opens',()=>page.locator('#cal-gate').isHidden());
     const send=m=>app.evaluate(({BrowserWindow},x)=>{for(const w of BrowserWindow.getAllWindows())w.webContents.send('robot-link-debug',x);},m);
-    await soon('live debug starts by itself over the cable',async()=>/Stop live debug/.test(await page.textContent('[data-debug-start]')));
+    await soon('live debug starts by itself over the cable',async()=>await page.getAttribute('#cal-debug','data-debug-run')==='running');
     await send({manifest:MAN});await page.waitForSelector('#cal-debug [data-port="motor:leftFront"]');
     // The robot: each motor's power turns its wheel and its encoder counts it, but rightFront's and rightBack's encoder
     // cables are swapped. The left side turning turns the robot right. The claw servo moves nothing anyone reads, and the
@@ -356,8 +356,8 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     assert.equal((await page.textContent('[data-chassis-check-held]')).trim(),'Check it waits until Run test has run again.');assert.doesNotMatch(await page.textContent('#cal-chassis .cal-chassis>.cal-hub-head'),/Calibrated|Good to use/);
     await page.click('#cal-tab-electronics');await pick('leftBack');await moveIt();assert.match(await page.textContent('[data-elec-enc-said]'),/^Its encoder counted up/,'Electronics works with Simulate unfinished');
     assert.equal(resets.length,4,'zeroed once, not on every redraw');
-    // Live readings started again (Torque Debug stopped, then started): the encoders are zeroed again by themselves.
-    await page.click('#calibrate-view [data-flow=debug]');await page.click('[data-debug-start]');await soon('live readings stop',async()=>!/Stop live debug/.test(await page.textContent('[data-debug-start]')));
+    // Live readings started again (the link to the robot dropped, and Torque Debug started again by itself): the encoders are zeroed again by themselves.
+    await page.click('#calibrate-view [data-flow=debug]');await send({ended:'lost'});await soon('live readings stop',async()=>await page.getAttribute('#cal-debug','data-debug-run')!=='running');
     await page.click('#calibrate-view [data-flow=electronics]');await page.click('#cal-tab-electronics');
     // Calibrate starts them again by itself, or the student presses Start live readings: either way, nothing to zero by hand.
     await soon('zeroed again by itself',async()=>{if(resets.length===8)return true;const go=page.locator('[data-link-live]');if(await go.count()){assert.equal((await page.textContent('[data-elec-zero-said]')).trim(),'Put the robot on a stand with its wheels off the ground, then start live readings.');await go.click();}return false;},20000);assert.match((await page.textContent('[data-elec-zero-said]')).trim(),/^Zeroed at /);

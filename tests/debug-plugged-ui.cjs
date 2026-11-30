@@ -30,7 +30,7 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<Robot type
     assert.equal(await page.getAttribute('#cal-tab-debug','aria-selected'),'true','still on Debug');assert.equal(await page.locator('#cal-tab-camera').isVisible(),true,'Camera is a step, camera or not');
     const send=message=>app.evaluate(({BrowserWindow},m)=>{for(const w of BrowserWindow.getAllWindows())w.webContents.send('robot-link-debug',m);},message);
     // Over the cable Debug starts by itself; what the robot sends is read once it has.
-    await soon('it starts by itself',async()=>/Stop live debug/.test(await page.textContent('[data-debug-start]')));await wait(1000);
+    await soon('it starts by itself',async()=>await page.getAttribute('#cal-debug','data-debug-run')==='running');await wait(1000);
     await send({manifest:{deck:'debug',version:1,motors:[],servos:[],crservos:[],digital:[],touch:[],cameras:[],analog:[{n:'wrist',max:3.3}],i2c:[{n:'gone',k:'color',h:173,b:1,a:0x29},{n:'there',k:'other',h:173,b:2,a:0x32},{n:'asking',k:'distance',h:173,b:3,a:0x29},{n:'nowhere',k:'other'}],hubs:[{n:'Control Hub',address:173,parent:true}]}});
     await page.waitForSelector('#cal-debug [data-port="analog:wrist"]');
     // Frames, then until the page has drawn the last: the robot clock in the stats line says how far it has got.

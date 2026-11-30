@@ -2355,7 +2355,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Each look: one at a time, and a change that came while asking asks again. Wi-Fi has nothing to push, so a timer keeps this going;
   // with the USB watch up, none of it runs ADB. Where the watch is down, a hub that stops answering gets one chance to come back.
   let hubAsking=false,hubAskAgain=false,hubNudged;
-  async function setupWatch(){const watched=()=>setupShown||calibrating;if(!watched()||setupBusy||!native||!api.robotLink)return;if(hubAsking){hubAskAgain=true;return;}hubAsking=true;let d;try{d=await api.robotLink('detect');}catch(e){d={usb:{found:false,message:e.message}};}finally{hubAsking=false;}
+  async function setupWatch(){const watched=()=>setupShown||calibrating||active;if(!watched()||setupBusy||!native||!api.robotLink)return;if(hubAsking){hubAskAgain=true;return;}hubAsking=true;let d;try{d=await api.robotLink('detect');}catch(e){d={usb:{found:false,message:e.message}};}finally{hubAsking=false;}
     if(hubAskAgain){hubAskAgain=false;return setupWatch();}if(!watched()||setupBusy)return;
     // What the watch last pushed is newer than this answer.
     const usb=hubLive?.status??d.usb,pushing=hubLive?.usb||hubLive?.adb?.running;
@@ -2372,7 +2372,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(!conn){const wasOn=!!setupConn;setupConn=null;if(wasOn)calRender();setupTried=null;setupAutoFor=null;setupAutoTries=0;setupAgain=0;if(setupRobot){setupRobot=null;setupRead=null;setupChecks([]);setupRender();}if(hubUsbForget())hubUsbChanged();
       if(!usb?.plugged&&d.wifi?.robot&&d.wifi.reachable===false)return setupPlug(`This computer is on ${d.wifi.name||(d.wifi.ssid&&d.wifi.ssid!=='FTC-robot'?d.wifi.ssid:'the robot’s Wi-Fi')}. Waiting for the Control Hub to answer, which takes up to a minute after it is switched on.`,true);
       setupPlug(usb?.plugged?(stuck&&Date.now()-hubPlugAt>90000?'Control Hub plugged in, but it is not answering. Check that the robot is switched on, or unplug the hub and plug it back in.':usb.message):usb?.message&&!/Not plugged/.test(usb.message)?usb.message:HUB_PLUG,!!usb?.plugged);return;}
-    const had=setupConn;setupConn=conn;if(!had){hubUsbChanged();calRender();if(conn.host!=='usb')void api.robotLink('net-log',{line:`Setup connected to ${conn.host} over Wi-Fi`}).catch(()=>{});}if(!had&&!flowChosen&&setupShown&&flowStep!=='setup'){flowStep='setup';flowMarks();}void hubUsbAsk();void hubLimeAsk();hubScanLook();void hubRcLook();if((setupShown||calibrating)&&setupRobot?.id!==conn.id&&setupTried!==conn.id){setupTried=conn.id;await setupRead_({check:setupShown});}
+    const had=setupConn;setupConn=conn;if(!had){hubUsbChanged();calRender();if(conn.host!=='usb')void api.robotLink('net-log',{line:`Setup connected to ${conn.host} over Wi-Fi`}).catch(()=>{});}if(!had&&!flowChosen&&setupShown&&flowStep!=='setup'){flowStep='setup';flowMarks();}void hubUsbAsk();void hubLimeAsk();hubScanLook();void hubRcLook();if((setupShown||calibrating||active)&&setupRobot?.id!==conn.id&&setupTried!==conn.id){setupTried=conn.id;await setupRead_({check:setupShown});}
     else if((setupShown||calibrating)&&setupRobot?.id===conn.id&&setupAgain>0&&setupAgain<8)await setupRead_();
     // Plugged in: it scans by itself, once for each time the hub is connected.
     if(setupShown&&setupRobot?.id===conn.id&&setupAutoFor!==conn.id&&!setupBusy&&!hubRobotBusy()&&(setupAgain===0||setupAgain>=8)){setupAutoFor=conn.id;setupAutoTries++;if(conn.host!=='usb')void api.robotLink('net-log',{line:`Setup scans ${conn.host} by itself`}).catch(()=>{});await setupScan({auto:true});}}
@@ -2475,7 +2475,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function netPushed(n){if(!setupTimer)return;for(const t of netTimers)clearTimeout(t);netTimers=[];void setupWatch();if(!n?.nets?.length)return;
     netTimers=[1500,3000,5000,8000,12000,20000].map(ms=>setTimeout(()=>{if(setupTimer&&!(setupConn&&setupConn.host!=='usb'))void setupWatch();},ms));}
   if(native&&api.onRobotNet)api.onRobotNet(netPushed);
-  function hubWatch(){const on=setupShown||(calibrating&&calTop!=='axon'&&calTop!=='swyft');if(on&&!setupTimer){hubOnUsb=false;hubMisses=0;hubPushedOn=false;hubLive=null;hubDarkAt=0;if(hubScanWhy)hubScanFails=0;setupTimer=setInterval(()=>void setupWatch(),3000);if(native&&api.robotLink)void api.robotLink('usb-watch',{on:true}).then(hubPushed,()=>{});void setupWatch();}
+  function hubWatch(){const on=setupShown||active||(calibrating&&calTop!=='axon'&&calTop!=='swyft');if(on&&!setupTimer){hubOnUsb=false;hubMisses=0;hubPushedOn=false;hubLive=null;hubDarkAt=0;if(hubScanWhy)hubScanFails=0;setupTimer=setInterval(()=>void setupWatch(),3000);if(native&&api.robotLink)void api.robotLink('usb-watch',{on:true}).then(hubPushed,()=>{});void setupWatch();}
     else if(!on&&setupTimer){clearInterval(setupTimer);setupTimer=null;hubLive=null;hubPushedOn=false;clearTimeout(hubScanTimer);hubScanTimer=null;if(native&&api.robotLink)void api.robotLink('usb-watch',{on:false}).catch(()=>{});}}
   const setupAskActive=name=>new Promise(done=>{const d=$('#rs-active-confirm'),unsaved=configEditor?.dirty();if(d.open)return done(false);const answer=v=>{d.oncancel=d.onkeydown=null;d.close();done(v);};$('#rs-active-title').textContent=`Make “${name}” your active configuration?`;$('#rs-active-text').textContent=`The robot restarts to use it, and Configure shows it.${unsaved?` Your changes to “${configEditor.current()}” are not saved and will be lost.`:''}`;$('#rs-active-yes').onclick=()=>answer(true);$('#rs-active-no').onclick=()=>answer(false);d.oncancel=ev=>{ev.preventDefault();answer(false);};d.onkeydown=ev=>{if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();answer(false);}};d.showModal();$('#rs-active-no').focus();});
   // Only the active configuration is ever on the Configure screen. Anything else has to become active first, and the team says so.
@@ -2627,7 +2627,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       if(setupRead.active?.guessed)return done('The Robot Controller app has not said which configuration is active yet, so Torque changed nothing. Wait for the robot to finish starting, then press Auto-configure again.');
       // What is plugged in comes from the hub's own ports, read over the cable, or from a scan that answers now: over Wi-Fi that is all there is, and an older one may be out of date.
       let answered=false;if(!inUse()&&(setupConn.host!=='usb'||!setupRobot.portals||!hubUsb()?.devices))answered=await setupScan()===true;if(gen!==setupGen||!hubUsbTabs())return done('');
-      if(!hubUsb()?.devices&&!answered)return done(inUse()?'Torque is using the robot right now, so it cannot ask what is plugged in. Stop live debug or wait for the build to finish, then press Auto-configure again.':'Torque could not ask the robot what is plugged in, so it changed nothing. Check that the robot is switched on, then press Auto-configure again.');
+      if(!hubUsb()?.devices&&!answered)return done(inUse()?'Torque is using the robot right now, for a test in Calibrate or a build, so it cannot ask what is plugged in. Wait for that to finish, then press Auto-configure again.':'Torque could not ask the robot what is plugged in, so it changed nothing. Check that the robot is switched on, then press Auto-configure again.');
       setupFollowActive();const active=setupRead.active?.name||setupRead.configurations[0],none=!active||!setupRead.files?.[active];
       if(none){const portals=setupRobot.portals||[];if(!portals.length)return done('The scan found no hubs. Check that the hubs are powered and connected, then press Auto-configure again.');configEditor.open(RobotConfig.configurationName('robot',setupRead.configurations||[]),configFromScan(portals),portals);}
       const plan=configEditor.plan(),left=plan.left.filter(r=>r.word);
@@ -2689,28 +2689,58 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function sampleSync(){const on=sampleOn();if(on===sampleWas)return;sampleWas=on;const page=calPage();
     if(page){sampleWatch?.disconnect();sampleWatch=null;if(on){sampleWatch=new MutationObserver(()=>{if(sampleWas)viewOnly(page,true);});sampleWatch.observe(page,WATCH);}}
     liveDebug?.layout();viewOnly(page,on);linksCal?.refresh();}
-  // Calibrate works through Torque Debug, so it starts it by itself: once a visit, over the cable (where the crash guard can
-  // bring the Robot Controller app back), it puts this version on the robot if its copy is missing or older, and starts it.
-  // Debug does the same when it is opened. Opening either is the press that may start a Robot Controller app that is not answering (wake), so nobody presses Start live debug first.
-  // It is a helper: it stops when Setup and Calibrate are left (for Drive). Once for each tab on a visit, also when something else started it, so a Stop in Debug is kept while Debug shows.
-  // The link Calibrate works over: the one the Control Hub answered on (the USB-C cable, or the robot's own Wi-Fi), else the one picked for Send to robot.
-  // What is measured is kept with the robot in Torque either way, so a calibration started over one is carried on over the other.
+  // Torque Debug runs by itself whenever a Control Hub answers and Setup, Calibrate or Simulate shows: nobody presses Start.
+  // It puts this version on the robot first if the robot's copy is missing or older (over the cable or the robot's Wi-Fi; never
+  // over Wi-Fi in Competition mode, which main refuses), starts it, and keeps it running. The robot runs one op mode at a time,
+  // so it waits while Torque is reading, scanning, sending or testing (debugBusy), and opening Drive stops it (main's setPage);
+  // it starts again on return. Opening one of these pages is the press that may start a Robot Controller app that is not
+  // answering, over the cable only (wake).
+  // A start that fails says why in Calibrate → Debug, with Try again, and tries again by itself after 5 s, 10 s, 20 s and so on up
+  // to a minute. What another try would only repeat waits for Try again or the next visit: a build that failed, the crash guard's
+  // refusal, Competition mode over Wi-Fi, and an op mode someone else started (which Torque never stops by itself).
+  // The link it works over: the one the Control Hub answered on (the USB-C cable, or the robot's own Wi-Fi), else the one picked
+  // for Send to robot. What is measured is kept with the robot in Torque either way.
   const calHost=()=>setupConn?.host||$('#sim-send-robot')?.value||'usb';
-  let calAutoTried='',calAutoText='';
-  async function calAutoDebug(p){const here=()=>calibrating&&(calTop==='calibrate'||calTop==='debug');if(!here()){calAutoTried='';return;}
-    const s=liveDebug?.state?.(),host=calHost(),usb=host==='usb';if(!liveDebug||!p.config||!setupConn||calAutoTried===calTop||calTop==='debug'&&window.deckHoldAuto)return;if(liveDebug.running()||s?.starting||s?.installing){if(liveDebug.running())calAutoTried=calTop;return;}
-    calAutoTried=calTop;calAutoText='';
-    // Debug is also passed through on the way to Camera: it has to stay open for a moment to count.
-    if(calTop==='debug'){await new Promise(done=>setTimeout(done,300));const now=liveDebug.state();if(!calibrating||calTop!=='debug'){calAutoTried='';return;}if(liveDebug.running()||now.starting||now.installing)return;}
-    // Only the cable can bring back a Robot Controller app that is not answering (wake).
-    const r=await liveDebug.run({host,noStart:true,wake:usb,mayBuild:true,still:here}).catch(e=>({error:e.message}));
-    liveCamera?.ran?.(r,{usb});calAutoText=r?.problem||r?.error?`Torque Debug did not start: ${r.problem||r.error}`:'';linksCal?.refresh();}
+  let calAutoText='';
+  const debugAuto={page:'',going:false,fails:0,retryAt:0,hold:'',pressed:false};
+  const debugPage=()=>setupShown?'setup':calibrating?(['axon','swyft','servotest'].includes(calTop)?'':'calibrate'):active?'simulate':'';
+  const debugBusy=()=>!!robotSending||!!checking?.running||!!hubTest||setupBusy||autoBusy||!!setupScanning;
+  const debugWanted=()=>!!liveDebug&&!!debugPage()&&!!setupConn&&!!pipeline().config&&!window.deckHoldAuto;
+  const DEBUG_WAITS=/Competition mode is on|Press Try again|is running on the robot\. Stop it first|could not build|did not build/i;
+  function debugSay(text){calAutoText=text;liveDebug?.problem?.(text);linksCal?.refresh();}
+  function debugFailed(why,hold){debugAuto.fails++;debugAuto.retryAt=Date.now()+Math.min(60000,5000*2**(debugAuto.fails-1));if(hold)debugAuto.hold=why;
+    debugSay(`Torque Debug did not start: ${why}${!hold?' Torque tries again by itself.':/Try again/.test(why)?'':' Press Try again in Calibrate → Debug once that is sorted.'}`);}
+  async function debugAutoTick(){if(!liveDebug)return;const page=debugPage();
+    // A new visit (another of these pages, or back from Drive) starts afresh.
+    // Torque Debug that a test in Calibrate took over (debug-claim) is Torque's own again on another page, so Setup's reads can stop it there.
+    if(page!==debugAuto.page){debugAuto.page=page;debugAuto.hold='';debugAuto.fails=0;debugAuto.retryAt=0;liveDebug.release?.();
+      // Drive or Settings: main stops it as the page changes (setPage); this side lets go of its readings too.
+      if(!setupShown&&!calibrating&&!active&&liveDebug.running())void liveDebug.stop();}
+    if(!page||debugAuto.going||debugAuto.hold||!debugWanted()||debugBusy()||Date.now()<debugAuto.retryAt)return;
+    const s=liveDebug.state();if(liveDebug.running()||s.starting||s.installing)return;
+    // Try again is a press: it may start a stopped Robot Controller app, and put Torque Debug back on a hub it crashed once.
+    const host=calHost(),usb=host==='usb',pressed=debugAuto.pressed;debugAuto.pressed=false;debugAuto.going=true;let r;
+    try{r=await liveDebug.run({host,noStart:!pressed,wake:usb,mayBuild:true,still:()=>debugWanted()&&debugPage()===page}).catch(e=>({error:e.message}));}finally{debugAuto.going=false;}
+    liveCamera?.ran?.(r,{usb});
+    if(r?.started){debugAuto.fails=0;debugAuto.retryAt=0;debugSay('');return;}
+    if(r?.problem)return debugFailed(r.problem,true);
+    if(r?.error)return debugFailed(r.error,DEBUG_WAITS.test(r.error));
+    // Left: the page changed, the hub went, or something else started it first. The next tick looks again.
+    debugAuto.retryAt=Date.now()+1000;}
+  // Try again: at once, whatever was waiting.
+  function debugRetry(){debugAuto.hold='';debugAuto.fails=0;debugAuto.retryAt=0;debugAuto.pressed=true;debugSay('');void debugAutoTick();}
+  // It ended on the robot: the Driver Station (or a person at it) started another op mode or pressed Stop. That is theirs, so it
+  // waits for the next visit or Try again. A lost link or the hour's limit is only tried again.
+  function debugEnded(e){if(!debugPage()||e?.ended==='stopped')return;
+    if(e?.ended==='ended'){debugAuto.hold='ended';debugSay('Torque Debug stopped because another op mode started on the robot, or it was stopped there. It starts again the next time you open Setup, Calibrate or Simulate, or when you press Try again in Calibrate → Debug.');return;}
+    if(e?.error)return debugFailed(e.error,DEBUG_WAITS.test(e.error));
+    debugAuto.retryAt=Date.now()+3000;}
   function calGate(){const p=pipeline(),sample=sampleOn();sampleSync();for(const b of $$('.flow-steps [data-flow]')){if(b.id.startsWith('sim-setup-step-'))continue;const f=b.dataset.flow,locked=!sample&&(f==='configure'?!p.robot:['debug','electronics','tune','camera'].includes(f)?!p.config:false);if(b.hasAttribute('data-locked')!==locked)b.toggleAttribute('data-locked',locked);const why=locked?'Finish the step before this one first':'';if(b.title!==why)b.title=why;}
     if(!calRoot)return;
     // Whether the robot has Torque Debug is only known once asked: Calibrate asks for itself, at most every 5 s.
     if(calibrating&&calTop==='calibrate'&&p.config&&!liveDebug?.known?.()&&Date.now()-gateAsked>5000){gateAsked=Date.now();void liveDebug?.recheck?.();}
     const teleop=calTop==='calibrate'&&(calTab==='teleop'||calTab==='auto'),tool=['axon','swyft','servotest'].includes(calTop),reds=calTop==='calibrate'?mechRed():[],text=reds.length?'Calibrate opens once nothing in Setup → Mechanisms is marked red, because every mechanism has to be there to be calibrated. Fix these first.':teleop||tool||sample?'':!p.robot?'Connect to the robot first: plug the Control Hub in by USB-C, or join its Wi-Fi, with the robot on. Setup shows it once it answers.':!p.config?'The robot needs an active configuration first. In Setup, press Edit or Activate on one of its configurations, or make a new one.':'';
-    const page=calRoot.querySelector('.cal-page'),g=$('#cal-gate');if(!page||!g)return;const said=text;page.toggleAttribute('data-gated',!!text);page.toggleAttribute('data-sample',sample);setHidden(g,!said);if(g.firstChild.textContent!==said)g.firstChild.textContent=said;setHidden($('#cal-gate-sim'),true);calGateItems(reds);calAutoDebug(p);if(!text&&calibrating&&calTop==='calibrate'&&calTab==='mechanisms')sensorCal?.refresh();linksCal?.refresh();calMechSim();}
+    const page=calRoot.querySelector('.cal-page'),g=$('#cal-gate');if(!page||!g)return;const said=text;page.toggleAttribute('data-gated',!!text);page.toggleAttribute('data-sample',sample);setHidden(g,!said);if(g.firstChild.textContent!==said)g.firstChild.textContent=said;setHidden($('#cal-gate-sim'),true);calGateItems(reds);setTimeout(()=>void debugAutoTick(),0);if(!text&&calibrating&&calTop==='calibrate'&&calTab==='mechanisms')sensorCal?.refresh();linksCal?.refresh();calMechSim();}
   // Calibrate's lock while Setup → Mechanisms has something red (mechChecks): what is wrong, and a button to each red item.
   // One reason on several items (more servos than the game allows) is said once, with a button to each of them.
   function calGateItems(reds){const box=$('#cal-gate-items');if(!box)return;const key=JSON.stringify(reds.map(r=>[r.key,r.title,r.why]));if(box.dataset.key===key)return;box.dataset.key=key;setHidden(box,!reds.length);
@@ -5555,9 +5585,12 @@ function calRender(){if(!calRoot||calRoot.hidden)return;syncChassisNames();if(ca
   function wiringNotes(){const n=setupRead?.active?.name||setupRead?.configurations?.[0],xml=n?setupRead?.files?.[n]:sampleOn()?virtualConfig()?.xml:null;try{return xml?RobotConfig.notesOf(xml):{};}catch{return {};}}
   // The same rule as Configure's tick (DeckWiring.encoderCable): the robot's configuration's note, else what Setup has.
   function encoderNote(name){if(project.controller!=='ftc')return undefined;return window.DeckWiring.encoderCable(window.DeckWiring.state(project),name,wiringNotes(),sampleOn()?{}:cablesOf(cableConfig()));}
-  const liveDebug=window.DeckLiveDebug&&calRoot?window.DeckLiveDebug.create({host:$('#cal-debug'),api,native,project:()=>project,encoder:encoderNote,alsoWanted:()=>calibrating&&calTop==='calibrate',sample:()=>sampleOn()?sampleRobot():null,
+  const liveDebug=window.DeckLiveDebug&&calRoot?window.DeckLiveDebug.create({host:$('#cal-debug'),api,native,project:()=>project,encoder:encoderNote,alsoWanted:()=>debugWanted(),retry:()=>debugRetry(),holding:()=>!!debugAuto.hold,sample:()=>sampleOn()?sampleRobot():null,
     link:()=>{const host=calHost(),sel=$('#sim-send-robot');return {host,label:[...sel.options].find(o=>o.value===host)?.textContent||(host==='usb'?'the Control Hub on USB':`the robot at ${host}`)};},
     onChange:()=>{const m=liveDebug?.latest().manifest;if(m&&calHubHash()!==project.calibration.hub?.hash)calHubRead({source:'live',devices:(m.motors?.length||0)+(m.servos?.length||0)+(m.crservos?.length||0)+(m.digital?.length||0)+(m.touch?.length||0)+(m.analog?.length||0)+(m.i2c?.length||0)});else calRender();}}):null;
+  // Torque Debug starting by itself (debugAutoTick): looked at every second on any page, and told whatever ends it on the robot
+  // before Camera is, so a hold is in place before Camera's own link looks again.
+  if(liveDebug){setInterval(()=>void debugAutoTick(),1000);liveDebug.onEnd(debugEnded);}
   // ---- Mechanisms: a gate stepper per mechanism (docs/CALIBRATION.md, ui/sim-tune.js). Nothing shows until the Control
   // Hub's devices are read (G0); then each mechanism Setup knows, with the devices it runs on, walks its template's gates:
   // identify, bind and direction, units, zero, range, feedforward, feedback, sensor thresholds, commit. Gates that drive
@@ -5648,11 +5681,11 @@ function calRender(){if(!calRoot||calRoot.hidden)return;syncChassisNames();if(ca
   const usbLive=(()=>{const box=$('#cal-debug');if(!window.DeckUsbDevices||!box)return null;const host=document.createElement('section');host.className='cal-usb-live';host.dataset.debugUsb='';box.append(host);const sim=document.createElement('p');sim.id='cal-sim-cam';sim.className='hint cal-sim-cam';sim.innerHTML='No camera on the hub? <button type="button" class="link" data-sim-cam>Try the camera tools on a simulated webcam</button>';sim.querySelector('button').onclick=()=>{camPicked=true;calSelect('camera');};box.append(sim);return window.DeckUsbDevices.createLive({host,api,native,usb:hubUsb,debug:liveDebug,configured:()=>(project.calibration?.hub?.config?.devices||[]).filter(d=>!d.module),toCamera:usbToCamera,auto:()=>void autoConfigure()});})();
   function calUnitsNow(m,rec){const v=liveDebug?.values()||{},raw=v[calKey(m,rec)];return TU.toUnits(raw,rec?.transform||{});}
   const calFix=(v,d=2)=>finite(v)?(+v).toFixed(d):'—';
-  const calNeedLive=()=>`<p class="cal-note">This step moves the robot. Put the robot on a stand so its wheels are off the ground, then start live debug in Calibrate → Debug.</p><div class="button-row"><button type="button" class="secondary" data-cal-act="to-live">Go to Debug</button></div>`;
+  const calNeedLive=()=>`<p class="cal-note">This step moves the robot. Put the robot on a stand so its wheels are off the ground, and wait for Torque Debug to start: it starts by itself once the Control Hub answers. Calibrate → Debug says what it is doing.</p><div class="button-row"><button type="button" class="secondary" data-cal-act="to-live">Go to Debug</button></div>`;
   function calGates(){
     const box=$('#cal-gates');if(!box)return;const hub=project.calibration.hub,hashNow=calHubHash(),fresh=!!hub&&hub.hash===hashNow,live=!!liveDebug?.running();
     const when=hub?new Date(hub.at).toLocaleString():'';
-    const g0=!hub?`<section class="cal-card cal-g0" data-state="todo"><h2>First, read your Control Hub</h2><p class="hint">Here you calibrate each mechanism from Setup → Mechanisms. First, link its motor, servo and sensor to the ports they are really plugged into. Those ports come from the robot’s configuration, so read it with Set up from the Control Hub above (with the hub plugged in by USB-C, or over its Wi-Fi), or start live debug.</p><div class="button-row"><button type="button" class="secondary" data-cal-act="to-live">Start live debug</button></div></section>`
+    const g0=!hub?`<section class="cal-card cal-g0" data-state="todo"><h2>First, read your Control Hub</h2><p class="hint">Here you calibrate each mechanism from Setup → Mechanisms. First, link its motor, servo and sensor to the ports they are really plugged into. Those ports come from the robot’s configuration, so read it with Set up from the Control Hub above (with the hub plugged in by USB-C, or over its Wi-Fi). Torque Debug then reads them by itself.</p></section>`
       :`<section class="cal-card cal-g0" data-state="${fresh?'pass':'stale'}"><h2>${fresh?'Control Hub read':'The configuration changed'}</h2><p class="hint">${fresh?`Read ${hub.source==='live'?'by live debug':`from ${calEsc(hub.name||'the Control Hub')}`} on ${calEsc(when)}.`:`Devices, names or ports changed since it was read on ${calEsc(when)}. Read it again with Set up from the Control Hub above. Steps that depended on what changed are marked to redo.`}</p></section>`;
     if(!hub){calHtml(box,g0);return;}
     const list=calMechList(),W=window.DeckWiring,st=W.state(project),read=configReadout(),H=window.DeckHardware;
@@ -5764,7 +5797,7 @@ function calRender(){if(!calRoot||calRoot.hidden)return;syncChassisNames();if(ca
     const b=e.target.closest('[data-cal-act]');if(!b)return;const act=b.dataset.calAct,m=calMechList().find(x=>x.id===b.dataset.calMech),rec=m&&calRec(m.id),state=m&&(calTemp[m.id]??={});
     if(act==='to-configure'){toConfigure();return;}
     if(act==='to-hub'){calSelect('mechanisms');mechGo('hub');$('#cal-hub-setup').scrollIntoView({block:'center'});$('#cal-hub-setup').focus();return;}
-    if(act==='to-live'){calSelect('debug');$('#cal-debug').scrollIntoView({block:'start'});$('[data-debug-start]')?.focus();return;}
+    if(act==='to-live'){calSelect('debug');$('#cal-debug').scrollIntoView({block:'start'});return;}
     if(act==='to-setup'){showSetupStep('mechanisms');nudgeMechAdd();return;}
     if(act==='g8-java'){const list=calMechList().filter(x=>project.calibration.mechs[x.id]?.gates?.G8);calTemp.java=TU.constants(list.map(x=>({name:x.name,template:x.template,rec:project.calibration.mechs[x.id]})),{when:new Date().toLocaleDateString(),lens:project.calibration.lens});calGates();return;}
     if(act==='g8-copy'){void navigator.clipboard?.writeText(calTemp.java||'');return;}
@@ -5807,5 +5840,7 @@ function calRender(){if(!calRoot||calRoot.hidden)return;syncChassisNames();if(ca
     if(active&&!value){glideStop();pointer=null;drag=null;status('#sim-run-status',runState==='running'?'Simulation closed. The running program was stopped.':'');if(tool==='start')preview={...start};frame=null;info=null;runState='idle';trail=[];draw();}
     const was=active;active=value;document.body.classList.toggle('sim-workspace',active);if(value&&!project.setupDone){project.setupDone=true;save();}
     if(value&&!was){if(!L().start)tool='start';draw();void load().then(()=>{if(project.view==='3d')void setView('3d');void placeModel();});}
+    // Simulate watches the Control Hub too, so Torque Debug runs there by itself (debugAutoTick).
+    hubWatch();
   }};
 }};

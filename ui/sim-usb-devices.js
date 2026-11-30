@@ -73,7 +73,7 @@
   // ---- Debug: what is plugged in, and what each is doing now. live: {running, manifest (what Torque Debug opened), cam (its camera's last word), lime (a Limelight's status, null if it did not answer, undefined until asked), configured (the configuration's devices on no hub)}.
   const pill=(level,text)=>`<span class="rs-pill ${level}">${esc(text)}</span>`;
   function webcamLive(key,{running,manifest,cam,configured=[]}){const c=configured.find(d=>d.tag==='Webcam'&&K().sameCamera(d.serial,key));if(!c)return {result:pill('warn','Not in the configuration'),add:true};
-    if(!running)return {result:pill('','Start live debug to read it')};const open=manifest?.cameras||[];if(!manifest)return {result:pill('','Starting…')};
+    if(!running)return {result:pill('','Read once Torque Debug runs')};const open=manifest?.cameras||[];if(!manifest)return {result:pill('','Starting…')};
     // One is open at a time: it says which, and one from before it could has its first open. Calibrate → Camera can open another.
     if((cam?.open??open[0])===c.name){if(cam?.error)return {result:pill('bad',`Did not start: ${cam.error}`)};if(cam?.state==='STREAMING')return {result:pill('ok',`Streaming${Number.isFinite(cam.fps)?` · ${cam.fps.toFixed(0)} frames a second`:''}`)};return {result:pill('',cam?.state?`Camera ${String(cam.state).toLowerCase()}`:'Opening the camera…')};}
     return {result:pill('warn',open.includes(c.name)?'Another camera is open. Only one opens at a time':'Live debug did not open it')};}

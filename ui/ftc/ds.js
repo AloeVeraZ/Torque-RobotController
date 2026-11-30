@@ -14,17 +14,15 @@ function savePrefs(){try{localStorage.setItem('deck-ds-settings',JSON.stringify(
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 function toast(message,ms=3500){const t=$('#ds-toast');t.textContent=message;t.hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>{t.hidden=true;},Math.max(1500,ms));}
 function showDialog(title,text){const d=$('#ds-dialog');$('#dialog-title').textContent=title;$('#dialog-text').textContent=text;if(!d.open)d.showModal();}
-function opMode(name){return session?.state.opModes.find(m=>m.name===name)||null;}
-// Torque's own op modes, which it runs for Calibrate and Servo Test and never for driving: Torque Debug (the live readings,
-// named TorqueDebug-<when it went on>), the Servo Test, and the IMU turn test earlier versions put on the robot. They are not
-// in the lists, and while one runs the status line says what is using the robot instead.
-const torqueOwn=name=>/^(TorqueDebug|DeckDebug)\b/.test(name||'')?'debug':name==='TorqueServoTest'?'servo':name==='Torque IMU turn test'?'turn':'';
-const listed=()=>(session?.state.opModes||[]).filter(m=>!torqueOwn(m.name));
+function opMode(name){return listed().find(m=>m.name===name)||null;}
+// Torque's own op modes (ui/ftc/torque-own.js, by exact name): not in the lists, and while one runs the status line says what is using the robot instead.
+const torqueOwn=name=>DeckTorqueOwn.kind(name);
+const listed=()=>DeckTorqueOwn.listed(session?.state.opModes);
 function flavorOf(m){return m?.flavor==='AUTONOMOUS'?'auto':m?.flavor==='TELEOP'?'teleop':'';}
 // The Driver Station takes its name from the robot's network: 9999-C-RC pairs with 9999-C-DS.
 function dsName(){const m=/^(.*?)[-_ ]?RC$/i.exec(robotNetwork||info.ssid||'');return m&&m[1]?`${m[1]}-DS`:'Driver Station';}
 const overUsb=()=>info.host==='usb';
-const OWN_WORDS={debug:'Calibrate is using the robot for its live readings. To drive, press Stop live debug in Calibrate → Debug.',servo:'Servo Test is using the robot. Stop it there to drive.',turn:'An old IMU turn test from Torque is running. Press STOP, then pick your own op mode.'};
+const OWN_WORDS={debug:'Torque Debug is running for Setup, Calibrate and Simulate. It stops by itself once Drive is open; then pick your op mode.',servo:'Servo Test is using the robot. Stop it there to drive.',turn:'An old IMU turn test from Torque is running. Press STOP, then pick your own op mode.',tune:'An old IMU tuning from Torque is running. Press STOP, then pick your own op mode.'};
 
 // ---- Rendering ---------------------------------------------------------------------------
 function queueRender(){if(renderQueued)return;renderQueued=true;setTimeout(()=>{renderQueued=false;render();},0);}

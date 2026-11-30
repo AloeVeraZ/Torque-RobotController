@@ -268,13 +268,30 @@ function runServoTest(host,{onUpdate=()=>{},limit=3*60e3,timeout=8000,socket=nul
 // output on. onManifest gets its device list once, onFrame each line of readings. send(line) passes one command (see
 // DeckDebug.apply); stop() stops the outputs and the op mode. ended resolves with why: stopped, ended, time or lost.
 const DEBUG_PORT=20886,DEBUG_FILE='TorqueDebug.java',OLD_DEBUG_FILE='org/firstinspires/ftc/teamcode/DeckDebug.java',isDebugOpMode=m=>/^TorqueDebug\b/.test(m?.name||'');
+// Tool files earlier versions of Torque wrote on robots, each by its exact path. They go when Torque Debug is put on, and only
+// while the file is still Torque's own: every mark has to be in it (its op mode's exact name and group, its class), so a team's
+// own file of the same name stays. From git: DeckDebug (4678801 to 156709a), the IMU turn test (c18cef9 to 9ce8604), IMU
+// tuning as an autonomous with the result file it wrote (48666a9), then as two TeleOps (f74f6fe to 9c22311).
+const WROTE='// Written by Torque (Calibrate)';
+const RETIRED_FILES=Object.freeze([
+  {file:OLD_DEBUG_FILE,marks:['@TeleOp(name = "Deck Debug", group = "Deck")','public class DeckDebug extends LinearOpMode']},
+  {file:'org/firstinspires/ftc/teamcode/TorqueTurnTest.java',marks:[WROTE,'@Autonomous(name = "Torque IMU turn test", group = "Torque")','public class TorqueTurnTest extends LinearOpMode']},
+  {file:'TorqueTurnTune.java',marks:[WROTE,'@Autonomous(name = "Torque IMU tuning", group = "Torque")','public class TorqueTurnTune extends LinearOpMode']},
+  {file:'TorqueImuTune.java',marks:[WROTE,'@TeleOp(name = "Torque IMU tuning", group = "Torque")','public class TorqueImuTune extends LinearOpMode']},
+  {file:'TorqueImuTuneHard.java',marks:[WROTE,'@TeleOp(name = "Torque IMU tuning (aggressive)", group = "Torque")','public class TorqueImuTuneHard extends LinearOpMode']},
+  {file:'TorqueTurnResult.java',marks:['// Written on the robot by Torque IMU tuning.','public final class TorqueTurnResult {']}].map(Object.freeze));
+// Whether a file's text (null: the robot has none) is still the one Torque wrote there.
+const retiredOwn=(entry,text)=>typeof text==='string'&&entry.marks.every(m=>text.replace(/\r\n/g,'\n').includes(m));
 const two=n=>String(n).padStart(2,'0'),debugName=(at=new Date())=>`TorqueDebug-${two(at.getHours())}.${two(at.getMinutes())}-${two(at.getMonth()+1)}-${two(at.getDate())}-${two(at.getFullYear()%100)}`;
 const debugSource=(name=debugName())=>fs.readFileSync(path.join(__dirname,'onbot','TorqueDebug.java'),'utf8').replace('@TeleOp(name = "TorqueDebug"',`@TeleOp(name = "${name}"`);
 // Whether the robot's copy is this one: its name only says when it went on, so everything else in the source has to match. opMode: the name it has there, which the robot has built only if it lists it.
 const debugBody=text=>String(text).replace(/\r\n/g,'\n').replace(/@TeleOp\(name = "[^"]*"/,'@TeleOp(name = "TorqueDebug"').trim(),debugNameIn=text=>/@TeleOp\(name = "([^"]*)"/.exec(String(text))?.[1]||null;
 // The file being there is not enough: OnBot Java builds every file together, so a team file that did not compile leaves this one unbuilt and its op mode off the robot's list. A last build that failed counts as not having it, and putting it on again builds (and fixes what it can).
 // A Robot Controller app that has not built since it started says the same "not successful", with startTimestamp -1: that is no failed build, and it still has the op modes of its last one. Counting it as failed rebuilt Torque Debug, a minute, after every restart of the app.
-async function debugCurrent(host,{client}={}){if(!client)client=await onBotClient(host);const build=await webReady(client),theirs=await client.read(DEBUG_FILE),current=theirs!==null&&debugBody(theirs)===debugBody(debugSource())&&!(build?.completed&&build.successful===false&&build.startTimestamp!==-1);return {current,opMode:current?debugNameIn(theirs):null};}
+// A robot that still has one of Torque's old tool files (RETIRED_FILES) is not current either: putting Torque Debug on again clears them.
+async function debugCurrent(host,{client}={}){if(!client)client=await onBotClient(host);const build=await webReady(client),theirs=await client.read(DEBUG_FILE);let current=theirs!==null&&debugBody(theirs)===debugBody(debugSource())&&!(build?.completed&&build.successful===false&&build.startTimestamp!==-1);
+  if(current)for(const entry of RETIRED_FILES)if(retiredOwn(entry,await client.read(entry.file).catch(()=>null))){current=false;break;}
+  return {current,opMode:current?debugNameIn(theirs):null};}
 // Whether the robot is free for what nobody pressed for, seen as a Driver Station sees it. session itself refuses when another Driver Station has the robot. A Torque Debug left running is nobody's work and holds the camera, so it goes.
 const debugIdle=(host,{timeout=8000,socket=null,settle=400}={})=>session(host,async({ds,until})=>{await until(s=>s.opModes.length,timeout,'The robot did not list its op modes.').catch(()=>{});
   // The robot says what is running on its next loop after the connection, which can be just after the list.
@@ -446,12 +463,16 @@ async function webReady(client){for(let attempt=0;;attempt++){try{return await c
 function robotNetOf(interfaces){for(const list of Object.values(interfaces||{}))for(const a of list||[]){if(!a||a.internal||(a.family!=='IPv4'&&a.family!==4))continue;const m=/^192\.168\.(43|49)\.\d+$/.exec(a.address||'');if(m)return `192.168.${m[1]}.1`;}return '';}
 // One of the robot's OnBot Java files as it is now (null when it has none): what an op mode of Torque's wrote beside the team's code.
 async function readFile(host,file,{client}={}){if(!client)client=await onBotClient(host);await webReady(client);return client.read(file);}
-async function send(host,files,{keep=[],remove=[],backupDir,onProgress=()=>{},client,fix=true}={}){
+async function send(host,files,{keep=[],remove=[],retired=[],backupDir,onProgress=()=>{},client,fix=true}={}){
   if(!client)client=await onBotClient(host);
   const entries=Object.entries(files||{});if(!entries.length)throw Error('Nothing to send.');
-  const backups=[],written=[],kept=[];
+  const backups=[],written=[],kept=[],cleared=[];
   await webReady(client);
   for(const file of remove)if(await client.read(file)!==null)await client.remove(file);
+  // retired: Torque's old tool files (RETIRED_FILES), deleted only while they still carry all their marks. A copy is kept first.
+  for(const entry of retired){const theirs=await client.read(entry.file);if(!retiredOwn(entry,theirs))continue;
+    if(backupDir){const dir=path.join(backupDir,client.host.replace(/[^\w.-]/g,'_'));fs.mkdirSync(dir,{recursive:true});const copy=path.join(dir,`${new Date().toISOString().replace(/[:.]/g,'-')}-${path.basename(entry.file)}`);fs.writeFileSync(copy,theirs);backups.push(copy);}
+    await client.remove(entry.file);cleared.push(entry.file);}
   for(const [file,text] of entries){
     if(typeof text!=='string'||text.length>4*1024*1024)throw Error(`${file} is not a source file.`);
     onProgress('uploading',path.basename(file));
@@ -468,7 +489,7 @@ async function send(host,files,{keep=[],remove=[],backupDir,onProgress=()=>{},cl
   let result=await client.build({onProgress});const fixed=[];
   // A file of the team's that stops the build for a reason with one right answer is fixed, and it builds again (fixBuild).
   for(let round=0;round<3&&fix&&!result.built;round++){const did=await fixBuild(client,result.log,{backupDir,own:entries.map(([file])=>file)}).catch(()=>[]);if(!did.length)break;fixed.push(...did);onProgress('fixing',did.map(x=>x.file).join(', '));result=await client.build({onProgress});}
-  return {...result,written,kept,backups,fixed};
+  return {...result,written,kept,backups,fixed,...(cleared.length?{cleared}:{})};
 }
 // ---- a Control Hub on this computer's USB cable (ADB) -------------------------------------------------------------
 // The Robot Controller keeps each configuration as /sdcard/FIRST/<name>.xml. Over USB Deck lists and reads them with ADB
@@ -627,4 +648,4 @@ async function usbRobotName(options){try{const {port}=await usbForward(options);
 async function usbUpdateController({run,expect,...options}={}){const {serial}=await usbForward({run});
   if(expect&&expect!==serial)throw Error('A different Control Hub is plugged in now. Nothing was changed on it: press Update again for this one.');
   return require('./rc-update.cjs').update({serial,adb:(args,o)=>adb(args,{run,...o}),controller:s=>usbController(s,{run,wait:90000}),...options});}
-module.exports={relayStations,usbRelayCrowded,usbRestartRelay,usbCrowdCheck,readFile,robotNetOf,adbCandidates,SERVO_TEST_FILE,SERVO_TEST_OP,SERVO_PLAN,servoTestSource,servoTestCurrent,servoPlanText,servoPlan,runServoTest,inspectDriverHub,javaTypes,splitPublicTypes,fixBuild,fixNote,usbPriority,usbTakeOver,usbWifiClients,usbRobotName,usbUpdateController,adb,runDebug,debugCurrent,debugIdle,connectRetry,DEBUG_FILE,OLD_DEBUG_FILE,debugName,isDebugOpMode,controllerListening,usbController,usbControllerUp,usbDebugGuard,usbCrashes,crashLines,notesThrough,notesOf:RobotConfig.notesOf,debugSource,rcHubs,openHubs:RobotConfig.openHubs,usbForward,usbLink,usbRelay,stopUsbRelay,usbForget,usbStatus,usbRecover,usbCheck,connectionCheck,deleteConfiguration,scanRobot,scanDevices,readConfigurations,activateConfiguration,readUsb,adbPath,blocksHardware,readRobot,writeConfiguration,runCheck,session,OnBotJava,send,buildErrors,buildProblem,formEncode,checkHost};
+module.exports={RETIRED_FILES,retiredOwn,relayStations,usbRelayCrowded,usbRestartRelay,usbCrowdCheck,readFile,robotNetOf,adbCandidates,SERVO_TEST_FILE,SERVO_TEST_OP,SERVO_PLAN,servoTestSource,servoTestCurrent,servoPlanText,servoPlan,runServoTest,inspectDriverHub,javaTypes,splitPublicTypes,fixBuild,fixNote,usbPriority,usbTakeOver,usbWifiClients,usbRobotName,usbUpdateController,adb,runDebug,debugCurrent,debugIdle,connectRetry,DEBUG_FILE,OLD_DEBUG_FILE,debugName,isDebugOpMode,controllerListening,usbController,usbControllerUp,usbDebugGuard,usbCrashes,crashLines,notesThrough,notesOf:RobotConfig.notesOf,debugSource,rcHubs,openHubs:RobotConfig.openHubs,usbForward,usbLink,usbRelay,stopUsbRelay,usbForget,usbStatus,usbRecover,usbCheck,connectionCheck,deleteConfiguration,scanRobot,scanDevices,readConfigurations,activateConfiguration,readUsb,adbPath,blocksHardware,readRobot,writeConfiguration,runCheck,session,OnBotJava,send,buildErrors,buildProblem,formEncode,checkHost};

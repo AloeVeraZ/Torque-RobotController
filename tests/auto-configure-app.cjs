@@ -141,7 +141,7 @@ const HUBS=[{serial:'(embedded)',modules:[{moduleAddress:173,isParent:true,imuTy
     // Over Wi-Fi the camera program goes on only with a press, and then it runs by itself.
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('#calibrate-view [data-flow=camera]');
     await page.waitForSelector('[data-cam-install]:not([hidden])',{timeout:30000});await page.click('[data-cam-install]');
-    await page.waitForFunction(()=>/Stop live debug/.test(document.querySelector('[data-debug-start]').textContent),null,{timeout:90000});
+    await page.waitForFunction(()=>document.querySelector('#cal-debug').dataset.debugRun==='running',null,{timeout:90000});
     await page.click('#calibrate-view [data-flow=debug]');assert.match(await page.locator('[data-debug-usb]').innerText(),/USB devices[\s\S]*Webcam[\s\S]*Go to Camera/);assert.equal(await page.locator('#cal-debug [data-debug-install]').count(),1,'the button is still there');
     // What is really on the hub's ports is what the hub heard. Anything answering that the configuration does not have says so.
     {const words=s=>page.locator(s).textContent(),until2=async(what,fn)=>{const end=Date.now()+8000;while(Date.now()<end){if(await fn().catch(()=>false))return;await wait(150);}throw Error('Not within 8 s: '+what);};
