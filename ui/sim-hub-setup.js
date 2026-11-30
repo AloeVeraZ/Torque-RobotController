@@ -144,7 +144,7 @@
       ...(result.dropped||[]).map(d=>({level:'ok',text:`${d.label} was a second copy of “${d.name}”, which belongs to ${d.kept}, so it was removed`})),
       // What Setup has that the robot's configuration does not: where to add it. Setup is not held back by it.
       ...result.missing.map(m=>{const FAMILY={motor:'a motor on motor port',servo:'a servo on servo port',analog:'an analog device on analog port',digital:'a digital device on digital port',i2c:'an I2C device on I2C bus'},what=FAMILY[m.family],
-          at=what&&m.hub?` Add it in Setup → Configure as ${what} ${m.port} of the ${g('DeckHardware').hubName(m.hub,{hubs:result.hubs})}${m.family==='i2c'&&m.port!==0?' (bus 0 has the built-in IMU)':''}, or let Send to robot add it.`:m.family==='i2c'?' Add it in Setup → Configure as an I2C device on a bus other than 0 (bus 0 has the built-in IMU), or let Send to robot add it.':' Send to robot can add it.';
+          at=what&&m.hub?` Add it in Setup → Configure as ${what} ${m.port} of the ${g('DeckHardware').hubName(m.hub,{hubs:result.hubs})}${m.family==='i2c'&&m.port!==0?' (bus 0 has the built-in IMU)':''}.`:m.family==='i2c'?' Add it in Setup → Configure as an I2C device on a bus other than 0 (bus 0 has the built-in IMU).':'';
         return {level:'missing',text:`${m.label} (“${m.name}”) is not in the robot’s configuration yet.${at}`};}),
       ...result.unused.map(u=>({level:'unused',text:`“${u.name}” (${u.kind}${u.where?', '+u.where:''}) is on the robot, but nothing in Setup uses it`})),
       ...result.notes.map(t=>({level:'missing',text:t}))];}

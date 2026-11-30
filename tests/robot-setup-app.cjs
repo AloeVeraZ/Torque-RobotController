@@ -1,17 +1,16 @@
 'use strict';
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
-// One-button robot setup in the real app (Export → Send to robot), against the simulated
+// Sending to a robot in the real app (Export → Autonomous → Send to robot), against the simulated
 // Control Hub and its OnBot Java server:
-//  A. a robot configured with other drive names and without two of the mechanism's devices: Deck takes the robot's
-//     names, adds the two devices to a copy of its configuration (a port moved by hand swaps with the other), uploads and
-//     builds; Calibrate waits for Torque Debug, which Debug puts on the robot, then opens on Electronics;
-//     and Drive opens with the autonomous selected;
-//  B. a robot with no configuration: Deck scans its hubs and saves one with every device;
+//  A. the robot is found by itself over its Wi-Fi and Export's line says so; a robot configured with other drive names and
+//     without two of the mechanism's devices is named as not matching before anything is sent; the autonomous and its check
+//     TeleOp are uploaded and built, the robot keeps its configuration, and Drive opens with the autonomous selected;
+//     Calibrate does not wait for Torque Debug, which Debug puts on the robot;
 //  C. Calibrate → Live debug: Torque Debug put on the robot and run (the simulated hub's stand-in), a motor held to run
 //     and read back, and the Mechanisms gates: the hub read by Live debug, the intake confirmed, pulsed and signed.
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright node tests/robot-setup-app.cjs
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
-const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),{startUdpRobot,startOnBotJava,startDebugServer,listBuilt,CONFIG_XML}=require('../tools/ftc-sim.cjs'),RobotConfig=require('../ui/ftc/robot-config.js');
+const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),{startUdpRobot,startOnBotJava,startDebugServer,listBuilt,CONFIG_XML}=require('../tools/ftc-sim.cjs');
 const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/robot-setup');fs.mkdirSync(out,{recursive:true});
 // The robot and the app's station use their own loopback addresses, so this runs beside the other app tests.
 const ROBOT='127.0.0.6',STATION='127.0.0.7',DEBUG_PORT=9337;
@@ -30,8 +29,12 @@ class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map
   const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-robot-setup-')),env={...process.env,DECK_HEADLESS:'1',DECK_CONTROLLER_TEST:'1',DECK_DATA_DIR:data};delete env.ELECTRON_RUN_AS_NODE;
   // This test's robot is the simulated one. A real Control Hub on this computer's USB takes no part: with this in ADB's place, nothing can talk to it.
   env.ADB=NO_ROBOT_ADB;
-  const app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root,`--remote-debugging-port=${DEBUG_PORT}`,`--deck-sim-open=${path.join(root,'examples/biobuzz-red-auto.json')}`,'--deck-sim-tab=run'],env});
-  const errors=[];let drive=null,debug=null;
+  // The example with its IMU tuned, as Calibrate → Mechanisms keeps it: Export → Autonomous sends nothing that turns by an untuned IMU.
+  const example=path.join(data,'biobuzz-red-auto.json');{const e=JSON.parse(fs.readFileSync(path.join(root,'examples/biobuzz-red-auto.json'),'utf8'));e.calibration={...e.calibration,chassis:{...e.calibration?.chassis,turnTune:{at:'2026-11-01T00:00:00.000Z',top:0.9}}};fs.writeFileSync(example,JSON.stringify(e));}
+  const app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root,`--remote-debugging-port=${DEBUG_PORT}`,`--deck-sim-open=${example}`,'--deck-sim-tab=run'],env});
+  const errors=[];let drive=null;
+  // Torque Debug's stand-in answers from the start: what Debug puts on the robot in A runs in C, with no restart between.
+  const debug=await startDebugServer({address:ROBOT,sim:robot.sim,xml});
   try{
     const page=await app.firstWindow();page.setDefaultTimeout(60000);page.on('pageerror',e=>errors.push(e.message));
     await app.evaluate(({app},[robotHost,station])=>{const req=process.getBuiltinModule('node:module').createRequire(app.getAppPath()+'/package.json'),{FtcSocket}=req('./src/ftc.cjs'),open=FtcSocket.prototype.open;
@@ -40,46 +43,28 @@ class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map
       const {Network}=req('./src/network.cjs');Network.prototype.status=async()=>({connected:true,native:true,ssid:'FTC-Sim'});},[ROBOT,STATION]);
     const loaded=()=>page.waitForFunction(()=>document.querySelector('#sim-telemetry')?.children.length>0,null,{timeout:120000});
     const exportPanel=async()=>{await page.evaluate(()=>window.deck.page('export'));await page.waitForFunction(()=>state.page==='export');
-      await page.click('#export-tab-send');await page.waitForTimeout(500);};
-    const text=s=>page.textContent(s),texts=s=>page.$$eval(s,l=>l.map(x=>x.textContent)),finished=()=>page.waitForFunction(()=>/Built on the robot|could not build|Could not|did not/.test(document.querySelector('#sim-send-status').textContent),null,{timeout:90000});
-    const shotPlan=async name=>{await page.locator('#sim-send-plan').evaluate(e=>e.scrollIntoView({block:'start'}));await page.waitForTimeout(150);await page.screenshot({path:path.join(out,name+'.png')});};
+      await page.click('#export-tab-auto');await page.waitForTimeout(500);};
+    const text=s=>page.textContent(s),finished=()=>page.waitForFunction(()=>/Built on the robot|could not build|It was not sent/.test(document.querySelector('[data-at-status]')?.textContent||''),null,{timeout:90000});
     await loaded();await page.evaluate(()=>window.deck.network());await page.evaluate(host=>window.deck.save({name:'Sim hub',url:host,kind:'ftc'}),ROBOT);await exportPanel();
     // Debug and Calibrate open once Setup has read the robot and its active configuration.
     const connected=async()=>{await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');await page.waitForFunction(()=>/connected over Wi-Fi/.test(document.querySelector('#rs-plug span').textContent)&&document.querySelectorAll('#rs-configs .rs-config:has([data-cfg=edit])').length>0,null,{timeout:40000});
       await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');};
     const gate=()=>page.locator('#cal-gate'),calibrateStep=async()=>{await page.click('#calibrate-view [data-flow=electronics]');await gate().waitFor({state:'hidden',timeout:15000});};
-    // Send to robot offers the USB cable or Wi-Fi; on Wi-Fi it reaches the robot saved in Settings.
-    const useWifi=async()=>{await page.click('[data-link=wifi]');await page.waitForFunction(host=>document.querySelector('#sim-send-robot').value===host,ROBOT);};
-    await useWifi();
-
-    // ---- A: the robot's own names, two devices added to a copy of its configuration.
-    await page.click('#sim-send-go');await page.waitForSelector('#sim-send-confirm:not([hidden])',{timeout:40000});
-    assert.match(await text('#sim-send-status'),/6 of 10 device names do not match the configuration “competition”/);
-    const steps=await texts('#sim-send-steps li');assert.equal(steps.length,3,steps.join('\n'));
-    assert.match(steps[0],/“leftFront” for “front_left”, “rightFront” for “front_right”, “leftRear” for “back_left”, “rightRear” for “back_right”/);
-    assert.match(steps[1],/Save “competition Torque”: a copy of “competition” with 2 devices added/);assert.match(steps[2],/Upload BiobuzzRedAuto\.java and BiobuzzRedCheck\.java to Sim hub/);
-    assert.equal(await text('#sim-send-summary'),'','nothing is left unmatched');assert.equal(await text('#sim-send-yes'),'Save and send');
-    assert.equal(await text('#sim-send-plan-title'),'Added to a copy of “competition”, saved as “competition Torque”');
-    const port=label=>page.$eval(`#sim-send-ports select[aria-label="Port for ${label}"]`,s=>s.selectedOptions[0].textContent);
-    assert.deepEqual([await port('Shooter 1 feeder'),await port('Shooter 1 turret')],['Expansion Hub 2 motor port 1','Expansion Hub 2 motor port 2'],'the free motor ports');
-    assert.match(await page.$eval('#sim-send-ports select[aria-label="Port for Shooter 1 turret"]',s=>[...s.options].map(o=>o.textContent).join('|')),/Control Hub motor port 0 \(has leftFront\)/);
-    // The turret is already wired to port 1: picking it there moves the feeder to port 2.
-    const turret=page.locator('#sim-send-ports select[aria-label="Port for Shooter 1 turret"]');await turret.selectOption(await turret.evaluate(s=>[...s.options].find(o=>/^Expansion Hub 2 motor port 1/.test(o.textContent)).value));
-    assert.deepEqual([await port('Shooter 1 feeder'),await port('Shooter 1 turret')],['Expansion Hub 2 motor port 2','Expansion Hub 2 motor port 1']);
-    await shotPlan('a-plan');
-    await page.click('#sim-send-yes');await finished();
-    const done=await text('#sim-send-status');assert.match(done,/^Saved “competition Torque” as the robot's active configuration \(the robot restarted\)\. Built on the robot in/);
-    assert.match(done,/run “BIOBUZZ red auto check \(Torque\)” \(TeleOp\) first.*In Drive, “BIOBUZZ red auto \(Torque\)” is selected when you open this robot\./);
-    assert.deepEqual(await texts('#sim-send-ports li'),['indexer Shooter 1 feeder: Expansion Hub 2 motor port 2, goBILDA Yellow Jacket','turret Shooter 1 turret: Expansion Hub 2 motor port 1, goBILDA Yellow Jacket'],'the wiring list stays');
-    await shotPlan('a-done');
-    assert.equal(robot.sim.active,'competition Torque');assert.equal(robot.sim.restarts,1);assert.equal(robot.sim.configurations.find(c=>c.name==='competition').xml,xml,'the robot\'s own configuration is kept as it was');
-    const saved=RobotConfig.parse(robot.sim.configurations.find(c=>c.name==='competition Torque').xml).devices;
-    assert.deepEqual(saved.filter(d=>['indexer','turret'].includes(d.name)).map(d=>[d.name,d.hub,d.port,d.tag]),[['turret','Expansion Hub 2',1,'goBILDA5202SeriesMotor'],['indexer','Expansion Hub 2',2,'goBILDA5202SeriesMotor']]);
+    // ---- A: no connection to pick. Setup finds the robot saved for this Wi-Fi, and Export's line names it.
+    await page.waitForFunction(()=>/^Connected to .+ over Wi-Fi\.$/.test(document.querySelector('#export-link').textContent),null,{timeout:40000});
+    // The robot's drive names and two missing devices are said before anything is sent; Send to robot stays usable.
+    await page.waitForSelector('[data-at-names]',{timeout:40000});assert.match(await text('[data-at-names]'),/^6 device names this code uses do not match the robot’s active configuration “competition”: .*front_left.*\. The autonomous stops at INIT until they do\./);
+    await page.screenshot({path:path.join(out,'a-names.png')});
+    await page.click('[data-at="send"]');await page.waitForSelector('dialog.at-name[open]');await page.click('[data-at-go]');await finished();
+    const done=await text('[data-at-status]');assert.match(done,/^Built on the robot in /);
+    assert.match(done,/run “BIOBUZZ red auto check \(Torque\)” \(TeleOp\) first to test each device, then “BIOBUZZ red auto \(Torque\)” \(Autonomous\)\. In Drive, “BIOBUZZ red auto \(Torque\)” is picked when you open this robot\./);
+    await page.screenshot({path:path.join(out,'a-done.png')});
+    // Sending changes no configuration: that is Setup → Hubs → Put on the robot.
+    assert.equal(robot.sim.active,'competition');assert.equal(robot.sim.restarts,0);assert.equal(robot.sim.configurations.find(c=>c.name==='competition').xml,xml,'the robot\'s own configuration is kept as it was');
     const files=Object.fromEntries(onbot.files),auto=Object.entries(files).find(([f])=>/BiobuzzRedAuto\.java$/.test(f))?.[1]||'';
     // What is sent drives the route with the robot's own drive names; its Intake, Spin up and Shoot are methods left to fill
     // in (a TODO each), not Deck's mechanism code, until the team writes them (the user's call of 2026-11-14).
-    assert.ok(auto.includes('"leftFront"')&&auto.includes('"rightRear"'),'the code was generated with the robot\'s names');assert.match(auto,/\/\/ TODO: Shoot\b/,'Shoot is left to fill in');
-    assert.equal(RobotConfig.check(await page.evaluate(()=>window.DeckSimFtc.robotNeeds(JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot,'fused',JSON.parse(localStorage.getItem('deck-simulation-project-v2')).mechanisms)),{devices:saved}).ok,true,'every name now matches the new configuration');
+    assert.ok(auto.includes('"front_left"'),'the code is generated with Setup\'s names');assert.match(auto,/\/\/ TODO: Shoot\b/,'Shoot is left to fill in');
     assert.deepEqual(robot.sim.opModes.filter(m=>m.source==='ONBOTJAVA').map(m=>m.name),['BIOBUZZ red auto (Torque)','BIOBUZZ red auto check (Torque)'],'the robot lists what it built');
     // Calibrate does not wait for Debug: it opens once the robot has an active configuration, and starts Torque Debug by itself
     // over the cable. This robot is on Wi-Fi, where nothing is built by itself: Debug's button puts it on.
@@ -91,34 +76,16 @@ class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map
     const target=await until(async()=>(await (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/list`)).json()).find(t=>t.url.includes('ui/ftc/index.html')),20000,'Drive view');
     drive=new Cdp(target.webSocketDebuggerUrl);await drive.ready;
     const picked=await until(()=>drive.eval(`(()=>{const l=document.querySelector('#opmode-label').textContent;return l==='BIOBUZZ red auto (Torque)'?{label:l,config:document.querySelector('#config').textContent,toast:document.querySelector('#ds-toast').textContent}:null;})()`),20000,'the autonomous selected in Drive');
-    assert.equal(picked.config,'competition Torque');assert.match(picked.toast,/Torque just sent BIOBUZZ red auto \(Torque\) to the robot, so it is selected\.|Controller/);
+    assert.equal(picked.config,'competition');assert.match(picked.toast,/Torque just sent BIOBUZZ red auto \(Torque\) to the robot, so it is selected\.|Controller/);
     await drive.shot(path.join(out,'a-drive.png'));drive.close();drive=null;
 
-    // ---- B: no configuration on the robot; back to the simulator, which closes the robot in Drive.
-    robot.sim.configurations=[];robot.sim.active='No Config Set';
-    await page.click('#simulate-tab');await loaded();await exportPanel();await useWifi();
-    await page.click('#sim-send-go');await page.waitForSelector('#sim-send-confirm:not([hidden])',{timeout:40000});
-    assert.match(await text('#sim-send-status'),/The robot has no active configuration\. Send to robot makes one for this code\./);
-    const fresh=await texts('#sim-send-steps li');assert.match(fresh[0],/Save a new configuration “Torque biobuzz-red-auto” with the robot's hubs and 10 devices/);
-    assert.equal(await text('#sim-send-plan-title'),'New configuration “Torque biobuzz-red-auto”');assert.match((await texts('#sim-send-ports li'))[4],/^imu IMU: Control Hub I2C bus 0 \(the hub’s own IMU\)$/);
-    await shotPlan('b-plan');
-    // At Steam Deck size the port list fits the panel: no sideways scrolling, every select inside its row.
-    const size=await app.evaluate(({BrowserWindow})=>{const w=BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().includes('ui/index.html'));const was=w.getContentSize();w.setContentSize(1280,800);return was;});await page.waitForTimeout(500);
-    assert.ok(await page.$eval('#sim-send-ports',e=>e.scrollWidth<=e.clientWidth+1&&[...e.querySelectorAll('select')].every(s=>s.getBoundingClientRect().right<=s.closest('li').getBoundingClientRect().right+1)),'the port list fits the panel');
-    await shotPlan('b-plan-deck');await app.evaluate(({BrowserWindow},[w,h])=>BrowserWindow.getAllWindows().find(x=>x.webContents.getURL().includes('ui/index.html')).setContentSize(w,h),size);
-    await page.click('#sim-send-yes');await finished();assert.match(await text('#sim-send-status'),/^Saved “Torque biobuzz-red-auto” as the robot's active configuration/);
-    assert.equal(robot.sim.active,'Torque biobuzz-red-auto');assert.equal(robot.sim.restarts,2);
-    // Setup read the robot for Calibrate in A, so the new configuration keeps the Expansion Hub ports “competition Torque” had.
-    assert.deepEqual(RobotConfig.parse(robot.sim.configurations[0].xml).devices.map(d=>`${d.name}@${d.hub}:${d.bus!==undefined?'i2c'+d.bus:d.port}`),
-      ['shooter@Expansion Hub 2:0','turret@Expansion Hub 2:1','indexer@Expansion Hub 2:2','intake@Expansion Hub 2:3','leftFront@Control Hub:0','rightFront@Control Hub:1','leftRear@Control Hub:2','rightRear@Control Hub:3','imu@Control Hub:i2c0','pinpoint@Control Hub:i2c1']);
-    await connected();
+    // Back to the simulator, which closes the robot in Drive, then Calibrate once Setup has the robot again.
+    await page.click('#simulate-tab');await loaded();await connected();
 
     // ---- C: Live debug, then the Mechanisms gates, on the robot's own configuration.
     // Debug is its own step, beside Calibrate's, and the Calibrate panel hides Debug's tabs.
-    debug=await startDebugServer({address:ROBOT,sim:robot.sim,xml:robot.sim.configurations.find(c=>c.name===robot.sim.active).xml});
     await page.click('#calibrate-view [data-flow=debug]');assert.equal(await page.getAttribute('#cal-tab-debug','aria-selected'),'true');await page.evaluate(()=>document.querySelector('[data-debug-install]').click());await until(()=>robot.sim.opModes.some(m=>/^(TorqueDebug-|\$Torque\$Debug\$)/.test(m.name)),30000,'Torque Debug built');
-    await page.waitForFunction(()=>/Torque Debug is on the robot/.test(document.querySelector('[data-debug-status]').textContent));
-    // It starts by itself once it is on.
+    // It is on the robot from A, and nothing since restarted the robot: it starts by itself.
     await page.waitForSelector('#cal-debug [data-port="motor:intake"]',{timeout:20000});assert.match(robot.sim.opMode,/^(TorqueDebug-|\$Torque\$Debug\$)/);
     // What is really on a bus is what the hub heard, not that a read came back.
     {const pill=name=>text(`#cal-debug [data-live="ib:${name}"]`);
@@ -147,6 +114,6 @@ class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map
     // Opening Drive stops it.
     await page.evaluate(()=>window.deck.page('drive'));await until(()=>robot.sim.opState==='stopped',10000,'Torque Debug stopped');
     assert.deepEqual(errors,[]);
-    console.log('PASS: robot names taken, two devices added to a copy of the configuration with a port swapped, built, Calibrate opened after Torque Debug went on, selected in Drive; a robot with no configuration got one from its scan; Live debug ran a motor and read it back, and the Mechanisms gates confirmed, pulsed and signed the intake.');
+    console.log('PASS: the robot found over Wi-Fi by itself, its unmatched names said before sending, built with its configuration kept, Calibrate opened after Torque Debug went on, selected in Drive; Live debug ran a motor and read it back, and the Mechanisms gates confirmed, pulsed and signed the intake.');
   }finally{drive?.close();await debug?.close();await app.close();await robot.close();await onbot.close();fs.rmSync(data,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exit(1);});

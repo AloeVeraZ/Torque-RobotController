@@ -310,17 +310,6 @@
 .sim-checklist li[data-status=verified]::before{background:var(--connected);border-color:var(--connected)}
 .sim-checklist li[data-status=physical]::before,.sim-checklist li[data-status=calibration]::before{border-color:var(--warning)}
 .sim-checklist strong{display:block;color:var(--text);font-weight:600}
-/* Send to robot: the robot's answer for each device name, with the robot's own devices to pick from. */
-.sim-send{margin:14px 0 6px;padding-top:12px;border-top:1px solid var(--line)}.sim-send h3{margin-top:0}
-.sim-send-devices{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px;font-size:var(--text-sm);color:var(--muted)}
-.sim-send-devices li{padding:6px 8px;border:1px solid var(--line);border-radius:var(--r-box);line-height:1.45}
-.sim-send-devices li.problem{border-color:var(--warning);background:var(--warning-bg)}.sim-send-devices b{color:var(--text);font-weight:600}
-.sim-send-devices select{display:block;width:100%;margin-top:6px}
-.sim-send-confirm{margin:8px 0;padding:10px;}.sim-send-confirm p{margin:0 0 8px;font-size:var(--text-md)}.sim-send-confirm p:empty{display:none}
-.sim-send-steps{margin:0 0 10px;padding-left:20px;font-size:var(--text-md);line-height:1.45;display:grid;gap:4px}
-.sim-send-plan{margin:10px 0}.sim-send-plan h4{margin:0 0 4px;font-size:var(--text-md)}.sim-send-plan .hint{margin:0}
-.sim-send-plan li{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:6px;align-items:center}.sim-send-plan li.problem{display:block}
-.sim-send-plan li>div,.sim-send-plan li>select:only-of-type{grid-column:1/-1}.sim-send-plan li>select{width:100%;min-width:0;margin-top:0}
 .sim-check{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}.sim-check h4{margin:0 0 4px;font-size:var(--text-md)}
 .sim-check-run{margin:8px 0;padding:10px;display:grid;gap:8px}
 .sim-check-run p{margin:0}.sim-check-step{font-weight:600;font-size:var(--text-md)}.sim-check-prompt{font-size:var(--text-base);line-height:1.45;min-height:2.9em}
@@ -615,19 +604,6 @@
 /* A preset's note reads top to bottom: what it is, its numbers, then what to do. */
 #sim-preset-lock{flex-direction:column;align-items:stretch}#sim-preset-lock p{flex:none}#sim-preset-lock .sim-preset-actions{justify-content:flex-end}
 
-/* Send to robot: the USB cable or the robot's Wi-Fi, each saying what was found, then one Send button. */
-.sim-send-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}.sim-send-head h3{margin:0}
-.sim-send-head .text-button{min-height:0;padding:2px 4px;font-size:var(--text-xs);}
-.sim-link{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:8px}
-.driver-station .sim-link>button{position:relative;display:flex;align-items:center;gap:8px;min-width:0;min-height:52px;padding:8px 10px;text-align:left;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--surface);color:var(--text);cursor:pointer}
-.driver-station .sim-link>button:hover:not(:where([data-touch] *)){border-color:var(--line-strong)}
-.driver-station .sim-link>button[aria-checked=true]{border-color:var(--accent);background:var(--accent-bg);box-shadow:0 0 0 1px var(--accent)}
-.sim-link .ui-icon{flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:var(--muted)}
-.sim-link>button[aria-checked=true] .ui-icon{color:var(--text)}
-.sim-link span{display:grid;min-width:0}.sim-link strong{font-size:var(--text-sm);font-weight:600}.sim-link small{font-size:var(--text-xs);line-height:1.3;color:var(--muted);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
-.sim-link-dot{position:absolute;top:7px;right:7px;width:7px;height:7px;border-radius:50%;background:var(--line-strong)}
-.sim-link>button[data-found=true] .sim-link-dot{background:var(--connected);box-shadow:none}
-.driver-station .sim-send-go{width:100%;min-height:40px}
 
 /* Diagnostics: a card for each view with its count, then the view picked. */
 .sim-diag-pick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:10px}
@@ -683,7 +659,6 @@
 .cal-card{min-width:0}.cal-card h2{margin:0 0 6px;font-size:var(--text-base)}.cal-card>.hint,.cal-body>.hint{margin:0 0 10px}
 .cal-step{display:grid;grid-template-columns:32px minmax(0,1fr);gap:12px}.cal-body{min-width:0}
 .cal-num{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;border:1.5px solid var(--accent);color:var(--accent-text,var(--text));font-weight:600;font-size:var(--text-md)}
-.cal-card .sim-send{margin:0;padding:0;border:0}.cal-card .sim-send-head h3{display:none}.cal-card .sim-send-head{justify-content:flex-end;margin-bottom:4px}
 .cal-card .sim-check{margin:0;padding:0;border:0}
 .cal-measures{list-style:none;margin:6px 0 0;padding:0;display:grid}
 .cal-measures li{display:grid;gap:1px;padding:7px 2px;border-bottom:1px solid var(--line);font-size:var(--text-sm)}.cal-measures li:last-child{border-bottom:0}
@@ -1007,6 +982,8 @@
 
 /* The robot bar heads Setup, Calibrate and Export; in Simulate the Robot and Path chips stand for it. */
 #setup-view .sim-setup-bar,#calibrate-view .sim-setup-bar,#export-view .sim-setup-bar{margin:0 0 12px}
+/* Export's line about the robot (exportLink), between the steps and the pane: the shared notice, spaced like Calibrate's Simulated robot line. */
+#export-view .export-link{margin:0 0 12px}
 #sim-active-path{margin-top:-2px}.sim-path-facts{display:block;font-size:var(--text-xs)}
 
 /* Hubs with no Control Hub: this robot's own hubs, + and − on the counts. */
@@ -1032,7 +1009,7 @@
   :is(#calibrate-view,#export-view)>.cal-page>[role=tabpanel]:not([hidden]),#cal-panel-calibrate>[data-cal-panel]:not([hidden]){flex:1;min-height:0;display:flex;flex-direction:column}
   #cal-electronics,#cal-links{flex:1;min-height:0;display:flex;flex-direction:column}
   :is(#calibrate-view,#export-view) .cal-elec2{flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
-  :is(#calibrate-view,#export-view) .cal-elec-list,#cal-mech-pane,#cal-links .cal-elec-main>.cal-links,#cal-camera,#cal-camera .cal-cam-side,#cal-panel-debug,#export-panel-auto,#export-panel-send,#export-panel-files,#export-teleop .rt-pane{min-height:0;overflow-y:auto;overscroll-behavior:contain}
+  :is(#calibrate-view,#export-view) .cal-elec-list,#cal-mech-pane,#cal-links .cal-elec-main>.cal-links,#cal-camera,#cal-camera .cal-cam-side,#cal-panel-debug,#export-panel-auto,#export-panel-files,#export-teleop .rt-pane{min-height:0;overflow-y:auto;overscroll-behavior:contain}
   #export-teleop{flex:1;min-height:0;display:flex;flex-direction:column}#export-teleop .rt-pane{max-height:100%;padding-right:4px}
   :is(#calibrate-view,#export-view) .cal-elec-list,#cal-mech-pane,#cal-links .cal-elec-main,#cal-camera{position:static;max-height:100%}
   :is(#calibrate-view,#export-view) .cal-elec-list .sim-garage-rail{flex-direction:column;overflow:visible}

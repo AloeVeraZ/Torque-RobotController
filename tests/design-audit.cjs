@@ -83,7 +83,7 @@ function probe(){
       // The first visit waits for Simulate to load its field and robot.
       ['Simulate → Field',async()=>{await go('simulation');if(!loaded){await page.waitForFunction(()=>document.querySelector('#sim-telemetry')?.children.length>0,null,{timeout:120000});loaded=true;}await simTab('field');}],['Simulate → Path planning',()=>simTab('plan')],['Simulate → Run & review',()=>simTab('run')],
       ['Simulate → Video editor',async()=>{await page.waitForFunction(()=>document.querySelector('#sim-tab-video')?.dataset.state==='done',null,{timeout:120000}).catch(()=>{});await simTab('video');await page.waitForTimeout(400);if(await page.locator('#sim-video-run[open]').count())await page.click('#sim-video-run button[value=no]');}],
-      ['Export → Autonomous',async()=>{await go('export');await click('#export-tab-auto');}],['Export → TeleOp',()=>click('#export-tab-teleop')],['Export → Send to robot',()=>click('#export-tab-send')],['Export → Save to a file',()=>click('#export-tab-files')],
+      ['Export → Autonomous',async()=>{await go('export');await click('#export-tab-auto');}],['Export → TeleOp',()=>click('#export-tab-teleop')],['Export → Save to a file',()=>click('#export-tab-files')],
     ];
     const problems=[],report={};let cases=0;
     const look=async(label,target)=>{for(const theme of ['light','dark']){for(const p of new Set([page,target]))await p.evaluate(t=>{document.documentElement.dataset.theme=t;},theme);

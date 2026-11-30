@@ -8,7 +8,7 @@ window.DeckSimulation={create(root,views){
   const field=window.DeckField,planner=window.DeckPlanner,exporter=window.DeckSimExport,api=window.deck||{},native=typeof api.sim==='function';
   // Bundled chassis CAD present in this build (personal local builds only); see appearanceOptions().
   let builtins=new Set(['strafer']);
-  // The view's own elements, then Calibrate's, Setup's and Export's (Send to robot and the files to save live in Export).
+  // The view's own elements, then Calibrate's, Setup's and Export's (the files to save live in Export).
   const roots=[root,calRoot,setupRoot,exportRoot].filter(Boolean),$=selector=>{for(const r of roots){const n=r.querySelector(selector);if(n)return n;}return null;},$$=selector=>roots.flatMap(r=>[...r.querySelectorAll(selector)]),ns='http://www.w3.org/2000/svg';
   const KEY='deck-simulation-project-v2',OLD_KEY='deck-simulation-project-v1',finite=n=>typeof n==='number'&&Number.isFinite(n);
   const C=window.DeckSimConfig,MECH=window.DeckMechanisms,GAMES={empty:'Empty field',biobuzz:'BIOBUZZ'},STYLES={spline:'Smooth curves',sharp:'Straight lines'};
@@ -331,13 +331,6 @@ public class MyAuto implements DeckAutonomous {
         <p class="hint">Optimize test-drives straight and curved shapes for each path and keeps the fastest one that stays clear and ends on target. It leaves any shape you picked yourself alone.</p><p id="sim-plan-status" role="status"></p><div id="sim-tested" class="sim-tested"></div>
         <div class="button-row"><button id="sim-import-pp" class="text-button" type="button" title="Replace the starting pose and paths with the ones in a .pp file from the Pedro Pathing visualizer or Torque. Ctrl+Z undoes it.">Import path file (.pp)…</button><button id="sim-clear-pins" class="text-button" type="button">Clear all paths</button><button id="sim-clear-zones" class="text-button" type="button">Clear zones</button></div>
         <div class="sim-format-grid sim-export-buttons"><button id="sim-export-onbot" class="sim-format" data-main type="button"><strong>OnBot Java</strong><small>.java · the autonomous and its check TeleOp</small></button><button id="sim-export-motionmodule" class="sim-format" data-main type="button"><strong>MotionModule</strong><small>autonomous.py</small></button><button id="sim-export-timed" class="sim-format" data-main type="button"><strong>Timed commands</strong><small>.json · powers, seconds and pauses</small></button><button id="sim-export-teamcode" class="sim-format" type="button"><strong>TeamCode folder</strong><small>Android Studio files</small></button><button id="sim-export-pedro" class="sim-format" type="button"><strong>Pedro Pathing 3</strong><small>For a Pedro Quickstart</small></button><button id="sim-export-java" class="sim-format" type="button"><strong>Route Java</strong><small>The route as one class</small></button><button id="sim-export-pp" class="sim-format" type="button"><strong>Path file</strong><small>.pp · Pedro visualizer</small></button><button id="sim-export-config" class="sim-format" type="button" title="The robot’s configuration from Setup, with every device on its port"><strong>Robot configuration</strong><small>.xml · every device on its port</small></button></div><p id="sim-execution-note" class="hint"></p><details id="sim-export-ready" class="sim-more" open><summary>On-robot checklist</summary><p id="sim-export-names-note" class="hint"></p><ul id="sim-export-checklist" class="sim-checklist"></ul></details>
-        <section id="sim-send" class="sim-send" hidden aria-labelledby="sim-send-title"><div class="sim-send-head"><h3 id="sim-send-title">Send to robot</h3><button id="sim-link-look" class="text-button" type="button">Look again</button></div>
-        <div class="sim-link" role="radiogroup" aria-label="Connection"><button type="button" role="radio" data-link="usb" aria-checked="false"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v14M8 7l4-4 4 4M7 12v2l5 3M17 10v3l-5 3"/><circle cx="12" cy="19.5" r="1.8"/></svg><span><strong>USB cable</strong><small id="sim-link-usb">Looking…</small></span><i class="sim-link-dot" aria-hidden="true"></i></button><button type="button" role="radio" data-link="wifi" aria-checked="false"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9a13 13 0 0 1 18 0M6 12.5a8.5 8.5 0 0 1 12 0M9 16a4 4 0 0 1 6 0"/><circle cx="12" cy="19" r="1"/></svg><span><strong>Wi-Fi</strong><small id="sim-link-wifi">Looking…</small></span><i class="sim-link-dot" aria-hidden="true"></i></button></div><select id="sim-send-robot" hidden aria-hidden="true" tabindex="-1"></select>
-        <button id="sim-send-go" class="primary sim-send-go" type="button">Send to robot</button>
-        <div id="sim-send-confirm" class="sim-send-confirm" hidden><p id="sim-send-summary"></p><ol id="sim-send-steps" class="sim-send-steps"></ol><div class="button-row"><button id="sim-send-yes" class="primary" type="button">Upload and build</button><button id="sim-send-no" class="secondary" type="button">Cancel</button></div></div>
-        <p id="sim-send-status" class="hint" role="status"></p>
-        <div id="sim-send-plan" class="sim-send-plan" hidden><h4 id="sim-send-plan-title"></h4><p id="sim-send-plan-note" class="hint"></p><ul id="sim-send-ports" class="sim-send-devices"></ul></div>
-        <ul id="sim-send-devices" class="sim-send-devices"></ul><button id="sim-send-apply" class="secondary" type="button" hidden>Use these names</button></section>
         <div id="sim-export-options" class="sim-file-options"><label class="check"><input id="sim-export-keep" type="checkbox"> Keep the saved file updated as the route changes</label><div class="start-xy"><div><label for="sim-export-package">Java package</label><input id="sim-export-package" type="text" spellcheck="false"></div><div><label for="sim-export-class">Class name</label><input id="sim-export-class" type="text" spellcheck="false"></div></div></div>
         <p id="sim-export-status" class="hint"></p><button id="sim-plan-next" class="primary" type="button">Next: run & review</button></div></div>
       <div data-panel="run" id="sim-panel-run" role="tabpanel" aria-labelledby="sim-tab-run" hidden>${segmented('practice',{autonomous:'Autonomous',teleop:'TeleOp',match:'Full match'},'Practice mode')}
@@ -364,13 +357,13 @@ public class MyAuto implements DeckAutonomous {
   const setupFlow=`<nav class="flow-steps setup-flow" aria-label="Setup steps"><div class="flow-group">${flowStep_('sim-setup-step-robot','robot',1,'Robot')}${flowArrow}${flowStep_('sim-setup-step-mechanisms','mechanisms',2,'Mechanisms')}${flowArrow}${flowStep_('sim-setup-step-controller','controller',2,'Chassis',' hidden')}${flowArrow}${flowStep_('','setup',3,'Hubs')}${flowArrow}${flowStep_('','configure',4,'Configure')}</div></nav>`;
   const calFlow=`<nav class="flow-steps cal-flow" aria-label="Calibrate steps"><div class="flow-groups"><div class="flow-group">${flowStep_('cal-tab-electronics','electronics',1,'Electronics',' role="tab" data-cal-tab="electronics" aria-controls="cal-panel-electronics"')}${flowArrow}${flowStep_('cal-tab-mechanisms','tune',2,'Mechanisms',' role="tab" data-cal-tab="mechanisms" aria-controls="cal-panel-mechanisms"')}${flowArrow}${flowStep_('cal-tab-camera','camera',3,'Camera',' role="tab" data-cal-top="camera" aria-controls="cal-panel-camera"')}</div><div class="flow-group flow-tools"><button type="button" class="flow-fieldcam flow-tool" data-flow="fieldcam" data-cal-top="fieldcam" aria-controls="cal-panel-fieldcam">Field camera</button><button type="button" role="tab" id="cal-tab-debug" class="flow-debug flow-tool" data-flow="debug" data-cal-top="debug" aria-controls="cal-panel-debug">Debug</button><button type="button" class="flow-axon flow-tool" data-flow="axon" data-cal-top="axon"><span class="flow-new">New</span>Axon Programmer</button><button type="button" class="flow-swyft flow-tool" data-flow="swyft" data-cal-top="swyft">SWYFT Programmer</button><button type="button" class="flow-servotest flow-tool" data-flow="servotest" data-cal-top="servotest">Servo Test</button></div></div></nav>${sampleBanner}`;
   // Export (its own app view): everything that goes to the robot or into a file for it. The autonomous and the TeleOp Torque
-  // writes, Simulate's Send to robot (over the USB-C cable or the robot's Wi-Fi), and the route saved as a file. Nothing here
-  // runs Torque Debug: opening Export stops it (src/main.cjs setPage).
-  const exportFlow=`<nav class="flow-steps export-flow" aria-label="Export steps"><div class="flow-group">${flowStep_('export-tab-auto','export-auto',1,'Autonomous',' role="tab" data-export-tab="auto" aria-controls="export-panel-auto"')}${flowArrow}${flowStep_('export-tab-teleop','export-teleop',2,'TeleOp',' role="tab" data-export-tab="teleop" aria-controls="export-panel-teleop"')}${flowArrow}${flowStep_('export-tab-send','export-send',3,'Send to robot',' role="tab" data-export-tab="send" aria-controls="export-panel-send"')}${flowArrow}${flowStep_('export-tab-files','export-files',4,'Save to a file',' role="tab" data-export-tab="files" aria-controls="export-panel-files"')}</div></nav>`;
-  if(exportRoot)exportRoot.innerHTML=`<div class="cal-page">${exportFlow}
+  // writes, each with its own Send to robot, and the route saved as a file. The line under the steps (#export-link, exportLink)
+  // says which robot those sends reach and how, found by itself: the one Setup is connected to (setupConn). Nothing here runs
+  // Torque Debug: opening Export stops it (src/main.cjs setPage).
+  const exportFlow=`<nav class="flow-steps export-flow" aria-label="Export steps"><div class="flow-group">${flowStep_('export-tab-auto','export-auto',1,'Autonomous',' role="tab" data-export-tab="auto" aria-controls="export-panel-auto"')}${flowArrow}${flowStep_('export-tab-teleop','export-teleop',2,'TeleOp',' role="tab" data-export-tab="teleop" aria-controls="export-panel-teleop"')}${flowArrow}${flowStep_('export-tab-files','export-files',3,'Save to a file',' role="tab" data-export-tab="files" aria-controls="export-panel-files"')}</div></nav>`;
+  if(exportRoot)exportRoot.innerHTML=`<div class="cal-page">${exportFlow}<p id="export-link" class="notice export-link" role="status"></p>
     <div id="export-panel-auto" role="tabpanel" aria-labelledby="export-tab-auto" data-export-panel="auto"><div id="export-auto" class="rt at"></div></div>
     <div id="export-panel-teleop" role="tabpanel" aria-labelledby="export-tab-teleop" data-export-panel="teleop" hidden><div id="export-teleop" class="rt"></div></div>
-    <div id="export-panel-send" role="tabpanel" aria-labelledby="export-tab-send" data-export-panel="send" hidden><section class="cal-card export-card" aria-labelledby="export-send-title"><h2 id="export-send-title">Send to robot</h2><p class="hint">Send to robot puts the route you planned in Simulate on the Control Hub as an OnBot Java autonomous, with a check TeleOp that tests each device, and builds it there. It reads the robot’s configuration first and shows what it will change before anything is sent.</p><p id="export-send-none" class="hint" hidden></p></section></div>
     <div id="export-panel-files" role="tabpanel" aria-labelledby="export-tab-files" data-export-panel="files" hidden><section class="cal-card export-card" id="sim-export-files" aria-labelledby="export-files-title"><h2 id="export-files-title">Save to a file</h2></section></div></div>`;
   // Setup (its own app view): the electronics on the robot and what is plugged into them, typed in or read from the Control
   // Hub's configuration. Simulate and Calibrate work from this.
@@ -1545,7 +1538,7 @@ public class MyAuto implements DeckAutonomous {
     for(const format of ['onbot','java','pp','timed','motionmodule']){try{const r=await api.simFile('export-update',{key:L().id,format,text:exportText(format),companion:companion(format),beside:beside(format)});if(r)status('#sim-export-status',`Updated ${r.name}.`);}catch(e){status('#sim-export-status',e.message);}}
   }
   async function exportPanel(){
-    exportChecklist();void sendPanel();
+    exportChecklist();
     delete $('#sim-export-ready').dataset.pedro;
     $('#sim-export-keep').checked=project.export.keep;$('#sim-export-package').value=project.export.packageName;$('#sim-export-class').value=exportClass();status('#sim-export-status','');
     if(native&&project.export.keep){try{const t=await api.simFile('export-status',{key:L().id});status('#sim-export-status',t?`Keeping ${t.name} updated.`:'');}catch{}}
@@ -1565,156 +1558,45 @@ public class MyAuto implements DeckAutonomous {
     try{const code=onbot?chassisCal?.code?.():null,first=Object.keys(out.files||{})[0];if(code&&first){const dir=first.slice(0,first.lastIndexOf('/'));out.files[dir+'/TorqueCalibration.java']=`package ${project.export.packageName||'org.firstinspires.ftc.teamcode'};\n\n${code}\n`;}}catch{}
     return out;}
   $('#sim-export-onbot').onclick=()=>void exportRoute('onbot');$('#sim-export-config').onclick=()=>void exportRoute('config');
-  // ------------------------------------------------------------------ send to robot
-  // A Control Hub on this computer's Wi-Fi: read its configuration and check every device name the OnBot Java export
-  // uses, picking the robot's own names where they differ. Devices the robot does not have go into a new configuration
-  // (a copy of its active one, or one made from a scan of its hubs), each with the port to plug it into. Then the code
-  // is uploaded and built, and the autonomous is selected in Drive. The robot side is src/robot-link.cjs.
-  const RobotConfig=window.DeckRobotConfig;let sendState=null;
-  // Choices made in the lists, kept while the panel is re-read: robot names by "<host>|<export name>", and ports and
-  // motor types of planned devices by the same key.
-  const namePicks=new Map(),portPicks=new Map(),pickKey=name=>`${sendState?.host}|${name}`;
+  // ------------------------------------------------------------------ the robot link
+  // How Torque reaches the robot: the Control Hub's USB cable, or the robot's own Wi-Fi. detectLink asks src/main.cjs (detect)
+  // for both, and the USB watch keeps it up to date (hubLinkFollow). Export's sends go to the robot Setup is connected to
+  // (setupConn, calHost: USB first unless Drive has the robot open over Wi-Fi), and Export's line (exportLink) says which.
+  const RobotConfig=window.DeckRobotConfig;
   // The same robot and mechanisms the export is generated from.
   const robotNeeds=()=>{const F=window.DeckSimFtc,r=info?.robot||project.robot,m=info?info.mechanisms:project.mechanisms,rows=F.wiredRows(r,project.sensors.localization,m?.enabled?m:null,project.kinematics);
     return rows.length?window.DeckHardware.needs(rows):F.robotNeeds(r,project.sensors.localization,m);};
   const plural=(n,word)=>`${n} ${word}${n===1?'':'s'}`;
-  // Send to robot reaches the robot one of two ways: the Control Hub's USB cable, or the robot's own Wi-Fi. Each time the
-  // panel shows, the app looks for both (src/main.cjs detect) and picks what it finds, USB first; a pick by hand is kept.
-  // The hidden #sim-send-robot holds the chosen address ("usb" or the robot's host) for the send and the guided check.
-  const link={usb:null,wifi:null,choice:null,looking:null,at:0};
+  const link={usb:null,wifi:null,looking:null,at:0};
   // hubLive: what the USB watch last pushed, while it runs (hubPushed below). setupGen goes up each time the Control Hub leaves the cable,
   // so anything started before that can tell, and neither its late answer nor its late error reaches the screen.
   let hubLive=null,setupGen=0,robotSending=0;const HUB_UNPLUGGED='The Control Hub was unplugged. Plug it back in and try again.';
   function detectLink(){if(!native||!api.robotLink)return Promise.resolve();if(link.looking)return link.looking;link.at=Date.now();
-    link.looking=(async()=>{try{const d=await api.robotLink('detect');link.usb=hubLive?.status??d.usb;link.wifi=d.wifi;}catch(e){link.usb=hubLive?.status??{found:false,message:e.message};link.wifi=null;}finally{link.looking=null;showLink();mechanismsPanel();robotPanel();}})();showLink();return link.looking;}
-  const linkChoice=()=>link.choice||(link.usb?.found?'usb':link.wifi?.robot?'wifi':'usb');
-  function showLink(){
-    const usb=link.usb,wifi=link.wifi,choice=linkChoice(),looking=!!link.looking&&!usb;
-    const usbText=looking?'Looking…':usb?.found?`Control Hub ${usb.serial}`:usb?.message||'Not plugged in.';
-    const wifiText=looking?'Looking…':wifi?.robot?`${wifi.name||wifi.ssid} · ${wifi.host}`:wifi?.ssid?`${wifi.ssid} is not a robot network`:'Not on a robot’s Wi-Fi';
-    for(const [key,text,found] of [['usb',usbText,!!usb?.found],['wifi',wifiText,!!wifi?.robot]]){const b=$(`[data-link=${key}]`);if(!b)continue;b.setAttribute('aria-checked',String(choice===key));b.dataset.found=looking?'':String(found);$(`#sim-link-${key}`).textContent=text;}
-    const select=$('#sim-send-robot'),host=wifi?.host||'192.168.43.1',options=[['usb','the Control Hub on USB'],[host,`${wifi?.name||(wifi?.robot&&wifi.ssid)||'the Control Hub'} (${host})`]];
-    if(select.options.length!==2||[...select.options].some((o,i)=>o.value!==options[i][0]||o.text!==options[i][1]))select.replaceChildren(...options.map(([value,text])=>new Option(text,value)));select.value=choice==='usb'?'usb':host;
-  }
-  for(const b of $$('[data-link]'))b.onclick=()=>{link.choice=b.dataset.link;sendState=null;showCheck();showPlan();$('#sim-send-confirm').hidden=true;status('#sim-send-status','');showLink();};
-  $('#sim-link-look').onclick=()=>{link.choice=null;void detectLink();};
-  async function crossCheck(){if(!$('#sim-send').hidden)await detectLink();}
-  async function sendPanel(){
-    // On Simulate, with the USB watch resting, it looks again now and then. detectLink draws the robot panel, which comes back here, so never without the wait.
-    const box=$('#sim-send');box.hidden=!native||!api.robotLink||$('#sim-export-onbot').hidden;if(!box.hidden&&!link.looking&&(!link.usb||(active||exporting)&&!hubLive&&Date.now()-link.at>15000))void detectLink();
-    // Export → Send to robot says why it has nothing to send for this robot.
-    const none=$('#export-send-none');if(none){const motion=project.controller==='motionmodule',say=!box.hidden?'':!native||!api.robotLink?'Send to robot needs the Torque app on a computer.':motion?'A MotionModule robot runs its autonomous from autonomous.py. Save it in Export → Save to a file.':'Send to robot writes OnBot Java for a mecanum or tank chassis that knows where it is on the field. For this robot, use Export → Autonomous, which says whether it can send one, or save the route in Export → Save to a file.';
-      none.hidden=!say;if(none.textContent!==say)none.textContent=say;}
-  }
-  // One line per device name: whether the robot has it, and for one it lacks, its devices to choose from (or, for a
-  // name it has no device for, adding it to the robot's configuration).
-  function showCheck(){
-    const list=$('#sim-send-devices'),result=sendState?.result;if(!result){list.replaceChildren();$('#sim-send-apply').hidden=true;return;}
-    list.replaceChildren(...result.rows.map((row,i)=>{const li=document.createElement('li'),mark=document.createElement('b'),text=document.createElement('span');
-      const good=row.status==='ok'&&!row.duplicate;li.className=good?'ok':'problem';mark.textContent=`${good?'✓':'✗'} ${row.label}`;text.textContent=' '+RobotConfig.explain(row);li.append(mark,text);
-      const usable=row.candidates.filter(name=>C.deviceName(name)===name);
-      if(!good&&usable.length){const pick=document.createElement('select');pick.dataset.row=String(i);pick.setAttribute('aria-label',`Robot device for ${row.label}`);
-        pick.append(new Option(row.status==='missing'&&!row.duplicate?`Add "${row.name}" to the robot`:`Keep "${row.name}"`,''),...usable.map(name=>new Option(`Use "${name}"`,name)));
-        const kept=namePicks.get(pickKey(row.name));pick.value=kept!==undefined&&(!kept||usable.includes(kept))?kept:row.suggestion&&usable.includes(row.suggestion)?row.suggestion:'';
-        pick.onchange=()=>{namePicks.set(pickKey(row.name),pick.value);refreshPlan();};li.append(pick);}
-      return li;}));
-    $('#sim-send-apply').hidden=!list.querySelector('select');
-  }
-  // The robot devices picked for names: {export name: robot name}.
-  const pickedNames=()=>Object.fromEntries($$('#sim-send-devices select').map(s=>[sendState?.result?.rows[+s.dataset.row]?.name,s.value]).filter(([mine,theirs])=>mine&&theirs));
-  // scan: also scan the robot's hubs, which adding devices needs.
-  async function readRobot(scan=false){
-    const host=$('#sim-send-robot').value,label=$('#sim-send-robot').selectedOptions[0]?.textContent||host,gen=setupGen;status('#sim-send-status',`Reading the configuration of ${label}…`);$('#sim-send-confirm').hidden=true;
-    try{const robot=host==='usb'?{...await api.robotLink('read-usb'),usb:true}:await api.robotLink('read',{host,scan});if(host==='usb'&&gen!==setupGen)return null;sendState={host,label,robot,result:RobotConfig.check(robotNeeds(),robot)};showCheck();showPlan();
-      if(!robot.active){status('#sim-send-status',`The robot has no active configuration${robot.configurations.length?` (it has ${robot.configurations.join(', ')}: you can activate one on the Driver Station, in Configure Robot)`:''}. Send to robot makes one for this code.`);return sendState;}
-      const bad=sendState.result.rows.filter(r=>r.status!=='ok'||r.duplicate).length;
-      status('#sim-send-status',bad?`${bad} of ${sendState.result.rows.length} device names do not match the configuration “${robot.active.name}”. Pick the robot's own names below, or let Send to robot add the devices.`:`Every device name matches the configuration “${robot.active.name}” (${sendState.result.rows.length} devices).${sendState.result.unused.length?` Not used by this code: ${sendState.result.unused.map(d=>d.name).join(', ')}.`:''}`);
-      return sendState;}
-    catch(e){sendState=null;showCheck();showPlan();status('#sim-send-status',host==='usb'&&gen!==setupGen?HUB_UNPLUGGED:e.message);return null;}
-  }
-  // The picked robot names go into the setup: drive and sensor names (Robot controller) and mechanism names (Mechanisms).
-  function usePicks(chosen){const m=structuredClone(project.mechanisms),devices={...(project.robot.devices||{})},base=deviceDefaults();let robotChanged=false,count=0;
-    for(const row of sendState.result.rows){const name=chosen[row.name];if(!name)continue;count++;
-      if(row.setting.robot){const key=row.setting.robot,entry={...(devices[key]||{}),name};if(name===base.find(s=>s.key===key)?.name)delete entry.name;if(Object.keys(entry).length)devices[key]=entry;else delete devices[key];robotChanged=true;}
-      else{const part=m[row.setting.list]?.[row.setting.index];if(part)part[row.setting.field]=name;}}
-    if(!count)return 0;for(const mine of Object.keys(chosen))namePicks.delete(pickKey(mine));
-    project.mechanisms=MECH.sanitize(m);if(robotChanged)project.robot=C.robot({...project.robot,devices},project.controller);save();mechanismsPanel();robotPanel();reload();return count;}
-  $('#sim-send-apply').onclick=()=>{if(!sendState)return;if(setupLocked())return status('#sim-send-status',LOCKED_SAY());const count=usePicks(pickedNames());if(!count)return status('#sim-send-status','Pick a robot device for at least one name first.');
-    sendState.result=RobotConfig.check(robotNeeds(),sendState.robot);showCheck();refreshPlan();
-    status('#sim-send-status',`Using ${plural(count,'name')} from the robot.${sendState.result.ok?' Every device name matches now.':''} They are saved with this robot.`);};
-  // The devices to add: names the robot has no device for and no robot device was picked for, on planned ports (or the
-  // ports picked instead). A robot with an active configuration gets a copy of it with them added; one without gets a
-  // configuration of every hub its scan found. null: nothing to add; {scan: true}: the robot's hubs are not known yet.
-  function makePlan(){
-    const s=sendState,chosen=pickedNames(),adds=RobotConfig.missingDevices(s.result.rows.filter(r=>!chosen[r.name]));if(!adds.length||s.robot.usb)return null;if(!s.robot.portals)return {scan:true};
-    const fresh=!s.robot.active,context={modules:fresh?RobotConfig.modulesFromScan(s.robot.portals):RobotConfig.modulesOf(s.robot,s.robot.portals),devices:fresh?[]:s.robot.devices};
-    let {assignments,problems}=RobotConfig.planPorts(adds.map(a=>a.device==='motor'&&portPicks.get(pickKey(a.name))?.motorType?{...a,motorType:portPicks.get(pickKey(a.name)).motorType}:a),context);
-    for(const a of [...assignments]){const key=portPicks.get(pickKey(a.name))?.key,at=assignments.findIndex(b=>b.name===a.name);
-      if(key&&RobotConfig.portChoices(assignments,at,context).some(c=>c.key===key&&!c.taken))assignments=RobotConfig.movePort(assignments,at,key,context);}
-    const name=RobotConfig.configurationName(fresh?`Torque ${project.setupName||L().name}`:RobotConfig.copyName(s.robot.active.name),s.robot.configurations);
-    return {fresh,assignments,problems,context,name,unseen:context.modules.filter(m=>m.missing).map(m=>m.name)};
-  }
-  // The planned devices: each with the port to plug it into (a list to move it to the port it is already in) and, for a
-  // motor, its type. done: after saving, as a plain wiring list.
-  function showPlan(done=false){
-    const box=$('#sim-send-plan'),plan=sendState?.plan;box.hidden=!plan?.assignments||!plan.assignments.length&&!plan.problems.length;if(box.hidden)return;const from=sendState.robot.active?.name;
-    $('#sim-send-plan-title').textContent=done?`Plug these into the robot (configuration “${plan.name}”)`:plan.fresh?`New configuration “${plan.name}”`:`Added to a copy of “${from}”, saved as “${plan.name}”`;
-    $('#sim-send-plan-note').textContent=done?'The robot now expects each device on the port shown. The code cannot drive a device plugged in anywhere else.':`Plug each device into the port beside it, or pick the port it is already in.${plan.fresh?'':` “${from}” stays as it is.`}${plan.unseen.length?` The robot did not report ${plan.unseen.join(' or ')}. Check its cable.`:''}`;
-    $('#sim-send-ports').replaceChildren(...plan.assignments.map((a,i)=>{const li=document.createElement('li'),head=document.createElement('div'),mark=document.createElement('b'),text=document.createElement('span');mark.textContent=a.name;text.textContent=` ${a.label}`;head.append(mark,text);li.append(head);
-      const choices=done?[]:RobotConfig.portChoices(plan.assignments,i,plan.context),type=a.device==='motor'?`, ${RobotConfig.MOTOR_TYPES[a.tag]||a.tag}`:'';
-      if(!choices.length){const at=document.createElement('span');at.textContent=`: ${RobotConfig.portLabel(a)}${a.device==='imu'?' (the hub’s own IMU)':done?type:''}`;head.append(at);}
-      else{const port=document.createElement('select');port.setAttribute('aria-label',`Port for ${a.label}`);
-        port.append(...choices.map(c=>{const o=new Option(c.label+(c.taken?` (has ${c.taken})`:c.swap?` (swap with ${c.swap})`:''),c.key);o.disabled=!!c.taken;return o;}));port.value=RobotConfig.portKeyOf(a);
-        port.onchange=()=>{let moved;try{moved=RobotConfig.movePort(plan.assignments,i,port.value,plan.context);}catch(e){return status('#sim-send-status',e.message);}
-          for(const b of moved)portPicks.set(pickKey(b.name),{...portPicks.get(pickKey(b.name)),key:RobotConfig.portKeyOf(b)});refreshPlan();};li.append(port);
-        if(a.device==='motor'){const kind=document.createElement('select');kind.setAttribute('aria-label',`Motor type for ${a.label}`);kind.append(...Object.entries(RobotConfig.MOTOR_TYPES).map(([tag,label])=>new Option(label,tag)));kind.value=a.tag;
-          kind.onchange=()=>{portPicks.set(pickKey(a.name),{...portPicks.get(pickKey(a.name)),motorType:kind.value});refreshPlan();};li.append(kind);}}
-      return li;}),...plan.problems.map(p=>{const li=document.createElement('li');li.className='problem';li.textContent=p;return li;}));
-  }
-  // After a pick or a port changes. A device newly left to add on a robot not scanned yet needs Send to robot again.
-  function refreshPlan(){
-    if(!sendState?.result||!sendState.plan&&$('#sim-send-confirm').hidden)return;const plan=makePlan();
-    if(plan?.scan){sendState.plan=null;showPlan();$('#sim-send-confirm').hidden=true;return status('#sim-send-status','Press Send to robot again. Torque scans the robot to work out which devices to add.');}
-    sendState.plan=plan;showPlan();if(!$('#sim-send-confirm').hidden)summary();
-  }
-  // What Send does, in order: the names picked, the configuration, the upload. Nothing runs on the robot.
-  function summary(){
-    const s=sendState,plan=s.plan,chosen=Object.entries(pickedNames()),steps=[],adding=plan?.assignments?.length||0;
-    if(chosen.length)steps.push(`Use the robot’s own names: ${chosen.map(([mine,theirs])=>`“${theirs}” for “${mine}”`).join(', ')}. They are saved with this robot.`);
-    if(adding)steps.push(plan.fresh?`Save a new configuration “${plan.name}” with the robot's hubs and ${plural(adding,'device')} (below, with the port for each). It becomes the active configuration, and the robot restarts.`
-      :`Save “${plan.name}”: a copy of “${s.robot.active.name}” with ${plural(adding,'device')} added (below, with the port for each). It becomes the active configuration, and the robot restarts.`);
-    if(s.robot.usb){const missing=RobotConfig.missingDevices(s.result.rows.filter(r=>!chosen[r.name])).length;if(missing)steps.push(`${plural(missing,'device')} the code uses ${missing>1?'are':'is'} not in “${s.robot.active?.name}”. Over USB, Torque does not change the configuration, so add ${missing>1?'them':'it'} in Configure Robot (on the robot’s Wi-Fi, or in Setup → Configure). Otherwise the autonomous stops at INIT.`);}
-    steps.push(`Upload ${s.fileNames.join(' and ')} to ${s.label} and build them. Files with these names are replaced. If one was changed on the robot, Torque copies it to this computer first.`);
-    const left=s.result.rows.filter(r=>!chosen.some(([mine])=>mine===r.name)&&(r.status==='kind'||r.duplicate)).length+(plan?.problems?.length||0);
-    $('#sim-send-summary').textContent=left?`${plural(left,'device')} will still not match the robot, and the autonomous stops at INIT until ${left>1?'they do':'it does'} (see below).`:'';
-    $('#sim-send-steps').replaceChildren(...steps.map(t=>{const li=document.createElement('li');li.textContent=t;return li;}));$('#sim-send-yes').textContent=adding?'Save and send':'Upload and build';
-  }
-  // Send: check the robot (scanning its hubs when devices are to be added), say what will happen, then do it all on a
-  // second press.
-  $('#sim-send-go').onclick=async()=>{
-    if(!L().route||L().route.unclear?.length)return status('#sim-send-status',noRoute());if(!info)return status('#sim-send-status','Wait for the simulation to load.');
-    let check=await readRobot();if(!check)return;let out;try{out=teamCode(L().route,true);}catch(e){return status('#sim-send-status',e.message);}
-    if(makePlan()?.scan){status('#sim-send-status',`Scanning the hubs of ${check.label}…`);check=await readRobot(true);if(!check)return;}
-    check.plan=makePlan();check.fileNames=Object.keys(out.files).map(f=>f.split('/').pop());showPlan();summary();$('#sim-send-confirm').hidden=false;$('#sim-send-yes').focus();};
-  $('#sim-send-no').onclick=()=>{$('#sim-send-confirm').hidden=true;status('#sim-send-status','Nothing was sent.');};
-  $('#sim-send-yes').onclick=async()=>{const s=sendState;if(!s?.fileNames)return;const plan=s.plan?.assignments?.length?s.plan:null,chosen=pickedNames(),gen=setupGen;$('#sim-send-confirm').hidden=true;$('#sim-send-go').disabled=true;robotSending++;
-    try{
-      if(usePicks(chosen))await ready();
-      if(plan){status('#sim-send-status',`Saving the configuration “${plan.name}” on ${s.label}…`);
-        await api.robotLink('configure',{host:s.host,name:plan.name,xml:plan.fresh?RobotConfig.newConfiguration(s.robot.portals,plan.assignments):RobotConfig.addDevices(s.robot.xml,plan.assignments)});
-        for(const a of plan.assignments)portPicks.delete(pickKey(a.name));}
-      // The code is generated now, with the names just picked.
-      const out=teamCode(L().route,true),opModes=[out.source,out.check.source].map(src=>(/@(?:Autonomous|TeleOp)\(name = "((?:\\.|[^"\\])*)"/.exec(src)||[])[1]).filter(Boolean);
-      status('#sim-send-status',`Uploading to ${s.label}…`);const r=await api.robotLink('send',{host:s.host,files:out.files});
-      const saved=plan?`Saved “${plan.name}” as the robot's active configuration (the robot restarted). `:'',kept=r.backups.length?` The robot's earlier ${r.backups.map(f=>f.split(/[\\/]/).pop().replace(/^[\d-TZ]+-/,'')).join(' and ')} ${r.backups.length>1?'are':'is'} kept in ${r.backups[0].replace(/[\\/][^\\/]+$/,'')}.`:'';
-      let picked='';if(r.built&&opModes[0]&&s.host!=='usb')try{await api.robotLink('select',{host:s.host,opMode:opModes[0]});picked=` In Drive, “${opModes[0]}” is selected when you open this robot.`;}catch{}
-      status('#sim-send-status',r.built?`${saved}Built on the robot in ${r.seconds} s. ${plan?'Plug in the devices listed below, then on':'On'} the Driver Station, run “${opModes[1]||'the check TeleOp'}” (TeleOp) first to test each device, then “${opModes[0]||'the autonomous'}” (Autonomous).${picked}${kept}`
-        :`${saved}Uploaded, but the robot could not build it${r.errors.length?`: ${r.errors.slice(0,3).map(e=>`${e.file} line ${e.line}: ${e.message}`).join('; ')}`:'.'} An error in any OnBot Java file stops the whole build, including files Torque did not send.`);
-      sendState={...s,result:null,fileNames:null};showCheck();showPlan(true);}
-    catch(e){status('#sim-send-status',s.host==='usb'&&gen!==setupGen?HUB_UNPLUGGED:e.message);}finally{robotSending--;$('#sim-send-go').disabled=false;}};
-  // Each step of a send, as it happens, wherever it was sent from: Export's Send to robot, TeleOp and Autonomous
+    link.looking=(async()=>{try{const d=await api.robotLink('detect');link.usb=hubLive?.status??d.usb;link.wifi=d.wifi;}catch(e){link.usb=hubLive?.status??{found:false,message:e.message};link.wifi=null;}finally{link.looking=null;exportLink();mechanismsPanel();robotPanel();}})();return link.looking;}
+  // Export's one line about the robot, above every step: which robot its Send to robot buttons reach and how, or why there is none.
+  // Kept current on every page (calRender, hubLinkFollow), so it is right the moment Export opens.
+  function exportLink(){const el=$('#export-link');if(!el)return;const wifi=link.wifi,usb=link.usb;let say,conn,read;
+    // Setup's connection is declared further down this file: until that line has run, there is none to say.
+    try{conn=setupConn;read=setupRead;}catch{conn=null;read=null;}
+    if(!native||!api.robotLink)say='Sending to a robot needs the Torque app on a computer.';
+    else if(conn){const byUsb=conn.host==='usb',name=read?.deviceName||(byUsb?(usb?.serial?`Control Hub ${usb.serial}`:'the Control Hub'):wifi?.name||wifi?.ssid||`the robot at ${conn.host}`);
+      say=byUsb?`Connected to ${name} by USB cable.`:`Connected to ${name} over Wi-Fi.`;}
+    // On the cable but not answering yet (still starting, or waiting to be allowed): what the cable says.
+    else if(usb?.plugged&&usb.message&&!/Not plugged/.test(usb.message))say=`No robot is connected yet. ${usb.message}`;
+    else if(wifi?.robot&&wifi.reachable===false)say=`No robot is connected yet. This computer is on ${wifi.name||wifi.ssid||'the robot’s Wi-Fi'}, and the robot takes up to a minute to answer after it is switched on.`;
+    else say='No robot is connected, so Send to robot is off. Plug in the Control Hub by USB-C, or join its Wi-Fi, with the robot switched on.';
+    el.dataset.connected=String(!!conn);if(el.textContent!==say)el.textContent=say;}
+  // The device names the code uses that the robot's active configuration lacks (or has as another kind of device), from what
+  // Setup last read of the robot. Export → Autonomous says so before it is sent: the autonomous would stop at INIT.
+  let nameCheckWas={key:'',out:''};
+  function robotNameCheck(){const active=setupRead?.active?.name,xml=active&&setupRead.files?.[active];if(!setupConn||!xml||project.controller!=='ftc')return '';
+    let needs;try{needs=robotNeeds();}catch{return '';}const key=xml+'\n'+JSON.stringify(needs);if(nameCheckWas.key===key)return nameCheckWas.out;let out='';
+    try{const bad=RobotConfig.check(needs,RobotConfig.parse(xml)).rows.filter(r=>r.status!=='ok'||r.duplicate),n=bad.length;
+      if(n)out=`${n>1?`${n} device names`:'A device name'} this code uses ${n>1?'do':'does'} not match the robot’s active configuration “${active}”: ${bad.map(r=>r.name).join(', ')}. The autonomous stops at INIT until ${n>1?'they do':'it does'}. To put Setup’s configuration on the robot, press Put on the robot in Setup → Hubs, under Available configurations.`;}catch{}
+    nameCheckWas={key,out};return out;}
+  // Each step of a send, as it happens, wherever it was sent from: Export → TeleOp and Export → Autonomous
   // (whose line says "Sending…" until the first step answers).
-  if(native&&api.onRobotLink)api.onRobotLink(({stage,file})=>{const text=stage==='uploading'?`Uploading ${file}…`:stage==='fixing'?`Fixing ${file} so the robot can build…`:'On the robot. Building it there now: this is the robot’s own compiler, and it takes up to a minute…';status('#sim-send-status',text);
+  if(native&&api.onRobotLink)api.onRobotLink(({stage,file})=>{const text=stage==='uploading'?`Uploading ${file}…`:stage==='fixing'?`Fixing ${file} so the robot can build…`:'On the robot. Building it there now: this is the robot’s own compiler, and it takes up to a minute…';
     for(const el of document.querySelectorAll('[data-at-status],[data-rt-status]'))if(/^(Sending it to the robot|Uploading |Fixing |On the robot\. Building)/.test(el.textContent))el.textContent=text;});
   // ------------------------------------------------------------------ guided check
   // The check TeleOp, run from here (src/robot-link.cjs runCheck): Deck starts it on the robot, shows each step with its
@@ -2004,7 +1886,7 @@ public class MyAuto implements DeckAutonomous {
     $('#sim-imu-note').textContent='';
     $('#sim-sensor-note').textContent={gyro:'Nothing measures position: the robot drives for set times and the IMU keeps it facing the right way. It cannot correct a missed spot, so expect a few inches of error.',odometry:'Two odometry pods, one along the robot and one across it, plus the IMU you chose.',odometry3:'Three odometry pods, two along the robot and one across it, plus the IMU you chose.',encoders:'The drive motors’ encoders and the IMU, with no odometry pods. When a wheel slips, the position drifts.',fused:'Two odometry pods plugged into the goBILDA Pinpoint, which has its own IMU.',optical:'The SparkFun OTOS tracks position and heading by watching the floor, with no odometry pods. How high it sits and the floor surface affect how well it works.'}[project.sensors.localization];
     $('#sim-timed-settings').hidden=s.translation;timedPanel(committed);sensorList();odometryPanel();wiringPanel();
-    const hub=!motion&&s.translation&&['mecanum','tank'].includes(C.drives[project.robot.drivetrain].engine);$('#sim-export-onbot').hidden=!hub;$('#sim-export-config').hidden=motion;$('#sim-export-java').hidden=motion||!s.translation;$('#sim-export-timed').hidden=s.translation;$('#sim-export-teamcode').hidden=!hub;$('#sim-export-pedro').hidden=motion||!s.translation||!['mecanum','swerve'].includes(C.drives[project.robot.drivetrain].engine);$('#sim-export-motionmodule').hidden=!motion;for(const b of $$('[data-program=opmode]'))b.hidden=!hub;void sendPanel();if(!hub&&project.program.kind==='opmode')project.program.kind='route';$('#sim-execution-note').textContent=motion?'Saves the route as autonomous.py for MotionModule, with a Mechanisms class on its motor and servo outputs.':!s.translation?'The timed-command JSON file lists powers, seconds, pauses and an IMU heading. It does not set up or send anything to a robot.':hub?'To upload it yourself, use Program & Manage → OnBot Java, then press Build Everything.':'This drivetrain exports as Route Java or Pedro Pathing 3, under Other formats.';
+    const hub=!motion&&s.translation&&['mecanum','tank'].includes(C.drives[project.robot.drivetrain].engine);$('#sim-export-onbot').hidden=!hub;$('#sim-export-config').hidden=motion;$('#sim-export-java').hidden=motion||!s.translation;$('#sim-export-timed').hidden=s.translation;$('#sim-export-teamcode').hidden=!hub;$('#sim-export-pedro').hidden=motion||!s.translation||!['mecanum','swerve'].includes(C.drives[project.robot.drivetrain].engine);$('#sim-export-motionmodule').hidden=!motion;for(const b of $$('[data-program=opmode]'))b.hidden=!hub;if(!hub&&project.program.kind==='opmode')project.program.kind='route';$('#sim-execution-note').textContent=motion?'Saves the route as autonomous.py for MotionModule, with a Mechanisms class on its motor and servo outputs.':!s.translation?'The timed-command JSON file lists powers, seconds, pauses and an IMU heading. It does not set up or send anything to a robot.':hub?'To upload it yourself, use Program & Manage → OnBot Java, then press Build Everything.':'This drivetrain exports as Route Java or Pedro Pathing 3, under Other formats.';
     $('#sim-export-names-note').textContent=s.translation&&!motion?'Before you run it, make sure the device names, sensor offsets and calibration match your robot. '+(project.mechanisms.enabled?'Intake and shooter actions drive the mechanisms you set up in Torque (check their device names); other actions need your own code.':'Actions need your own mechanism code. Set up Mechanisms in Setup to get working intake and shooter code.'):'';
     transport();queueMicrotask(stageMarks);
   }
@@ -2207,7 +2089,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function insertSource(line){const t=$('#sim-source'),at=t.selectionStart??t.value.length;t.value=t.value.slice(0,at)+line+'\n'+t.value.slice(t.selectionEnd??at);project.program.source=t.value;save();t.focus();}
   async function readRobotConfigs(){const b=$('#sim-robot-usb'),source=$('#sim-robot-source').value||'usb';b.disabled=true;status('#sim-robot-status',source==='usb'?'Reading the Control Hub on USB…':`Reading the robot at ${source}…`);
     try{robotRead=source==='usb'?await api.robotLink('read-usb'):await api.robotLink('read-all',{host:source});robotSelect(robotRead.active?.name||robotRead.configurations[0]);robotReadPanel();const n=robotDevices().length,c=robotRead.configurations.length;
-      status('#sim-robot-status',c?`${robotRead.source==='usb'?`Control Hub ${robotRead.serial} on USB`:`The robot at ${robotRead.host}`}: ${c} configuration${c>1?'s':''}. ${robotRead.active?.guessed?'The robot did not say which is active; this is the newest.':`“${robotRead.active.name}” is active`}, with ${n} device${n===1?'':'s'}.`:'The robot has no configurations yet. Make one in Configure Robot, or let Send to robot make one.');}
+      status('#sim-robot-status',c?`${robotRead.source==='usb'?`Control Hub ${robotRead.serial} on USB`:`The robot at ${robotRead.host}`}: ${c} configuration${c>1?'s':''}. ${robotRead.active?.guessed?'The robot did not say which is active; this is the newest.':`“${robotRead.active.name}” is active`}, with ${n} device${n===1?'':'s'}.`:'The robot has no configurations yet. Make one in Configure Robot, or press Put on the robot in Setup → Hubs, under Available configurations.');}
     catch(e){robotRead=null;robotEdit=null;robotReadPanel();status('#sim-robot-status',e.message);}finally{b.disabled=false;}}
   async function saveRobotConfig(){const E=robotEdit,r=robotRead,name=(E.saveName||$('#sim-robot-save-name').value).trim();let xml;try{xml=RobotConfig.rebuild(r.files[E.name],E.devices);}catch(e){return status('#sim-robot-status',e.message);}
     status('#sim-robot-status',`Saving “${name}” on the robot…`);try{const out=await api.robotLink('configure',{host:r.host||'usb',name,xml});status('#sim-robot-status',`Saved “${out.name}” with ${out.devices} device${out.devices===1?'':'s'}; it is the active configuration and the robot restarted.`);await readRobotConfigs();}catch(e){status('#sim-robot-status',e.message);}}
@@ -2225,7 +2107,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       if(at&&at.hub!=='control')wiring=W.setHub(wiring,at.hub,true,hubs.ids.find(([id])=>id===at.hub)[1].address);
       if(fam&&at)wiring=W.setPort(wiring,key,`${at.hub}:${at.bus??at.port}`,fam);count++;}
     project.robot=C.robot({...project.robot,wiring},project.controller);save();robotPanel();mechanismsPanel();reload();
-    status('#sim-robot-status',count?`Setup uses the robot’s names and ports for ${count} device${count===1?'':'s'}.${result.rows.length>count?` ${result.rows.length-count} have no match on the robot. Send to robot can add them.`:''}`:'None of the robot’s devices match what this setup uses.');}
+    status('#sim-robot-status',count?`Setup uses the robot’s names and ports for ${count} device${count===1?'':'s'}.${result.rows.length>count?` ${result.rows.length-count} have no match on the robot. To put Setup’s configuration on the robot, press Put on the robot in Setup → Hubs, under Available configurations.`:''}`:'None of the robot’s devices match what this setup uses.');}
   // ---- One-button setup from the Control Hub (ui/sim-hub-setup.js): it has to be plugged in by USB. Its active
   // configuration is matched to everything Setup wires (only the chassis for a preset robot), names, hubs and ports taken.
   // From Mechanisms (Configure from Control Hub) the result shows there, under what Configure from CAD found; from
@@ -2326,6 +2208,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       setupPlug(`Control Hub ${setupRobot.serial} connected over ${conn.host==='usb'?'USB-C':'Wi-Fi'}.`,true);
       // Android is up before the Robot Controller app: its answer on which configuration is active comes a little later.
       setupAgain=read.active?.guessed?setupAgain+1:0;
+      // Export's line names the robot, and Export → Autonomous checks its device names, from this read.
+      exportRender();
       if(check){setupChecks([{name:'Checking the connection…',ok:true}]);const checking=api.robotLink('check',{host:conn.host,...(press?{}:{noStart:true})}).then(steps=>{if(gen===setupGen)setupChecks(steps);},e=>{if(gen===setupGen)setupChecks([{name:'Talk to the robot',ok:false,detail:e.message}]);}).finally(()=>{if(setupChecking===checking)setupChecking=null;});setupChecking=checking;}}
     catch(e){if(gen!==setupGen)return;setupRobot=null;setupAutoFor=null;if(/still starting/.test(e.message)){setupTried=null;setupPlug(e.message,true);}
       // Just plugged in, ADB can say it is not there yet or not ready. That is only a wait: the next look reads it.
@@ -2464,12 +2348,11 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   hubDropped.addEventListener('cancel',e=>e.preventDefault());hubDropped.querySelector('button').onclick=()=>hubDropped.close();
   const HUB_PLUG='Plug the Control Hub into this computer with a USB-C cable, or join its Wi-Fi, with the robot switched on.';
   let hubOnUsb=false,hubMisses=0,hubPushedOn=false,hubPlugAt=0,hubDarkAt=0;const HUB_DARK_MS=15000;
-  // Send to robot's choices follow the cable too. Only those: Simulate's panels are heavy to draw, are not on these tabs, and look for themselves when they show (detectLink).
-  function hubLinkFollow(usb,wifi=link.wifi){if(JSON.stringify(link.usb)===JSON.stringify(usb)&&JSON.stringify(link.wifi)===JSON.stringify(wifi))return;link.usb=usb;link.wifi=wifi;showLink();}
+  // Export's line follows the cable too. Only that: Simulate's panels are heavy to draw, are not on these tabs, and look for themselves when they show (detectLink).
+  function hubLinkFollow(usb,wifi=link.wifi){if(JSON.stringify(link.usb)===JSON.stringify(usb)&&JSON.stringify(link.wifi)===JSON.stringify(wifi))return;link.usb=usb;link.wifi=wifi;exportLink();}
   // It left the cable: everything about it goes now, whatever was going on. A read or scan still out there is abandoned (setupGen).
   function hubLeft(){hubOnUsb=false;hubPushedOn=false;hubMisses=0;setupGen++;setupFree();setupScanning=null;setupChecking=null;setupConn=null;setupTried=null;setupAutoFor=null;setupAutoTries=0;setupAgain=0;setupRobot=null;setupRead=null;setupChecks([]);setupNote('');
     if(hubTest){hubTest=null;void liveDebug?.stop();}liveDebug?.unplugged();setupPlug(HUB_PLUG,false);hubLinkFollow({found:false,message:'Not plugged in.'});
-    if(sendState?.host==='usb'){sendState=null;showCheck();showPlan();$('#sim-send-confirm').hidden=true;status('#sim-send-status',HUB_UNPLUGGED);}
     hubUsbForget();if(project.controller==='ftc'&&!hubDropped.open){hubDropped.showModal();}setupRender();calRender();hubUsbChanged();}
   // What the USB watch pushes (src/usb-watch.cjs): Windows's word on the cable first, then ADB's, and this comes at once whatever else is busy.
   function hubPushed(s){if(!s||!setupTimer)return;hubLive=s;const there=!!s.hub,seeing=s.usb||s.adb?.running;hubDarkAt=seeing?0:hubDarkAt||Date.now();
@@ -2677,7 +2560,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Calibrate's steps and tools are this flow's too; each step bar's buttons say where they go.
   const CAL_FLOWS={electronics:'electronics',tune:'mechanisms',camera:'camera',debug:'debug',calibrate:null,axon:'axon',swyft:'swyft',servotest:'servotest',fieldcam:'fieldcam'};
   // Export's steps, the same way: each step bar button's flow and the tab it opens.
-  const EXPORT_FLOWS={'export-auto':'auto','export-teleop':'teleop','export-send':'send','export-files':'files'};
+  const EXPORT_FLOWS={'export-auto':'auto','export-teleop':'teleop','export-files':'files'};
   // The steps are a pipeline: Setup finds the robot, Configure gives it a configuration, Debug puts Torque Debug on it, then Calibrate.
   // A step whose step before is not done shows one line saying what to do, and nothing else. A robot without a Control Hub has no such steps.
   function pipeline(){const ftc=project.controller==='ftc',robot=!ftc||!!setupRobot,config=!ftc||robot&&!!setupRead?.active?.name,debug=!ftc||config&&liveDebug?.ready?.()===true,sim=simTodo();return {robot,config,debug,sim};}
@@ -2724,7 +2607,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Controller app that is not running, and an op mode someone else started (which Torque never stops by itself).
   // The link it works over: the one the Control Hub answered on (the USB-C cable, or the robot's own Wi-Fi), else the one picked
   // for Send to robot. What is measured is kept with the robot in Torque either way.
-  const calHost=()=>setupConn?.host||$('#sim-send-robot')?.value||'usb';
+  const calHost=()=>setupConn?.host||'usb';
   let calAutoText='';
   const debugAuto={page:'',going:false,fails:0,retryAt:0,hold:'',pressed:false,woke:false,upAt:0};
   const debugPage=()=>setupShown?'setup':calibrating?(['axon','swyft','servotest','fieldcam'].includes(calTop)?'':'calibrate'):active?'simulate':'';
@@ -5266,13 +5149,13 @@ r.sensorPlace=sp;
     b.append(Object.assign(document.createElement('span'),{className:'sim-diag-title',textContent:title}),Object.assign(document.createElement('strong'),{className:'sim-diag-value'}));diagPick.append(b);}
   const showDiag=view=>{pressedIn(diagPick,'diagview',view);for(const [key,{nodes}] of Object.entries(diagViews))for(const n of nodes)n.hidden=key!==view;};
   for(const b of diagPick.querySelectorAll('[data-diagview]'))b.onclick=()=>showDiag(b.dataset.diagview);showDiag('checks');
-  // Program and log: what Run plays, and saving the last run. Send to robot and the files to save, with the on-robot
+  // Program and log: what Run plays, and saving the last run. The files to save, with the on-robot
   // checklist, are Export's (its own app view).
   const exportCard=(id,title,nodes)=>{const c=Object.assign(document.createElement('section'),{id,className:'sim-export-card'});if(title)c.append(Object.assign(document.createElement('h3'),{textContent:title}));c.append(...nodes.filter(Boolean));return c;};
   const saveTiles=Object.assign(document.createElement('div'),{className:'sim-save-tiles'});// (Videos of a run are made in the Video editor tab, not here.)
   saveTiles.append(exportCard('sim-run-log-tile','',logNodes));
   const runMore=[exportCard('sim-run-program','What Run plays',programNodes),exportCard('sim-run-save','Save this run',[saveTiles])];
-  if(exportRoot){$('#export-send-none').before($('#sim-send'));const ready=$('#sim-export-ready');ready.open=true;$('#sim-export-files').append($('.sim-export-buttons'),$('#sim-execution-note'),$('#sim-export-status'),$('#sim-export-options'),ready);}
+  if(exportRoot){const ready=$('#sim-export-ready');ready.open=true;$('#sim-export-files').append($('.sim-export-buttons'),$('#sim-execution-note'),$('#sim-export-status'),$('#sim-export-options'),ready);}
   // Results first: before any run it says what Run will show, after one the run report leads with what to do next,
   // then the replay and graphs; the robot-log comparison folds away below. Then what Run plays and saving the run; then the
   // checks and the run's output.
@@ -5369,9 +5252,9 @@ r.sensorPlace=sp;
     if(calTop==='camera')for(const b of $$('[data-cal-tab]')){b.setAttribute('aria-selected','false');b.tabIndex=-1;}const sub=$('#cal-subtabs');if(sub)sub.hidden=calTop==='debug';camTab();flowMarks();if(calTop==='debug')liveDebug?.recheck?.();usbDevices?.refresh();usbLive?.refresh();fieldCam?.shown(calibrating&&calTop==='fieldcam');
   }
   for(const attr of ['cal-top','cal-tab'])for(const b of $$(`[data-${attr}]`)){b.onclick=()=>calSelect(b.getAttribute(`data-${attr}`));b.onkeydown=e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();const row=[...(b.closest('.flow-steps')||b.parentElement).querySelectorAll('[role=tab]')].filter(x=>!x.hidden),other=row[(row.indexOf(b)+(e.key==='ArrowRight'?1:row.length-1))%row.length];calSelect(other.dataset.calTop||other.dataset.calTab);other.focus();};}
-  // Export's tabs: one shows at a time, and each draws itself when it opens. Send to robot looks for the robot as it opens.
-  function exportSelect(key){if(!Object.values(EXPORT_FLOWS).includes(key))return;exportTab=key;calTabs('export-tab','export-panel',key);flowMarks();if(key==='send'&&exporting)void crossCheck();exportRender();}
-  function exportRender(){if(!exporting)return;if(exportTab==='auto')autoTab?.refresh(true);if(exportTab==='teleop')teleopTab?.refresh();}
+  // Export's tabs: one shows at a time, and each draws itself when it opens. The line above them says which robot their sends reach (exportLink).
+  function exportSelect(key){if(!Object.values(EXPORT_FLOWS).includes(key))return;exportTab=key;calTabs('export-tab','export-panel',key);flowMarks();exportRender();}
+  function exportRender(){exportLink();if(!exporting)return;if(exportTab==='auto')autoTab?.refresh(true);if(exportTab==='teleop')teleopTab?.refresh();}
   for(const b of $$('[data-export-tab]')){b.onclick=()=>exportSelect(b.dataset.exportTab);b.onkeydown=e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();const row=[...b.closest('.flow-steps').querySelectorAll('[role=tab]')].filter(x=>!x.hidden),other=row[(row.indexOf(b)+(e.key==='ArrowRight'?1:row.length-1))%row.length];exportSelect(other.dataset.exportTab);other.focus();};}
   // Both tabs follow the setup (another one picked, a device changed in Simulate), only while Calibrate shows.
   let calLayout='';
@@ -5514,11 +5397,17 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     name:{get:()=>L().autoName||'',set:v=>{const l=L();if(v)l.autoName=v;else delete l.autoName;save();}},
     // Make this a Field camera run: Calibrate → Field camera compares this route's run with its plan from Simulate.
     fieldCamera:{get:()=>!!L().fieldCamera,set:v=>{const l=L();if(v)l.fieldCamera=true;else delete l.fieldCamera;save();}},
-    code:async()=>{await ready();const out=teamCode(L().route,true);return {files:out.files,name:out.name,source:out.source,opMode:(/@Autonomous\(name = "((?:\\.|[^"\\])*)"/.exec(out.source)||[])[1]||''};},
+    code:async()=>{await ready();const out=teamCode(L().route,true),named=(src,kind)=>(new RegExp(`@${kind}\\(name = "((?:\\\\.|[^"\\\\])*)"`).exec(src||'')||[])[1]?.replace(/\\(.)/g,'$1')||'';
+      return {files:out.files,name:out.name,source:out.source,opMode:named(out.source,'Autonomous'),checkOpMode:named(out.check?.source,'TeleOp')};},
     // Live readings use the robot's one program slot: they are stopped first.
     send:async out=>{if(liveDebug?.running())await liveDebug.stop();const host=calHost();robotSending++;
       try{const r=await api.robotLink('send',{host,files:out.files});if(!r?.built)throw Error(`the robot could not build it${r?.errors?.length?`: ${r.errors.slice(0,3).map(e=>`${e.file} line ${e.line}: ${e.message}`).join('; ')}`:'.'}`);
-        return `Built on the robot in ${r.seconds} s. On the Driver Station it is “${out.opMode}”, under Autonomous.`;}finally{robotSending--;}},
+        // Over Wi-Fi, Drive has the autonomous picked when it next opens this robot (src/main.cjs select). The check TeleOp, sent beside it, tests each device first.
+        let picked='';if(out.opMode&&host!=='usb')try{await api.robotLink('select',{host,opMode:out.opMode});picked=` In Drive, “${out.opMode}” is picked when you open this robot.`;}catch{}
+        const first=out.checkOpMode?`On the Driver Station, run “${out.checkOpMode}” (TeleOp) first to test each device, then “${out.opMode}” (Autonomous).`:`On the Driver Station it is “${out.opMode}”, under Autonomous.`;
+        return `Built on the robot in ${r.seconds} s. ${first}${picked}`;}finally{robotSending--;}},
+    // Device names the robot's active configuration does not have: the autonomous would stop at INIT.
+    names:()=>robotNameCheck(),
     sent:{get:()=>localStorage.getItem('torque-auto-sent-v1:'+(project.setupId||'')+':'+L().id),set:v=>localStorage.setItem('torque-auto-sent-v1:'+(project.setupId||'')+':'+L().id,v)},
     connected:()=>!!setupConn,busy:()=>robotSending?'Torque is sending something else to the robot.':checking?.running||hubTest||setupBusy||autoBusy?'Torque is busy with the robot.':chassisCal?.busy?.()?'A check or a tune is running in Mechanisms.':'',
     toRun:async()=>{await api.page?.('simulation');selectTab('run');},
@@ -5667,7 +5556,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // The same rule as Configure's tick (DeckWiring.encoderCable): the robot's configuration's note, else what Setup has.
   function encoderNote(name){if(project.controller!=='ftc')return undefined;return window.DeckWiring.encoderCable(window.DeckWiring.state(project),name,wiringNotes(),sampleOn()?{}:cablesOf(cableConfig()));}
   const liveDebug=window.DeckLiveDebug&&calRoot?window.DeckLiveDebug.create({host:$('#cal-debug'),api,native,project:()=>project,encoder:encoderNote,alsoWanted:()=>debugWanted(),retry:()=>debugRetry(),holding:()=>!!debugAuto.hold||debugAway(),sample:()=>sampleOn()?sampleRobot():null,
-    link:()=>{const host=calHost(),sel=$('#sim-send-robot');return {host,label:[...sel.options].find(o=>o.value===host)?.textContent||(host==='usb'?'the Control Hub on USB':`the robot at ${host}`)};},
+    link:()=>{const host=calHost(),wifi=link.wifi;return {host,label:host==='usb'?'the Control Hub on USB':`${wifi?.host===host&&(wifi.name||wifi.ssid)||'the robot'} (${host})`};},
     onChange:()=>{const m=liveDebug?.latest().manifest;if(m&&calHubHash()!==project.calibration.hub?.hash)calHubRead({source:'live',devices:(m.motors?.length||0)+(m.servos?.length||0)+(m.crservos?.length||0)+(m.digital?.length||0)+(m.touch?.length||0)+(m.analog?.length||0)+(m.i2c?.length||0)});else calRender();}}):null;
   // Torque Debug starting by itself (debugAutoTick): looked at every second on any page, and told whatever ends it on the robot
   // before Camera is, so a hold is in place before Camera's own link looks again.

@@ -171,8 +171,12 @@ Checked in FIRST's own FTC SDK 12.0 libraries (RobotCore, FtcCommon, OnBotJava a
 
 ### The button, step by step
 
-**Send to robot…** (Export → Send to robot) does steps 2 to 4 and says what it will do. **Save and
-send** (or **Upload and build**) then does steps 5 to 7.
+Phase 2 built this as its own Export step, Send to robot. That step is gone: Export → Autonomous →
+**Send to robot** sends the autonomous and the check TeleOp to the robot Torque finds by itself (the
+line at the top of Export says which), says before sending which device names the robot's active
+configuration lacks, and over Wi-Fi has Drive select the autonomous (step 7). A configuration with
+Setup's ports goes on the robot from Setup → Hubs → **Put on the robot**. The name picking, port
+planning and guided check below (steps 3, 4, 5 and 8) describe the removed step.
 
 1. **Connect.** Join the robot's Wi-Fi (Settings already saves it). The Control Hub is at
    `192.168.43.1`.
@@ -254,7 +258,7 @@ send** (or **Upload and build**) then does steps 5 to 7.
 | The virtual Control Hub registers each device as what it is, mounted as the settings say, and only a forward command takes pieces in, feeds or spins a flywheel | `tools/simulation/java/deck/sim/hub/VirtualHub.java`, `src/sim-engine.cjs` |
 | Reading a robot configuration and checking the export against it, with suggested names and fixes | `ui/ftc/robot-config.js` |
 | Reading the configuration over Robocol, uploading and building with OnBot Java, backups | `src/robot-link.cjs` |
-| Send to robot in Export → Send to robot | `ui/simulation.js` |
+| Send to robot in Export → Autonomous | `ui/simulation.js`, `ui/sim-auto-tab.js` |
 | A simulated Control Hub that answers the configuration commands and serves OnBot Java | `tools/ftc-sim.cjs` |
 
 ### How it was checked
@@ -288,7 +292,7 @@ send** (or **Upload and build**) then does steps 5 to 7.
 | --- | --- |
 | Port planning, adding devices to a configuration without changing anything else in it, a new configuration from a scan in the SDK's own layout, new configuration names | `ui/ftc/robot-config.js` (`planPorts`, `portChoices`, `movePort`, `addDevices`, `newConfiguration`) |
 | Scanning the hubs, saving and activating a configuration (refusing a name the robot has), reading it back, restarting the robot | `src/robot-link.cjs` (`readRobot` with `scan`, `writeConfiguration`) |
-| Send to robot as one flow: names, the port list, one confirmation for the configuration, upload and build | `ui/simulation.js` |
+| Send to robot as one flow: names, the port list, one confirmation for the configuration, upload and build (since removed: see The button, step by step) | `ui/simulation.js` |
 | Drive selects the autonomous just built | `src/main.cjs` (`ftc-info`), `ui/ftc/ds.js` |
 | The guided check TeleOp. It replaces the hold-a-button check, and its results are Torque settings: `v1 robot.frontRight.reversed=true intakes.0.downPos=0.150 shooter.pidf=...` | `ui/sim-ftc.js` (`checkOpMode`, `checkResults`, `applyCheck`) |
 | Running the check from Deck: INIT and START, gamepad 1 pressed from the panel or from Controller 1, STOP (Space too), stopped when leaving the Simulation view | `src/robot-link.cjs` (`runCheck`), `src/main.cjs`, `ui/simulation.js` |
@@ -381,7 +385,7 @@ port, and the sensors on each mechanism. The export is generated from it.
 | **Parts.java**: every motor or servo on a part route actions move. "Lift up" and "Lift to 30" move it. A servo with a position sensor is there once the sensor says so; without one, after the time the simulator gives the move; a motor once RUN_TO_POSITION is done. The CAD pose is each encoder's zero. | `DeckSimFtc.partDevices`, `partAction`, `partsSource` |
 | **Bulk caching** (`LynxModule.BulkCachingMode.AUTO`) in the autonomous, so sensor reads cost no extra loop time. | `opMode`, Pedro's OpMode |
 | **The RobotActions trap.** RobotActions.java is the team's and is never overwritten, so an old file still had Deck's empty `return true` method for "Lift up", which overrode the new code. Writing TeamCode now takes out such methods when they are untouched (a `.bak` copy is kept); a method the team wrote stays. OnBot Java's single file is regenerated every time, so it never had the trap. | `DeckSimFtc.retireStubs`, `src/sim-bridge.cjs` (`teamcode-save`) |
-| **Send to robot** puts each device on the port Setup gives it, sensors, hood and parts included, and reports a device the robot has on another port or as another motor type. Opening Export with a robot saved in Settings checks its configuration once a session. | `ui/simulation.js` (`robotNeeds`, `crossCheck`) |
+| **Send to robot** puts each device on the port Setup gives it, sensors, hood and parts included, and reports a device the robot has on another port or as another motor type. Export → Autonomous now only says which names the robot's active configuration lacks. | `ui/simulation.js` (`robotNeeds`, `robotNameCheck`) |
 | **The virtual Control Hub** reads the same sensors under the same names and calibration as the export (`DeckSimFtc.sensorHardware`). | `src/sim-engine.cjs` (`hubSensors`) |
 
 The Test setup's ramp is an Axon MAX with its feedback wire on analog port 0, so its default

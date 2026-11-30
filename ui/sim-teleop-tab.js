@@ -78,7 +78,8 @@
     const status=b=>{const last=lastSent(),same=b.tele.source&&last.sig===sig(b.tele.source);
       if(sending)return 'Sending it to the robot and building it there…';if(said)return said;if(b.tele.error)return '';
       if(same)return `On the robot as “${b.tele.opMode||T.FULL_OP_MODE}”${last.at?`, sent ${last.at}`:''}. Pick it in Drive.`;
-      if(!o.connected())return b.state.auto?'No robot is connected. Plug in the Control Hub and the TeleOp is sent automatically.':'No robot is connected.';
+      // With no robot, the line at the top of Export says so: only what it does not say is said here.
+      if(!o.connected())return b.state.auto?'It is sent automatically once a robot is connected.':'';
       const why=o.busy();if(why)return `${why} It is sent when that is done${b.state.auto?'':' and you press Send'}.`;
       return last.sig?'Changed since it was last sent.':'Not on the robot yet.';};
     const sentShort=b=>{const last=lastSent();return sending?'Sending…':b.tele.error?'Not ready':b.tele.source&&last.sig===sig(b.tele.source)?'On the robot':!o.connected()?'No robot connected':last.sig?'Changed since it was sent':'Not sent yet';};
@@ -122,7 +123,7 @@
         ${b.tele.error?`<p class="cal-sense-note bad">${esc(b.tele.error)}</p>`:''}${clashNote}
         <div class="button-row rt-send"><button type="button" class="primary" data-rt="send"${!can||sending||!o.connected()?' disabled':''}>${sending?'Sending…':'Send to robot'}</button><label class="rt-auto"><input type="checkbox" data-rt-auto${b.state.auto?' checked':''}> Send it automatically when it changes</label></div>
         <p class="hint at-named">Shows in Drive as “${esc(b.tele.opMode||b.state.name||T.FULL_OP_MODE)}”. <button type="button" class="text-button" data-rt="rename"${can?'':' disabled'}>Rename…</button></p>
-        ${o.connected()?`<p class="hint" role="status" data-rt-status>${esc(status(b))}</p>`:'<p class="hint at-sim" data-sim-robot><span class="rs-pill sample">Simulated</span> No Control Hub is connected, so there is no robot to send to. Turn the robot on, then plug in the Control Hub by USB-C or join its Wi-Fi.</p>'}
+        <p class="hint" role="status" data-rt-status>${esc(status(b))}</p>
         <div class="button-row"><button type="button" class="secondary" data-rt="save"${can?'':' disabled'}>Save as a file…</button><button type="button" class="secondary" data-rt="copy"${can?'':' disabled'}>Copy</button><span class="hint" role="status" data-rt-saved>${esc(savedNote)}</span></div>
         ${src?`<details class="usb-facts"><summary>See the code</summary><pre class="cal-cam-code cal-chassis-code" data-rt-code>${esc(src)}</pre></details>`:''}</section>
         <dialog class="at-name" aria-labelledby="rt-name-title"><form method="dialog"><h2 id="rt-name-title">Name the TeleOp</h2><p class="hint">This is the name Drive shows in its TeleOp list.</p><div class="cal-field"><label for="rt-name-input">Name</label><input id="rt-name-input" type="text" maxlength="60" autocomplete="off" spellcheck="false"></div><div class="button-row"><button type="submit" value="go" class="primary" data-rt-go>Send to robot</button><button type="submit" value="no" class="secondary">Cancel</button></div></form></dialog>`;

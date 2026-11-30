@@ -138,7 +138,7 @@ body.sim-workspace{overflow:hidden}
 .sim-workspace .sim-panel .sim-seg{margin-bottom:7px}
 .sim-workspace .sim-panel .sim-seg button{min-height:30px;font-size:var(--text-xs);padding:4px}
 .sim-workspace .sim-panel .button-row{margin:6px 0;gap:6px}
-/* Export: Send to robot, then cards for the files to save, what Run plays and saving the last run. */
+/* Export: cards for the files to save, what Run plays and saving the last run. */
 .sim-workspace #sim-panel-run #sim-export-title{margin:0 0 10px;font-size:var(--text-base)}
 .sim-export-card{margin:12px 0 0;padding:12px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--raised)}
 .sim-workspace #sim-panel-run .sim-export-card>h3{margin:0 0 10px;font-size:var(--text-md)}
@@ -156,7 +156,7 @@ body.sim-workspace{overflow:hidden}
 .sim-workspace #sim-panel-run .sim-save-tiles h3{margin:0 0 2px;font-size:var(--text-sm)}.sim-save-tiles .hint{margin-top:2px}
 .sim-save-tiles select,.sim-save-tiles button{width:100%}
 #sim-run-program .sim-program-preview{max-height:160px;overflow:auto;margin:6px 0 0;padding:8px;border-radius:var(--r-tag);background:var(--well);font:var(--text-xs)/1.45 var(--mono)}
-#sim-send-status:empty,#sim-send .sim-send-devices:empty,#sim-check-status:empty{display:none}
+#sim-check-status:empty{display:none}
 .sim-workspace .sim-panel button{min-height:30px;padding-block:5px}
 .sim-settings-tabs{display:flex;margin:0 0 14px}
 .sim-workspace .sim-settings-tabs>button{flex:1;min-width:0;padding:5px 6px;font-size:var(--text-xs);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}

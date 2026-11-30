@@ -91,23 +91,23 @@ desktops, stacked on narrow windows like the phone app.
   the REV Driver Hub software and is not certified for FIRST competitions; event rules may
   require an official Driver Station.
 - Not implemented: editing a robot configuration device by device, Wi-Fi channel/password
-  changes, firmware updates, Self Inspect, match logging, and gamepad LED effects. The simulator's
-  Send to robot (below) saves new configurations, but never changes or replaces a saved one.
+  changes, firmware updates, Self Inspect, match logging, and gamepad LED effects. Setup → Hubs →
+  **Put on the robot** saves the configuration Setup wires on the robot and makes it active.
 
 ## Sending an autonomous from the simulator
 
-Export → **Send to robot** puts an OnBot Java autonomous and its
-check TeleOp on a Control Hub, over its USB cable or its Wi-Fi: the panel looks for a hub on USB and
-for a robot network, and picks what it finds (USB first). It reads the robot's active configuration with the
-same commands the FTC Driver Station uses (`CMD_REQUEST_CONFIGURATIONS`,
-`CMD_REQUEST_PARTICULAR_CONFIGURATION`) and checks every device name the code uses. A device the
-robot does not have goes into a new configuration: Deck scans the hubs (`CMD_SCAN`,
-`CMD_DISCOVER_LYNX_MODULES`), plans a port for each device, and saves and activates the result
-(`CMD_SAVE_CONFIGURATION`, then `CMD_RESTART_ROBOT`). Then it uploads and builds the files with
-the hub's own OnBot Java server on port 8080, and Drive selects the new autonomous the next time
-the robot is opened. It never starts the autonomous.
+Export → Autonomous → **Send to robot** puts an OnBot Java autonomous and its
+check TeleOp on a Control Hub, over its USB cable or its Wi-Fi. Torque finds the robot by itself, as
+Setup does: a hub on USB, or a robot network this computer is on (Drive's robot first, when Drive has
+one open over Wi-Fi). The line at the top of Export says which, or that no robot is connected. Setup
+reads the robot's configurations with the same commands the FTC Driver Station uses
+(`CMD_REQUEST_CONFIGURATIONS`, `CMD_REQUEST_PARTICULAR_CONFIGURATION`), and Export → Autonomous says
+which device names the code uses that the active one lacks. Setup → Hubs → **Put on the robot**
+saves Setup's configuration (`CMD_SAVE_CONFIGURATION`, then `CMD_RESTART_ROBOT`). Send to robot
+uploads and builds the files with the hub's own OnBot Java server on port 8080, and over Wi-Fi Drive
+selects the new autonomous the next time the robot is opened. It never starts the autonomous.
 
-**Calibrate** (its own header tab, after Setup) has the same Send to robot panel, then the **Guided check**,
+**Calibrate** (its own header tab, after Setup) has the **Guided check**,
 a list of what the check measures for the setup, the on-robot checklist, and gamepad stick
 calibration. The guided check runs the check TeleOp: INIT and START as a Driver Station,
 each question shown with buttons that press gamepad 1 on the robot (Controller 1 answers too), STOP

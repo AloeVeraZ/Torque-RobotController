@@ -54,16 +54,16 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><Robot type="
     const hub=(state,serial='hub1')=>({serial,state,model:null,vid:'2207',pid:'0011',usb:true});
     const soon=async(what,test,ms=1500)=>{const end=Date.now()+ms;for(;;){if(await test())return;if(Date.now()>end)throw Error(`Not within ${ms} ms: ${what}. Says: ${await plug()}; dialog ${await dropped()}.`);await wait(25);}};
     const plug=()=>page.textContent('#rs-plug span'),dropped=()=>page.evaluate(()=>document.querySelector('#hub-dropped').open),says=async re=>re.test(await plug());
-    const setupText=()=>page.locator('#setup-view').textContent(),usbLink=()=>page.textContent('#sim-link-usb');
+    const setupText=()=>page.locator('#setup-view').textContent(),usbLink=()=>page.textContent('#export-link');
     const release=(which,fail)=>app.evaluate((_,[w,f])=>{global.__u[w](f);},[which,fail??null]);
 
     // The hub is there, and the watch agrees: nothing moves.
-    let reads=(await u()).reads;await push(said(hub('device')));await wait(600);assert.match(await plug(),/Control Hub hub1 connected over USB-C/);assert.equal((await u()).reads,reads,'read once already');assert.match(await usbLink(),/Control Hub hub1/);
+    let reads=(await u()).reads;await push(said(hub('device')));await wait(600);assert.match(await plug(),/Control Hub hub1 connected over USB-C/);assert.equal((await u()).reads,reads,'read once already');assert.match(await usbLink(),/^Connected to .+ by USB cable\.$/);
 
     // Pulled: at once, and how long from main to the page having drawn it.
     await page.evaluate(()=>{window.__drawn=0;new MutationObserver(()=>{window.__drawn||=Date.now();}).observe(document.querySelector('#hub-dropped'),{attributes:true,attributeFilter:['open']});});
     const recovers=(await u()).recovers;await app.evaluate(()=>{global.__u.plugged=false;});const told=said(null,{drop:'unplugged'});await push(told);
-    await soon('the dialog',dropped);assert.equal((await u()).recovers,recovers,'Windows said so: nothing to try first, no second look');await soon('the plug line',()=>says(/Plug the Control Hub into this computer with a USB-C cable/));assert.match(await usbLink(),/Not plugged in/);assert.equal(await page.locator('#rs-configs .rs-config:has([data-cfg=edit])').count(),0,'what it read goes with it');
+    await soon('the dialog',dropped);assert.equal((await u()).recovers,recovers,'Windows said so: nothing to try first, no second look');await soon('the plug line',()=>says(/Plug the Control Hub into this computer with a USB-C cable/));assert.match(await usbLink(),/^No robot is connected, so Send to robot is off\./);assert.equal(await page.locator('#rs-configs .rs-config:has([data-cfg=edit])').count(),0,'what it read goes with it');
     const drawn=await page.evaluate(()=>window.__drawn)-told.at;assert.ok(drawn<300,`from main to the page in ${drawn} ms`);console.log(`main to page: ${drawn} ms`);
 
     // Plugged in: says so before ADB has said anything, and closes the dialog by itself. Nothing is read yet.
@@ -92,7 +92,7 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><Robot type="
     // Allowed and Android still starting: the calm note. Then ADB says it is not there yet: only a wait. Then it reads, by itself.
     await app.evaluate(()=>{global.__u.starting=1;global.__u.notYet=1;});await push(said(hub('device')));await soon('a calm wait',()=>says(/^Control Hub plugged in\. Waiting for it to answer…/),3000);assert.ok(!/Could not read/.test(await setupText()),'no error on the way up');
     await soon('still starting',()=>says(/still starting/),8000);assert.ok(!/Could not read/.test(await setupText()),'no error on the way up');
-    await soon('read by itself',async()=>await page.locator('#rs-configs .rs-config:has([data-cfg=edit])').count()===1,20000);await soon('connected',()=>says(/Control Hub hub1 connected over USB-C|Scanning/),8000);assert.match(await usbLink(),/Control Hub hub1/);await soon('the scan is done',()=>says(/Control Hub hub1 connected over USB-C/),8000);
+    await soon('read by itself',async()=>await page.locator('#rs-configs .rs-config:has([data-cfg=edit])').count()===1,20000);await soon('connected',()=>says(/Control Hub hub1 connected over USB-C|Scanning/),8000);assert.match(await usbLink(),/^Connected to .+ by USB cable\.$/);await soon('the scan is done',()=>says(/Control Hub hub1 connected over USB-C/),8000);
 
     // Another device coming and going with the hub still there changes nothing.
     reads=(await u()).reads;await push(said(hub('device'),{devices:[{vid:'174f',pid:'2454',serial:'x'}]}));await wait(300);assert.equal(await dropped(),false);assert.equal((await u()).reads,reads);assert.match(await plug(),/connected over USB-C/);

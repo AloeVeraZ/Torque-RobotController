@@ -6,8 +6,10 @@
   // the Driver Station, in a pop-up, and remembers it with the route.
   //   o: {box, route() -> {name, paths, actions, seconds|null, problem ('' when it can be sent), report: {title, level}|null},
   //       supported() -> '' or why no autonomous is written for this robot, name: {get() -> text ('' = not named), set(text)},
-  //       code() -> Promise<{files, name (the file), source, opMode (as the Driver Station shows it)}>,
+  //       code() -> Promise<{files (the autonomous and its check TeleOp), name (the file), source, opMode (as the Driver Station shows it),
+  //         checkOpMode (the check TeleOp's)}>,
   //       send(out) -> Promise<text>, sent: {get() -> text, set(text)}, connected(), busy() -> why not now or '', visible(),
+  //       names() -> '' or which device names the connected robot's active configuration lacks (said above Send to robot),
   //       toRun() (opens Simulate → Run & review), saveFile(name, text) -> Promise<path|null>, copy(text),
   //       fieldCamera: {get() -> bool, set(bool)} (Make this a Field camera run: Calibrate → Field camera compares this route's
   //       run with its plan; it changes nothing that is sent)}
@@ -26,18 +28,19 @@
       Promise.resolve().then(()=>o.code()).then(out=>{code=out;codeErr='';},e=>{code=null;codeErr=String(e?.message||e);}).finally(()=>{making=false;codeKey=key;render();});}
     const status=(route,name)=>{const last=lastSent();if(sending)return 'Sending it to the robot and building it there…';if(said)return said;
       if(code&&last.sig===sig(code.source))return `On the robot as “${last.name||name}”${last.at?`, sent ${last.at}`:''}. Pick it on the Driver Station under Autonomous.`;
-      if(!o.connected())return 'No robot is connected. Plug in the Control Hub by USB-C, or join its Wi-Fi.';const why=o.busy();if(why)return why;
+      // With no robot, the line at the top of Export says so and why Send to robot is off.
+      if(!o.connected())return '';const why=o.busy();if(why)return why;
       return last.sig?'The route has changed since you last sent it.':'Not on the robot yet.';};
     function render(){const route=o.route(),why=o.supported(),name=nameOf(o,route),ok=!why&&!route.problem;if(ok)make(route,name);
-      const sim=!o.connected(),can=ok&&!!code&&!sending,run=route.report?`Run &amp; review: ${esc(route.report.title)}`:'Not run in Run &amp; review yet. Run it there first to check that it finishes before the real robot tries it.';
+      const sim=!o.connected(),names=!sim&&o.names?.()||'',can=ok&&!!code&&!sending,run=route.report?`Run &amp; review: ${esc(route.report.title)}`:'Not run in Run &amp; review yet. Run it there first to check that it finishes before the real robot tries it.';
       // Which of this robot's routes runs here: the same choice as Simulate's (o.routes, o.activeRoute, o.pickRoute).
       const routes=o.routes?.()||[],active=o.activeRoute?.(),pickHtml=routes.length>1?`<div class="cal-field at-pick"><label for="at-route-pick">Route</label><select id="at-route-pick" data-at-route>${routes.map(r=>`<option value="${esc(r.id)}"${r.id===active?' selected':''}>${esc(r.name||'Route')}</option>`).join('')}</select></div>`:'';
       const html=`<section class="cal-card rt-card at-card"><h2>Autonomous</h2>${pickHtml}<p class="hint">Send to robot turns the route you planned in Simulate, with its actions and mechanism moves, into an autonomous on the robot.${routes.length>1?' Pick which route above: it is the one Simulate shows too.':' To change it, change the route in Simulate.'} The first time you run it, put the robot on a stand so its wheels are off the ground.</p>
         <div class="at-route"><div class="at-facts"><b>${esc(route.name||'Route')}</b><span>${esc(route.paths?facts(route):'No paths yet')}</span><span class="at-run${route.report?.level?` ${esc(route.report.level)}`:''}">${run}</span></div><div class="button-row"><button type="button" class="secondary" data-at="run">Open Run &amp; review</button></div></div>
         ${o.fieldCamera?`<label class="check-row at-fieldcam"><input type="checkbox" data-at-fieldcam${o.fieldCamera.get()?' checked':''}><span><b>Make this a Field camera run</b>Calibrate → Field camera watches this route when it runs and compares it with the plan from Simulate.</span></label>`:''}
-        ${why?`<p class="cal-sense-note bad">${esc(why)}</p>`:route.problem?`<p class="cal-sense-note bad">${esc(route.problem)}</p>`:codeErr?`<p class="cal-sense-note bad">${esc(codeErr)}</p>`:''}
+        ${why?`<p class="cal-sense-note bad">${esc(why)}</p>`:route.problem?`<p class="cal-sense-note bad">${esc(route.problem)}</p>`:codeErr?`<p class="cal-sense-note bad">${esc(codeErr)}</p>`:names?`<p class="cal-sense-note bad" data-at-names>${esc(names)}</p>`:''}
         <div class="button-row rt-send"><button type="button" class="primary" data-at="send"${can&&!sim?'':' disabled'}>${sending?'Sending…':'Send to robot'}</button><span class="hint at-named">Shows on the Driver Station as “${esc(name)}”. <button type="button" class="text-button" data-at="rename"${ok?'':' disabled'}>Rename…</button></span></div>
-        ${sim?'<p class="hint at-sim" data-sim-robot><span class="rs-pill sample">Simulated</span> No Control Hub is connected, so there is no robot to send to. Turn the robot on, then plug in the Control Hub by USB-C or join its Wi-Fi.</p>':`<p class="hint" role="status" data-at-status>${esc(ok?status(route,name):'')}</p>`}
+        <p class="hint" role="status" data-at-status>${esc(ok?status(route,name):'')}</p>
         <div class="button-row"><button type="button" class="secondary" data-at="save"${can?'':' disabled'}>Save as a file…</button><button type="button" class="secondary" data-at="copy"${can?'':' disabled'}>Copy</button><span class="hint" role="status" data-at-saved>${esc(savedNote)}</span></div>
         ${code&&ok?`<details class="usb-facts"><summary>See the code</summary><pre class="cal-cam-code cal-chassis-code" data-at-code>${esc(code.source)}</pre></details>`:''}</section>
         <dialog class="at-name" aria-labelledby="at-name-title"><form method="dialog"><h2 id="at-name-title">Name the autonomous</h2><p class="hint">This is the name the Driver Station shows in its Autonomous list.</p><div class="cal-field"><label for="at-name-input">Name</label><input id="at-name-input" type="text" maxlength="60" autocomplete="off" spellcheck="false"></div><div class="button-row"><button type="submit" value="go" class="primary" data-at-go>Send to robot</button><button type="submit" value="no" class="secondary">Cancel</button></div></form></dialog>`;

@@ -93,7 +93,7 @@ function check(along){
       ['Simulate → Run & review',()=>simTab('run')],
       // The Video editor films a finished run: wait for Simulate's own, and say Not now if it still asks for one.
       ['Simulate → Video editor',async()=>{await page.waitForFunction(()=>document.querySelector('#sim-tab-video')?.dataset.state==='done',null,{timeout:120000}).catch(()=>{});await simTab('video');await page.waitForTimeout(400);if(await page.locator('#sim-video-run[open]').count())await page.click('#sim-video-run button[value=no]');}],
-      ['Export → Autonomous',async()=>{await go('export');await click('#export-tab-auto');}],['Export → TeleOp',()=>click('#export-tab-teleop')],['Export → Send to robot',()=>click('#export-tab-send')],['Export → Save to a file',()=>click('#export-tab-files')],
+      ['Export → Autonomous',async()=>{await go('export');await click('#export-tab-auto');}],['Export → TeleOp',()=>click('#export-tab-teleop')],['Export → Save to a file',()=>click('#export-tab-files')],
       ['Settings',()=>go('settings')],
     ];
     const problems=[],along=Object.keys(ALONG).join(',');

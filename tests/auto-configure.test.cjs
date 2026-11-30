@@ -119,7 +119,7 @@ test('Setup and Calibrate each have their own steps; Debug and the programmers s
   const cal=[...src.matchAll(/flowStep_\('cal-tab-(\w+)','(\w+)',(\d),'([^']+)'/g)].map(m=>[m[1],+m[3],m[4]]);
   assert.deepEqual(cal,[['electronics',1,'Electronics'],['mechanisms',2,'Mechanisms'],['camera',3,'Camera']]);
   // Export: Autonomous, TeleOp, Send to robot and Save to a file, numbered.
-  assert.deepEqual([...src.matchAll(/flowStep_\('export-tab-(\w+)','([\w-]+)',(\d),'([^']+)'/g)].map(m=>[m[1],+m[3],m[4]]),[['auto',1,'Autonomous'],['teleop',2,'TeleOp'],['send',3,'Send to robot'],['files',4,'Save to a file']]);
+  assert.deepEqual([...src.matchAll(/flowStep_\('export-tab-(\w+)','([\w-]+)',(\d),'([^']+)'/g)].map(m=>[m[1],+m[3],m[4]]),[['auto',1,'Autonomous'],['teleop',2,'TeleOp'],['files',3,'Save to a file']]);
   assert.deepEqual([...src.matchAll(/class="flow-(\w+) flow-tool" data-flow="(\w+)"/g)].map(m=>m[2]),['fieldcam','debug','axon','swyft','servotest'],'Field camera, Debug, then the programmers and Servo Test');
   assert.match(src,/id="cal-tab-debug" class="flow-debug flow-tool" data-flow="debug" data-cal-top="debug"/,'Debug has no number');
   assert.match(src,/class="flow-axon flow-tool" data-flow="axon" data-cal-top="axon"><span class="flow-new">New<\/span>Axon Programmer/);
