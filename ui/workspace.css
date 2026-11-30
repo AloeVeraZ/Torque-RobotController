@@ -36,14 +36,18 @@
   /* A rail is words set in a line, from the left. Where a row of places is too long for its window the places take
      another line, and the lines come out even (text-wrap: balance), so no place is left on a line of its own and none
      is cut off or hidden past the edge, at any window size and in any font. Calibrate's rail is two such lines of words,
-     the five steps and then the tools, set close together from the left: the tools follow the steps after a wider space
-     when both fit one row, and when they do not the tools move down whole, still from the left, so as the window narrows
-     the rail only closes up, one line at a time, and nothing jumps to the far side or is left behind. Spacing is each
-     place's own end margin (--rail-gap), never a negative margin, so a place that starts a line starts at the rail's
-     edge. The mark under where you are sits inside the place's own box, so it is never clipped. A page that runs longer
-     than its window scrolls; it never squashes the rail above it (its clipped overflow would otherwise let a page's
-     column shrink it to nothing, under the page's title). */
-  .flow-steps { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-start; gap: 0 36px; }
+     the five steps and then the tools. While both fit one row the tools stand well apart from the steps, a gap of up to
+     200px, and the rail is no wider than that (calc-size: its words plus 160px, never more than the window), so the tools
+     are never pushed to the far edge. As the window narrows the rail is the window and the gap closes up with it,
+     smoothly, until it is 40px; only then, once the tools no longer fit beside the steps, do they move down whole to the
+     start of the next row, and below that the rail only closes up, a line at a time. Spacing is each place's own end
+     margin (--rail-gap), never a negative margin, so a place that starts a line starts at the rail's edge. The mark
+     under where you are sits inside the place's own box, so it is never clipped. A page that runs longer than its window
+     scrolls; it never squashes the rail above it (its clipped overflow would otherwise let a page's column shrink it to
+     nothing, under the page's title). */
+  .flow-steps { display: block; }
+  .flow-groups { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0 40px; width: 100%; max-width: 100%; }
+  @supports (width: calc-size(max-content, size + 1px)) { .flow-groups { width: calc-size(max-content, size + 160px); } }
   :is(.flow-steps, .sim-tabs) { flex-shrink: 0; min-width: 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; border-bottom: 1px solid var(--line); box-shadow: none; }
   :is(.flow-group, .sim-tabs) { display: block; flex: 0 1 auto; min-width: 0; max-width: 100%; text-wrap: balance; --rail-gap: 20px; }
   /* The tools sit nearer together. */
