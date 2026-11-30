@@ -2,7 +2,7 @@
 const BugReport=require('./bug-report.cjs');
 const {app,BrowserWindow,WebContentsView,ipcMain,screen,Menu,shell,powerMonitor,powerSaveBlocker,utilityProcess,dialog,net,systemPreferences}=require('electron');
 const fs=require('node:fs'),path=require('node:path');const {execFile}=require('node:child_process');const {promisify}=require('node:util');const {createHash,randomUUID}=require('node:crypto');
-const {Library,normalizeUrl,cleanSsid}=require('./library.cjs');const {Network}=require('./network.cjs');const {RobotProxy}=require('./robot-proxy.cjs');const {FtcSocket,UsbFtcSocket,probeFtc,findFtc,usbHold,sharedLink}=require('./ftc.cjs');
+const {Library,normalizeUrl,cleanSsid}=require('./library.cjs');const {Network,mergeNetworks}=require('./network.cjs');const {RobotProxy}=require('./robot-proxy.cjs');const {FtcSocket,UsbFtcSocket,probeFtc,findFtc,usbHold,sharedLink}=require('./ftc.cjs');
 const {Updater,prepareInstall,launchInstall,pruneStages}=require('./updater.cjs');const {shortcut}=require('./shortcuts.cjs');let build={};try{build=JSON.parse(fs.readFileSync(path.join(__dirname,'../build.json'),'utf8'));}catch{}const meta=require('../package.json');let updater;
 const {identifyHardware,detectHardware}=require('./hardware.cjs');let device=identifyHardware();
 const {ControllerHub}=require('./controller-hub.cjs');let controllerHub,lastControllerState='',lastInputConfig='';
@@ -541,7 +541,7 @@ handle('cursor',(x,y)=>{
   if(process.platform==='linux'){const s=screen.getDisplayNearestPoint(dip).scaleFactor||1;execFile('xdotool',['mousemove',String(Math.round(dip.x*s)),String(Math.round(dip.y*s))],()=>{});return true;}
   return false;
 });
-app.on('will-quit',()=>{try{cursorHelper?.kill();}catch{}});
+app.on('will-quit',()=>{try{cursorHelper?.kill();}catch{}try{network.stop();}catch{}});
 handle('sim',async(method,args)=>{if(!offlinePage(state.page))throw Error('Open the Simulation view first.');return simulation.call(method,args);});
 handle('sim-file',(action,data)=>simulation.file(dialog,win,action,data));
 // Calibrate → Field camera (src/field-camera.cjs): the camera's permission on macOS, a Raspberry Pi camera's status and its
@@ -821,7 +821,12 @@ handle('robot-link',async(action,data)=>{
   throw Error('Unknown robot action.');
 });
 handle('save',async input=>{const wifi=await refreshNetwork();const robot=library.upsert({...input,ssid:wifi.ssid||''});if(active?.id===robot.id){active=robot;update({robot});sendControllers(true);}else update();return robot;});handle('remove',id=>{library.remove(id);update();});
-handle('network',refreshNetwork);handle('scan',()=>network.scan());
+handle('network',refreshNetwork);
+// The bar's Wi-Fi list. Torque keeps the list it last showed and puts each new scan in that order (mergeNetworks), so rows stay put.
+// {cached:true} is the system's last scan, at once; otherwise a fresh scan, whose readings so far are sent on 'wifi-scan' as they come.
+let nearbyWifi=[];const keepNearby=(list,partial=false)=>nearbyWifi=mergeNetworks(nearbyWifi,list,{connected:currentNetwork?.ssid||'',partial});
+// No scan while a Wi-Fi join is under way (a scan takes the radio off its channel): the list as it is comes back instead.
+handle('scan',async options=>network.busy?nearbyWifi:keepNearby(await network.scan({cached:options?.cached===true,onProgress:list=>emit('wifi-scan',keepNearby(list,true))})));
 handle('discovery-info',async()=>{const context=await network.context();return {...context,reason:discovery.eligibility(context)};});
 handle('discover-robot',async input=>{if(finding)throw Error('Already finding a robot.');if(robotView||opening)throw Error('Close the current robot before finding another.');const controller=new AbortController();finding=controller;try{return await discovery.discover({network,ssid:input?.ssid,confirmed:input?.confirmed,signal:controller.signal});}finally{if(finding===controller)finding=null;}});
 handle('discovery-cancel',()=>{finding?.abort();});

@@ -1,5 +1,14 @@
 'use strict';
-const {test}=require('node:test'),assert=require('node:assert/strict');const {Network,splitEscaped}=require('../src/network.cjs');const fs=require('node:fs');
+const {test}=require('node:test'),assert=require('node:assert/strict');const {Network,WifiScanHelper,mergeNetworks,splitEscaped}=require('../src/network.cjs');const {PassThrough}=require('node:stream');const {EventEmitter}=require('node:events');const fs=require('node:fs');
+// A Windows scan helper that cannot start (powershell.exe missing), so a scan takes the one-off wifi-scan.ps1 path.
+const noSpawn=()=>{throw Error('spawn powershell.exe ENOENT');};
+// A stand-in for the kept-alive PowerShell: answer(line) gets each line Torque writes and returns the helper's reply lines.
+function fakeHelper(answer,{ready=true}={}){
+  const spawned=[];const spawner=(file,args,options)=>{const child=new EventEmitter();child.stdin=new PassThrough();child.stdout=new PassThrough();child.kill=()=>{child.killed=true;setImmediate(()=>child.emit('exit',null));};
+    spawned.push({file,args,options,child});if(ready)setImmediate(()=>child.stdout.write('ready\r\n'));
+    let text='';child.stdin.on('data',d=>{text+=d;let at;while((at=text.indexOf('\n'))>=0){const line=text.slice(0,at);text=text.slice(at+1);for(const out of answer(line,child)||[])child.stdout.write(out+'\r\n');}});return child;};
+  return {spawner,spawned};
+}
 test('NetworkManager escaped SSIDs containing colons and backslashes parse correctly',()=>{assert.deepEqual(splitEscaped('*:Robot\\: Deck:90:WPA2'),['*','Robot: Deck','90','WPA2']);assert.deepEqual(splitEscaped('x:Robot\\\\WiFi:y'),['x','Robot\\WiFi','y']);});
 test('SteamOS status reads the active SSID rather than assuming the connection label',async()=>{
   const runner=async(_file,args)=>({stdout:args.includes('DEVICE,TYPE,STATE,CONNECTION')?'wlan0:wifi:connected:Friendly label':args.includes('GENERAL.CON-UUID')?'saved-id':'Robot: WiFi'});const n=new Network({platform:'linux',runner});assert.equal((await n.status()).ssid,'Robot: WiFi');
@@ -15,15 +24,15 @@ test('new network password uses a private short-lived file rather than process a
 test('new secure networks require a password before creating a connection',async()=>{
   const calls=[];const runner=async(_f,args)=>{calls.push(args);const s=args.join(' ');return {stdout:s.includes('DEVICE,TYPE')?'wlan0:wifi:disconnected:--':s.includes('IN-USE,SSID')?':Robot:90:WPA2':''};};const n=new Network({platform:'linux',runner});await assert.rejects(n.join('Robot'),e=>e.code==='NEEDS_PASSWORD');assert.ok(!calls.some(a=>a.includes('add')));
 });
-test('Windows scan lists SSIDs once and keeps strongest access point',async()=>{const n=new Network({platform:'win32',runner:async()=>({stdout:'SSID 1 : Robot\n    Signal : 95%\n    Authentication : WPA2-Personal\nSSID 2 : Robot\n    Signal : 40%\nSSID 3 : Home\n    Signal : 60%'})});assert.deepEqual((await n.scan()).map(r=>r.ssid),['Robot','Home']);});
+test('Windows scan lists SSIDs once and keeps strongest access point',async()=>{const n=new Network({platform:'win32',spawner:noSpawn,runner:async()=>({stdout:'SSID 1 : Robot\n    Signal : 95%\n    Authentication : WPA2-Personal\nSSID 2 : Robot\n    Signal : 40%\nSSID 3 : Home\n    Signal : 60%'})});assert.deepEqual((await n.scan()).map(r=>r.ssid),['Robot','Home']);});
 test('Windows can create an open robot hotspot profile without a password',async()=>{let profile='',file;const n=new Network({platform:'win32',runner:async(_f,args)=>{if(args.includes('networks'))return {stdout:'SSID 1 : OpenRobot\n    Authentication : Open'};if(args.includes('add')){file=args.find(s=>s.startsWith('filename=')).slice(9);profile=fs.readFileSync(file,'utf8');}if(args.includes('interfaces'))return {stdout:'    SSID : OpenRobot'};return {stdout:'Success'};}});await n.joinWindows('OpenRobot','');assert.match(profile,/<authentication>open<\/authentication>/);assert.match(profile,/<encryption>none<\/encryption>/);assert.ok(!profile.includes('sharedKey'));assert.equal(fs.existsSync(file),false);});
 test('Windows asks for a fresh Wi-Fi scan so networks other than the connected one appear',async()=>{
   let netsh=0,rescans=0;const lists=['SSID 1 : Home\n    Signal : 99%','SSID 1 : Home\n    Signal : 99%\nSSID 2 : 1234-RC\n    Signal : 70%\n    Authentication : WPA2-Personal'];
-  const n=new Network({platform:'win32',sleep:async()=>{},runner:async(file,args)=>{if(file==='powershell.exe'){assert.ok(args.at(-1).endsWith('wifi-scan.ps1'));rescans++;return {stdout:'1'};}netsh++;return {stdout:lists[Math.min(netsh-1,1)]};}});
+  const n=new Network({platform:'win32',spawner:noSpawn,sleep:async()=>{},runner:async(file,args)=>{if(file==='powershell.exe'){assert.ok(args.at(-1).endsWith('wifi-scan.ps1'));rescans++;return {stdout:'1'};}netsh++;return {stdout:lists[Math.min(netsh-1,1)]};}});
   assert.deepEqual((await n.scan()).map(r=>r.ssid),['Home','1234-RC']);assert.equal(rescans,1);
 });
 test('Windows location privacy blocks are explained instead of showing an empty list',async()=>{
-  const n=new Network({platform:'win32',sleep:async()=>{},runner:async file=>({stdout:file==='powershell.exe'?'0':'Network shell commands need location permission to access WLAN information.'})});
+  const n=new Network({platform:'win32',spawner:noSpawn,sleep:async()=>{},runner:async file=>({stdout:file==='powershell.exe'?'0':'Network shell commands need location permission to access WLAN information.'})});
   await assert.rejects(n.scan(),/Location/);
 });
 test('hotspot context reads Wi-Fi gateway and prefix without external internet probes on SteamOS',async()=>{const calls=[],n=new Network({platform:'linux',runner:async(file,args)=>{calls.push([file,args]);const s=args.join(' ');return {stdout:s.includes('DEVICE,TYPE')?'wlan0:wifi:connected:Robot':s.includes('GENERAL.CON-UUID')?'id':s.includes('802-11-wireless.ssid')?'Robot':s.includes('IP4.GATEWAY')?'10.42.3.1':s.includes('IP4.ADDRESS')?'10.42.3.2/24':s.includes('IP4-CONNECTIVITY')?'3 (limited)':''};}});const c=await n.context();assert.equal(c.gateway,'10.42.3.1');assert.equal(c.prefix,24);assert.equal(c.internet,'limited');assert.ok(calls.every(([f])=>f==='nmcli'));});
@@ -46,3 +55,66 @@ test('signal comes back as 1–4 bars, and macOS without location access names t
   assert.deepEqual(await mac({rssi:-52,channel:40,name:'Home'}).status(),{available:true,connected:true,ssid:'Home',device:'en0',native:true,nameHidden:true,bars:4});
   assert.deepEqual(await mac({rssi:-80,channel:40,name:''}).status(),{available:true,connected:true,ssid:'',device:'en0',native:true,nameHidden:true,bars:1},'connected, name unknown');
   assert.equal((await mac({rssi:-60,channel:6,name:'FTC-Ab12'},'192.168.43.5').status()).ssid,'FTC-Ab12','a robot’s real name beats the stand-in');});
+
+test('the cached list comes from the system without a scan on each platform',async()=>{
+  const calls=[];const mac=new Network({platform:'darwin',runner:async(file,args,o)=>{calls.push({file,args,timeout:o.timeout});return {stdout:JSON.stringify([{ssid:'Home',signal:-40,security:'Secured'},{ssid:'Home',signal:-70,security:'Secured'},{ssid:'Robot',signal:-60,security:''}])};}});
+  assert.deepEqual((await mac.scan({cached:true})).map(n=>[n.ssid,n.signal]),[['Home',-40],['Robot',-60]]);
+  assert.equal(calls[0].file,'/usr/bin/osascript');assert.match(calls[0].args.at(-1),/cachedScanResults/);assert.doesNotMatch(calls[0].args.at(-1),/scanForNetworks/);assert.ok(calls[0].timeout<=3000);
+  const win=new Network({platform:'win32',spawner:()=>assert.fail('the cached list must not start a scan'),runner:async(file,args)=>{assert.equal(file,'netsh');assert.deepEqual(args,['wlan','show','networks','mode=bssid']);return {stdout:'SSID 1 : Home\n    Signal : 90%\nSSID 2 : 1234-RC\n    Signal : 60%'};}});
+  assert.deepEqual((await win.scan({cached:true})).map(n=>n.ssid),['Home','1234-RC']);
+  const linux=new Network({platform:'linux',runner:async(file,args,o)=>{assert.equal(file,'nmcli');assert.equal(args.at(-1),'no');assert.ok(o.timeout<=3000);return {stdout:'*:Home:90:WPA2\n:Robot\\: 1:70:WPA2'};}});
+  assert.deepEqual((await linux.scan({cached:true})).map(n=>[n.ssid,n.active]),[['Home',true],['Robot: 1',false]]);
+});
+test('a fresh scan already running is shared, never started twice',async()=>{
+  let scans=0,finish;const n=new Network({platform:'darwin',runner:async()=>{scans++;await new Promise(r=>finish=r);return {stdout:'[{"ssid":"Home","signal":-40}]'};}});
+  const a=n.scan(),b=n.scan();await new Promise(r=>setImmediate(r));finish();assert.equal(await a,await b);assert.equal(scans,1);
+  const c=n.scan();await new Promise(r=>setImmediate(r));finish();await c;assert.equal(scans,2,'a later scan runs again');
+});
+test('a new scan keeps the rows where they were: connected first, then by bars, a small change in signal moves nothing',()=>{
+  let list=mergeNetworks([],[{ssid:'A',signal:-60},{ssid:'B',signal:-58},{ssid:'Home',signal:-70},{ssid:'Far',signal:-85}],{connected:'Home'});
+  assert.deepEqual(list.map(n=>n.ssid),['Home','B','A','Far']);assert.equal(list[0].active,true);assert.equal(list[1].active,false);
+  // A and B swap signal by a few dBm within the same bars: no row moves.
+  list=mergeNetworks(list,[{ssid:'A',signal:-57},{ssid:'B',signal:-62},{ssid:'Home',signal:-71},{ssid:'Far',signal:-84}],{connected:'Home'});assert.deepEqual(list.map(n=>n.ssid),['Home','B','A','Far']);
+  // Far comes much closer (more bars): it moves up. A new network goes in by its bars, after the rows already there with the same bars.
+  list=mergeNetworks(list,[{ssid:'A',signal:-57},{ssid:'B',signal:-62},{ssid:'Home',signal:-71},{ssid:'Far',signal:-45},{ssid:'New',signal:-56}],{connected:'Home'});assert.deepEqual(list.map(n=>n.ssid),['Home','Far','B','A','New']);
+  // The fresh scan decides what is listed: a network it did not see is gone; the connected one stays even when the scan missed it.
+  list=mergeNetworks(list,[{ssid:'A',signal:-57}],{connected:'Home'});assert.deepEqual(list.map(n=>n.ssid),['Home','A']);
+  // Percent (Windows, Linux) works the same way.
+  assert.deepEqual(mergeNetworks([{ssid:'Y'},{ssid:'X'}],[{ssid:'X',signal:80},{ssid:'Y',signal:76}]).map(n=>n.ssid),['Y','X']);
+  assert.deepEqual(mergeNetworks([],[]),[]);
+  // A reading taken while the scan runs adds and updates rows but takes none away.
+  const during=mergeNetworks([{ssid:'Home',signal:-30},{ssid:'Lab',signal:-60}],[{ssid:'Home',signal:-31},{ssid:'Shop',signal:-80}],{connected:'Home',partial:true});
+  assert.deepEqual(during.map(n=>[n.ssid,n.signal]),[['Home',-31],['Lab',-60],['Shop',-80]]);
+});
+test('Windows keeps one scan helper running: one PowerShell, the type compiled once, each reading of netsh passed on',async()=>{
+  const {spawner,spawned}=fakeHelper(line=>{const m=line.match(/^scan (\d+)$/);return m?[`${m[1]} 1`]:[];});let reads=0;const progress=[];
+  const lists=['SSID 1 : Home\n    Signal : 99%','SSID 1 : Home\n    Signal : 99%\nSSID 2 : 1234-RC\n    Signal : 70%','SSID 1 : Home\n    Signal : 99%\nSSID 2 : 1234-RC\n    Signal : 70%\nSSID 3 : Lab\n    Signal : 40%'];
+  const n=new Network({platform:'win32',spawner,sleep:async()=>{},runner:async file=>{assert.equal(file,'netsh','no one-off PowerShell while the helper works');return {stdout:lists[Math.min(reads++,2)]};}});
+  assert.deepEqual((await n.scan({onProgress:l=>progress.push(l.map(r=>r.ssid))})).map(r=>r.ssid),['Home','1234-RC','Lab']);
+  assert.deepEqual(progress[0],['Home']);assert.deepEqual(progress[1],['Home','1234-RC']);
+  await n.scan();assert.equal(spawned.length,1,'the second scan reuses the helper');
+  assert.equal(spawned[0].file,'powershell.exe');assert.ok(spawned[0].args.includes('-Serve'));assert.ok(spawned[0].args.some(a=>a.endsWith('wifi-scan.ps1')));assert.equal(spawned[0].options.windowsHide,true);
+  n.stop();assert.equal(spawned[0].child.killed,true,'the helper ends when the app quits');
+});
+test('the scan helper ignores a late answer, and a helper that dies or cannot start falls back to the one-off script',async()=>{
+  // A late answer to an earlier request is not taken as the answer to this one.
+  const h=new WifiScanHelper(fakeHelper(line=>line==='scan 1'?['7 1','1 2']:[]).spawner);assert.equal(await h.scan(),2);h.stop();
+  // The helper exits: this scan runs wifi-scan.ps1 on its own.
+  let oneOff=0;const dies=fakeHelper((_l,child)=>{setImmediate(()=>child.emit('exit',1));return [];});
+  const n=new Network({platform:'win32',spawner:dies.spawner,sleep:async()=>{},runner:async(file,args)=>{if(file==='powershell.exe'){assert.ok(!args.includes('-Serve'));oneOff++;return {stdout:'1'};}return {stdout:'SSID 1 : Home\n    Signal : 99%'};}});
+  assert.deepEqual((await n.scan()).map(r=>r.ssid),['Home']);assert.equal(oneOff,1);
+  // After two failures the helper is no longer started.
+  await n.scan();assert.equal(oneOff,2);await n.scan();assert.equal(oneOff,3);assert.equal(dies.spawned.length,2);
+  // PowerShell missing altogether.
+  const missing=new Network({platform:'win32',spawner:noSpawn,sleep:async()=>{},runner:async file=>({stdout:file==='powershell.exe'?'1':'SSID 1 : Home'})});assert.deepEqual((await missing.scan()).map(r=>r.ssid),['Home']);
+});
+test('a scan helper that stops answering is ended after its time limit',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});const fake=fakeHelper(()=>[]);const h=new WifiScanHelper(fake.spawner);
+  const pending=assert.rejects(h.scan(),/did not answer/);t.mock.timers.tick(20000);await pending;assert.equal(fake.spawned[0].child.killed,true);
+});
+test('a macOS scan passes on the system list as it fills, until the scan itself answers',async()=>{
+  let finish;const progress=[];const n=new Network({platform:'darwin',sleep:()=>new Promise(r=>setImmediate(r)),runner:async(_f,args)=>{if(/cachedScanResults/.test(args.at(-1)))return {stdout:'[{"ssid":"Home","signal":-40}]'};await new Promise(r=>finish=r);return {stdout:'[{"ssid":"Home","signal":-40},{"ssid":"Lab","signal":-70}]'};}});
+  const scan=n.scan({onProgress:l=>progress.push(l.length)});for(let i=0;i<5;i++)await new Promise(r=>setImmediate(r));
+  assert.ok(progress.length>=1&&progress.every(c=>c===1));finish();assert.equal((await scan).length,2);const seen=progress.length;
+  for(let i=0;i<5;i++)await new Promise(r=>setImmediate(r));assert.equal(progress.length,seen,'nothing is passed on after the scan answers');
+});

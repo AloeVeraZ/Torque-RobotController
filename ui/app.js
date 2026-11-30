@@ -57,12 +57,39 @@ document.addEventListener('keydown',e=>{if(e.key!=='Escape'||document.querySelec
 $('#robot-form').onsubmit=e=>{e.preventDefault();void task(()=>openRobot(formRobot()));};
 // A Control Hub on the USB cable is saved at usb.control-hub; Drive reaches it through the cable.
 $('#open-usb').onclick=()=>void task(()=>openRobot({url:'usb.control-hub',name:'Control Hub (USB)',kind:'ftc'}));$('#save-robot').onclick=()=>void task(async()=>{const p=await api.save(formRobot());$('#robot-id').value=p.id;toast('Robot address saved on this device.');});$('#library-search').oninput=()=>renderLibrary();$('#close-page').onclick=()=>void task(()=>api.close());$('#manager-close').onclick=()=>void task(()=>api.managerClose());api.onNotice?.(toast);$('#reload').onclick=()=>void task(()=>api.reload());$('#back').onclick=()=>void task(()=>api.back());$('#retry').onclick=()=>void task(()=>openRobot(state.robot?.id?{id:state.robot.id}:{...state.robot,url:state.url}));$('#error-settings').onclick=()=>showPage('connect');
-function closeWifiPicker(){if($('#wifi-popover').hidden)return;$('#wifi-popover').hidden=true;$('#network-chip').setAttribute('aria-expanded','false');selectedNetwork=null;$('#wifi-connect-panel').hidden=true;syncOverlay();}
+// The bar's Wi-Fi list opens on the networks Torque saw last (the system's own list from app start, then each scan), checks again
+// at once and every 10 s while it is open, and updates the rows in place. Pointing at the Wi-Fi button starts a scan if the last
+// one is more than 20 s old, so it is usually done by the click. Only one scan runs at a time (scanPromise).
+let lastWifiScan=0,wifiRescanTimer=null;const wifiRows=new Map();
+function closeWifiPicker(){clearTimeout(wifiRescanTimer);if($('#wifi-popover').hidden)return;$('#wifi-popover').hidden=true;$('#network-chip').setAttribute('aria-expanded','false');selectedNetwork=null;$('#wifi-connect-panel').hidden=true;syncOverlay();}
+function selectNetwork(ssid){const n=nearbyNetworks.find(r=>r.ssid===ssid);if(!n)return;selectedNetwork=n;$('#wifi-selection').textContent=n.ssid;$('#join-network').textContent=n.ssid===wifi.ssid?'Done':'Connect';$('#wifi-connect-panel').hidden=false;renderNetworks();}
+// Rows are kept per network name, so a refresh changes their words and order without rebuilding them (no replayed animation, and
+// the row under the pointer or with focus stays the same element).
 function renderNetworks(){
-  $('#wifi-list').replaceChildren(...nearbyNetworks.map(n=>{const connected=n.ssid===wifi.ssid,b=el('button',`wifi-row${selectedNetwork?.ssid===n.ssid?' selected':''}`),name=el('div');b.setAttribute('role','option');b.setAttribute('aria-selected',String(selectedNetwork?.ssid===n.ssid));name.append(el('strong','',n.ssid),el('small','',connected?'Connected':n.security&&n.security!=='--'?'Secured':'Open network'));b.append(name);b.onclick=()=>{selectedNetwork=n;$('#wifi-selection').textContent=n.ssid;$('#join-network').textContent=connected?'Done':'Connect';$('#wifi-connect-panel').hidden=false;renderNetworks();};return b;}));
+  const rows=nearbyNetworks.map(n=>{
+    let b=wifiRows.get(n.ssid);if(!b){b=el('button','wifi-row');b.setAttribute('role','option');const name=el('div');name.append(el('strong','',n.ssid),el('small'));b.append(name);b.onclick=()=>selectNetwork(n.ssid);wifiRows.set(n.ssid,b);}
+    const connected=n.ssid===wifi.ssid||!!n.active&&!wifi.ssid,selected=selectedNetwork?.ssid===n.ssid;
+    b.classList.toggle('active',connected);b.classList.toggle('selected',selected);b.setAttribute('aria-selected',String(selected));
+    putIf(b.querySelector('small'),'textContent',connected?'Connected':n.security&&n.security!=='--'?'Secured':'Open network');return b;});
+  for(const [ssid,b] of wifiRows)if(!rows.includes(b)){b.remove();wifiRows.delete(ssid);}
+  const list=$('#wifi-list');rows.forEach((b,i)=>{if(list.children[i]!==b)list.insertBefore(b,list.children[i]||null);});
 }
-async function scan(){if(scanPromise)return scanPromise;const button=$('#refresh-wifi');button.disabled=true;$('#wifi-scan-message').textContent='Scanning nearby Wi-Fi…';scanPromise=(async()=>{try{nearbyNetworks=await api.scan();if(wifi.ssid&&!nearbyNetworks.some(n=>n.ssid===wifi.ssid))nearbyNetworks.unshift({ssid:wifi.ssid,active:true});nearbyNetworks.sort((a,b)=>Number(b.ssid===wifi.ssid)-Number(a.ssid===wifi.ssid));renderNetworks();$('#wifi-scan-message').textContent=nearbyNetworks.length?'':'No networks found. Check Wi-Fi permissions or use system Wi-Fi settings.';}catch(e){$('#wifi-scan-message').textContent=e.message;}finally{button.disabled=false;scanPromise=null;}})();return scanPromise;}
-function openWifiPicker(){setMenu(false);$('#wifi-popover').hidden=false;$('#network-chip').setAttribute('aria-expanded','true');syncOverlay();void scan();}
+function showNearby(list){if(!Array.isArray(list))return;nearbyNetworks=list;if(selectedNetwork)selectedNetwork=list.find(n=>n.ssid===selectedNetwork.ssid)||selectedNetwork;renderNetworks();scanMessage();}
+function scanMessage(error=''){$('#wifi-scan-message').textContent=scanPromise?'Checking for nearby Wi-Fi…':error||(nearbyNetworks.length?'':'No networks found. Check Wi-Fi permissions or use system Wi-Fi settings.');}
+function scan(){
+  if(scanPromise)return scanPromise;clearTimeout(wifiRescanTimer);const button=$('#refresh-wifi');button.disabled=true;
+  scanPromise=(async()=>{let error='';try{showNearby(await api.scan());}catch(e){error=e.message;}finally{lastWifiScan=Date.now();button.disabled=false;scanPromise=null;}
+    scanMessage(error);if(!$('#wifi-popover').hidden&&!robotOpen())wifiRescanTimer=setTimeout(()=>void scan(),10000);})();
+  scanMessage();return scanPromise;
+}
+function openWifiPicker(){setMenu(false);$('#wifi-popover').hidden=false;$('#network-chip').setAttribute('aria-expanded','true');syncOverlay();renderNetworks();scanMessage();
+  // A scan that finished a moment ago (from pointing at the button) counts as this one.
+  if(scanPromise||Date.now()-lastWifiScan>3000)void scan();else if(!robotOpen())wifiRescanTimer=setTimeout(()=>void scan(),10000);}
+// A scan takes the Wi-Fi radio off its channel for a moment, which a robot driven over Wi-Fi feels as lag. While a robot is open,
+// the list scans once when it is opened (and on the refresh button), never by itself.
+const robotOpen=()=>!!state.url&&!state.error;
+const warmWifi=()=>{if(!robotOpen()&&Date.now()-lastWifiScan>20000)void scan();};$('#network-chip').addEventListener('pointerenter',warmWifi);$('#network-chip').addEventListener('focus',warmWifi);
+api.onWifiScan?.(showNearby);void api.scan({cached:true}).then(list=>{if(!scanPromise&&!lastWifiScan)showNearby(list);}).catch(()=>{});
 $('#refresh-wifi').onclick=()=>void scan();$('#system-wifi').onclick=()=>void task(()=>api.systemWifi());
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('.wifi-anchor')&&!e.target.closest('#wifi-dialog'))closeWifiPicker();});
 function promptWifi(ssid,robot=null){pendingWifi={ssid,robot};$('#wifi-password').value='';$('#wifi-error').textContent='';$('#wifi-dialog-title').textContent=ssid;$('#wifi-dialog-message').textContent=robot?'Connect to this robot’s saved Wi-Fi, then its website will open.':'Enter this network’s Wi-Fi password.';$('#wifi-dialog').showModal();syncOverlay();$('#wifi-password').focus();}

@@ -1,4 +1,8 @@
 # Asks Windows to rescan Wi-Fi (WlanScan), like opening the taskbar Wi-Fi list, so netsh sees nearby networks.
+# Run on its own, it scans once and prints how many adapters started a scan (-1: wlanapi failed).
+# With -Serve, Torque keeps it running (src/network.cjs, WifiScanHelper) so the type below is compiled once: it prints "ready",
+# then for each line "scan <id>" on stdin it scans and prints "<id> <count>". It ends when Torque closes stdin.
+param([switch]$Serve)
 $ErrorActionPreference='Stop'
 Add-Type -TypeDefinition @'
 using System;using System.Runtime.InteropServices;
@@ -21,4 +25,8 @@ public static class DeckWlan{
   }
 }
 '@
-[DeckWlan]::Scan()
+if(-not $Serve){[DeckWlan]::Scan();exit}
+[Console]::Out.WriteLine('ready');[Console]::Out.Flush()
+while($null -ne ($line=[Console]::In.ReadLine())){
+  if($line -match '^scan (\d+)$'){$id=$Matches[1];try{$count=[DeckWlan]::Scan()}catch{$count=-1};[Console]::Out.WriteLine("$id $count");[Console]::Out.Flush()}
+}
