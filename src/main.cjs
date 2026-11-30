@@ -832,7 +832,8 @@ handle('controller-source',(source,slot=1)=>{if(!['controller','keyboard'].inclu
 handle('keybinds',async(action,data={})=>{
   const slot=Number(data?.slot)||keyboardSource||1;
   if(action==='listen'){keybindListening=!!data?.on;keyboardInput.reset();if(controllerHub)ingestPads(lastPads);sendControllers(true);return controllerState();}
-  let result;
+  // Any other action ends the wait for a key, so the keyboard drives again straight away (try the new key at once).
+  let result;keybindListening=false;
   if(action==='use')result=keybinds.use(slot,String(data?.name||''));
   else if(action==='set')result=keybinds.set(slot,String(data?.id||''),String(data?.code||''));
   else if(action==='defaults')result=keybinds.defaults(slot);

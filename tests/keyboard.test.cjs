@@ -139,6 +139,8 @@ test('a bad keybind file is refused with a sentence that says what is wrong',()=
   assert.throws(()=>K.readFile(file({b99:'KeyQ'})),/controls Torque does not have: b99/);
   assert.throws(()=>K.readFile(JSON.stringify({kind:'torque-keybinds',version:1,name:'',keys:{}})),/Type a name/);
   assert.equal(K.readFile(file({b0:'KeyZ'})).keys.b0,'KeyZ');
+  const store=new KeybindStore(),{text}=store.exported(1);assert.deepEqual(store.imported(1,text),{name:'Default copy',renamed:false});
+  assert.equal(store.state().active[1],'Default copy');assert.deepEqual(store.keys(1),{...K.DEFAULT_KEYS},'Default exported and imported again comes back as a copy');
 });
 test('the keyboard kept for Controller 2 is never picked for Controller 1',()=>{
   const hub=new ControllerHub({hardware:{}}),xbox={id:'Xbox Series X Controller',index:0,mapping:'standard',connected:true,axes:[0,0,0,0],buttons:Array(17).fill(0)};

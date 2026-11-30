@@ -52,7 +52,8 @@ function readFile(text){
   let data;try{data=JSON.parse(String(text).replace(/^﻿/,''));}catch{throw Error('This file is not a Torque keybind profile. It is not JSON text.');}
   if(!data||typeof data!=='object'||data.kind!==FILE_KIND)throw Error('This file is not a Torque keybind profile. Export one from Controller → Keyboard → Change keybinds.');
   if(data.version!==1)throw Error('This keybind profile was made by a newer Torque. Update Torque, then import it again.');
-  const name=profileName(data.name);
+  // Default exported as it is comes back as a copy: Default itself is never replaced.
+  const name=String(data.name??'').trim().toLowerCase()===DEFAULT_NAME.toLowerCase()?DEFAULT_NAME+' copy':profileName(data.name);
   if(!data.keys||typeof data.keys!=='object'||Array.isArray(data.keys))throw Error('This keybind profile has no keys in it.');
   const unknown=Object.keys(data.keys).filter(id=>!INPUTS.some(input=>input.id===id));
   if(unknown.length)throw Error(`This keybind profile names controls Torque does not have: ${unknown.slice(0,4).join(', ')}.`);
