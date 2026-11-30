@@ -929,10 +929,10 @@ app.whenReady().then(async()=>{
   robotKeyboard=new RobotKeyboard({WebContentsView,ipcMain,window:()=>win,robot:()=>managerView||robotView,allowed:()=>touchKeyboard&&!!win&&!win.isDestroyed()&&state.page==='drive'&&!overlay&&!auth&&!state.error,changed:()=>fitView(),released:()=>{for(const pad of controllerHub.state().slots)if(pad)controllerHub.blocked.add(`${pad.index}:${pad.id}`);}});
   // The app's own page may use a camera (video only, for Calibrate → Field camera) and keeps the few things it already uses:
   // copying to the clipboard, pointer lock in the 3D view, and full screen. Every other permission is refused, and only the
-  // app's page (ui/index.html in this window) gets any. Robot pages have their own partitions, which refuse everything.
-  {const page=u=>{let v=String(u||'').split(/[?#]/)[0];try{v=decodeURIComponent(v);}catch{}return process.platform==='win32'?v.toLowerCase():v;};
-    const appPage=page(require('node:url').pathToFileURL(path.join(__dirname,'../ui/index.html')).href),KEEP=new Set(['clipboard-sanitized-write','pointerLock','fullscreen']);
-    const ours=(contents,url)=>!!contents&&contents===win?.webContents&&page(url||contents.getURL())===appPage;
+  // app's page (this window's own file: page) gets any. Robot pages have their own partitions, which refuse everything. Matching the
+  // window and the file: scheme, not the exact path, keeps it working wherever Torque is installed and however Windows spells the path.
+  {const KEEP=new Set(['clipboard-sanitized-write','pointerLock','fullscreen']);
+    const ours=(contents,url)=>{if(!contents||contents!==win?.webContents)return false;try{return new URL(url||contents.getURL()).protocol==='file:';}catch{return false;}};
     win.webContents.session.setPermissionRequestHandler((contents,permission,cb,details)=>{const types=details?.mediaTypes;
       cb(ours(contents,details?.requestingUrl)&&(KEEP.has(permission)||permission==='media'&&Array.isArray(types)&&types.length>0&&types.every(t=>t==='video')));});
     win.webContents.session.setPermissionCheckHandler((contents,permission,_origin,details)=>ours(contents,details?.requestingUrl)&&(KEEP.has(permission)||permission==='media'&&details?.mediaType==='video'));}
