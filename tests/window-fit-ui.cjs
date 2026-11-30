@@ -57,7 +57,9 @@ function check(along){
     // The places stay clumped together from the left: each line starts at the row's edge and no place is set far from the one before it.
     for(const l of lines.values()){l.sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left);
       if(l[0].getBoundingClientRect().left-rr.left>4)rails.push(`${name(l[0])} starts ${Math.round(l[0].getBoundingClientRect().left-rr.left)}px in from its row's edge`);
-      for(let i=1;i<l.length;i++){const gap=l[i].getBoundingClientRect().left-l[i-1].getBoundingClientRect().right;if(gap>48)rails.push(`${name(l[i])} is set ${Math.round(gap)}px from ${name(l[i-1])}, apart from the rest of its row`);}}}
+      // Within a group of places the gap is a tab's; between Calibrate's steps and its tools it is wider (36 to 200px, see the sweep below).
+      for(let i=1;i<l.length;i++){const gap=l[i].getBoundingClientRect().left-l[i-1].getBoundingClientRect().right,groups=l[i].parentElement!==l[i-1].parentElement;
+        if(groups?gap<35.5||gap>200.5:gap>48)rails.push(`${name(l[i])} is set ${Math.round(gap)}px from ${name(l[i-1])}, apart from the rest of its row`);}}}
   // Nothing in the page scrolls sideways, Drive included, but what ALONG lists.
   const sideways=[...document.querySelectorAll('body *')].filter(e=>scrolls(getComputedStyle(e).overflowX)&&e.scrollWidth>e.clientWidth+1&&!e.matches(along)&&shown(e,true)).map(e=>`${name(e)} scrolls sideways (${e.scrollWidth}px in ${e.clientWidth}px)`);
   return {stretched,bar,sideways,rails,down:Math.round(document.scrollingElement.scrollHeight-innerHeight),across:Math.round(document.scrollingElement.scrollWidth-innerWidth),cut};}
@@ -102,6 +104,21 @@ function check(along){
       for(const [label,open] of screens){await open();await page.waitForTimeout(500);const r=await page.evaluate(check,along);
         if(r.across>2)problems.push(`${W}×${H} ${label}: the page scrolls ${r.across}px sideways`);for(const c of [...r.cut,...r.bar,...r.sideways,...r.rails])problems.push(`${W}×${H} ${label}: ${c}`);for(const c of r.stretched)problems.push(`${W}×${H} ${label}: ${c}`);}}
     assert.deepEqual(problems,[],'every screen works at every window size');
+    // Calibrate's tools (Debug to Servo Test) stand well apart from the five steps on a wide window, but never at the far edge:
+    // as the window narrows they come closer to Autonomous with it, smoothly, and once they no longer fit beside the steps
+    // they move down, once, to start at Electronics' left edge. Dragged from 1600 to 360 wide, every 20px.
+    await go('calibrate');await click('#cal-tab-electronics');
+    {const sweep=[];for(let W=1600;W>=360;W-=20){await page.setViewportSize({width:W,height:800});await page.waitForTimeout(60);
+        sweep.push([W,await page.evaluate(()=>{const rail=document.querySelector('#calibrate-view .cal-flow'),q=k=>rail.querySelector(`[data-flow=${k}]`).getBoundingClientRect(),a=q('autonomous'),d=q('debug'),e=q('electronics');return {same:Math.abs(a.top-d.top)<4,gap:d.left-a.right,lead:d.left-e.left};})]);}
+      const rows=[];let last=null,dropped=null;
+      for(const [W,r] of sweep){if(r.same){if(dropped)rows.push(`${W}: the tools are back beside the steps after moving down at ${dropped}`);
+          if(last!==null&&r.gap>last.gap+.5)rows.push(`${W}: the gap grew, ${Math.round(last.gap)} to ${Math.round(r.gap)}`);
+          if(last!==null&&last.gap-r.gap>last.step+2)rows.push(`${W}: the gap jumped, ${Math.round(last.gap)} to ${Math.round(r.gap)} for ${last.step}px of window`);
+          last={gap:r.gap,step:20};}
+        else{if(!dropped)dropped=W;if(Math.abs(r.lead)>1)rows.push(`${W}: the tools start ${Math.round(r.lead)}px in, not at Electronics' left edge`);}}
+      assert.ok(sweep[0][1].same&&sweep[0][1].gap>=120&&sweep[0][1].gap<=200.5,`at 1600 the tools stand well apart from the steps, but not at the far edge: ${Math.round(sweep[0][1].gap)}px`);
+      assert.ok(dropped,'the tools move down in the end');assert.ok(last.gap>=39.5&&last.gap<=60,`the gap closes to about 40px before they move down: ${Math.round(last.gap)}px`);
+      assert.deepEqual(rows,[],'the gap changes smoothly with the window and the tools move down once');}
     // Drive at a laptop's size: Open robot shows without scrolling anything.
     await page.setViewportSize({width:1280,height:718});await go('drive');await page.evaluate(()=>scrollTo(0,0));const open=await page.locator('#open-robot').boundingBox();assert.ok(open&&open.y>=0&&open.y+open.height<=718,'Open robot is in view');
     // Calibrate keeps the robot bar and its steps where they are while a list scrolls.
