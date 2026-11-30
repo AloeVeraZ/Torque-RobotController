@@ -3,13 +3,13 @@
    itself. Real robot configuration and localization stay on the robot: nothing here is sent to one. */
 window.DeckSimulation={create(root,views){
   'use strict';
-  // calibrate: the Calibrate view's element.
-  const calRoot=views?.calibrate||null,setupRoot=views?.setup||null;
+  // calibrate: the Calibrate view's element; export: Export's.
+  const calRoot=views?.calibrate||null,setupRoot=views?.setup||null,exportRoot=views?.export||null;
   const field=window.DeckField,planner=window.DeckPlanner,exporter=window.DeckSimExport,api=window.deck||{},native=typeof api.sim==='function';
   // Bundled chassis CAD present in this build (personal local builds only); see appearanceOptions().
   let builtins=new Set(['strafer']);
-  // The view's own elements, then Calibrate's (the guided check and, while Calibrate shows, the Send to robot panel).
-  const roots=[root,calRoot,setupRoot].filter(Boolean),$=selector=>{for(const r of roots){const n=r.querySelector(selector);if(n)return n;}return null;},$$=selector=>roots.flatMap(r=>[...r.querySelectorAll(selector)]),ns='http://www.w3.org/2000/svg';
+  // The view's own elements, then Calibrate's, Setup's and Export's (Send to robot and the files to save live in Export).
+  const roots=[root,calRoot,setupRoot,exportRoot].filter(Boolean),$=selector=>{for(const r of roots){const n=r.querySelector(selector);if(n)return n;}return null;},$$=selector=>roots.flatMap(r=>[...r.querySelectorAll(selector)]),ns='http://www.w3.org/2000/svg';
   const KEY='deck-simulation-project-v2',OLD_KEY='deck-simulation-project-v1',finite=n=>typeof n==='number'&&Number.isFinite(n);
   const C=window.DeckSimConfig,MECH=window.DeckMechanisms,GAMES={empty:'Empty field',biobuzz:'BIOBUZZ'},STYLES={spline:'Smooth curves',sharp:'Straight lines'};
   const EXAMPLE=`import deck.pathing.DeckFollower;
@@ -90,7 +90,7 @@ public class MyAuto implements DeckAutonomous {
     if(finite(raw?.clearance))l.clearance=Math.max(planner.MIN_CLEARANCE,raw.clearance);if(Object.hasOwn(STYLES,raw?.style))l.style=raw.style;else if(raw?.style==='rounded')l.style='sharp';l.rotate=raw?.rotate!==false;l.alliance=raw?.alliance==='blue'?'blue':'red';
     if(raw?.route&&Array.isArray(raw.route.segments)&&Array.isArray(raw.route.samples)&&Array.isArray(raw.route.stops))l.route=raw.route;if(Array.isArray(raw?.tested))l.tested=raw.tested.slice(0,6);
     if(typeof raw?.className==='string'&&/^[A-Za-z_]\w{0,59}$/.test(raw.className)){l.className=raw.className;if(raw.classAuto===true)l.classAuto=true;}
-    // The name its autonomous shows under on the Driver Station (Calibrate → Autonomous asks for it).
+    // The name its autonomous shows under on the Driver Station (Export → Autonomous asks for it).
     if(typeof raw?.autoName==='string'&&raw.autoName.trim())l.autoName=raw.autoName.replace(/[\r\n\t"\\]+/g,' ').replace(/\s+/g,' ').trim().slice(0,60);
     return l;
   }
@@ -195,8 +195,10 @@ public class MyAuto implements DeckAutonomous {
   let bgRunCache=null,bgRunBusy=null,bgRunShown=false,bgRunWait=null,watchedRun=false;// watchedRun: the timeline holds a run that was started with Run and driven live
   let replayTimer=0;// the Pause button's replay of the recording (a requestAnimationFrame id), 0 when it is not playing
   let runData=null,liveFrame=null,reportKey='',lastReport=null,estimateTimer=0,estimateSeq=0;const estimates=new Map();
-  // Run & review's side views (Results, Export) and the Results parts shown before and after a run.
+  // Run & review's side views (Results, Program and log) and the Results parts shown before and after a run.
   let runViews=null,resultsReady=null,replayBox=null,reportShown=-1;
+  // Export (its own app view) shows, and which of its tabs.
+  let exporting=false,exportTab='auto';
   // The run report's chosen path ({index, pin}): its breakdown shows under the time bar and Run & review marks it on the field.
   let reviewLeg=null;
   let tab='field',planningStep='pins',setupStep=(s=>s==='controller'&&!MECH.PRESETS[project.robotPreset]?.adjustable?'mechanisms':s)(!project.setupDone&&project.setupStep||'robot'),runAttempt=0,loadError='';
@@ -327,7 +329,7 @@ public class MyAuto implements DeckAutonomous {
         <div class="start-xy"><div><label for="sim-clearance">Space around obstacles · in</label><input id="sim-clearance" type="number" min="0.05" data-slider-max="6" step="any" data-slider-step="0.05"></div><div><label>&nbsp;</label><button id="sim-optimize" class="secondary" type="button">Optimize</button></div></div>
         <p class="hint">Optimize test-drives straight and curved shapes for each path and keeps the fastest one that stays clear and ends on target. It leaves any shape you picked yourself alone.</p><p id="sim-plan-status" role="status"></p><div id="sim-tested" class="sim-tested"></div>
         <div class="button-row"><button id="sim-import-pp" class="text-button" type="button" title="Replace the starting pose and paths with the ones in a .pp file from the Pedro Pathing visualizer or Torque. Ctrl+Z undoes it.">Import path file (.pp)…</button><button id="sim-clear-pins" class="text-button" type="button">Clear all paths</button><button id="sim-clear-zones" class="text-button" type="button">Clear zones</button></div>
-        <h3 id="sim-export-title">Export the route</h3><div class="sim-format-grid sim-export-buttons"><button id="sim-export-onbot" class="sim-format" data-main type="button"><strong>OnBot Java</strong><small>.java · the autonomous and its check TeleOp</small></button><button id="sim-export-motionmodule" class="sim-format" data-main type="button"><strong>MotionModule</strong><small>autonomous.py</small></button><button id="sim-export-timed" class="sim-format" data-main type="button"><strong>Timed commands</strong><small>.json · powers, seconds and pauses</small></button><button id="sim-export-teamcode" class="sim-format" type="button"><strong>TeamCode folder</strong><small>Android Studio files</small></button><button id="sim-export-pedro" class="sim-format" type="button"><strong>Pedro Pathing 3</strong><small>For a Pedro Quickstart</small></button><button id="sim-export-java" class="sim-format" type="button"><strong>Route Java</strong><small>The route as one class</small></button><button id="sim-export-pp" class="sim-format" type="button"><strong>Path file</strong><small>.pp · Pedro visualizer</small></button><button id="sim-export-config" class="sim-format" type="button" title="The robot’s configuration from Setup, with every device on its port"><strong>Robot configuration</strong><small>.xml · every device on its port</small></button></div><p id="sim-execution-note" class="hint"></p><details id="sim-export-ready" class="sim-more" open><summary>On-robot checklist</summary><p id="sim-export-names-note" class="hint"></p><ul id="sim-export-checklist" class="sim-checklist"></ul></details>
+        <div class="sim-format-grid sim-export-buttons"><button id="sim-export-onbot" class="sim-format" data-main type="button"><strong>OnBot Java</strong><small>.java · the autonomous and its check TeleOp</small></button><button id="sim-export-motionmodule" class="sim-format" data-main type="button"><strong>MotionModule</strong><small>autonomous.py</small></button><button id="sim-export-timed" class="sim-format" data-main type="button"><strong>Timed commands</strong><small>.json · powers, seconds and pauses</small></button><button id="sim-export-teamcode" class="sim-format" type="button"><strong>TeamCode folder</strong><small>Android Studio files</small></button><button id="sim-export-pedro" class="sim-format" type="button"><strong>Pedro Pathing 3</strong><small>For a Pedro Quickstart</small></button><button id="sim-export-java" class="sim-format" type="button"><strong>Route Java</strong><small>The route as one class</small></button><button id="sim-export-pp" class="sim-format" type="button"><strong>Path file</strong><small>.pp · Pedro visualizer</small></button><button id="sim-export-config" class="sim-format" type="button" title="The robot’s configuration from Setup, with every device on its port"><strong>Robot configuration</strong><small>.xml · every device on its port</small></button></div><p id="sim-execution-note" class="hint"></p><details id="sim-export-ready" class="sim-more" open><summary>On-robot checklist</summary><p id="sim-export-names-note" class="hint"></p><ul id="sim-export-checklist" class="sim-checklist"></ul></details>
         <section id="sim-send" class="sim-send" hidden aria-labelledby="sim-send-title"><div class="sim-send-head"><h3 id="sim-send-title">Send to robot</h3><button id="sim-link-look" class="text-button" type="button">Look again</button></div>
         <div class="sim-link" role="radiogroup" aria-label="Connection"><button type="button" role="radio" data-link="usb" aria-checked="false"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v14M8 7l4-4 4 4M7 12v2l5 3M17 10v3l-5 3"/><circle cx="12" cy="19.5" r="1.8"/></svg><span><strong>USB cable</strong><small id="sim-link-usb">Looking…</small></span><i class="sim-link-dot" aria-hidden="true"></i></button><button type="button" role="radio" data-link="wifi" aria-checked="false"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9a13 13 0 0 1 18 0M6 12.5a8.5 8.5 0 0 1 12 0M9 16a4 4 0 0 1 6 0"/><circle cx="12" cy="19" r="1"/></svg><span><strong>Wi-Fi</strong><small id="sim-link-wifi">Looking…</small></span><i class="sim-link-dot" aria-hidden="true"></i></button></div><select id="sim-send-robot" hidden aria-hidden="true" tabindex="-1"></select>
         <button id="sim-send-go" class="primary sim-send-go" type="button">Send to robot</button>
@@ -351,7 +353,7 @@ public class MyAuto implements DeckAutonomous {
   // One tab, three steps: Setup says what electronics the robot has, Configure says what is plugged into them and what each
   // is called, and Calibrate debugs and tunes them on the robot. Setup and Configure share an app view; all show these steps.
   const flowArrow='<svg class="ui-icon flow-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17M14 6l6 6-6 6"/></svg>';
-  let gateLive=false,gateTimer=null,sensorCal=null,linksCal=null,chassisCal=null,teleopTab=null,autoTab=null;
+  let gateLive=false,gateTimer=null,sensorCal=null,linksCal=null,chassisCal=null,teleopTab=null,autoTab=null,turnCard=null;
   // Setup (the robot as the simulation and the configuration see it: everything typed in once) and Calibrate (the real robot,
   // measured) are separate header tabs, each with its own steps. Debug is a tool beside the programmers, opened when something
   // needs a look, not a step every robot walks through again (Calibrate reads the robot live by itself).
@@ -359,7 +361,16 @@ public class MyAuto implements DeckAutonomous {
   const sampleBanner='<p class="sample-banner" data-sample-banner role="status" hidden><b>Simulated robot</b><span>No Control Hub is connected, so Torque simulates this robot’s hubs from Setup. Nothing you do here reaches a real robot.</span></p>';
   const flowStep_=(id,flow,n,name,extra='')=>`<button type="button"${id?` id="${id}"`:''} data-flow="${flow}"${extra}><span class="flow-num" aria-hidden="true">${n}</span>${name}</button>`;
   const setupFlow=`<nav class="flow-steps setup-flow" aria-label="Setup steps"><div class="flow-group">${flowStep_('sim-setup-step-robot','robot',1,'Robot')}${flowArrow}${flowStep_('sim-setup-step-mechanisms','mechanisms',2,'Mechanisms')}${flowArrow}${flowStep_('sim-setup-step-controller','controller',2,'Chassis',' hidden')}${flowArrow}${flowStep_('','setup',3,'Hubs')}${flowArrow}${flowStep_('','configure',4,'Configure')}</div></nav>`;
-  const calFlow=`<nav class="flow-steps cal-flow" aria-label="Calibrate steps"><div class="flow-groups"><div class="flow-group">${flowStep_('cal-tab-electronics','electronics',1,'Electronics',' role="tab" data-cal-tab="electronics" aria-controls="cal-panel-electronics"')}${flowArrow}${flowStep_('cal-tab-mechanisms','tune',2,'Mechanisms',' role="tab" data-cal-tab="mechanisms" aria-controls="cal-panel-mechanisms"')}${flowArrow}${flowStep_('cal-tab-camera','camera',3,'Camera',' role="tab" data-cal-top="camera" aria-controls="cal-panel-camera"')}${flowArrow}${flowStep_('cal-tab-auto','autonomous',4,'Autonomous',' role="tab" data-cal-tab="auto" aria-controls="cal-panel-auto"')}${flowArrow}${flowStep_('cal-tab-teleop','teleop',5,'TeleOp',' role="tab" data-cal-tab="teleop" aria-controls="cal-panel-teleop"')}</div><div class="flow-group flow-tools"><button type="button" role="tab" id="cal-tab-debug" class="flow-debug flow-tool" data-flow="debug" data-cal-top="debug" aria-controls="cal-panel-debug">Debug</button><button type="button" class="flow-axon flow-tool" data-flow="axon" data-cal-top="axon"><span class="flow-new">New</span>Axon Programmer</button><button type="button" class="flow-swyft flow-tool" data-flow="swyft" data-cal-top="swyft">SWYFT Programmer</button><button type="button" class="flow-servotest flow-tool" data-flow="servotest" data-cal-top="servotest">Servo Test</button></div></div></nav>${sampleBanner}`;
+  const calFlow=`<nav class="flow-steps cal-flow" aria-label="Calibrate steps"><div class="flow-groups"><div class="flow-group">${flowStep_('cal-tab-electronics','electronics',1,'Electronics',' role="tab" data-cal-tab="electronics" aria-controls="cal-panel-electronics"')}${flowArrow}${flowStep_('cal-tab-mechanisms','tune',2,'Mechanisms',' role="tab" data-cal-tab="mechanisms" aria-controls="cal-panel-mechanisms"')}${flowArrow}${flowStep_('cal-tab-camera','camera',3,'Camera',' role="tab" data-cal-top="camera" aria-controls="cal-panel-camera"')}</div><div class="flow-group flow-tools"><button type="button" role="tab" id="cal-tab-debug" class="flow-debug flow-tool" data-flow="debug" data-cal-top="debug" aria-controls="cal-panel-debug">Debug</button><button type="button" class="flow-axon flow-tool" data-flow="axon" data-cal-top="axon"><span class="flow-new">New</span>Axon Programmer</button><button type="button" class="flow-swyft flow-tool" data-flow="swyft" data-cal-top="swyft">SWYFT Programmer</button><button type="button" class="flow-servotest flow-tool" data-flow="servotest" data-cal-top="servotest">Servo Test</button></div></div></nav>${sampleBanner}`;
+  // Export (its own app view): everything that goes to the robot or into a file for it. The autonomous and the TeleOp Torque
+  // writes, Simulate's Send to robot (over the USB-C cable or the robot's Wi-Fi), and the route saved as a file. Nothing here
+  // runs Torque Debug: opening Export stops it (src/main.cjs setPage).
+  const exportFlow=`<nav class="flow-steps export-flow" aria-label="Export steps"><div class="flow-group">${flowStep_('export-tab-auto','export-auto',1,'Autonomous',' role="tab" data-export-tab="auto" aria-controls="export-panel-auto"')}${flowArrow}${flowStep_('export-tab-teleop','export-teleop',2,'TeleOp',' role="tab" data-export-tab="teleop" aria-controls="export-panel-teleop"')}${flowArrow}${flowStep_('export-tab-send','export-send',3,'Send to robot',' role="tab" data-export-tab="send" aria-controls="export-panel-send"')}${flowArrow}${flowStep_('export-tab-files','export-files',4,'Save to a file',' role="tab" data-export-tab="files" aria-controls="export-panel-files"')}</div></nav>`;
+  if(exportRoot)exportRoot.innerHTML=`<div class="cal-page">${exportFlow}
+    <div id="export-panel-auto" role="tabpanel" aria-labelledby="export-tab-auto" data-export-panel="auto"><div id="export-auto" class="rt at"></div></div>
+    <div id="export-panel-teleop" role="tabpanel" aria-labelledby="export-tab-teleop" data-export-panel="teleop" hidden><div id="export-teleop" class="rt"></div></div>
+    <div id="export-panel-send" role="tabpanel" aria-labelledby="export-tab-send" data-export-panel="send" hidden><section class="cal-card export-card" aria-labelledby="export-send-title"><h2 id="export-send-title">Send to robot</h2><p class="hint">Send to robot puts the route you planned in Simulate on the Control Hub as an OnBot Java autonomous, with a check TeleOp that tests each device, and builds it there. It reads the robot’s configuration first and shows what it will change before anything is sent.</p><p id="export-send-none" class="hint" hidden></p></section></div>
+    <div id="export-panel-files" role="tabpanel" aria-labelledby="export-tab-files" data-export-panel="files" hidden><section class="cal-card export-card" id="sim-export-files" aria-labelledby="export-files-title"><h2 id="export-files-title">Save to a file</h2></section></div></div>`;
   // Setup (its own app view): the electronics on the robot and what is plugged into them, typed in or read from the Control
   // Hub's configuration. Simulate and Calibrate work from this.
   if(setupRoot)setupRoot.innerHTML=`<div class="cal-page">${setupFlow}<section class="start-controls sim-panel sim-robot-panel" id="rs-step-robot" aria-label="Robot setup" hidden></section><div class="cal-grid" id="rs-step-setup" hidden><div class="cal-flow">
@@ -377,18 +388,17 @@ public class MyAuto implements DeckAutonomous {
     </div></div>
     <div id="rs-step-configure" class="rs-configure" hidden></div><div id="rs-step-axon" class="rs-axon" hidden></div><div id="rs-step-swyft" class="rs-swyft" hidden></div><div id="rs-step-servotest" class="rs-swyft rs-servotest" hidden></div></div>
     <dialog id="rs-active-confirm" aria-labelledby="rs-active-title"><form method="dialog"><h2 id="rs-active-title"></h2><p id="rs-active-text"></p><div class="button-row"><button id="rs-active-yes" class="primary" type="button">Yes, make it active</button><button id="rs-active-no" class="secondary" type="button">No</button></div></form></dialog>`;
-  // Calibrate (its own app view): send the code with its check TeleOp, run the guided check, and the other things to
-  // measure on the real robot. It uses this setup and the same Send to robot panel, moved here while it shows.
+  // Calibrate (its own app view): run the guided check, and the other things to measure on the real robot.
   if(calRoot)calRoot.innerHTML=`<div class="cal-page">${calFlow}<div id="cal-gate" class="cal-gate" role="status" hidden><p class="hint ce-none"></p><ul id="cal-gate-items" class="cal-gate-items" hidden></ul><button id="cal-gate-sim" class="primary" type="button" hidden>Open Setup</button></div><div id="cal-debug-banner" class="notice cal-debug-banner" role="status" aria-live="polite" hidden><p data-banner-text></p><button type="button" class="secondary" data-banner-retry hidden>Try again</button></div>
     <p id="cal-told" class="rs-told" role="status" hidden></p>
     <div id="cal-panel-camera" role="tabpanel" aria-labelledby="cal-tab-camera" data-cal-top-panel="camera" hidden><div class="cal-elec2 cal-cam2"><aside class="sim-garage cal-elec-list" id="cal-cam-rail" aria-label="Cameras, and what to measure"></aside><section class="cal-card" id="cal-camera"></section></div></div>
     <div id="cal-panel-debug" role="tabpanel" aria-labelledby="cal-tab-debug" data-cal-top-panel="debug"><section class="cal-card cal-debug" id="cal-debug" aria-labelledby="cal-debug-title"></section><section class="cal-card" id="cal-usb" aria-labelledby="cal-usb-title"></section></div>
     <div id="cal-panel-calibrate" role="tabpanel" aria-labelledby="cal-tab-calibrate" data-cal-top-panel="calibrate" hidden>
     <div id="cal-panel-electronics" role="tabpanel" aria-labelledby="cal-tab-electronics" data-cal-panel="electronics"><div id="cal-electronics"><div id="cal-links"></div></div></div>
-    <div id="cal-panel-teleop" role="tabpanel" aria-labelledby="cal-tab-teleop" data-cal-panel="teleop" hidden><div id="cal-teleop" class="rt"></div></div><div id="cal-panel-auto" role="tabpanel" aria-labelledby="cal-tab-auto" data-cal-panel="auto" hidden><div id="cal-auto" class="rt at"></div></div><div id="cal-panel-mechanisms" role="tabpanel" aria-labelledby="cal-tab-mechanisms" data-cal-panel="mechanisms" hidden><div id="cal-mech-sim" class="cal-card cal-mech-sim" role="status" hidden><h2>Finish Setup</h2><p class="hint" data-mech-sim></p><div class="button-row"><button type="button" class="primary" data-mech-sim-open>Open Setup</button></div></div><div class="cal-elec2 cal-mech2"><aside class="sim-garage cal-elec-list" id="cal-mech-rail" aria-label="What to calibrate, in order"></aside><div class="cal-mech-pane" id="cal-mech-pane"><section class="cal-card" id="cal-hub-card" aria-labelledby="cal-hub-title"><div class="cal-hub-head"><h2 id="cal-hub-title">Control Hub</h2><span id="cal-hub-match" class="rs-pill" role="status"></span></div><p class="hint">Torque reads the names and ports in the robot’s active configuration and matches each part of this robot to them. Plug the Control Hub into this computer with a USB-C cable, or join its Wi-Fi, first.</p><div class="button-row"><button id="cal-hub-setup" class="primary" type="button">Set up from the Control Hub</button></div><p id="cal-hub-status" class="hint" role="status"></p><ul id="cal-hub-result" class="sim-hub-result" hidden></ul><div id="cal-hub-compare" class="cal-hub-compare"></div></section><div class="cal-mech-body"><div id="cal-chassis" class="cal-sensors"></div><div id="cal-sensors" class="cal-sensors"></div><div id="cal-gates" class="cal-gates"></div><details class="cal-card cal-sim-settings" open><summary>Settings the simulation runs on</summary><div id="cal-mechs" class="cal-mechs"></div></details></div></div></div></div></div></div>`;
+    <div id="cal-panel-mechanisms" role="tabpanel" aria-labelledby="cal-tab-mechanisms" data-cal-panel="mechanisms" hidden><div id="cal-mech-sim" class="cal-card cal-mech-sim" role="status" hidden><h2>Finish Setup</h2><p class="hint" data-mech-sim></p><div class="button-row"><button type="button" class="primary" data-mech-sim-open>Open Setup</button></div></div><div class="cal-elec2 cal-mech2"><aside class="sim-garage cal-elec-list" id="cal-mech-rail" aria-label="What to calibrate, in order"></aside><div class="cal-mech-pane" id="cal-mech-pane"><section class="cal-card" id="cal-hub-card" aria-labelledby="cal-hub-title"><div class="cal-hub-head"><h2 id="cal-hub-title">Control Hub</h2><span id="cal-hub-match" class="rs-pill" role="status"></span></div><p class="hint">Torque reads the names and ports in the robot’s active configuration and matches each part of this robot to them. Plug the Control Hub into this computer with a USB-C cable, or join its Wi-Fi, first.</p><div class="button-row"><button id="cal-hub-setup" class="primary" type="button">Set up from the Control Hub</button></div><p id="cal-hub-status" class="hint" role="status"></p><ul id="cal-hub-result" class="sim-hub-result" hidden></ul><div id="cal-hub-compare" class="cal-hub-compare"></div></section><div class="cal-mech-body"><div id="cal-chassis" class="cal-sensors"></div><section id="cal-turn-test" class="cal-card cal-turn-test" aria-label="IMU turn test" hidden></section><div id="cal-sensors" class="cal-sensors"></div><div id="cal-gates" class="cal-gates"></div><details class="cal-card cal-sim-settings" open><summary>Settings the simulation runs on</summary><div id="cal-mechs" class="cal-mechs"></div></details></div></div></div></div></div></div>`;
   // Dialogs open from any view (Import CAD asks from Setup; Delete from Setup or Calibrate), and one inside a hidden view never
   // shows: they live in a host of their own on the page, searched by $ like the views.
-  {const host=document.createElement('div');host.id='sim-dialogs';document.body.append(host);for(const view of [root,setupRoot,calRoot].filter(Boolean))for(const d of view.querySelectorAll('dialog'))host.append(d);roots.push(host);}
+  {const host=document.createElement('div');host.id='sim-dialogs';document.body.append(host);for(const view of [root,setupRoot,calRoot,exportRoot].filter(Boolean))for(const d of view.querySelectorAll('dialog'))host.append(d);roots.push(host);}
   // The robot's pages are Simulate's markup and share its code, shown in Setup's view; Robot opens with the control system.
   if(setupRoot){const pages=$('#sim-panel-setup');$('#rs-step-robot').append(pages);pages.querySelector('[data-setup-page=robot]').prepend($('#rs-control-card'));}
   // The programmers and Servo Test work on real servos and the real hub: tools of Calibrate, beside Debug.
@@ -683,8 +693,8 @@ public class MyAuto implements DeckAutonomous {
     else if(blocked)$('#sim-run-readiness').textContent=`The route cannot run yet. ${blocked.pin!==null?`Fix path ${blocked.pin+1}`:'Fix the problem'} in Path planning.`;
     // A route with yellow paths runs: say so, and what will happen.
     else if(!teleop&&L().route?.unclear?.length)$('#sim-run-readiness').textContent=`${unclearPaths()} ${L().route.unclear.length>1?'run':'runs'} into something. Run still drives the route, and the robot hits whatever is in the way. To keep clear, move the yellow end points in Path planning.`;
-    // What Run plays is chosen under Export, so the Run column says when it is not the planned route.
-    if(!teleop&&project.program.kind!=='route')$('#sim-run-readiness').textContent+=` Run plays ${project.program.kind==='opmode'?'the OnBot Java export':'your Java program'}. To change that, go to Export → What Run plays.`;
+    // What Run plays is chosen under Program and log, so the Run column says when it is not the planned route.
+    if(!teleop&&project.program.kind!=='route')$('#sim-run-readiness').textContent+=` Run plays ${project.program.kind==='opmode'?'the OnBot Java export':'your Java program'}. To change that, go to Program and log → What Run plays.`;
     // Only something to act on shows in the Run column: no route, a route to fix, or a program other than the route.
     $('#sim-run-readiness').classList.toggle('sim-routine',!noRoute&&!blocked&&(teleop||project.program.kind==='route'&&!L().route?.unclear?.length));
     resultsPanel();
@@ -697,7 +707,7 @@ public class MyAuto implements DeckAutonomous {
     const frames=runData.frames(),end=[...frames].reverse().find(f=>f.result)?.result,m=frames.at(-1)?.mechanisms,key=JSON.stringify([runAttempt,frames[0]?.time,end?.time,end?.reason,m?.score,m?.landed,m?.shots]);if(key===reportKey)return;reportKey=key;
     const report=lastReport=window.DeckSimReport.build(frames,{pins:L().pins,defaultPower:project.tuning.maxPathSpeed,autoSeconds:project.practice.mode==='teleop'?null:project.practice.autoSeconds,optimized:!!L().tested?.length,whole:project.practice.mode==='teleop'});
     if(reportShown!==runAttempt)reviewLeg=null;
-    window.DeckSimReport.render($('#sim-run-report'),report,{onEdit:editPath,onSeek:t=>runData.seek(t),onExport:()=>showRunView(1),onOutput:()=>{showDiag('output');$('#sim-run-checks').scrollIntoView({block:'nearest'});},onSetting:openSetting,
+    window.DeckSimReport.render($('#sim-run-report'),report,{onEdit:editPath,onSeek:t=>runData.seek(t),onExport:()=>{exportSelect('auto');void api.page?.('export');},onOutput:()=>{showDiag('output');$('#sim-run-checks').scrollIntoView({block:'nearest'});},onSetting:openSetting,
       selected:reviewLeg?.index??null,onSelect:leg=>{const changed=reviewLeg?.pin!==leg.pin;reviewLeg={index:leg.index,pin:leg.pin};if(changed)draw();}});
     // A new run's report: Results shows it from the top, or its tab is marked when another view is open.
     videoTab();if(report&&reportShown!==runAttempt){reportShown=runAttempt;const results=runViews?.panes[0];if(runViews?.shown()===0)results.pane.scrollTop=0;else results?.button.classList.add('has-news');}
@@ -1589,7 +1599,10 @@ public class MyAuto implements DeckAutonomous {
   async function crossCheck(){if(!$('#sim-send').hidden)await detectLink();}
   async function sendPanel(){
     // On Simulate, with the USB watch resting, it looks again now and then. detectLink draws the robot panel, which comes back here, so never without the wait.
-    const box=$('#sim-send');box.hidden=!native||!api.robotLink||$('#sim-export-onbot').hidden;if(!box.hidden&&!link.looking&&(!link.usb||active&&!hubLive&&Date.now()-link.at>15000))void detectLink();
+    const box=$('#sim-send');box.hidden=!native||!api.robotLink||$('#sim-export-onbot').hidden;if(!box.hidden&&!link.looking&&(!link.usb||(active||exporting)&&!hubLive&&Date.now()-link.at>15000))void detectLink();
+    // Export → Send to robot says why it has nothing to send for this robot.
+    const none=$('#export-send-none');if(none){const motion=project.controller==='motionmodule',say=!box.hidden?'':!native||!api.robotLink?'Send to robot needs the Torque app on a computer.':motion?'A MotionModule robot runs its autonomous from autonomous.py. Save it in Export → Save to a file.':'Send to robot writes OnBot Java for a mecanum or tank chassis that knows where it is on the field. For this robot, use Export → Autonomous, which says whether it can send one, or save the route in Export → Save to a file.';
+      none.hidden=!say;if(none.textContent!==say)none.textContent=say;}
   }
   // One line per device name: whether the robot has it, and for one it lacks, its devices to choose from (or, for a
   // name it has no device for, adding it to the robot's configuration).
@@ -1697,10 +1710,10 @@ public class MyAuto implements DeckAutonomous {
         :`${saved}Uploaded, but the robot could not build it${r.errors.length?`: ${r.errors.slice(0,3).map(e=>`${e.file} line ${e.line}: ${e.message}`).join('; ')}`:'.'} An error in any OnBot Java file stops the whole build, including files Torque did not send.`);
       sendState={...s,result:null,fileNames:null};showCheck();showPlan(true);}
     catch(e){status('#sim-send-status',s.host==='usb'&&gen!==setupGen?HUB_UNPLUGGED:e.message);}finally{robotSending--;$('#sim-send-go').disabled=false;}};
-  // Each step of a send, as it happens, wherever it was sent from: Simulate's Send to robot, and Calibrate's TeleOp and Autonomous
+  // Each step of a send, as it happens, wherever it was sent from: Export's Send to robot, TeleOp and Autonomous
   // (whose line says "Sending…" until the first step answers).
   if(native&&api.onRobotLink)api.onRobotLink(({stage,file})=>{const text=stage==='uploading'?`Uploading ${file}…`:stage==='fixing'?`Fixing ${file} so the robot can build…`:'On the robot. Building it there now: this is the robot’s own compiler, and it takes up to a minute…';status('#sim-send-status',text);
-    for(const el of document.querySelectorAll('[data-at-status],[data-rt-status],[data-at-turn-status]'))if(/^(Sending it to the robot|Uploading |Fixing |On the robot\. Building)/.test(el.textContent))el.textContent=text;});
+    for(const el of document.querySelectorAll('[data-at-status],[data-rt-status]'))if(/^(Sending it to the robot|Uploading |Fixing |On the robot\. Building)/.test(el.textContent))el.textContent=text;});
   // ------------------------------------------------------------------ guided check
   // The check TeleOp, run from here (src/robot-link.cjs runCheck): Deck starts it on the robot, shows each step with its
   // answers as buttons that press gamepad 1's on the robot, and puts the results into the setup.
@@ -1738,7 +1751,7 @@ public class MyAuto implements DeckAutonomous {
   $('#sim-java-example').onclick=()=>{project.program={kind:'source',name:'MyAuto.java',source:EXAMPLE};save();programPanel();};
   $('#sim-java-open').onclick=async()=>{try{const file=await api.simFile('java-open');if(file){project.program={kind:'source',name:file.name,source:file.source};save();programPanel();}}catch(e){status('#sim-run-status',e.message);}};
   $('#sim-run').onclick=async()=>{
-    // Run shows Results, where the run is graphed and then reported; a Java program being edited under Export stays open.
+    // Run shows Results, where the run is graphed and then reported; a Java program being edited under Program and log stays open.
     if(!(project.program.kind==='source'&&runViews?.shown()===1))showRunView(0);
     const attempt=++runAttempt;$('#sim-error').hidden=true;status('#sim-run-status','Starting…');runState='starting';transport();
     try{
@@ -1989,7 +2002,7 @@ public class MyAuto implements DeckAutonomous {
     $('#sim-imu-note').textContent='';
     $('#sim-sensor-note').textContent={gyro:'Nothing measures position: the robot drives for set times and the IMU keeps it facing the right way. It cannot correct a missed spot, so expect a few inches of error.',odometry:'Two odometry pods, one along the robot and one across it, plus the IMU you chose.',odometry3:'Three odometry pods, two along the robot and one across it, plus the IMU you chose.',encoders:'The drive motors’ encoders and the IMU, with no odometry pods. When a wheel slips, the position drifts.',fused:'Two odometry pods plugged into the goBILDA Pinpoint, which has its own IMU.',optical:'The SparkFun OTOS tracks position and heading by watching the floor, with no odometry pods. How high it sits and the floor surface affect how well it works.'}[project.sensors.localization];
     $('#sim-timed-settings').hidden=s.translation;timedPanel(committed);sensorList();odometryPanel();wiringPanel();
-    const hub=!motion&&s.translation&&['mecanum','tank'].includes(C.drives[project.robot.drivetrain].engine);$('#sim-export-onbot').hidden=!hub;$('#sim-export-config').hidden=motion;$('#sim-export-java').hidden=motion||!s.translation;$('#sim-export-timed').hidden=s.translation;$('#sim-export-teamcode').hidden=!hub;$('#sim-export-pedro').hidden=motion||!s.translation||!['mecanum','swerve'].includes(C.drives[project.robot.drivetrain].engine);$('#sim-export-motionmodule').hidden=!motion;$('#sim-export-title').textContent=motion?'Put it on your MotionModule robot':'Put it on your robot';for(const b of $$('[data-program=opmode]'))b.hidden=!hub;void sendPanel();if(!hub&&project.program.kind==='opmode')project.program.kind='route';$('#sim-execution-note').textContent=motion?'Saves the route as autonomous.py for MotionModule, with a Mechanisms class on its motor and servo outputs.':!s.translation?'The timed-command JSON file lists powers, seconds, pauses and an IMU heading. It does not set up or send anything to a robot.':hub?'To upload it yourself, use Program & Manage → OnBot Java, then press Build Everything.':'This drivetrain exports as Route Java or Pedro Pathing 3, under Other formats.';
+    const hub=!motion&&s.translation&&['mecanum','tank'].includes(C.drives[project.robot.drivetrain].engine);$('#sim-export-onbot').hidden=!hub;$('#sim-export-config').hidden=motion;$('#sim-export-java').hidden=motion||!s.translation;$('#sim-export-timed').hidden=s.translation;$('#sim-export-teamcode').hidden=!hub;$('#sim-export-pedro').hidden=motion||!s.translation||!['mecanum','swerve'].includes(C.drives[project.robot.drivetrain].engine);$('#sim-export-motionmodule').hidden=!motion;for(const b of $$('[data-program=opmode]'))b.hidden=!hub;void sendPanel();if(!hub&&project.program.kind==='opmode')project.program.kind='route';$('#sim-execution-note').textContent=motion?'Saves the route as autonomous.py for MotionModule, with a Mechanisms class on its motor and servo outputs.':!s.translation?'The timed-command JSON file lists powers, seconds, pauses and an IMU heading. It does not set up or send anything to a robot.':hub?'To upload it yourself, use Program & Manage → OnBot Java, then press Build Everything.':'This drivetrain exports as Route Java or Pedro Pathing 3, under Other formats.';
     $('#sim-export-names-note').textContent=s.translation&&!motion?'Before you run it, make sure the device names, sensor offsets and calibration match your robot. '+(project.mechanisms.enabled?'Intake and shooter actions drive the mechanisms you set up in Torque (check their device names); other actions need your own code.':'Actions need your own mechanism code. Set up Mechanisms in Setup to get working intake and shooter code.'):'';
     transport();queueMicrotask(stageMarks);
   }
@@ -2357,7 +2370,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Each look: one at a time, and a change that came while asking asks again. Wi-Fi has nothing to push, so a timer keeps this going;
   // with the USB watch up, none of it runs ADB. Where the watch is down, a hub that stops answering gets one chance to come back.
   let hubAsking=false,hubAskAgain=false,hubNudged;
-  async function setupWatch(){const watched=()=>setupShown||calibrating||active;if(!watched()||setupBusy||!native||!api.robotLink)return;if(hubAsking){hubAskAgain=true;return;}hubAsking=true;let d;try{d=await api.robotLink('detect');}catch(e){d={usb:{found:false,message:e.message}};}finally{hubAsking=false;}
+  async function setupWatch(){const watched=()=>setupShown||calibrating||active||exporting;if(!watched()||setupBusy||!native||!api.robotLink)return;if(hubAsking){hubAskAgain=true;return;}hubAsking=true;let d;try{d=await api.robotLink('detect');}catch(e){d={usb:{found:false,message:e.message}};}finally{hubAsking=false;}
     if(hubAskAgain){hubAskAgain=false;return setupWatch();}if(!watched()||setupBusy)return;
     // What the watch last pushed is newer than this answer.
     const usb=hubLive?.status??d.usb,pushing=hubLive?.usb||hubLive?.adb?.running;
@@ -2374,7 +2387,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(!conn){const wasOn=!!setupConn;setupConn=null;if(wasOn)calRender();setupTried=null;setupAutoFor=null;setupAutoTries=0;setupAgain=0;if(setupRobot){setupRobot=null;setupRead=null;setupChecks([]);setupRender();}if(hubUsbForget())hubUsbChanged();
       if(!usb?.plugged&&d.wifi?.robot&&d.wifi.reachable===false)return setupPlug(`This computer is on ${d.wifi.name||(d.wifi.ssid&&d.wifi.ssid!=='FTC-robot'?d.wifi.ssid:'the robot’s Wi-Fi')}. Waiting for the Control Hub to answer, which takes up to a minute after it is switched on.`,true);
       setupPlug(usb?.plugged?(stuck&&Date.now()-hubPlugAt>90000?'Control Hub plugged in, but it is not answering. Check that the robot is switched on, or unplug the hub and plug it back in.':usb.message):usb?.message&&!/Not plugged/.test(usb.message)?usb.message:HUB_PLUG,!!usb?.plugged);return;}
-    const had=setupConn;setupConn=conn;if(!had){hubUsbChanged();calRender();if(conn.host!=='usb')void api.robotLink('net-log',{line:`Setup connected to ${conn.host} over Wi-Fi`}).catch(()=>{});}if(!had&&!flowChosen&&setupShown&&flowStep!=='setup'){flowStep='setup';flowMarks();}void hubUsbAsk();void hubLimeAsk();hubScanLook();void hubRcLook();if((setupShown||calibrating||active)&&setupRobot?.id!==conn.id&&setupTried!==conn.id){setupTried=conn.id;await setupRead_({check:setupShown});}
+    const had=setupConn;setupConn=conn;if(!had){hubUsbChanged();calRender();if(conn.host!=='usb')void api.robotLink('net-log',{line:`Setup connected to ${conn.host} over Wi-Fi`}).catch(()=>{});}if(!had&&!flowChosen&&setupShown&&flowStep!=='setup'){flowStep='setup';flowMarks();}void hubUsbAsk();void hubLimeAsk();hubScanLook();void hubRcLook();if((setupShown||calibrating||active||exporting)&&setupRobot?.id!==conn.id&&setupTried!==conn.id){setupTried=conn.id;await setupRead_({check:setupShown});}
     else if((setupShown||calibrating)&&setupRobot?.id===conn.id&&setupAgain>0&&setupAgain<8)await setupRead_();
     // Plugged in: it scans by itself, once for each time the hub is connected.
     if(setupShown&&setupRobot?.id===conn.id&&setupAutoFor!==conn.id&&!setupBusy&&!hubRobotBusy()&&(setupAgain===0||setupAgain>=8)){setupAutoFor=conn.id;setupAutoTries++;if(conn.host!=='usb')void api.robotLink('net-log',{line:`Setup scans ${conn.host} by itself`}).catch(()=>{});await setupScan({auto:true});}}
@@ -2477,7 +2490,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function netPushed(n){if(!setupTimer)return;for(const t of netTimers)clearTimeout(t);netTimers=[];void setupWatch();if(!n?.nets?.length)return;
     netTimers=[1500,3000,5000,8000,12000,20000].map(ms=>setTimeout(()=>{if(setupTimer&&!(setupConn&&setupConn.host!=='usb'))void setupWatch();},ms));}
   if(native&&api.onRobotNet)api.onRobotNet(netPushed);
-  function hubWatch(){const on=setupShown||active||(calibrating&&calTop!=='axon'&&calTop!=='swyft');if(on&&!setupTimer){hubOnUsb=false;hubMisses=0;hubPushedOn=false;hubLive=null;hubDarkAt=0;if(hubScanWhy)hubScanFails=0;setupTimer=setInterval(()=>void setupWatch(),3000);if(native&&api.robotLink)void api.robotLink('usb-watch',{on:true}).then(hubPushed,()=>{});void setupWatch();}
+  function hubWatch(){const on=setupShown||active||exporting||(calibrating&&calTop!=='axon'&&calTop!=='swyft');if(on&&!setupTimer){hubOnUsb=false;hubMisses=0;hubPushedOn=false;hubLive=null;hubDarkAt=0;if(hubScanWhy)hubScanFails=0;setupTimer=setInterval(()=>void setupWatch(),3000);if(native&&api.robotLink)void api.robotLink('usb-watch',{on:true}).then(hubPushed,()=>{});void setupWatch();}
     else if(!on&&setupTimer){clearInterval(setupTimer);setupTimer=null;hubLive=null;hubPushedOn=false;clearTimeout(hubScanTimer);hubScanTimer=null;if(native&&api.robotLink)void api.robotLink('usb-watch',{on:false}).catch(()=>{});}}
   const setupAskActive=name=>new Promise(done=>{const d=$('#rs-active-confirm'),unsaved=configEditor?.dirty();if(d.open)return done(false);const answer=v=>{d.oncancel=d.onkeydown=null;d.close();done(v);};$('#rs-active-title').textContent=`Make “${name}” your active configuration?`;$('#rs-active-text').textContent=`The robot restarts to use it, and Configure shows it.${unsaved?` Your changes to “${configEditor.current()}” are not saved and will be lost.`:''}`;$('#rs-active-yes').onclick=()=>answer(true);$('#rs-active-no').onclick=()=>answer(false);d.oncancel=ev=>{ev.preventDefault();answer(false);};d.onkeydown=ev=>{if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();answer(false);}};d.showModal();$('#rs-active-no').focus();});
   // Only the active configuration is ever on the Configure screen. Anything else has to become active first, and the team says so.
@@ -2660,7 +2673,9 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // The robot bar heads the view showing; it moves only when it is not there already (a move would end a rename being typed).
   const barTo=view=>{const page=view?.querySelector('.cal-page');if(setupBar&&page&&page.firstElementChild!==setupBar)page.prepend(setupBar);};
   // Calibrate's steps and tools are this flow's too; each step bar's buttons say where they go.
-  const CAL_FLOWS={electronics:'electronics',tune:'mechanisms',camera:'camera',teleop:'teleop',autonomous:'auto',debug:'debug',calibrate:null,axon:'axon',swyft:'swyft',servotest:'servotest'};
+  const CAL_FLOWS={electronics:'electronics',tune:'mechanisms',camera:'camera',debug:'debug',calibrate:null,axon:'axon',swyft:'swyft',servotest:'servotest'};
+  // Export's steps, the same way: each step bar button's flow and the tab it opens.
+  const EXPORT_FLOWS={'export-auto':'auto','export-teleop':'teleop','export-send':'send','export-files':'files'};
   // The steps are a pipeline: Setup finds the robot, Configure gives it a configuration, Debug puts Torque Debug on it, then Calibrate.
   // A step whose step before is not done shows one line saying what to do, and nothing else. A robot without a Control Hub has no such steps.
   function pipeline(){const ftc=project.controller==='ftc',robot=!ftc||!!setupRobot,config=!ftc||robot&&!!setupRead?.active?.name,debug=!ftc||config&&liveDebug?.ready?.()===true,sim=simTodo();return {robot,config,debug,sim};}
@@ -2678,7 +2693,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const sampleCal={},sampleProject=()=>({...project,calibration:sampleCal});
   // With no robot only what moves around the page can be pressed: that includes the buttons that only go somewhere else
   // (Open Setup, Change it in Setup, Open Electronics, Electronics' Camera tile, Change in Configure, the to-… links, Debug's Try the camera tools).
-  const VIEW_KEEP='[data-flow],[data-cal-tab],[data-cal-top],.sim-setup-bar,.sim-setup-bar *,#cal-panel-axon *,#cal-panel-swyft *,#cal-panel-servotest *,#cal-gate button,#cal-panel-teleop *,#cal-panel-auto *,[data-elec-pick],[data-elec-next],#cal-mech-rail button,#cal-cam-rail button,[data-ce-hub],[data-ce-family],[data-ce-back],[data-ce-bus],[data-mech-sim-open],[data-elec-camera],[data-elec-configure],[data-cal-act^="to-"],[data-chassis^="to-"],[data-sim-cam],[data-cam-tab]';
+  const VIEW_KEEP='[data-flow],[data-cal-tab],[data-cal-top],.sim-setup-bar,.sim-setup-bar *,#cal-panel-axon *,#cal-panel-swyft *,#cal-panel-servotest *,#cal-gate button,[data-elec-pick],[data-elec-next],#cal-mech-rail button,#cal-cam-rail button,[data-ce-hub],[data-ce-family],[data-ce-back],[data-ce-bus],[data-mech-sim-open],[data-elec-camera],[data-elec-configure],[data-cal-act^="to-"],[data-chassis^="to-"],[data-sim-cam],[data-cam-tab]';
   function viewOnly(box,on){if(!box)return;if(!on){for(const el of box.querySelectorAll('[data-view-only]')){el.disabled=false;delete el.dataset.viewOnly;}return;}
     for(const el of box.querySelectorAll('button,input,select,textarea'))if(!el.disabled&&!el.matches(VIEW_KEEP)){el.disabled=true;el.dataset.viewOnly='';}}
   // Configure is locked only while it holds the sample: a robot's own configuration left in it after an unplug is still the team's draft.
@@ -2747,7 +2762,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     // Left: the page changed, the hub went, the window was hidden, or something else started it first. The next tick looks again.
     debugAuto.retryAt=Date.now()+1000;}
   // Calibrate's one Torque Debug banner: what it is doing, or what went wrong, in one sentence in one place under the tab row, the
-  // same on Electronics, Mechanisms, Camera, TeleOp, Autonomous and Debug. Amber while it is being put on or started, red once a
+  // same on Electronics, Mechanisms, Camera and Debug. Amber while it is being put on or started, red once a
   // start has failed (with Try again), nothing once live readings are on. While it is being put on or started, those tabs' panes
   // cannot be used (inert, and dimmed); the tab row and the bars above stay usable. Nothing of it shows without a Control Hub, or
   // with the sample robot.
@@ -2779,7 +2794,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(!calRoot)return;
     // Whether the robot has Torque Debug is only known once asked: Calibrate asks for itself, at most every 5 s.
     if(calibrating&&calTop==='calibrate'&&p.config&&!liveDebug?.known?.()&&Date.now()-gateAsked>5000){gateAsked=Date.now();void liveDebug?.recheck?.();}
-    const teleop=calTop==='calibrate'&&(calTab==='teleop'||calTab==='auto'),tool=['axon','swyft','servotest'].includes(calTop),reds=calTop==='calibrate'?mechRed():[],text=reds.length?'Calibrate opens once nothing in Setup → Mechanisms is marked red, because every mechanism has to be there to be calibrated. Fix these first.':teleop||tool||sample?'':!p.robot?'Connect to the robot first: plug the Control Hub in by USB-C, or join its Wi-Fi, with the robot on. Setup shows it once it answers.':!p.config?'The robot needs an active configuration first. In Setup, press Edit or Activate on one of its configurations, or make a new one.':'';
+    const tool=['axon','swyft','servotest'].includes(calTop),reds=calTop==='calibrate'?mechRed():[],text=reds.length?'Calibrate opens once nothing in Setup → Mechanisms is marked red, because every mechanism has to be there to be calibrated. Fix these first.':tool||sample?'':!p.robot?'Connect to the robot first: plug the Control Hub in by USB-C, or join its Wi-Fi, with the robot on. Setup shows it once it answers.':!p.config?'The robot needs an active configuration first. In Setup, press Edit or Activate on one of its configurations, or make a new one.':'';
     const page=calRoot.querySelector('.cal-page'),g=$('#cal-gate');if(!page||!g)return;const said=text;page.toggleAttribute('data-gated',!!text);page.toggleAttribute('data-sample',sample);setHidden(g,!said);if(g.firstChild.textContent!==said)g.firstChild.textContent=said;setHidden($('#cal-gate-sim'),true);calGateItems(reds);setTimeout(()=>void debugAutoTick(),0);if(!text&&calibrating&&calTop==='calibrate'&&calTab==='mechanisms')sensorCal?.refresh();linksCal?.refresh();calMechSim();}
   // Calibrate's lock while Setup → Mechanisms has something red (mechChecks): what is wrong, and a button to each red item.
   // One reason on several items (more servos than the game allows) is said once, with a button to each of them.
@@ -2789,7 +2804,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // A rail too long for its window scrolls sideways (ui/workspace.css). Keep the place you are at in view, moving only
   // the rail: scrollIntoView would also move the page.
   function railFit(){for(const nav of $$('.flow-steps,.sim-tabs')){if(nav.scrollWidth<=nav.clientWidth+1)continue;const b=nav.querySelector('[data-here]')||nav.querySelector('[aria-selected=true]');if(!b)continue;const n=nav.getBoundingClientRect(),r=b.getBoundingClientRect();if(r.right>n.right)nav.scrollLeft+=r.right-n.right+16;else if(r.left<n.left)nav.scrollLeft-=n.left-r.left+16;}}
-  function flowMarks(){{const on=sampleOn();for(const b of $$('[data-sample-banner]'))b.hidden=!on;}if(gateLive)calGate();const calHere=calTop==='calibrate'?({electronics:'electronics',mechanisms:'tune',teleop:'teleop',auto:'autonomous'})[calTab]:calTop;for(const b of $$('.flow-steps [data-flow]')){const here=b.closest('#calibrate-view')?calHere:flowStep;b.toggleAttribute('data-here',b.dataset.flow===here);}
+  function flowMarks(){{const on=sampleOn();for(const b of $$('[data-sample-banner]'))b.hidden=!on;}if(gateLive)calGate();const calHere=calTop==='calibrate'?({electronics:'electronics',mechanisms:'tune'})[calTab]:calTop,exportHere='export-'+exportTab;for(const b of $$('.flow-steps [data-flow]')){const here=b.closest('#calibrate-view')?calHere:b.closest('#export-view')?exportHere:flowStep;b.toggleAttribute('data-here',b.dataset.flow===here);}
     if(setupRoot){$('#rs-step-robot').hidden=!SETUP_ORDER.includes(flowStep);$('#rs-step-setup').hidden=flowStep!=='setup';$('#rs-step-configure').hidden=flowStep!=='configure';}railFit();}
   // The Axon Programmer tab: its programmer is only touched while the tab shows, and the Control Hub's USB watch rests meanwhile.
   const axonShown=()=>window.DeckAxon?.shown(calibrating&&calTop==='axon');
@@ -3272,11 +3287,11 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     d.addEventListener('close',()=>resolve(['new','this'].includes(d.returnValue)?d.returnValue:'cancel'),{once:true});d.showModal();$('#sim-major-new').focus();});
   // Another setup is another robot: it opens on the tab and Setup step you are on, at the part you last had open on it,
   // and nothing of the one before (a part being placed, the chassis being edited) carries over.
-  async function switchSetup(id){if(!keepVirtualDraft())return;const was={tab,step:setupStep,flow:flowStep,where:setupShown?'setup':calibrating?'calibrate':active?'simulate':'other'};clearRun();keepPlace();save();const bank=project.setups,entry=bank.find(s=>s.id===id);if(!entry)return;project=sanitize({...entry.data,setups:bank,setupId:entry.id,setupName:entry.name});model=null;modelPreview?.dispose();modelPreview=null;
+  async function switchSetup(id){if(!keepVirtualDraft())return;const was={tab,step:setupStep,flow:flowStep,where:setupShown?'setup':calibrating?'calibrate':exporting?'export':active?'simulate':'other'};clearRun();keepPlace();save();const bank=project.setups,entry=bank.find(s=>s.id===id);if(!entry)return;project=sanitize({...entry.data,setups:bank,setupId:entry.id,setupName:entry.name});model=null;modelPreview?.dispose();modelPreview=null;
     garagePick=project.garageTile||null;garageKeys=null;wheelPlacing=null;wheelsSaid="";mechPlacing=null;cardFocus=null;save();setupPanel();
     // Picked from Path planning or Run & review: a setup left half done opens in Setup where it was left.
     const half=!project.setupDone,away=was.where==='simulate';
-    if(was.where==='setup'){if(SETUP_ORDER.includes(was.flow))showSetupStep(was.step);else{flowStep=was.flow;flowMarks();setupRender();}}else if(was.where==='calibrate'){calRender();}else if(away&&!half)selectTab(was.tab);else openSetupAt();await switchLayout(project.active);refreshAll();hubIntoRobot();
+    if(was.where==='setup'){if(SETUP_ORDER.includes(was.flow))showSetupStep(was.step);else{flowStep=was.flow;flowMarks();setupRender();}}else if(was.where==='calibrate'||was.where==='export'){calRender();}else if(away&&!half)selectTab(was.tab);else openSetupAt();await switchLayout(project.active);refreshAll();hubIntoRobot();
     // One that is not finished (a value Setup marks red, no CAD yet, more motors than the game allows) opens in Setup at that step.
     const step=away?unfinishedStep():null;if(step&&(!half||step!==setupStep)){project.setupDone=false;project.setupStep=step;project.setupFocus='';openSetupAt();refreshAll();}
     {const note=$('#sim-setup-resume');note.hidden=!(away&&(half||step));note.textContent=note.hidden?'':`“${project.setupName}” isn’t finished, so it opened here. Finish ${SETUP_NAMES[project.setupStep]||'its setup'}, then go on to Path planning.`;}
@@ -4999,8 +5014,8 @@ r.sensorPlace=sp;
     return {choose,shown:()=>panes.findIndex(p=>!p.pane.hidden),panes};
   }
   for(const [id,tools] of [['#sim-obstacle-step',['rect','circle','triangle','shape']],['#sim-route-step',['pin','draw']]]){const group=document.createElement('div');group.className='segmented sim-seg sim-edit-tools';group.setAttribute('role','group');group.setAttribute('aria-label',id.includes('obstacle')?'Add obstacle':'Add paths');for(const tool of tools)group.append($(`[data-tool=${tool}]`));if(id==='#sim-route-step')$('.sim-path-bar').prepend(group);else $(id).insertBefore(group,$(id).children[1]);}
-  const routeStep=$('#sim-route-step'),routeChildren=[...routeStep.children],routeSettings=routeChildren.indexOf($('[data-style]').parentElement.previousElementSibling),routeExport=routeChildren.findIndex(n=>n.tagName==='H3');
-  const nextRun=$('#sim-plan-next'),exportNodes=routeChildren.slice(routeExport).filter(n=>n!==nextRun);nextRun.remove();
+  const routeStep=$('#sim-route-step'),routeChildren=[...routeStep.children],routeSettings=routeChildren.indexOf($('[data-style]').parentElement.previousElementSibling),routeExport=routeChildren.findIndex(n=>n.matches('.sim-export-buttons'));
+  const nextRun=$('#sim-plan-next');nextRun.remove();
   const routeHelp=n=>n.matches('.sim-legend,.sim-shortcuts')||n.tagName==='P'&&n.textContent.startsWith('Each path');
   // One view: the paths themselves (the editing help opens over the list from the ? beside + Add path). Of the options
   // for the whole route only Space around obstacles is left, with Optimize and the route's status line: they sit on the
@@ -5043,7 +5058,7 @@ r.sensorPlace=sp;
   const fieldRow=document.createElement('div'),fieldFooter=document.createElement('div');fieldRow.className='sim-field-row';fieldFooter.className='sim-field-footer';
   // Path planning's route checks sit in the same column beside the field that Run & review's clock uses, so they
   // never take room from the field or the planning panel.
-  const planChecks=Object.assign(document.createElement('aside'),{id:'sim-plan-checks',className:'sim-plan-checks'});planChecks.setAttribute('aria-label','Route checks');{const ready=$('#sim-export-ready');ready.open=false;planChecks.append(routeSpace,liveStatus,$('#sim-plan-diagnostics'),ready);}
+  const planChecks=Object.assign(document.createElement('aside'),{id:'sim-plan-checks',className:'sim-plan-checks'});planChecks.setAttribute('aria-label','Route checks');planChecks.append(routeSpace,liveStatus,$('#sim-plan-diagnostics'));
   $('#sim-stage').before(fieldRow);fieldRow.append(timing,planChecks,$('#sim-stage'));fieldRow.after(fieldFooter);fieldFooter.append($('#field-coordinates'),$('#field-help'));practicePanel(null);
   const dataBox=document.createElement('div'),graphsBox=document.createElement('section');dataBox.className='sim-data';graphsBox.className='sim-data sim-run-graphs';
   resultsReady=Object.assign(document.createElement('section'),{id:'sim-results-ready',className:'sim-results-ready'});replayBox=Object.assign(document.createElement('section'),{id:'sim-replay',className:'sim-replay',hidden:true});
@@ -5249,22 +5264,21 @@ r.sensorPlace=sp;
     b.append(Object.assign(document.createElement('span'),{className:'sim-diag-title',textContent:title}),Object.assign(document.createElement('strong'),{className:'sim-diag-value'}));diagPick.append(b);}
   const showDiag=view=>{pressedIn(diagPick,'diagview',view);for(const [key,{nodes}] of Object.entries(diagViews))for(const n of nodes)n.hidden=key!==view;};
   for(const b of diagPick.querySelectorAll('[data-diagview]'))b.onclick=()=>showDiag(b.dataset.diagview);showDiag('checks');
-  // Export: Send to robot (FTC), then the files to save with their options, what Run plays, and saving the last run.
-  // The on-robot checklist is in Calibrate.
+  // Program and log: what Run plays, and saving the last run. Send to robot and the files to save, with the on-robot
+  // checklist, are Export's (its own app view).
   const exportCard=(id,title,nodes)=>{const c=Object.assign(document.createElement('section'),{id,className:'sim-export-card'});if(title)c.append(Object.assign(document.createElement('h3'),{textContent:title}));c.append(...nodes.filter(Boolean));return c;};
   const saveTiles=Object.assign(document.createElement('div'),{className:'sim-save-tiles'});// (Videos of a run are made in the Video editor tab, not here.)
   saveTiles.append(exportCard('sim-run-log-tile','',logNodes));
-  const sendHome=Object.assign(document.createElement('div'),{id:'sim-send-home'});sendHome.append($('#sim-send'));
-  const exportView=[$('#sim-export-title'),sendHome,exportCard('sim-export-files','Save to a file',[$('.sim-export-buttons'),$('#sim-execution-note'),$('#sim-export-status'),$('#sim-export-options')]),
-    exportCard('sim-run-program','What Run plays',programNodes),exportCard('sim-run-save','Save this run',[saveTiles])];
+  const runMore=[exportCard('sim-run-program','What Run plays',programNodes),exportCard('sim-run-save','Save this run',[saveTiles])];
+  if(exportRoot){$('#export-send-none').before($('#sim-send'));const ready=$('#sim-export-ready');ready.open=true;$('#sim-export-files').append($('.sim-export-buttons'),$('#sim-execution-note'),$('#sim-export-status'),$('#sim-export-options'),ready);}
   // Results first: before any run it says what Run will show, after one the run report leads with what to do next,
-  // then the replay and graphs; the robot-log comparison folds away below. Then the code to export, with what Run
-  // plays; then the checks and the run's output.
+  // then the replay and graphs; the robot-log comparison folds away below. Then what Run plays and saving the run; then the
+  // checks and the run's output.
   replayBox.append(dataBox);
-  runViews=settingsViews(runPanel,[['Results',[resultsReady,replayBox,$('#sim-run-analysis'),graphsBox,compareBox]],['Export',exportView]]);
+  runViews=settingsViews(runPanel,[['Results',[resultsReady,replayBox,$('#sim-run-analysis'),graphsBox,compareBox]],['Program and log',runMore]]);
   // The route checks and the run's output live in the run column, under the autonomous and teleop periods: two small
   // cards (what state each is in) and the one picked listed under them.
-  {const box=Object.assign(document.createElement('section'),{id:'sim-run-checks',className:'sim-run-checks'});box.setAttribute('aria-label','Route checks and run output');box.append(diagPick,...diagViews.checks.nodes,...diagViews.output.nodes);timing.append(box);}runViews.panes[1].button.addEventListener('click',()=>void crossCheck());outputSummary();
+  {const box=Object.assign(document.createElement('section'),{id:'sim-run-checks',className:'sim-run-checks'});box.setAttribute('aria-label','Route checks and run output');box.append(diagPick,...diagViews.checks.nodes,...diagViews.output.nodes);timing.append(box);}outputSummary();
   const obstacleStep=$('#sim-obstacle-step');$('#sim-zone-editor').hidden=true;const obstacleHelp=document.createElement('p');obstacleHelp.className='hint';obstacleHelp.textContent='Drag an existing obstacle to move it. Double-click it to edit its dimensions and corners, then press Done to save.';obstacleStep.append(obstacleHelp);
   // Paginate settings blocks when a short viewport cannot fit a whole settings view.
   // No fields are discarded, and the field itself stays in the same viewport.
@@ -5351,9 +5365,12 @@ r.sensorPlace=sp;
   function calSelect(key){const was=calTop;if(key==='camera')camPicked=camPicked||!camHere();if(['camera','debug','calibrate','axon','swyft','servotest'].includes(key))calTop=key;else{calTop='calibrate';calTab=key;}if(calTop!==was)calTold('');calTabs('cal-top','cal-top-panel',calTop);calTabs('cal-tab','cal-panel',calTab);
     // On Camera neither Electronics nor Mechanisms is the tab picked; the row shows for all three, and not on Debug.
     if(calTop==='camera')for(const b of $$('[data-cal-tab]')){b.setAttribute('aria-selected','false');b.tabIndex=-1;}const sub=$('#cal-subtabs');if(sub)sub.hidden=calTop==='debug';camTab();flowMarks();if(calTop==='debug')liveDebug?.recheck?.();usbDevices?.refresh();usbLive?.refresh();
-    // TeleOp draws itself when it opens: the tab showed a blank page until something else redrew Calibrate.
-    if(calTop==='calibrate'&&calTab==='teleop')teleopTab?.refresh();if(calTop==='calibrate'&&calTab==='auto')autoTab?.refresh(true);}
+  }
   for(const attr of ['cal-top','cal-tab'])for(const b of $$(`[data-${attr}]`)){b.onclick=()=>calSelect(b.getAttribute(`data-${attr}`));b.onkeydown=e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();const row=[...(b.closest('.flow-steps')||b.parentElement).querySelectorAll('[role=tab]')].filter(x=>!x.hidden),other=row[(row.indexOf(b)+(e.key==='ArrowRight'?1:row.length-1))%row.length];calSelect(other.dataset.calTop||other.dataset.calTab);other.focus();};}
+  // Export's tabs: one shows at a time, and each draws itself when it opens. Send to robot looks for the robot as it opens.
+  function exportSelect(key){if(!Object.values(EXPORT_FLOWS).includes(key))return;exportTab=key;calTabs('export-tab','export-panel',key);flowMarks();if(key==='send'&&exporting)void crossCheck();exportRender();}
+  function exportRender(){if(!exporting)return;if(exportTab==='auto')autoTab?.refresh(true);if(exportTab==='teleop')teleopTab?.refresh();}
+  for(const b of $$('[data-export-tab]')){b.onclick=()=>exportSelect(b.dataset.exportTab);b.onkeydown=e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();const row=[...b.closest('.flow-steps').querySelectorAll('[role=tab]')].filter(x=>!x.hidden),other=row[(row.indexOf(b)+(e.key==='ArrowRight'?1:row.length-1))%row.length];exportSelect(other.dataset.exportTab);other.focus();};}
   // Both tabs follow the setup (another one picked, a device changed in Simulate), only while Calibrate shows.
   let calLayout='';
   // The chassis Calibrate → Electronics linked (which motor, steering servo and encoder each module is) is what Setup names
@@ -5368,7 +5385,7 @@ function syncChassisNames(){if(sampleOn?.())return false;let c=project.calibrati
   const diff=Object.entries(L.simDevices(c)).filter(([k,n])=>n&&project.robot.devices?.[k]?.name!==n);if(!diff.length)return false;
   // Taking the hub's own names changes nothing on the hub: a hub read that matched before still matches.
   const before=calHubHash();chassisToSimulate(Object.fromEntries(diff));if(project.calibration?.hub?.hash===before)project.calibration.hub.hash=calHubHash();save();return true;}
-function calRender(){if(!calRoot||calRoot.hidden)return;syncChassisNames();if(calTab==='teleop')teleopTab?.refresh();if(calTab==='auto')autoTab?.refresh(true);calMechSim();calElectronics();calMechanisms();chassisCal?.refresh();calGates();mechRail();const h=calHubHash();if(liveDebug&&h!==calLayout){calLayout=h;liveDebug.layout();}}
+function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChassisNames();calMechSim();calElectronics();calMechanisms();chassisCal?.refresh();calGates();turnCard?.refresh();mechRail();const h=calHubHash();if(liveDebug&&h!==calLayout){calLayout=h;liveDebug.layout();}}
   // Mechanisms' physical calibration measures the robot Simulate describes, so it waits for Simulate's Setup to have nothing in red, and shows only that until then; Electronics never waits.
   // The card says what is red, not only that something is: Setup marks it on the Mechanisms step.
   function calMechSim(){const box=$('#cal-mech-sim'),body=$('.cal-mech-body'),hub=$('#cal-hub-card');if(!box||!body)return;let reds=[];try{reds=window.DeckWiring.state(project).problems.filter(x=>x.level==='red');}catch{}const red=reds.length>0;
@@ -5442,8 +5459,8 @@ function calRender(){if(!calRoot||calRoot.hidden)return;syncChassisNames();if(ca
     sendTeleop:t=>sendTeleopFile(t),moreCode:()=>calMoreCode(),sendCode:async t=>{await sendJava('TorqueCalibration.java',t);return 'On the robot, in OnBot Java, as TorqueCalibration.java: your own code can read it.';},saveFile:(name,text)=>native?api.simFile('code-save',{name,text}):Promise.reject(Error('saving needs the desktop app')),
     // IMU tuning runs in Torque Debug (the live readings); it asks only whether a robot is connected.
     connected:()=>!!setupConn,
-    // The turn test runs here for Calibrate → Autonomous, which draws it.
-    onTurnTest:()=>autoTab?.turn?.(),
+    // The turn test runs here for Calibrate → Mechanisms → IMU turn test, which draws it.
+    onTurnTest:()=>turnCard?.refresh(),
     // The left and right drive motors the other way round: each name, with which way it turns, goes to the wheel on the other side (and the
     // checks Electronics made on each wheel go with it). Answers what was swapped, in words, or '' when there was nothing to swap.
     swapSides:()=>{const d=project.robot.devices||{},pairs=[['frontLeft','frontRight'],['backLeft','backRight'],['left','right']].filter(([a,b])=>d[a]?.name&&d[b]?.name);if(!pairs.length)return '';
@@ -5459,10 +5476,10 @@ function calRender(){if(!calRoot||calRoot.hidden)return;syncChassisNames();if(ca
     setImuReversed:on=>{const o={...project.robot.odometry},im={...o.imu};if(on)im.reversed=true;else delete im.reversed;if(Object.keys(im).length)o.imu=im;else delete o.imu;project.robot=C.robot({...project.robot,odometry:o},project.controller);save();},
     setReversed:(key,on)=>{project.robot.devices={...project.robot.devices,[key]:{...project.robot.devices?.[key],reversed:!!on}};calKeepRead(()=>applyWiring(structuredClone(project.robot.wiring)));},
     setSteerZero:zero=>{const st=window.DeckWiring.state(project),w=structuredClone(project.robot.wiring);for(const x of w.sensors||[]){const row=st.rows.find(q=>q.key==='sensor.'+x.id);if(row&&Number.isFinite(zero[row.name]))x.zeroVolts=zero[row.name];}calKeepRead(()=>applyWiring(w));}}):null;
-  // Calibrate → TeleOp (ui/sim-teleop-tab.js): the controller live, the chassis on its sticks, each mechanism Setup has on
+  // Export → TeleOp (ui/sim-teleop-tab.js): the controller live, the chassis on its sticks, each mechanism Setup has on
   // buttons, the file sent to the robot by itself, and the one class of everything Calibrate measured. Its choices are kept
   // with the calibration; what was last sent is remembered apart, by setup.
-  teleopTab=window.DeckTeleopTab&&window.DeckChassisTeleop&&$('#cal-teleop')?window.DeckTeleopTab.create({box:$('#cal-teleop'),T:window.DeckChassisTeleop,art:window.DeckControllerArt,
+  teleopTab=window.DeckTeleopTab&&window.DeckChassisTeleop&&$('#export-teleop')?window.DeckTeleopTab.create({box:$('#export-teleop'),T:window.DeckChassisTeleop,art:window.DeckControllerArt,
     chassis:()=>chassisCal?.teleopInput()||null,map:()=>chassisCal?.map()||window.DeckChassisTeleop.mapOf({}),setMap:(k,v)=>chassisCal?.setMap(k,v),swerve:()=>!!chassisCal?.swerve(),
     mechs:()=>{try{return calMechList().map(m=>{const kind=m.row.family==='motor'?'motor':m.row.kind==='crservo'?'crservo':'servo',sv=kind==='servo'&&/^kin:/.test(m.id)?window.DeckActuators?.servo?.((project.kinematics.actuators||[]).find(a=>'kin:'+a.id===m.id)):null;
       // Its named positions (open and closed, down and up, front, left and right) label its controls; what only spins has none.
@@ -5473,7 +5490,7 @@ function calRender(){if(!calRoot||calRoot.hidden)return;syncChassisNames();if(ca
     // Live readings use the robot's one program slot: they are stopped first, unless a check or a tune is using them.
     send:async t=>{if(liveDebug?.running())await liveDebug.stop();return sendTeleopFile(t);},connected:()=>!!setupConn,
     busy:()=>robotSending?'Torque is sending something else to the robot.':checking?.running||hubTest||setupBusy||autoBusy?'Torque is busy with the robot.':chassisCal?.busy?.()?'A check or a tune is running in Mechanisms.':'',
-    visible:()=>calibrating&&calTop==='calibrate'&&calTab==='teleop',
+    visible:()=>exporting&&exportTab==='teleop',
     // The controller as the app has it (the keyboard can be Controller 1): its sticks and buttons, live.
     onInput:fn=>api.onControllerState?.(fn),inputNow:()=>api.controllerInfo?api.controllerInfo():Promise.resolve(null),openController:()=>$('#controller-1')?.click(),
     saveFile:(name,text)=>native?api.simFile('code-save',{name,text}):Promise.reject(Error('saving needs the desktop app')),copy:t=>navigator.clipboard.writeText(t),
@@ -5481,24 +5498,18 @@ function calRender(){if(!calRoot||calRoot.hidden)return;syncChassisNames();if(ca
       return {java,jsonName:`torque-calibration-${name.replace(/[^\w-]+/g,'-').toLowerCase()||'robot'}.json`,json:JSON.stringify({torque:'calibration',setup:name,saved:new Date().toISOString(),drivetrain:project.robot?.drivetrain||'',chassis:chassisCal.values(),mechanisms:project.calibration?.mechs||{},cameras:project.calibration?.lens||{}},null,2)};},
     sendValues:async java=>{if(liveDebug?.running()&&!chassisCal?.busy?.())await liveDebug.stop();await sendJava('TorqueCalibration.java',java);return 'On the robot, in OnBot Java, as TorqueCalibration.java.';},
     toSetup:()=>toSetupParts()}):null;
-  // Calibrate → Autonomous (ui/sim-auto-tab.js): what Simulate planned and ran, sent to the robot as its autonomous under
+  // Export → Autonomous (ui/sim-auto-tab.js): what Simulate planned and ran, sent to the robot as its autonomous under
   // the name the team gives it. The code is Simulate's own (teamCode), so both places send the same thing.
   const routeStamps=new WeakMap();let routeStampN=0;const routeStamp=r=>{if(!r)return 0;if(!routeStamps.has(r))routeStamps.set(r,++routeStampN);return routeStamps.get(r);};
-  autoTab=window.DeckAutoTab&&$('#cal-auto')?window.DeckAutoTab.create({box:$('#cal-auto'),
+  autoTab=window.DeckAutoTab&&$('#export-auto')?window.DeckAutoTab.create({box:$('#export-auto'),
     // This robot's routes, and the one in use: picking one here picks it in Simulate too (switchLayout).
     routes:()=>project.layouts.map(l=>({id:l.id,name:l.name})),activeRoute:()=>L()?.id,pickRoute:id=>project.layouts.some(l=>l.id===id)?switchLayout(id):null,
     route:()=>{const l=L(),r=l.route;let actions=0;try{actions=r?exporter.actions(r).length:0;}catch{}
       return {name:l.name,paths:l.pins.length,actions,seconds:routeEstimate()?.time??null,stamp:routeStamp(r),problem:!r||r.unclear?.length?noRoute():'',report:lastReport&&project.practice.mode!=='teleop'?{title:lastReport.title,level:lastReport.level}:null};},
-    supported:()=>{if(project.controller==='motionmodule')return 'A MotionModule robot runs its autonomous from autonomous.py. Export it in Simulate → Run & review.';
+    supported:()=>{if(project.controller==='motionmodule')return 'A MotionModule robot runs its autonomous from autonomous.py. Save it in Export → Save to a file.';
       if(chassisCal?.needsImu?.())return 'Tune the IMU first: Calibrate → Mechanisms → the chassis → IMU tuning. The autonomous turns by what it finds.';
       try{window.DeckSimFtc.hardware(project.robot,project.sensors.localization,swerveNow());return '';}catch(e){return e.message;}},
     name:{get:()=>L().autoName||'',set:v=>{const l=L();if(v)l.autoName=v;else delete l.autoName;save();}},
-    // The IMU turn test, run in Torque Debug by Mechanisms' chassis (ui/sim-chassis-cal.js turnTest): the U line's test job, by the turning numbers IMU tuning found.
-    turnTest:()=>{const T=chassisCal?.turnTest,input=chassisCal?.teleopInput?.();if(project.controller!=='ftc'||!T)return null;
-      if(chassisCal?.needsImu?.())return {error:'Tune the IMU first: Calibrate → Mechanisms → the chassis → IMU tuning.'};if(!input)return {error:'This setup has no chassis yet.'};
-      if(input.kind==='swerve'||!input.motors?.length)return {error:'The IMU turn test is for a chassis whose wheels do not steer (mecanum, X-drive, tank, kiwi).'};
-      const st=T.state();return {...st,busy:st.busy||!!robotSending||!!checking?.running||!!hubTest||setupBusy||autoBusy};},
-    turnRun:()=>chassisCal?.turnTest?.run(),turnStop:()=>chassisCal?.turnTest?.stop(),turnAnswer:yes=>chassisCal?.turnTest?.answer(yes),turnLive:()=>liveDebug?.begin?liveDebug.begin():liveDebug?.start(),
     code:async()=>{await ready();const out=teamCode(L().route,true);return {files:out.files,name:out.name,source:out.source,opMode:(/@Autonomous\(name = "((?:\\.|[^"\\])*)"/.exec(out.source)||[])[1]||''};},
     // Live readings use the robot's one program slot: they are stopped first.
     send:async out=>{if(liveDebug?.running())await liveDebug.stop();const host=calHost();robotSending++;
@@ -5508,6 +5519,14 @@ function calRender(){if(!calRoot||calRoot.hidden)return;syncChassisNames();if(ca
     connected:()=>!!setupConn,busy:()=>robotSending?'Torque is sending something else to the robot.':checking?.running||hubTest||setupBusy||autoBusy?'Torque is busy with the robot.':chassisCal?.busy?.()?'A check or a tune is running in Mechanisms.':'',
     toRun:async()=>{await api.page?.('simulation');selectTab('run');},
     saveFile:(name,text)=>native?api.simFile('code-save',{name,text}):Promise.reject(Error('saving needs the desktop app')),copy:t=>navigator.clipboard.writeText(t)}):null;
+  // Calibrate → Mechanisms → IMU turn test (ui/sim-turn-test.js), the step after IMU tuning: run in Torque Debug by Mechanisms'
+  // chassis (ui/sim-chassis-cal.js turnTest), the U line's test job, by the turning numbers IMU tuning found.
+  function turnTestOf(){const T=chassisCal?.turnTest,input=chassisCal?.teleopInput?.();if(project.controller!=='ftc'||!T)return null;
+      if(chassisCal?.needsImu?.())return {error:'Tune the IMU first: Calibrate → Mechanisms → the chassis → IMU tuning.'};if(!input)return {error:'This setup has no chassis yet.'};
+      if(input.kind==='swerve'||!input.motors?.length)return {error:'The IMU turn test is for a chassis whose wheels do not steer (mecanum, X-drive, tank, kiwi).'};
+      const st=T.state();return {...st,busy:st.busy||!!robotSending||!!checking?.running||!!hubTest||setupBusy||autoBusy};}
+  turnCard=window.DeckTurnTest&&$('#cal-turn-test')?window.DeckTurnTest.create({box:$('#cal-turn-test'),test:turnTestOf,
+    run:()=>chassisCal?.turnTest?.run(),stop:()=>chassisCal?.turnTest?.stop(),answer:yes=>chassisCal?.turnTest?.answer(yes),connected:()=>!!setupConn}):null;
   window.DeckWiring.bind($('#cal-electronics'),{project:()=>project,apply:next=>calKeepRead(()=>applyWiring(next)),setKind:(key,kind)=>calKeepRead(()=>deviceKind(key,kind))});
   if($('#cal-gates'))window.DeckWiring.bind($('#cal-gates'),{project:()=>project,apply:next=>calKeepRead(()=>applyWiring(next)),assign:(key,value)=>calKeepRead(()=>deviceAssign(key,value))});
   $('#cal-hub-setup').onclick=async()=>{await hubSetup('calibrate');calRender();};
@@ -5566,10 +5585,14 @@ function calRender(){if(!calRoot||calRoot.hidden)return;syncChassisNames();if(ca
   // checks, then each mechanism, in the order they are done. One shows at a time. The parts are read from what the pane
   // drew (ui/sim-chassis-cal.js, ui/sim-sensor-cal.js and the gates draw themselves), so the list cannot disagree with it.
   let mechPick=null,mechWasDone=null,mechQueued=false;
+  // The IMU turn test, right after IMU tuning (the last of the chassis' steps), once the robot has one: not counted in the
+  // steps done, as nothing later waits on it.
+  function turnPart(out){const t=turnCard?turnTestOf():null,box=$('#cal-turn-test');if(!t||!box||out.some(x=>x.key==='turn'))return;const locked=!!chassisCal?.needsImu?.();
+    out.push({key:'turn',group:'Chassis',badge:'TURN',title:'IMU turn test',sub:t.checked?'Done':locked?'Do the step before it first':t.error?'Not for this chassis':'Optional',done:!!t.checked,locked,counts:false,els:[box]});}
   function mechParts(){const pane=$('#cal-mech-pane'),out=[],txt=el=>el?.textContent.trim()||'';if(!pane)return out;
     const match=$('#cal-hub-match'),g0=pane.querySelector('.cal-g0'),read=!!project.calibration?.hub;
     out.push({key:'hub',group:'Robot',badge:'HUB',title:'Control Hub',sub:read?txt(match):'Read its configuration first',done:read&&!!match?.classList.contains('ok'),counts:true,els:[$('#cal-hub-card'),...(g0&&g0.dataset.state!=='pass'?[g0]:[])]});
-    for(const li of pane.querySelectorAll('.cal-chassis-step')){const st=li.dataset.state;out.push({key:'chassis-'+li.dataset.chassisStep,group:'Chassis',badge:({code:'{ }',drive:'▶'})[li.dataset.chassisStep]||li.dataset.chassisStep,title:txt(li.querySelector('h4')).replace(/^\d+\s·\s/,''),sub:st==='info'?(li.dataset.chassisStep==='drive'?'A TeleOp, sent to the robot':'The numbers, as a Java class'):st==='pass'?'Done':st==='locked'?'Do the step before it first':st==='optional'?'Optional':'To do',done:st==='pass',locked:st==='locked',counts:st!=='info'&&st!=='optional',els:[$('#cal-chassis'),li]});}
+    for(const li of pane.querySelectorAll('.cal-chassis-step')){const st=li.dataset.state;out.push({key:'chassis-'+li.dataset.chassisStep,group:'Chassis',badge:({code:'{ }',drive:'▶'})[li.dataset.chassisStep]||li.dataset.chassisStep,title:txt(li.querySelector('h4')).replace(/^\d+\s·\s/,''),sub:st==='info'?(li.dataset.chassisStep==='drive'?'A TeleOp, sent to the robot':'The numbers, as a Java class'):st==='pass'?'Done':st==='locked'?'Do the step before it first':st==='optional'?'Optional':'To do',done:st==='pass',locked:st==='locked',counts:st!=='info'&&st!=='optional',els:[$('#cal-chassis'),li]});if(li.querySelector('[data-chassis-required]'))turnPart(out);}
     const need=pane.querySelector('.cal-sense-live');
     [...pane.querySelectorAll('#cal-sensors>section:not(.cal-sense-live)')].forEach((sec,i)=>{const steps=sec.querySelectorAll('.cal-sense-step').length,got=sec.querySelectorAll('.cal-sense-result,.cal-sense-step .cal-sense-rows').length,[title,what]=txt(sec.querySelector('h2')).split(' · ');
       if(!steps){if(!sec.hidden)sec.hidden=true;return;}out.push({key:'sense-'+i,group:'Chassis',badge:title==='Heading'?'IMU':'XY',title,sub:steps?(got?`${got} of ${steps} measured`:`${steps} checks`):'Nothing to calibrate',done:steps>0&&got>=steps,els:[sec,...(need&&steps?[need]:[])]});});
@@ -5587,7 +5610,7 @@ function calRender(){if(!calRoot||calRoot.hidden)return;syncChassisNames();if(ca
     // A step just finished moves on to the next one to do; reading the hub stays, so what it matched can be read.
     if(cur&&cur.key!=='hub'&&mechWasDone===false&&cur.done){const next=parts.slice(parts.indexOf(cur)+1).find(todo);if(next)cur=next;}
     if(!cur)cur=mechPick===null?parts[0]:parts.find(todo)||parts[0];if(!cur)return;mechPick=cur.key;mechWasDone=cur.done;
-    const show=new Set(cur.els),all=new Set([...parts.flatMap(x=>x.els),pane.querySelector('.cal-g0'),pane.querySelector('.cal-sim-settings')]);for(const el of all)if(el&&el.hidden===show.has(el))el.hidden=!show.has(el);
+    const show=new Set(cur.els),all=new Set([...parts.flatMap(x=>x.els),pane.querySelector('.cal-g0'),pane.querySelector('.cal-sim-settings'),pane.querySelector('#cal-turn-test')]);for(const el of all)if(el&&el.hidden===show.has(el))el.hidden=!show.has(el);
     for(const id of ['#cal-sensors','#cal-gates']){const b=$(id),on=[...b.children].some(c=>!c.hidden);if(b.hidden===on)b.hidden=!on;}
     const counted=parts.filter(x=>x.counts),n=counted.filter(x=>x.done).length;let group='';
     calHtml(rail,`<div class="cal-elec-listhead"><b>${calEsc(project.calibration?.hub?.name||'This robot')}</b><span class="rs-pill ${n===counted.length?'ok':''}">${n} of ${counted.length} done</span></div><p class="hint cal-elec-saved">Work down the list in order.</p>`+parts.map(x=>{const head=x.group!==group?`${group?'</div>':''}<h3>${calEsc(group=x.group)}</h3><div class="sim-garage-rail">`:'';
@@ -5600,7 +5623,7 @@ function calRender(){if(!calRoot||calRoot.hidden)return;syncChassisNames();if(ca
   $('#cal-mech-rail')?.addEventListener('click',e=>{const b=e.target.closest('[data-mech-pick]');if(b){mechGo(b.dataset.mechPick);$('#cal-mech-pane').scrollIntoView({block:'nearest'});}});
   // The chassis and the sensor checks redraw themselves; the list follows at once (a microtask, before the screen is drawn),
   // so a part redrawn in an animation frame never shows beside the open one. The rail is beside the pane, not in it.
-  if($('#cal-mech-pane'))new MutationObserver(list=>{if(list.every(m=>m.target.closest?.('[data-chassis-fieldmap],[data-chassis-now],[data-chassis-volts],[data-chassis-rolled]')))return;mechRail();}).observe($('#cal-mech-pane'),{childList:true,subtree:true});
+  if($('#cal-mech-pane'))new MutationObserver(list=>{if(list.every(m=>m.target.closest?.('[data-chassis-fieldmap],[data-chassis-now],[data-chassis-volts],[data-chassis-rolled],[data-turn-heading]')))return;mechRail();}).observe($('#cal-mech-pane'),{childList:true,subtree:true});
   const calMech=change=>{setMech(change);calRender();};
   $('#cal-mechs').addEventListener('change',e=>{const el=e.target,d=el.dataset,v=el.valueAsNumber;
     if(d.calSet){if(!finite(v))return calRender();const scale=+d.calScale||1,keys=d.calSet.split('.'),last=keys.pop();calMech(m=>{const o=keys.reduce((a,k)=>a?.[k],m);if(o)o[last]=v/scale;});}
@@ -5873,12 +5896,14 @@ function calRender(){if(!calRoot||calRoot.hidden)return;syncChassisNames();if(ca
   // The robot bar heads Setup and Calibrate: its right-click menu works in both.
   for(const view of [calRoot,setupRoot])view?.addEventListener('contextmenu',e=>{const b=e.target.closest('[data-setup-id],#sim-setup');if(!b)return;e.preventDefault();const r=b.getBoundingClientRect();setupMenu(b.dataset.setupId||project.setupId,e.clientX||r.left+16,e.clientY||r.bottom);});
   gateLive=true;calMigrate();
-  return {pageOf:step=>Object.hasOwn(CAL_FLOWS,step)?'calibrate':'setup',
-    flow(step){if(!Object.hasOwn(CAL_FLOWS,step))flowChosen=true;if(Object.hasOwn(CAL_FLOWS,step))calSelect(CAL_FLOWS[step]||calTab);else if(SETUP_ORDER.includes(step))showSetupStep(step);else{flowStep=step;setupRender();}flowMarks();hubWatch();axonShown();swyftShown();servoTestShown();},setup(value){const was=setupShown;setupShown=!!value&&!!setupRoot;if(was&&!setupShown)$('#sim-setup-resume').hidden=true;if(setupShown)barTo(setupRoot);if(setupShown&&!was&&!flowChosen)flowStep=setupConn?'setup':SETUP_ORDER.includes(flowStep)?flowStep:'robot';if(setupShown&&!was){if(SETUP_ORDER.includes(flowStep)){if(stepHidden(flowStep))flowStep=SETUP_ORDER.find(s=>!stepHidden(s))||'robot';setupStep=flowStep;setupSteps();setupStepPanel();setupGate();}setupRender();flowMarks();}hubWatch();axonShown();swyftShown();servoTestShown();if(!setupShown&&was){if(hubTest){hubTest=null;void liveDebug?.stop();}}},
+  return {pageOf:step=>Object.hasOwn(EXPORT_FLOWS,step)?'export':Object.hasOwn(CAL_FLOWS,step)?'calibrate':'setup',
+    flow(step){if(Object.hasOwn(EXPORT_FLOWS,step))return exportSelect(EXPORT_FLOWS[step]);if(!Object.hasOwn(CAL_FLOWS,step))flowChosen=true;if(Object.hasOwn(CAL_FLOWS,step))calSelect(CAL_FLOWS[step]||calTab);else if(SETUP_ORDER.includes(step))showSetupStep(step);else{flowStep=step;setupRender();}flowMarks();hubWatch();axonShown();swyftShown();servoTestShown();},setup(value){const was=setupShown;setupShown=!!value&&!!setupRoot;if(was&&!setupShown)$('#sim-setup-resume').hidden=true;if(setupShown)barTo(setupRoot);if(setupShown&&!was&&!flowChosen)flowStep=setupConn?'setup':SETUP_ORDER.includes(flowStep)?flowStep:'robot';if(setupShown&&!was){if(SETUP_ORDER.includes(flowStep)){if(stepHidden(flowStep))flowStep=SETUP_ORDER.find(s=>!stepHidden(s))||'robot';setupStep=flowStep;setupSteps();setupStepPanel();setupGate();}setupRender();flowMarks();}hubWatch();axonShown();swyftShown();servoTestShown();if(!setupShown&&was){if(hubTest){hubTest=null;void liveDebug?.stop();}}},
+    // Export: the robot bar heads it, the tab last open shows, and the robot is looked for (never Torque Debug: main stops it).
+    exporting(value){const was=exporting;exporting=!!value&&!!exportRoot;if(exporting)barTo(exportRoot);if(exporting&&!was){void detectLink();exportSelect(exportTab);}hubWatch();},
     calibrate(value){const was=calibrating;calibrating=!!value&&!!calRoot;if(calibrating)barTo(calRoot);if(calibrating&&!was)void calibrateShow();if(was&&!calibrating)calTold('');hubWatch();clearInterval(gateTimer);gateTimer=calibrating?setInterval(calGate,1000):null;calGate();},
     activate(value){
     if(value)reliableNote();
-    if(value){sendHome.append($('#sim-send'));if(setupBar&&setupHome)setupHome.before(setupBar);}
+    if(value){if(setupBar&&setupHome)setupHome.before(setupBar);}
     if(active&&!value){glideStop();pointer=null;drag=null;status('#sim-run-status',runState==='running'?'Simulation closed. The running program was stopped.':'');if(tool==='start')preview={...start};frame=null;info=null;runState='idle';trail=[];draw();}
     const was=active;active=value;document.body.classList.toggle('sim-workspace',active);if(value&&!project.setupDone){project.setupDone=true;save();}
     if(value&&!was){if(!L().start)tool='start';draw();void load().then(()=>{if(project.view==='3d')void setView('3d');void placeModel();});}

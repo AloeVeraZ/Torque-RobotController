@@ -45,8 +45,8 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
     const G=k=>app.evaluate((_,k)=>global[k],k),set=v=>app.evaluate((_,v)=>Object.assign(global,v),v),run=()=>page.getAttribute('#cal-debug','data-debug-run'),status=()=>page.textContent('#cal-debug [data-debug-status]');
     const event=x=>app.evaluate(({BrowserWindow},x)=>{for(const w of BrowserWindow.getAllWindows())w.webContents.send('robot-link-debug',x);},x);
     const to=p=>page.evaluate(p=>window.deck.page(p),p).then(()=>page.waitForFunction(p=>state.page===p,p));
-    // Calibrate's one Torque Debug banner: same sentence, same place, on all six tabs; the panes locked while it is put on.
-    const TABS=[['Electronics','#cal-tab-electronics'],['Mechanisms','#cal-tab-mechanisms'],['Camera','#cal-tab-camera'],['Autonomous','#cal-tab-auto'],['TeleOp','#cal-tab-teleop'],['Debug','#cal-tab-debug']];
+    // Calibrate's one Torque Debug banner: same sentence, same place, on all four tabs; the panes locked while it is put on.
+    const TABS=[['Electronics','#cal-tab-electronics'],['Mechanisms','#cal-tab-mechanisms'],['Camera','#cal-tab-camera'],['Debug','#cal-tab-debug']];
     const SHOTS=path.join(process.env.DECK_SHOTS||os.tmpdir(),'shots-c1');fs.mkdirSync(SHOTS,{recursive:true});
     const banner=()=>page.evaluate(()=>{const b=document.querySelector('#cal-debug-banner'),r=b.getBoundingClientRect();return {shown:!b.hidden&&r.height>0,text:b.querySelector('[data-banner-text]').textContent,top:Math.round(r.top),left:Math.round(r.left),height:Math.round(r.height),kind:b.classList.contains('bad')?'bad':b.classList.contains('warn')?'warn':'',retry:!b.querySelector('[data-banner-retry]').hidden};});
     const locked=()=>page.evaluate(()=>['#cal-panel-calibrate','#cal-panel-camera'].map(id=>document.querySelector(id).inert));
@@ -62,6 +62,8 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
     // Drive stops it; coming back to Calibrate starts it again.
     await to('drive');await soon('Drive stops it',async()=>await G('__stops')>=1&&await run()!=='running');await wait(2500);assert.equal(await G('__starts'),1,'nothing starts it in Drive');
     await to('calibrate');await soon('back in Calibrate it starts again',async()=>await G('__starts')===2&&await run()==='running');
+    // Export sends code to the robot and never runs Torque Debug: opening it stops it, and nothing starts it there.
+    await to('export');await soon('Export stops it',async()=>await run()!=='running');await wait(2500);assert.equal(await G('__starts'),2,'nothing starts it in Export');assert.equal(await run()!=='running',true);
     // Simulate runs it too.
     await to('drive');await soon('stopped again',async()=>await run()!=='running');await to('simulation');await soon('it starts in Simulate',async()=>await G('__starts')===3&&await run()==='running');
     // A robot with an older copy whose install fails: it says what went wrong, tries again by itself, and then runs.
@@ -112,7 +114,7 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
       // When the visible copy could not be put on, nothing is tried again until Try again.
       await event({error:"The Robot Controller app on this robot crashed when it loaded Torque Debug, so Torque took that program off and restarted the app. Torque could not put on its other copy of Torque Debug, so it is off the robot. Press Try again to put it on once more."});
       await soon('it waits for Try again',async()=>await page.locator('#cal-debug-banner [data-banner-retry]').isVisible());await wait(6000);assert.equal(await G('__starts'),n+1,'not started again by itself');}
-    // Being put on: amber, the same sentence and place on all six tabs, and those tabs' panes cannot be used.
+    // Being put on: amber, the same sentence and place on all four tabs, and those tabs' panes cannot be used.
     await set({wifi:false});await to('drive');await soon('stopped for the banner test',async()=>await run()!=='running');await set({current:false,installDelay:12000,install:[]});await to('calibrate');
     await soon('the banner says it is being put on',async()=>(await banner()).text.startsWith('Putting Torque Debug on the robot'),15000);
     {const b=same(await everyTab('installing',true),'installing');assert.equal(b.kind,'warn');assert.equal(b.retry,false);assert.equal(b.text,'Putting Torque Debug on the robot. The first build takes about a minute…');

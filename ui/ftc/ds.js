@@ -48,7 +48,7 @@ function render(){
   // The robot has none of the kind that was asked for: said here, in place, until it has one (a list that opens empty says nothing).
   if(noneOf&&(m||listed().some(x=>x.flavor===noneOf)))noneOf='';
   const kindWord=noneOf==='AUTONOMOUS'?'autonomous':'TeleOp';
-  $('#opmode-label').textContent=m?m.name:noneOf?`No ${kindWord} on this robot`:'Select Op Mode';$('#opmode-hint').textContent=noneOf?(noneOf==='AUTONOMOUS'?'Send one from Calibrate → Autonomous':'Send one from Calibrate → TeleOp'):'From Auto or TeleOp';$('#opmode-hint').hidden=!!m;$('#opmode-name').classList.toggle('chosen',!!m);$('#opmode-name').classList.toggle('none',!m&&!!noneOf);
+  $('#opmode-label').textContent=m?m.name:noneOf?`No ${kindWord} on this robot`:'Select Op Mode';$('#opmode-hint').textContent=noneOf?(noneOf==='AUTONOMOUS'?'Send one from Export → Autonomous':'Send one from Export → TeleOp'):'From Auto or TeleOp';$('#opmode-hint').hidden=!!m;$('#opmode-name').classList.toggle('chosen',!!m);$('#opmode-name').classList.toggle('none',!m&&!!noneOf);
   for(const id of ['#auto-list','#teleop-list','#opmode-name'])$(id).disabled=!connected||busy;
   const go=$('#main-action'),state=s.opModeState,kind=state==='running'?'stop':state==='init'?'start':'init';
   go.className=`go ${kind}${s.pendingAction?' waiting':''}`;$('#main-label').textContent='INIT';go.setAttribute('aria-label',kind.toUpperCase());

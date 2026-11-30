@@ -3,7 +3,7 @@
 @layer system {
   /* ---- Page frame: the same gutter and width on every tab. -------------------------------------------------------- */
   @media (min-width: 861px) {
-    :is(#simulation-view, #setup-view:not([hidden]), #calibrate-view) { max-width: var(--page-max); margin-inline: auto; padding-inline: var(--page-gutter); padding-top: 8px; }
+    :is(#simulation-view, #setup-view:not([hidden]), #calibrate-view, #export-view) { max-width: var(--page-max); margin-inline: auto; padding-inline: var(--page-gutter); padding-top: 8px; }
     .sim-workspace #simulation-view { height: calc(100dvh - var(--bar-height)); }
   }
 
@@ -97,7 +97,7 @@
   :is(.sim-mech-label, .cal-group-title, .cal-port-group > h4) { margin: var(--space-4) 0 var(--space-2); }
   .sim-run-timing h3 { margin: var(--space-3) 0 var(--space-2); }
   /* Text inside a button keeps the button's own colour: STOP's red, a primary's ink. */
-  :is(#sim-panel-setup, #setup-view, #calibrate-view) :is(.hint, small):not(button *, [role=button] *) { color: var(--quiet); }
+  :is(#sim-panel-setup, #setup-view, #calibrate-view, #export-view) :is(.hint, small):not(button *, [role=button] *) { color: var(--quiet); }
   :is(.cal-card, .cal-gate, .cal-mech) .button-row > :is(.primary, .secondary) { min-height: var(--h-lg); }
   .cal-mech-sim .button-row { justify-content: flex-start; }
   .cal-mech-sim .button-row > .primary { flex: none; min-width: 160px; min-height: var(--h-lg); padding: 0 20px; }
@@ -109,7 +109,7 @@
   .cal-elec-listhead { align-items: flex-start; }
   .cal-elec-listhead > b { min-width: 0; overflow-wrap: anywhere; }
   .cal-elec-listhead > .rs-pill { flex: none; white-space: nowrap; }
-  @media (min-width: 861px) and (min-height: 560px) { #calibrate-view .cal-elec-list { scrollbar-gutter: stable; } }
+  @media (min-width: 861px) and (min-height: 560px) { :is(#calibrate-view, #export-view) .cal-elec-list { scrollbar-gutter: stable; } }
   /* A row of the list. Picked is a quiet fill and ink; nothing is outlined or tinted by state. */
   .sim-tile { border: 0; border-radius: var(--r-ctl); background: none; box-shadow: none; color: var(--text); }
   .sim-tile:hover:not(:where([data-touch] *)):not(:disabled) { background: var(--control); transform: none; }
@@ -282,7 +282,7 @@
   .sim-data-lane-head strong { font-weight: 600; }
 
   /* ---- Third pass: titles, button widths, the configuration editor, advice and check lists. ----------------------- */
-  :is(#setup-view, #calibrate-view, #simulation-view) h2 { font-size: var(--display-sm); }
+  :is(#setup-view, #calibrate-view, #export-view, #simulation-view) h2 { font-size: var(--display-sm); }
   /* A button is as wide as its words. Only a step's one main action may take a row to itself. */
   :is(.cal-card, .cal-mech, .cal-gate) .button-row > :is(.primary, .secondary) { flex: 0 1 auto; }
   .rt-send > button { flex: 0 1 auto; min-width: 200px; }
@@ -325,9 +325,9 @@
 
   /* ---- Fourth pass: every remaining card, by what it really is. --------------------------------------------------- */
   /* Was a card, is its content: a part's page, a summary, an export group. */
-  :is(#sim-source, .sim-mech-part, .sim-timed-summary, .sim-hub-setup, .ce-fig.empty, #sim-send-home .sim-send, .sim-motion, .sim-chassis-module, .sim-export-card, .sim-mech-types, .sim-path-list .sim-path-top, .sim-edit-row) { border: 0; border-radius: 0; background: none; box-shadow: none; }
-  :is(.sim-mech-part, .sim-hub-setup, #sim-send-home .sim-send, .sim-export-card) { padding-inline: 0; }
-  :is(#sim-send-home .sim-send, .sim-export-card) + :is(.sim-send, .sim-export-card) { padding-top: var(--space-4); border-top: 1px solid var(--line); }
+  :is(#sim-source, .sim-mech-part, .sim-timed-summary, .sim-hub-setup, .ce-fig.empty, .sim-motion, .sim-chassis-module, .sim-export-card, .sim-mech-types, .sim-path-list .sim-path-top, .sim-edit-row) { border: 0; border-radius: 0; background: none; box-shadow: none; }
+  :is(.sim-mech-part, .sim-hub-setup, .sim-export-card) { padding-inline: 0; }
+  .sim-export-card + .sim-export-card { padding-top: var(--space-4); border-top: 1px solid var(--line); }
   /* Was a card in a stack, is a row in a list. */
   :is(.sim-joint, .sim-joint-action, .sim-stop-row, .sim-path-list .sim-stop-row, .sim-step, .sim-wire-row, .ce-port, .cal-link, .cal-seen) { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; }
   /* The last row of a part's box in Calibrate → Electronics ends at the box's own edge: no rule under it. */

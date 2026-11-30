@@ -1,6 +1,6 @@
 'use strict';
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
-// One-button robot setup in the real app (Simulate → Run & review → Export → Send to robot), against the simulated
+// One-button robot setup in the real app (Export → Send to robot), against the simulated
 // Control Hub and its OnBot Java server:
 //  A. a robot configured with other drive names and without two of the mechanism's devices: Deck takes the robot's
 //     names, adds the two devices to a copy of its configuration (a port moved by hand swaps with the other), uploads and
@@ -39,8 +39,8 @@ class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map
       // On the robot's Wi-Fi, so Setup finds the saved robot there: Debug and Calibrate wait for Setup to have read it.
       const {Network}=req('./src/network.cjs');Network.prototype.status=async()=>({connected:true,native:true,ssid:'FTC-Sim'});},[ROBOT,STATION]);
     const loaded=()=>page.waitForFunction(()=>document.querySelector('#sim-telemetry')?.children.length>0,null,{timeout:120000});
-    const exportPanel=async()=>{await page.evaluate(()=>document.querySelector('button[data-tab=run]')?.click());
-      await page.evaluate(()=>[...document.querySelectorAll('button')].find(x=>/^Export$/.test(x.textContent.trim())&&x.closest('[data-panel=run]'))?.click());await page.waitForTimeout(500);};
+    const exportPanel=async()=>{await page.evaluate(()=>window.deck.page('export'));await page.waitForFunction(()=>state.page==='export');
+      await page.click('#export-tab-send');await page.waitForTimeout(500);};
     const text=s=>page.textContent(s),texts=s=>page.$$eval(s,l=>l.map(x=>x.textContent)),finished=()=>page.waitForFunction(()=>/Built on the robot|could not build|Could not|did not/.test(document.querySelector('#sim-send-status').textContent),null,{timeout:90000});
     const shotPlan=async name=>{await page.locator('#sim-send-plan').evaluate(e=>e.scrollIntoView({block:'start'}));await page.waitForTimeout(150);await page.screenshot({path:path.join(out,name+'.png')});};
     await loaded();await page.evaluate(()=>window.deck.network());await page.evaluate(host=>window.deck.save({name:'Sim hub',url:host,kind:'ftc'}),ROBOT);await exportPanel();

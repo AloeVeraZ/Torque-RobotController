@@ -96,7 +96,7 @@ desktops, stacked on narrow windows like the phone app.
 
 ## Sending an autonomous from the simulator
 
-Simulation → Run & review → Export → **Send to robot** puts an OnBot Java autonomous and its
+Export → **Send to robot** puts an OnBot Java autonomous and its
 check TeleOp on a Control Hub, over its USB cable or its Wi-Fi: the panel looks for a hub on USB and
 for a robot network, and picks what it finds (USB first). It reads the robot's active configuration with the
 same commands the FTC Driver Station uses (`CMD_REQUEST_CONFIGURATIONS`,

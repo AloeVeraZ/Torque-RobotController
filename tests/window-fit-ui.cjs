@@ -83,7 +83,6 @@ function check(along){
       ['Calibrate → Electronics',async()=>{await go('calibrate');await click('#cal-tab-electronics');}],
       ['Calibrate → Mechanisms',()=>click('#cal-tab-mechanisms')],
       ['Calibrate → Camera',()=>click('#cal-tab-camera')],
-      ['Calibrate → TeleOp',()=>click('#cal-tab-teleop')],
       ['Calibrate → Debug',()=>click('#cal-tab-debug')],
       ['Calibrate → Axon Programmer',()=>click('#calibrate-view .cal-flow [data-flow=axon]')],
       ['Calibrate → SWYFT Programmer',()=>click('#calibrate-view .cal-flow [data-flow=swyft]')],
@@ -94,6 +93,7 @@ function check(along){
       ['Simulate → Run & review',()=>simTab('run')],
       // The Video editor films a finished run: wait for Simulate's own, and say Not now if it still asks for one.
       ['Simulate → Video editor',async()=>{await page.waitForFunction(()=>document.querySelector('#sim-tab-video')?.dataset.state==='done',null,{timeout:120000}).catch(()=>{});await simTab('video');await page.waitForTimeout(400);if(await page.locator('#sim-video-run[open]').count())await page.click('#sim-video-run button[value=no]');}],
+      ['Export → Autonomous',async()=>{await go('export');await click('#export-tab-auto');}],['Export → TeleOp',()=>click('#export-tab-teleop')],['Export → Send to robot',()=>click('#export-tab-send')],['Export → Save to a file',()=>click('#export-tab-files')],
       ['Settings',()=>go('settings')],
     ];
     const problems=[],along=Object.keys(ALONG).join(',');

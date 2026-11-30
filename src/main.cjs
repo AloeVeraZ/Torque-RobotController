@@ -24,7 +24,7 @@ let managerView=null,managerProxy=null;
 let robotExitView=null,robotExitReady=null,robotFullscreenPrevious=false;
 let suspended=false,interruption=null,connectionEpoch=0,pageEpoch=0;const recoveryControllers=new Set();
 // Setup, Simulate and Calibrate work offline from a robot's Driver Station: they close it and share the simulation process.
-const offlinePage=page=>page==='simulation'||page==='calibrate'||page==='setup';
+const offlinePage=page=>page==='simulation'||page==='calibrate'||page==='setup'||page==='export';
 const state={page:'drive',loading:false,url:'',title:'',error:'',robot:null,kind:'',manager:false,robotFullscreen:false,recovering:false};const network=new Network();let overlay=false;
 app.setName('Torque');
 // Torque was Deck Driver Station: a computer that has that app's data (saved setups, robots, CAD, settings) keeps using
@@ -463,12 +463,12 @@ let competition=false;
 const COMPETITION_WIFI='Competition mode is on, and FTC rule R704 allows streaming over Wi-Fi only through the FTC Driver Station app. Use the USB-C cable, or turn Competition mode off in the three-dot menu once you are away from the event.';
 async function driveAgain(){const robot=driveRobot;driveRobot=null;try{await debugStop();if(robotCheck){robotCheck.stop();await Promise.race([robotCheck.ended?.catch(()=>{}),delay(5000)]);}if(state.page==='drive'&&!robotView&&!opening)await openRobot(robot);}catch(e){emit('notice',e.message);}}
 async function setPage(page){
-  if(!['drive','connect','setup','settings','simulation','calibrate'].includes(page))throw Error('Unknown app view.');
+  if(!['drive','connect','setup','settings','simulation','calibrate','export'].includes(page))throw Error('Unknown app view.');
   pageEpoch++;releaseKeys();const from=state.page;
   if(page!=='drive'){robotKeyboard?.hide({focus:false});await setRobotFullscreen(false);}
   update({page});fitView();
-  // Simulation and Calibrate are offline. Close the live robot, including its active FTC op mode.
-  // An FTC robot stays open for Setup and Calibrate, but what Drive was running on it stops as it did when Drive closed: no op mode runs on with nobody watching its Driver Station.
+  // Simulation, Calibrate and Export are offline. Close the live robot, including its active FTC op mode.
+  // An FTC robot stays open for Setup, Calibrate and Export, but what Drive was running on it stops as it did when Drive closed: no op mode runs on with nobody watching its Driver Station.
   if(offlinePage(page)){finding?.abort();if(page!=='simulation'&&robotView&&bridge instanceof FtcSocket){if(!offlinePage(from))try{await Promise.race([robotView.webContents.executeJavaScript('window.deckShutdown?.()'),delay(300)]);}catch{}}
     else {if(robotView&&active)driveRobot={...active};await closeRobot();}}
   // Leaving them ends the simulation's processes, including any running Java program, and a guided check running on a robot.
@@ -572,7 +572,7 @@ handle('axon',async(action,data)=>{
   if(action==='open-settings'){const r=await dialog.showOpenDialog(win,{title:'Open servo settings',filters:[{name:'Servo settings',extensions:[ext()]}],properties:['openFile']});return r.canceled?null:s.loadSettings(fs.readFileSync(r.filePaths[0]),path.basename(r.filePaths[0]));}
   if(action==='save-settings'){const file=s.packSettings(data?.changes),r=await dialog.showSaveDialog(win,{title:'Save servo settings',defaultPath:path.join(app.getPath('documents'),`${s.state().servo.name||'servo'}.${ext()}`),filters:[{name:'Servo settings',extensions:[ext()]}]});if(r.canceled||!r.filePath)return null;fs.writeFileSync(r.filePath,file);return {name:path.basename(r.filePath)};}
   throw Error('Unknown Axon action.');});
-// Send to robot (Simulation → Run & review → Export): reads a Control Hub's configuration (and scans its hubs to add
+// Send to robot (Export → Send to robot): reads a Control Hub's configuration (and scans its hubs to add
 // devices), saves a new configuration with the devices it lacks, and uploads and builds the exported OnBot Java over its
 // Wi-Fi. It never starts an op mode. robots lists the saved FTC robots to pick from.
 // select: the autonomous just built, which Drive selects when that robot is next opened (within the hour).
@@ -606,7 +606,8 @@ function debugWatch(before,serial,{hidden=false,stamp}={}){const me={};debugGuar
     debugTrip(serial,true);emit('robot-link-debug',{error:e.message});}).finally(()=>{if(debugGuarding===me)debugGuarding=null;});}
 // Over Wi-Fi there is no crash guard: a hidden copy followed by the robot going quiet is taken as a crash on the next contact (robotLink.HiddenWatch).
 const hiddenWatch=new robotLink.HiddenWatch();
-// The pages Torque Debug runs on by itself, over the cable or the robot's Wi-Fi: Setup, Calibrate and Simulate.
+// The pages Torque Debug runs on by itself, over the cable or the robot's Wi-Fi: Setup, Calibrate and Simulate. Export sends code
+// to the robot and never runs it: opening Export stops it.
 const DEBUG_PAGES=new Set(['setup','calibrate','simulation']);
 // Torque Debug onto the robot and built, and over the cable the crash guard then watches that the app survives it. auto: Calibrate → Camera asked, so nothing goes on unless the robot is free and that page still shows: a build
 // on a robot someone is driving would disturb them. noStart with it: nobody pressed anything, which never happens on a hub it has crashed. Over Wi-Fi it goes on too: opening the page is the ask.

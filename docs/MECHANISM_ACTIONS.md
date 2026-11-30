@@ -171,7 +171,7 @@ Checked in FIRST's own FTC SDK 12.0 libraries (RobotCore, FtcCommon, OnBotJava a
 
 ### The button, step by step
 
-**Send to robot…** (Run & review → Export) does steps 2 to 4 and says what it will do. **Save and
+**Send to robot…** (Export → Send to robot) does steps 2 to 4 and says what it will do. **Save and
 send** (or **Upload and build**) then does steps 5 to 7.
 
 1. **Connect.** Join the robot's Wi-Fi (Settings already saves it). The Control Hub is at
@@ -254,7 +254,7 @@ send** (or **Upload and build**) then does steps 5 to 7.
 | The virtual Control Hub registers each device as what it is, mounted as the settings say, and only a forward command takes pieces in, feeds or spins a flywheel | `tools/simulation/java/deck/sim/hub/VirtualHub.java`, `src/sim-engine.cjs` |
 | Reading a robot configuration and checking the export against it, with suggested names and fixes | `ui/ftc/robot-config.js` |
 | Reading the configuration over Robocol, uploading and building with OnBot Java, backups | `src/robot-link.cjs` |
-| Send to robot in Run & review → Export | `ui/simulation.js` |
+| Send to robot in Export → Send to robot | `ui/simulation.js` |
 | A simulated Control Hub that answers the configuration commands and serves OnBot Java | `tools/ftc-sim.cjs` |
 
 ### How it was checked
@@ -376,7 +376,7 @@ port, and the sensors on each mechanism. The export is generated from it.
 | **Mechanisms → Hardware** on each card: every motor and servo with what it runs on, its model and its sensors (motor encoder, Through Bore, Axon feedback wire, potentiometer, limit or touch switch, colour or distance), each with what it tells. A shooter can have a hood servo. Ports and names are set in **Setup → Configure → Robot uses it as**. | `DeckWiring.mechRowHtml`, `portRoles` |
 | Two devices on one port are kept as set and shown red under that port in Setup → Configure; they never hold a Setup step. | `DeckHardware.sanitizeWiring`, `conflicts`; `DeckWiring.portRoles`, `loosePortProblems` |
 | The CAD parts of the row being edited glow on the model (click, focus, open, or scroll its card to the middle). | `DeckWiring.focusRefs`, `ui/simulation.js` (`mechGlow`) |
-| **The robot configuration** from the wiring, written without a scan (Export → Robot configuration (.xml)). | `DeckSimFtc.robotConfiguration`, `DeckRobotConfig.configurationFor` |
+| **The robot configuration** from the wiring, written without a scan (Export → Save to a file → Robot configuration (.xml)). | `DeckSimFtc.robotConfiguration`, `DeckRobotConfig.configurationFor` |
 | **Mechanisms.java** sets a hood servo for Spin up and Shoot (its rest position holds the CAD pose). A ramp with a position sensor is down or up once the sensor says so; without one, or if it never gets there, after its time (plus 0.5 s). | `DeckSimFtc.mechanismsSource`, `hoodPositions` |
 | **Parts.java**: every motor or servo on a part route actions move. "Lift up" and "Lift to 30" move it. A servo with a position sensor is there once the sensor says so; without one, after the time the simulator gives the move; a motor once RUN_TO_POSITION is done. The CAD pose is each encoder's zero. | `DeckSimFtc.partDevices`, `partAction`, `partsSource` |
 | **Bulk caching** (`LynxModule.BulkCachingMode.AUTO`) in the autonomous, so sensor reads cost no extra loop time. | `opMode`, Pedro's OpMode |

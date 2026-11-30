@@ -4,7 +4,7 @@
 // chassis is on the sticks; each mechanism from Setup (o.mechanisms) is on buttons. It is one OnBot Java file with no
 // package (a packaged class crash-loops some Robot Controller builds), so Send puts it on the robot as it is and it
 // shows in Drive's op mode list: "Torque Chassis" for the chassis alone (Calibrate → Mechanisms → Drive it), "Torque
-// TeleOp" for the whole robot (Calibrate → TeleOp).
+// TeleOp" for the whole robot (Export → TeleOp).
 // Frame: forward and left are positive, turning counterclockwise is positive, as everywhere in Deck.
 (function(root){
   const NAME='TorqueChassis',OP_MODE='Torque Chassis';
@@ -321,7 +321,7 @@
       `            double[] power = ${list(ms.map(x=>wheelMix(x.key,kind)))};`,'            double top = 1;','            for (double p : power) top = Math.max(top, Math.abs(p));','            for (int i = 0; i < n; i++) drive[i].setPower(power[i] / top);',
       '            telemetry.addData("Heading", "%.1f", Math.toDegrees(heading));','            telemetry.update();','        }','    }','}',''].join('\n');}
   // ---- the turn test --------------------------------------------------------------------------------------------------
-  // Calibrate → Autonomous turns the robot to each of these angles in turn, slowing into each, by the numbers the code turns by. It
+  // Calibrate → Mechanisms → IMU turn test turns the robot to each of these angles in turn, slowing into each, by the numbers the code turns by. It
   // runs in Torque Debug (the U line's test job, TorqueDebugTurn.TEST_ANGLES), so nothing is sent to the robot. Degrees from where
   // the robot stands as it starts, left positive.
   const TURN_TEST={angles:[90,0,-90,0,180,0]};
@@ -359,7 +359,7 @@
   // sets where it starts to slow and how hard it brakes at that power), then four quarter turns (left, back, right, back) three times
   // over. A power is good only if every one of those turns ends inside the tolerance without swinging far past. One tuning starts at
   // full power and drops 5% after each power that misses, down to 50%; the first that lands is kept. None landing even at 50% means
-  // Setup has the Control Hub placed or turned differently from the robot, or the hub is loose. check: four quarter turns with the numbers the code turns by; test: the turn test of Calibrate → Autonomous.
+  // Setup has the Control Hub placed or turned differently from the robot, or the hub is loose. check: four quarter turns with the numbers the code turns by; test: the IMU turn test in Calibrate → Mechanisms.
   const TURN_TUNE={powers:[1,.95,.9,.85,.8,.75,.7,.65,.6,.55,.5],repeats:3};
   // The U line. o: {job: 'tune' | 'check' | 'test' (the turn test: TURN_TEST.angles) | 'watch' (the heading only, while it is turned by hand), id, tolerance, turn (turnOf's numbers, for check and test), heading: {kind: 'hub' | 'pinpoint',
   // name}, mount: {logo, usb} or {quaternion: {w, x, y, z}}, scale (the yaw's factor: its scale, -1 when it counts backwards), motors:

@@ -61,7 +61,7 @@
     /* A press: the control gives a little under the finger. */
     :is(.primary, .secondary, .icon-button, .more, .segmented > button):active:not(:disabled) { scale: .97; }
     /* A page arriving fades in; its parts rise in after it (their own rules). */
-    :is(#connect-view, #drive-view, #settings-view, #simulation-view, #calibrate-view, #setup-view):not([hidden]) { animation: view-in var(--dur-3) var(--ease-out); }
+    :is(#connect-view, #drive-view, #settings-view, #simulation-view, #calibrate-view, #setup-view, #export-view):not([hidden]) { animation: view-in var(--dur-3) var(--ease-out); }
     #toast:not([hidden]) { animation: toast-in var(--dur-2) var(--ease-out); }
   }
 

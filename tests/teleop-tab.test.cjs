@@ -1,5 +1,5 @@
 'use strict';
-// Calibrate → TeleOp (ui/sim-teleop-tab.js, the Java written by ui/sim-chassis-teleop.js): the chassis on the sticks the
+// Export → TeleOp (ui/sim-teleop-tab.js, the Java written by ui/sim-chassis-teleop.js): the chassis on the sticks the
 // team picked, a swerve's pods taking the shortest way (turning, or staying and running their motors backwards), a
 // mecanum moving any way, spin buttons and a wheel lock, each mechanism from Setup on buttons nothing else has, the file
 // sent to the robot by itself when it changes, and everything Calibrate measured as one class that builds in OnBot Java. Where the simulator's JDK and FTC stand-ins are built,
@@ -270,25 +270,28 @@ test('Autonomous sends what Simulate has, under the name the team gives it',asyn
   route={...route,problem:''};why='Autonomous on a Control Hub is exported for mecanum and tank drivetrains.';ui.refresh();assert.match(box.innerHTML,/exported for mecanum and tank drivetrains/);assert.match(box.innerHTML,/data-at="send" disabled/);assert.equal(sent.length,0);
 });
 
-// The IMU turn test on that page runs in Torque Debug (Mechanisms' chassis runs the U line's test job): no op mode is sent, and the
-// team says whether it faced each way.
+// The IMU turn test (Calibrate → Mechanisms, after IMU tuning, ui/sim-turn-test.js) runs in Torque Debug (Mechanisms' chassis runs
+// the U line's test job): no op mode is sent, and the team says whether it faced each way. Export → Autonomous has no turn test.
 test('the IMU turn test runs in Torque Debug, shows how it goes, and ends with a question',()=>{
-  let t=null,clicks=null;const calls=[],heading={textContent:''},card={hidden:true,innerHTML:'',querySelector:q=>q==='[data-at-turn-heading]'&&/data-at-turn-heading/.test(card.innerHTML)?heading:null};
-  const box={innerHTML:'',addEventListener:(k,fn)=>{if(k==='click')clicks=fn;},querySelector:q=>q==='[data-at-turn-card]'&&/data-at-turn-card/.test(box.innerHTML)?card:null};
-  const ui=A.create({box,route:()=>({name:'R',paths:1,actions:0,seconds:null,stamp:1,problem:'Add a path first.',report:null}),supported:()=>'',name:{get:()=>'',set(){}},code:async()=>null,send:async()=>'',sent:{get:()=>null,set(){}},connected:()=>true,busy:()=>'',toRun(){},saveFile:async()=>null,copy:async()=>{},
-    turnTest:()=>t,turnRun:()=>calls.push('run'),turnStop:()=>calls.push('stop'),turnAnswer:y=>calls.push(y?'yes':'no'),turnLive:()=>calls.push('live')});
-  const press=a=>clicks({target:{closest:()=>({dataset:{at:a}})}});
-  ui.refresh();assert.equal(card.hidden,true,'no turn test for this robot: no card');
-  t={live:false,busy:false,running:null,ask:null,said:'',last:null,checked:null};ui.turn();assert.equal(card.hidden,false);assert.match(card.innerHTML,/Nothing is sent to the robot/);assert.doesNotMatch(card.innerHTML,/Start live readings/,'Torque Debug starts by itself: Calibrate\'s banner says what it is doing');assert.match(card.innerHTML,/It can run once they are on/);assert.doesNotMatch(card.innerHTML,/Driver Station|Send/);
-  t={...t,live:true};ui.turn();assert.match(card.innerHTML,/data-at="turn-run">Run the turn test/);press('turn-run');
-  t={...t,running:{state:'Turning to 90°',rows:['90°: 0.4° off, 1.0° past, 1.20 s'],h:45.04}};ui.turn();assert.match(card.innerHTML,/Turning to 90°/);assert.match(card.innerHTML,/data-at="turn-stop">Stop/);assert.equal(heading.textContent,'45.0');
+  const TT=require('../ui/sim-turn-test.js');
+  let t=null,clicks=null;const calls=[],heading={textContent:''};
+  const card={innerHTML:'',addEventListener:(k,fn)=>{if(k==='click')clicks=fn;},querySelector:q=>q==='[data-turn-heading]'&&/data-turn-heading/.test(card.innerHTML)?heading:null};
+  const ui=TT.create({box:card,test:()=>t,run:()=>calls.push('run'),stop:()=>calls.push('stop'),answer:y=>calls.push(y?'yes':'no'),connected:()=>true});
+  const press=a=>clicks({target:{closest:()=>({dataset:{turn:a}})}});
+  assert.equal(ui.refresh(),null);assert.equal(card.innerHTML,'','no turn test for this robot: nothing drawn');
+  t={live:false,busy:false,running:null,ask:null,said:'',last:null,checked:null};ui.refresh();assert.match(card.innerHTML,/Nothing is sent to the robot/);assert.doesNotMatch(card.innerHTML,/Start live readings/,'Torque Debug starts by itself: Calibrate\'s banner says what it is doing');assert.match(card.innerHTML,/It can run once they are on/);assert.doesNotMatch(card.innerHTML,/Driver Station|Send/);
+  t={...t,live:true};ui.refresh();assert.match(card.innerHTML,/data-turn="run">Run the turn test/);press('run');
+  t={...t,running:{state:'Turning to 90°',rows:['90°: 0.4° off, 1.0° past, 1.20 s'],h:45.04}};ui.refresh();assert.match(card.innerHTML,/Turning to 90°/);assert.match(card.innerHTML,/data-turn="stop">Stop/);assert.equal(heading.textContent,'45.0');
   // A new heading is written in place: the card is not drawn again under the pointer.
-  const before=card.innerHTML;t={...t,running:{...t.running,h:-12.3}};ui.turn();assert.equal(card.innerHTML,before);assert.equal(heading.textContent,'−12.3');press('turn-stop');
-  t={...t,running:null,ask:{rows:['90°: 0.4° off']}};ui.turn();assert.match(card.innerHTML,/Did it stop facing each way in turn/);press('turn-yes');press('turn-no');
-  t={...t,ask:null,checked:{at:'x'},last:{rows:['90°: 0.4° off']}};ui.turn();assert.match(card.innerHTML,/Checked<\/span> It faced each way/);assert.match(card.innerHTML,/>Run it again</);
-  t={...t,busy:true};ui.turn();assert.match(card.innerHTML,/data-at="turn-run" disabled/);
+  const before=card.innerHTML;t={...t,running:{...t.running,h:-12.3}};ui.refresh();assert.equal(card.innerHTML,before);assert.equal(heading.textContent,'−12.3');press('stop');
+  t={...t,running:null,ask:{rows:['90°: 0.4° off']}};ui.refresh();assert.match(card.innerHTML,/Did it stop facing each way in turn/);press('yes');press('no');
+  t={...t,ask:null,checked:{at:'x'},last:{rows:['90°: 0.4° off']}};ui.refresh();assert.match(card.innerHTML,/Checked<\/span> It faced each way/);assert.match(card.innerHTML,/>Run it again</);
+  t={...t,busy:true};ui.refresh();assert.match(card.innerHTML,/data-turn="run" disabled/);
   assert.deepEqual(calls,['run','stop','yes','no']);
-  t={error:'Tune the IMU first: Calibrate → Mechanisms → the chassis → IMU tuning.'};ui.turn();assert.match(card.innerHTML,/Tune the IMU first/);assert.doesNotMatch(card.innerHTML,/data-at="turn-run"/);
+  t={error:'Tune the IMU first: Calibrate → Mechanisms → the chassis → IMU tuning.'};ui.refresh();assert.match(card.innerHTML,/Tune the IMU first/);assert.doesNotMatch(card.innerHTML,/data-turn="run"/);
+  // Export → Autonomous draws only the route and its sending.
+  const box={innerHTML:'',addEventListener(){},querySelector:()=>null};A.create({box,route:()=>({name:'R',paths:1,actions:0,seconds:null,stamp:1,problem:'',report:null}),supported:()=>'',name:{get:()=>'',set(){}},code:async()=>null,send:async()=>'',sent:{get:()=>null,set(){}},connected:()=>true,busy:()=>'',toRun(){},saveFile:async()=>null,copy:async()=>{}}).refresh();
+  assert.doesNotMatch(box.innerHTML,/turn test/i);
 });
 
 test('the name goes into the autonomous the Driver Station lists',()=>{

@@ -52,12 +52,12 @@ test('each kind compiles against the FTC SDK stand-ins',t=>{
 test('the follower’s turn feedback is held under a power that falls with what is left to turn',()=>{
   assert.match(require('../ui/sim-follower-source.js'),/double turnCap=Math\.max\(\.08,Math\.min\(1,\.05\+\.4\*Math\.sqrt\(Math\.abs\(headingError\)\)\)\);turn=clamp\(turn,-turnCap,turnCap\);/);});
 
-// The IMU turn test of Calibrate → Autonomous is the U line's test job: Torque Debug turns the robot, nothing is sent to it.
+// The IMU turn test in Calibrate → Mechanisms is the U line's test job: Torque Debug turns the robot, nothing is sent to it.
 test('the IMU turn test runs in Torque Debug: the U line’s test job, by the numbers the code turns by, to the angles TorqueDebug turns to',()=>{
   const motors=[{name:'fl',power:-1},{name:'fr',power:1}],t=T.turnLineOf({job:'test',id:3,tolerance:1.5,turn:{top:.6,least:.08,slowFrom:70,brake:.0017,lag:.012},heading:{kind:'hub',name:'imu'},mount:{logo:'up',usb:'forward'},scale:-1.02,motors});
   assert.equal(t.job,'test');assert.equal(t.line.split('\t').slice(0,12).join(' '),'U test 3 1.5 0.6 0.08 70 0.0017 0.012 imu:imu L:UP:FORWARD -1.02');
   const java=fs.readFileSync(path.join(__dirname,'../src/onbot/TorqueDebug.java'),'utf8'),angles=/static final double\[\] TEST_ANGLES = \{([^}]*)\};/.exec(java)[1].split(',').map(Number);
-  assert.deepEqual(angles,T.TURN_TEST.angles,'the angles Calibrate → Autonomous names are the ones the robot turns to');
+  assert.deepEqual(angles,T.TURN_TEST.angles,'the angles the IMU turn test names are the ones the robot turns to');
   assert.equal(T.turnTestOf,undefined,'no turn test op mode is written');});
 
 test('IMU tuning: one line to Torque Debug, which runs it on the robot, and the result it sends back',()=>{

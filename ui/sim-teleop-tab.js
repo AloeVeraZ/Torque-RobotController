@@ -1,6 +1,6 @@
 (function(root,factory){const value=factory();if(typeof module==='object'&&module.exports)module.exports=value;else root.DeckTeleopTab=value;})(typeof globalThis==='object'?globalThis:this,()=>{
   'use strict';
-  // Calibrate → TeleOp: everything about driving the real robot. A list on the left, one thing at a time on the right,
+  // Export → TeleOp: everything about driving the real robot. A list on the left, one thing at a time on the right,
   // as Mechanisms and Camera are laid out.
   //   Driving       the controller, live (the keyboard too, when it is Controller 1: W A S D moves the left stick), beside
   //                 a picture of the chassis doing what the TeleOp will do with that input: a swerve's pods turning the

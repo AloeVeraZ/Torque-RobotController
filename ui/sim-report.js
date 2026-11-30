@@ -99,7 +99,7 @@
     return steps;
   }
   // report: from build(). onEdit(pinIndex) opens that path in Path planning; onSeek(seconds) replays a moment;
-  // onExport and onOutput open the Export view and the run's step-by-step output; onSetting(key) opens a setting a tip names; onSelect(leg) is told which
+  // onExport opens Export → Autonomous, and onOutput the run's step-by-step output; onSetting(key) opens a setting a tip names; onSelect(leg) is told which
   // path's breakdown is shown, and selected (a leg index) keeps that choice when the report is drawn again.
   function render(host,report,{onEdit,onSeek,onExport,onOutput,onSelect,onSetting,selected=null}={}){
     // A run that stopped before its route ended has no report; a sentence under its heading says so.
