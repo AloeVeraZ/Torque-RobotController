@@ -802,6 +802,21 @@
    checks, each mechanism, the simulation's settings) is one box, as wide as what is in it. ui/workspace.css (the system
    layer) draws .cal-card and .cal-mech flat, so these win over it with !important, as a features rule can only that way. */
 .cal-mech-pane :is(#cal-hub-card, .cal-chassis-step, #cal-sensors > section, .cal-mech, [data-cal-none], .cal-sim-settings){box-sizing:border-box!important;width:fit-content!important;max-width:100%!important;margin-top:0!important;padding:14px 16px!important;border:1px solid var(--line)!important;border-radius:var(--r-box)!important;background:var(--surface)!important}
+/* Calibrate → Camera, TeleOp and Autonomous, and Simulate's side panels the same way: each section a person reads or uses is
+   one box (the pictures, the field and the video stay in their own frames, never boxed inside a box). ui/workspace.css (the
+   system layer) draws several of these flat, so these win over it with !important. */
+:is(#cal-camera, #cal-teleop .rt-pane > .rt-card, #cal-auto > .at-card,
+  #simulation-view :is(#sim-panel-field > section, #sim-route-step > section, #sim-route-space, #sim-plan-diagnostics, #sim-export-ready, .sim-run-controls, #sim-run-checks,
+    #sim-run-analysis, .sim-run-graphs, #sim-log-compare, #sim-send, #sim-export-files, #sim-run-program, #sim-run-save, .studio-side > .studio-pane)){box-sizing:border-box!important;width:fit-content!important;max-width:100%!important;padding:14px 16px!important;border:1px solid var(--line)!important;border-radius:var(--r-box)!important;background:var(--surface)!important;box-shadow:none!important}
+#cal-auto > .at-card + .at-card{margin-top:16px!important}
+:is(#sim-route-space, #sim-plan-diagnostics, #sim-export-ready, .sim-run-controls, #sim-run-checks){margin-bottom:12px!important}
+:is(#sim-run-analysis, .sim-run-graphs, #sim-log-compare, #sim-send, #sim-export-files, #sim-run-program, #sim-run-save) + *{margin-top:12px!important}
+/* Inside those boxes: nothing boxed again. The camera's picture keeps its own ground without an edge; a fold, a panel of
+   options, a leg's detail, a log tile and a check list's rows lie flat. */
+:is(#cal-camera .cal-cam-view, #sim-period-fold, #sim-export-options, .sim-report-leg-detail, #sim-run-save .sim-export-card, #sim-run-checks .sim-diag-pick,
+  .sim-diagnostics li, .sim-diagnostics p.hint){border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important}
+:is(#sim-period-fold, #sim-export-options, .sim-report-leg-detail, #sim-run-save .sim-export-card, .sim-diagnostics li, .sim-diagnostics p.hint){padding-inline:0!important}
+:is(#cal-camera, #cal-auto, #simulation-view .sim-panel, #simulation-view .sim-field-row) :is(.cal-sense-note.bad, .cal-note){padding:0!important;border:0!important;background:none!important;color:var(--warn)}
 /* One level of boxes: inside a part's box, a warning is its colour and words, a code listing keeps its ground but no edge,
    and a panel of its own (a port, a battery reading, a check's result) is flat. */
 :is(.cal-mech-pane :is(#cal-hub-card, .cal-chassis-step, #cal-sensors > section, .cal-mech, [data-cal-none], .cal-sim-settings), .cal-elec-main .cal-elec-device) :is(.cal-sense-note.bad, .cal-note){padding:0!important;border:0!important;background:none!important;color:var(--warn)}
