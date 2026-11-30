@@ -118,6 +118,16 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     await page.evaluate(()=>{window.__paused=[];const real=window.DeckAscii.pause;window.DeckAscii.pause=(doc,p)=>{window.__paused.push(p);return real?.(doc,p);};});
     await fromMain('window-state',{hidden:true});await fromMain('window-state',{hidden:false});
     await page.waitForFunction(()=>window.__paused.length===2);assert.deepEqual(await page.evaluate(()=>window.__paused),[true,false]);
+    // The ground keeps clear of words: no character of it under a line of text put on the page, while it still draws
+    // in the empty space around it.
+    await page.evaluate(()=>{const p=document.createElement('p');p.id='ground-probe';p.textContent='Press Play to watch the run.';p.style.cssText='position:fixed;left:200px;top:300px;margin:0;z-index:5';document.body.append(p);});
+    const under=()=>page.evaluate(()=>{const c=document.querySelector('canvas.theme-ascii'),k=c.width/innerWidth,g=c.getContext('2d'),r=document.querySelector('#ground-probe').getBoundingClientRect();
+      const inked=(x,y,w,h)=>{const d=g.getImageData(Math.round(x*k),Math.round(y*k),Math.round(w*k),Math.round(h*k)).data;let n=0;for(let i=3;i<d.length;i+=4)if(d[i]>8)n++;return n;};
+      return {text:inked(r.left-4,r.top-4,r.width+8,r.height+8),around:inked(0,r.bottom+60,innerWidth,200)};});
+    await page.waitForFunction(()=>document.querySelector('canvas.theme-ascii'));
+    let ground;for(let i=0;i<40;i++){ground=await under();if(!ground.text&&ground.around)break;await page.waitForTimeout(100);}
+    assert.equal(ground.text,0,'no character of the ground under or beside a word');assert.ok(ground.around>0,'the ground still draws in the empty space');
+    await page.evaluate(()=>document.querySelector('#ground-probe').remove());
     await card('#themes-app','Torque').click();await card('#colours-app','Torque').click();
     assert.equal(await page.evaluate(()=>document.documentElement.dataset.look),'torque');assert.equal(await accent(),'#31d78c');
 

@@ -481,7 +481,9 @@
   }
   @media (max-width: 860px) {
     /* A wide face runs out of bar sooner: the network shows as its icon and the places have a row of their own, as on a
-       phone (--bar-rows, at the end of this file). */
+       phone (--bar-rows, at the end of this file). OpenDyslexic, though drawn at Inter's size, sets the places' words a
+       little wider too: it gets the two rows as well (in one, the network was left a sliver, its icon crushed against the
+       controllers). */
     :root[data-font-wide] .network-chip { justify-content: center; max-width: var(--h-lg); padding: 0; }
     :root[data-font-wide] .network-chip span { display: none; }
     .controller small { display: none; }
@@ -566,4 +568,4 @@
 /* The bar's height, which every page sizes itself by (ui/tokens.css), with a second row for the places where one row has
    no room for them (above). Outside the layers, as the token is, so it wins over it. */
 @media (max-width: 640px) { :root { --bar-rows: 2; --bar-height: 96px; --debug-bar-top: calc(var(--bar-height) + 8px); } }
-@media (max-width: 860px) { :root[data-font-wide] { --bar-rows: 2; --bar-height: 96px; --debug-bar-top: calc(var(--bar-height) + 8px); } }
+@media (max-width: 860px) { :root:is([data-font-wide], [data-font=dyslexic]) { --bar-rows: 2; --bar-height: 96px; --debug-bar-top: calc(var(--bar-height) + 8px); } }
