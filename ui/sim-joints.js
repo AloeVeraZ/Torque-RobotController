@@ -65,7 +65,7 @@
     }
     function clearanceBits(j){
       const c=clearance[j.id];if(K().dofOf(j).length!==1||j.type==='fixed')return '';
-      const button=`<button type="button" class="secondary" data-j="clear"${c?.busy?' disabled':''}>${c?.busy?'Checking…':'Check clearance'}</button>`;
+      const button=`<button type="button" class="secondary" data-j="clear"${c?.busy?' disabled aria-busy="true"':''}>${c?.busy?'Checking…':'Check clearance'}</button>`;
       if(!c||c.busy||c.error)return `<div class="sim-joint-buttons">${button}</div>${c?.error?`<p class="hint">${esc(c.error)}</p>`:''}`;
       const u=c.unit,hits=c.hits.map((h,i)=>`<li>At ${fix(h.at,1)}${u}: ${h.names.map(n=>`“${esc(n)}”`).join(' and ')} <button type="button" class="text-button" data-j="hit" data-v="${i}">Show it</button></li>`).join('');
       return `<div class="sim-joint-buttons">${button}${c.hits.length&&(j.type==='revolute'||j.type==='prismatic')?'<button type="button" class="secondary" data-j="limits">Use as limits</button>':''}</div>

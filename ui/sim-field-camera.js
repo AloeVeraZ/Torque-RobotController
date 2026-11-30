@@ -216,6 +216,8 @@
     // Tag calibration's constants open for changing (they open by themselves when a save already changed them), and the
     // example picture's facts (ui/assets/calibrate/robot-tag-top.json), once read.
     let unlocked=false,tagPic=null,tagPicOk=null;
+    // The frames the last Find the field used, so red's left can be chosen by hand afterwards without measuring again.
+    let lastFind=null;
     // A mirrored camera: frames with no tags try the picture turned back, and whichever reads tags is kept.
     let flipTry=false,blank=0;const flips=new Map();
     const dims=()=>robotSize(st,o.robot?.());
@@ -408,7 +410,11 @@
       const fresh=!known()||rid()===null||seen.size>=5,L=fresh?layoutOf(st,dims().height,true):lay(),c=solve(f.frames,L,img);
       if(fresh&&c.roles){const keep=rid(),was=st.tags.corners.ids;st.tags.robot.id=c.roles.robot??(keep!==null&&!c.roles.corners.includes(keep)?keep:null);
         if(was&&[...was].sort().join()!==[...c.roles.corners].sort().join())st.tags.corners={ids:null,turns:null,how:null};save();}
+      lastFind={frames:f.frames,img};
       if(c.ok&&c.camera&&c.corners&&!c.corners.known){
+        // The same pieces in the same places as last time: red's left is where it was, however it was told.
+        const saved=st.tags.corners.ids,same=saved&&S().relabel(c.corners,saved[0]);
+        if(same&&same.ids.join()===saved.join()){st.tags.corners={ids:same.ids,turns:same.turns,how:st.tags.corners.how};save();return settle(solve(f.frames,lay(),img),f.frames,lay());}
         // Red from blue by the colours along the field's sides; the press only when that is unsure.
         const a=S().allianceSide(c.camera,grabPicture());
         if(a.sure){const lab=S().relabel(c.corners,c.corners.ids[a.side]);st.tags.corners={ids:lab.ids,turns:lab.turns,how:'colour'};save();return settle(solve(f.frames,lay(),img),f.frames,lay());}
@@ -503,7 +509,7 @@
       const [w,h]=ok?m.size:[400,400],[cx,cy]=ok&&m.center?m.center:[w/2,h/2];
       const ppi=ok&&m.robotPx?Math.min(m.robotPx[0]/rb.width,m.robotPx[1]/rb.length):Math.min(300/rb.width,300/rb.length);
       const t=st.tags.robot,tag=ok&&m.tagPx?m.tagPx:st.tags.sizeMm*S().BLACK*MM*ppi,tx=cx-t.dy*ppi,ty=cy-t.dx*ppi,k=w/400,arm=Math.min(w,h)*.3;
-      const robot=ok?'':`<rect class="fc-rt-robot" x="${cx-rb.width*ppi/2}" y="${cy-rb.length*ppi/2}" width="${rb.width*ppi}" height="${rb.length*ppi}" rx="${8*k}"/><text class="fc-rt-front" x="${cx}" y="${cy-rb.length*ppi/2+18*k}" font-size="${14*k}">Front</text>`;
+      const robot=ok?'':`<rect class="fc-rt-robot" x="${cx-rb.width*ppi/2}" y="${cy-rb.length*ppi/2}" width="${rb.width*ppi}" height="${rb.length*ppi}" rx="${8*k}"/>`;
       return `<figure class="fc-rtag" data-fc-rtag>${ok?`<img src="assets/calibrate/robot-tag-top.avif" alt="">`:''}<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="The robot from above, its front up, with the tag ${r1(Math.abs(t.dy))} in ${t.dy<0?'right':'left'} and ${r1(Math.abs(t.dx))} in ${t.dx<0?'back':'forward'} of its centre">${robot}
         <g class="fc-rt-axes" stroke-width="${2.5*k}"><path d="M${cx} ${cy} H${cx-arm}" marker-end="url(#fc-rt-head)"/><path d="M${cx} ${cy} V${cy-arm}" marker-end="url(#fc-rt-head)"/></g>
         <defs><marker id="fc-rt-head" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path class="fc-rt-headfill" d="M0 0 L10 5 L0 10z"/></marker></defs>
@@ -533,7 +539,7 @@
       const res=finding||asking?'':f?(f.ok?`<p class="fc-quality">${esc(f.quality||'')}</p>`:'')+(f.problems||[]).map(p=>`<p class="notice ${f.ok?'warn':'bad'}">${esc(p)}</p>`).join('')
         :cam?`<p class="fc-quality">${esc(quality(cam,lay(),st.camera.fieldErrIn).text)}</p>`:'';
       const sizes=finding||asking?'':f?.small?.length?`<p class="notice warn">${esc(sizeWords(f.small,st.tags.sizeMm,f.need))}</p>`:f?.none&&size.w?`<p class="notice warn">${esc(noTagWords(size.w,size.h))}</p>`:'';
-      const said=!finding&&!asking&&f?.missing?`<p class="hint">${esc(f.missing)}</p>`:!finding&&!asking&&f?.ok&&f.corners?`<p class="hint">${esc(numberWords(f.corners.ids))} ${esc(robotWords(rid()))}${st.tags.corners.how==='colour'?' Torque told red from blue by the colours along the field’s sides.':''}</p>`:'';
+      const said=!finding&&!asking&&f?.missing?`<p class="hint">${esc(f.missing)}</p>`:!finding&&!asking&&f?.ok&&f.corners?`<p class="hint">${esc(numberWords(f.corners.ids))} ${esc(robotWords(rid()))}${st.tags.corners.how==='colour'?' Torque told red from blue by the colours along the field’s sides.':st.tags.corners.how==='press'?' You pressed the tag at red’s left.':''}</p>${lastFind?'<div class="button-row"><button type="button" class="text-button" data-fc="choose-red">Choose red’s left myself</button></div>':''}`:'';
       const mirrored=!finding&&(f?.mirrored||st.camera?.cam?.mirrored)?'<p class="hint">The camera’s picture is mirrored, as a mirror shows it, so Torque turned it back.</p>':'';
       const notes=!finding&&f?.ok?(f.notes||[]).map(n=>`<p class="hint">${esc(n)}</p>`).join(''):'';
       return `<h2>Find the field</h2><p class="hint">Put the robot on the field with its tag in view, keep everything still, then press Find the field. It takes about 2 seconds, and Torque works out which tag is where.</p>
@@ -581,6 +587,7 @@
       if(a==='find')return startFind();
       if(a==='renumber'){st.tags.corners={ids:null,turns:null,how:null};st.tags.robot.id=null;return tagsChanged();}
       if(a==='unlock'){unlocked=true;return render();}
+      if(a==='choose-red'){if(!lastFind||!known())return;asking={frames:lastFind.frames,img:lastFind.img,corners:{ids:[...st.tags.corners.ids],turns:[...st.tags.corners.turns],known:false}};found={...found,asking:true};drawField();return render();}
       if(a==='lock'){unlocked=false;st.tags.sizeMm=64;st.tags.fit='walls';st.tags.robot.yaw=0;return tagsChanged();}
       if(a==='make')return makeFiles(st.setup.kind==='one'?'one-colour':'two-colour');
       if(a==='retry'){camErr='';stopLocal();void startLocal();return render();}

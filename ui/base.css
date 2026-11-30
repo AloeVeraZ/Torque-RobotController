@@ -156,8 +156,14 @@
   details > summary::before { content: ""; flex-shrink: 0; width: 6px; height: 6px; margin-inline: 3px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; rotate: -45deg; }
   details[open] > summary::before { rotate: 45deg; }
 
-  .loader { width: 20px; height: 20px; margin: 0 auto 16px; border: 2px solid var(--line-strong); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
+  .loader { width: 20px; height: 20px; margin: 0 auto 16px; border: 2px solid var(--line-strong); border-top-color: var(--accent); border-radius: 50%; animation: busy-turn var(--dur-turn) linear infinite; }
+  /* Waiting on something: a button whose work takes a moment carries aria-busy="true" (DeckMotion.busy, ui/motion.js),
+     and a small ring turns before its words until the work is done. Under Reduce motion the ring stands still, its lit
+     quarter still saying it is busy. A line of words that says what it waits for (.busy-line) has it before the words; a
+     place that is loading (.busy-host, the 3D field) has a larger one in its middle. */
+  :is(.primary, .secondary)[aria-busy=true]::after, .busy-host[aria-busy=true]::after { content: ""; order: -1; flex: none; display: inline-block; width: 12px; height: 12px; border: 1.5px solid color-mix(in srgb, currentColor 28%, transparent); border-top-color: currentColor; border-radius: 50%; animation: busy-turn var(--dur-turn) linear infinite; }
+  .busy-line[aria-busy=true]::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 8px; vertical-align: -1px; border: 1.5px solid color-mix(in srgb, currentColor 28%, transparent); border-top-color: currentColor; border-radius: 50%; animation: busy-turn var(--dur-turn) linear infinite; }
+  .busy-host[aria-busy=true]::after { position: absolute; top: 50%; left: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-width: 2px; border-color: var(--line-strong); border-top-color: var(--accent); pointer-events: none; }
 
   /* Scrollbars: a thin thumb, no trough. */
   * { scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) transparent; }

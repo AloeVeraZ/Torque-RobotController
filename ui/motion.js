@@ -29,5 +29,7 @@
   apply();
   // How a script scrolls something into view: at once under Reduce motion (CSS's scroll-behavior does not reach a script's own).
   const scroll=()=>reduced()?'instant':'smooth';
-  root.DeckMotion={reduced,set,watch,query,scroll,chosen:()=>saved()!==''};
+  // A control or place waiting on something (ui/base.css draws the turning ring): on while the work runs, off once it ends.
+  const busy=(el,on)=>{if(!el)return;if(on)el.setAttribute('aria-busy','true');else el.removeAttribute('aria-busy');};
+  root.DeckMotion={reduced,set,watch,query,scroll,busy,chosen:()=>saved()!==''};
 })(window);

@@ -55,9 +55,12 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     const mark1=await markAt();assert.ok(mark1[0]<mark0[0]-5&&mark1[1]>mark0[1]+3,`the tag's mark moves left and back: ${mark0} → ${mark1}`);
     await page.click('.fc-fixed > summary');await page.click('[data-fc=unlock]');assert.equal(await page.locator('[data-fc-size]').count(),1,'Change opens them');
     await page.click('[data-fc=lock]');assert.equal(await page.locator('[data-fc-size]').count(),0);
-    await shoot('calib');
+    await shoot('calib');await page.$eval('.fc-rtagrow',e=>e.scrollIntoView());await shoot('calib-robot-tag');
     // The simulated field's corner tags from red's left are 3, 1, 4 and 2, each turned in its piece; Torque does not know that.
-    for(const [placement,quality,again] of [['side','good',false],['middle','good',true],['middle','ordinary',false]]){
+    // Red's left is told by colour; it can also be chosen by hand afterwards (pressed on the field, then on the camera's
+    // picture), and the third time Torque keeps what it was told.
+    const RED_LEFT=3;
+    for(const [placement,quality,again,press] of [['side','good',false,'field'],['middle','good',true,'picture'],['middle','ordinary',false,null]]){
       const label=`${placement}, ${quality}`;
       await page.click('[data-fc-view=camera]');await page.click(`[data-fc-place=${placement}]`);await page.click(`[data-fc-quality=${quality}]`);
       assert.equal(await page.getAttribute(`[data-fc-place=${placement}]`,'aria-pressed'),'true');assert.equal(await page.getAttribute(`[data-fc-quality=${quality}]`,'aria-pressed'),'true');
@@ -78,10 +81,18 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
       const quality_=await page.textContent('.fc-result .fc-quality');console.log(`${label}: ${quality_}`);
       assert.match(quality_,/^Torque places the robot to within about [\d.]+ in\.$/);
       assert.equal(await page.$$eval('.fc-result .notice.bad',l=>l.length),0,'no problem stopped it');
-      assert.ok((await page.textContent('.fc-result')).includes('Tag 3 is at red’s left, 1 at red’s right, 4 at blue’s left and 2 at blue’s right. Tag 0 is on the robot. Torque told red from blue by the colours along the field’s sides.'));
+      const told=press?'Torque told red from blue by the colours along the field’s sides.':'You pressed the tag at red’s left.';
+      assert.ok((await page.textContent('.fc-result')).includes(`Tag 3 is at red’s left, 1 at red’s right, 4 at blue’s left and 2 at blue’s right. Tag 0 is on the robot. ${told}`),await page.textContent('.fc-result'));
       assert.equal(await page.locator('.fc-top .fc-camera').count(),1);
       if(placement==='side'||quality==='ordinary')assert.ok(await page.locator('.fc-result .notice.warn').count()>=1,'the small tags are said to be small');
       await shoot(`find-${placement}-${quality}`);
+      if(press){await page.click('[data-fc=choose-red]');await page.waitForSelector('[data-fc-red]');
+        assert.deepEqual(await page.$$eval('[data-fc-red]',l=>l.map(b=>b.textContent)),['Tag 1','Tag 2','Tag 3','Tag 4']);
+        if(placement==='side')await shoot('find-choose-red');
+        if(press==='field')await page.click(`.fc-top .fc-piece.pick[data-fc-tag="${RED_LEFT}"]`);
+        else{await page.waitForSelector(`.fc-over [data-fc-pick="${RED_LEFT}"]`);await page.click(`.fc-over [data-fc-pick="${RED_LEFT}"] polygon`,{force:true});}
+        await page.waitForFunction(()=>/You pressed the tag at red’s left\./.test(document.querySelector('.fc-result')?.textContent||''),null,{timeout:30000});
+        assert.ok((await page.textContent('.fc-result')).includes('Tag 3 is at red’s left, 1 at red’s right'));}
       if(placement==='side'){await page.click('[data-fc-view=calib]');assert.match(await page.textContent('[data-fc-pane]'),/Tag 3 is at red’s left.*Tag 0 is on the robot\./s);assert.match(await page.textContent('[data-fc-view=calib]'),/Robot tag 0 · corners 3, 1, 4, 2/);await shoot('calib-found');}
       // Watch: the tracked pose against the simulated one, from the same frame.
       await page.click('[data-fc-view=watch]');await page.waitForSelector('.fc-readings .reading');
@@ -120,7 +131,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     // Saved: the camera, its source and the layout.
     const saved=await page.evaluate(()=>{const p=JSON.parse(localStorage.getItem('deck-simulation-project-v2'));const s=p.setups.find(x=>x.id===p.setupId);return (s?.data||p).calibration?.fieldCamera||p.calibration?.fieldCamera;});
     assert.equal(saved?.camera?.source,'sim:middle:ordinary');assert.equal(saved.source.placement,'middle');assert.deepEqual(saved.tags.corners.ids,[3,1,4,2]);
-    assert.equal(saved.tags.corners.how,'colour');assert.equal(saved.tags.robot.id,0);assert.deepEqual([saved.tags.robot.dy,saved.tags.robot.dx],[3,-2]);assert.equal(saved.setup.printed,true);
+    assert.equal(saved.tags.corners.how,'press');assert.equal(saved.tags.robot.id,0);assert.deepEqual([saved.tags.robot.dy,saved.tags.robot.dx],[3,-2]);assert.equal(saved.setup.printed,true);
     // The app's page keeps Copy, may ask for a camera, and gets nothing else (src/main.cjs's permission handlers).
     const perms=await page.evaluate(async()=>{const q=async n=>{try{return (await navigator.permissions.query({name:n})).state;}catch(e){return 'error: '+e.message;}};
       return {clipboard:await q('clipboard-write'),camera:await q('camera'),microphone:await q('microphone'),geolocation:await q('geolocation'),notifications:await q('notifications')};});
@@ -130,6 +141,10 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.reload();await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');
     await page.click('[data-cal-top=fieldcam]');await page.waitForSelector('#cal-panel-fieldcam:not([hidden]) .fc-rail');
     assert.match(await page.textContent('[data-fc-view=find]'),/Found/);assert.equal(await page.getAttribute('[data-fc-place=middle]','aria-pressed'),'true');
+    assert.match(await page.textContent('[data-fc-view=setup]'),/Printed/);assert.match(await page.textContent('[data-fc-view=calib]'),/Robot tag 0 · corners 3, 1, 4, 2/);
+    {const back=await page.evaluate(()=>{const p=JSON.parse(localStorage.getItem('deck-simulation-project-v2'));const s=p.setups.find(x=>x.id===p.setupId);return (s?.data||p).calibration?.fieldCamera||p.calibration?.fieldCamera;});
+      assert.deepEqual([back.setup.printed,back.tags.corners.how,back.tags.robot.id,back.tags.robot.dy,back.tags.robot.dx,back.make.robot],[true,'press',0,3,-2,0],'kept through the restart');}
+    await page.click('[data-fc-view=calib]');assert.deepEqual(await page.$$eval('[data-fc-r]',l=>l.map(i=>i.value)),['3','-2']);
     await page.click('[data-fc-view=watch]');await page.waitForFunction(()=>!!document.querySelector('[data-fc-stage]')?.dataset.pose,null,{timeout:20000});
     {const p=JSON.parse(await page.getAttribute('[data-fc-stage]','data-pose'));assert.ok(Math.hypot(p.x-p.truth.x,p.y-p.truth.y)<1,'tracks after a restart');}
     // Leaving Calibrate stops it: no more frames are read.

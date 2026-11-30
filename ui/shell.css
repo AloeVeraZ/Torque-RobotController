@@ -55,7 +55,9 @@
   .wifi-head h2 { margin: 0; font-size: var(--display-sm); }
   .wifi-head p { margin: 2px 0 0; color: var(--muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
   .wifi-head .icon-button { flex-shrink: 0; }
-  #refresh-wifi:disabled .ui-icon { animation: spin 1s linear infinite; }
+  #refresh-wifi:disabled .ui-icon { animation: busy-turn var(--dur-turn) linear infinite; }
+  /* Checking for updates: the icon's arrow turns round its clock hands (about the icon's middle, 12 12). */
+  .update-icon:is([data-state=checking], [data-checking]) .ui-icon > path:first-child { transform-origin: 12px 12px; animation: busy-turn var(--dur-turn) linear infinite; }
   .wifi-list { display: flex; flex-direction: column; gap: 2px; max-height: min(300px, 46vh); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y pinch-zoom; }
   .wifi-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 48px; padding: 0 10px; border: 0; background: none; text-align: left; animation: rise-in var(--dur-3) var(--ease-out) both; }
   .wifi-row > div { min-width: 0; }

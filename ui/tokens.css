@@ -13,7 +13,8 @@
       things are round, exactly (a dot, a knob, STOP: corner-shape round).
    4. Inter reads; Barlow Condensed is for readings (numbers that matter) and titles. Sentence case, no tracked capitals.
    5. Motion explains: a press (100 ms), something opening (180 ms), a page arriving (260 ms), all easing out; a list
-      arrives a row at a time. What is live may breathe. Nothing bounces, and reduced motion turns it all off.
+      arrives a row at a time. What is live may breathe; what waits on something turns once a second (a ring, or its own
+      arrow). Nothing bounces, and Reduce motion (the three-dot menu) turns it all off, leaving each state shown still.
    6. Say a thing once. No subtitle that repeats its heading, no arrows on buttons. */
 @font-face{font-family:Inter;font-style:normal;font-weight:300 700;font-display:swap;src:url('fonts/inter-latin.woff2') format('woff2')}
 @font-face{font-family:'Barlow Condensed';font-style:normal;font-weight:700;font-display:swap;src:url('fonts/barlow-condensed-700-latin.woff2') format('woff2')}
@@ -169,6 +170,7 @@
   --dur-1: 100ms;
   --dur-2: 180ms;
   --dur-3: 260ms;
+  --dur-turn: 1s;
   --ease-out: cubic-bezier(.23, 1, .32, 1);
   --press-scale: 1;
   --press-opacity: 1;
@@ -252,6 +254,8 @@
 @keyframes wifi-seek { 0%, 100% { color: var(--wifi-off); } 12%, 50% { color: var(--text); } 70% { color: var(--wifi-off); } }
 @keyframes view-in { from { opacity: 0; } }
 @keyframes toast-in { from { opacity: 0; translate: -50% 8px; } }
+/* Waiting: a ring, or an icon's own arrow, turning round (--dur-turn a turn, linear). */
+@keyframes busy-turn { to { rotate: 1turn; } }
 
 /* Settings → Text: the computer's own face instead of Inter. Barlow Condensed stays for titles and readings. */
 :root[data-font=system] { --font: system-ui, -apple-system, 'Segoe UI Variable Text', 'Segoe UI', Roboto, sans-serif; }

@@ -6,7 +6,7 @@ window.DeckSim3D={create(host,options){
   // `video: true` makes a run-video camera: a fixed-size picture with its own copy of the field, drawn only when
   // shoot() asks, either straight down at the whole field (2D, 'top') or following the robot (3D, 'chase').
   options=options||{};const video=!!options.video;let W=options.width||1280,H=options.height||720;
-  host.innerHTML='<div class="sim-3d-canvas"></div><div class="sim-field-cube view-cube" aria-label="Field view cube"></div><p class="sim-3d-note hint" id="sim-3d-note"></p>';
+  if(!video)host.classList.add('busy-host');host.innerHTML='<div class="sim-3d-canvas"></div><div class="sim-field-cube view-cube" aria-label="Field view cube"></div><p class="sim-3d-note hint" id="sim-3d-note"></p>';
   const box=host.querySelector('.sim-3d-canvas'),note=host.querySelector('#sim-3d-note');
   let renderer;try{renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:!!video});}catch{if(video)throw Error('Run videos need WebGL, which this device did not provide.');note.textContent='3D needs WebGL, which this device did not provide.';return {setField(){},setModel(){},update(){},resize(){},dispose(){}};}
   renderer.setPixelRatio(video?1:Math.min(2,devicePixelRatio||1));box.append(renderer.domElement);if(video)renderer.setSize(W,H,false);

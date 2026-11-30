@@ -112,13 +112,13 @@ function syncOverlay(){void api.overlay(!$('#menu').hidden||!$('#wifi-popover').
 // However a dialog closes (its button, Escape, or a script), the robot view comes back once nothing covers it.
 document.addEventListener('close',()=>syncOverlay(),true);
 let updateBusy=false;
-function updateButtons(busy){updateBusy=busy;for(const id of ['update-check','update-download','update-close','update-main','update-testing','testing-confirm','testing-cancel'])$('#'+id).disabled=busy;}
+function updateButtons(busy,doing=''){updateBusy=busy;for(const id of ['update-check','update-download','update-close','update-main','update-testing','testing-confirm','testing-cancel'])$('#'+id).disabled=busy;for(const id of ['update-check','update-download'])window.DeckMotion.busy($('#'+id),busy&&doing===id);}
 function resetUpdateResult(){$('#update-download').hidden=true;$('#update-dismiss').hidden=true;$('#update-changelog').hidden=true;$('#update-progress').hidden=true;}
 async function showUpdates(){setMenu(false);$('#update-dialog').showModal();syncOverlay();resetUpdateResult();$('#testing-warning').hidden=true;$('#update-status').textContent='Loading update settings…';updateButtons(true);try{renderUpdateInfo(await api.updateInfo());$('#update-status').textContent='';}catch(e){$('#update-status').textContent=e.message;}finally{updateButtons(false);}}
 $('#update-close').onclick=()=>{$('#update-dialog').close();syncOverlay();};
 $('#update-dialog').addEventListener('cancel',e=>{if(updateBusy){e.preventDefault();return;}setTimeout(syncOverlay,0);});
-$('#update-check').onclick=()=>void(async()=>{updateButtons(true);resetUpdateResult();$('#update-status').textContent='Checking GitHub…';try{const result=await api.updateCheck();$('#update-status').textContent=result.message;if(result.status==='available'){const size=result.asset?.size;$('#update-download').textContent=size?`Download and install · ${megabytes(size)}`:'Download and install';if(size)$('#update-status').textContent=`${result.message} ${result.asset.kind==='app'?'App code only':'Full app and runtime'}: ${megabytes(size)} from GitHub.`;$('#update-download').hidden=false;$('#update-notes').textContent=result.notes||'';$('#update-changelog').hidden=!result.notes;}}catch(e){$('#update-status').textContent='Could not check for updates: '+e.message;}finally{updateButtons(false);}})();
-$('#update-download').onclick=()=>void(async()=>{updateButtons(true);$('#update-status').textContent='Downloading and verifying update…';$('#update-progress').hidden=false;$('#update-progress').removeAttribute('value');try{await api.updateDownload();$('#update-download').hidden=true;$('#update-status').textContent='Update ready. Restarting the app…';}catch(e){$('#update-status').textContent='Update could not finish: '+e.message;$('#update-progress').hidden=true;updateButtons(false);}})();
+$('#update-check').onclick=()=>void(async()=>{updateButtons(true,'update-check');resetUpdateResult();$('#update-status').textContent='Checking GitHub…';try{const result=await api.updateCheck();$('#update-status').textContent=result.message;if(result.status==='available'){const size=result.asset?.size;$('#update-download').textContent=size?`Download and install · ${megabytes(size)}`:'Download and install';if(size)$('#update-status').textContent=`${result.message} ${result.asset.kind==='app'?'App code only':'Full app and runtime'}: ${megabytes(size)} from GitHub.`;$('#update-download').hidden=false;$('#update-notes').textContent=result.notes||'';$('#update-changelog').hidden=!result.notes;}}catch(e){$('#update-status').textContent='Could not check for updates: '+e.message;}finally{updateButtons(false);}})();
+$('#update-download').onclick=()=>void(async()=>{updateButtons(true,'update-download');$('#update-status').textContent='Downloading and verifying update…';$('#update-progress').hidden=false;$('#update-progress').removeAttribute('value');try{await api.updateDownload();$('#update-download').hidden=true;$('#update-status').textContent='Update ready. Restarting the app…';}catch(e){$('#update-status').textContent='Update could not finish: '+e.message;$('#update-progress').hidden=true;updateButtons(false);}})();
 // The update icon beside the bug report (Windows, Mac and Steam Deck alike). Torque checks GitHub when it starts and every
 // few hours on the channel this install follows. The icon stays neutral; hovering turns it green (up to date) or yellow
 // (an update is published) and says which version is installed. A yellow dot marks a new version until it is dismissed
@@ -128,13 +128,13 @@ const DISMISSED='torque-update-dismissed',dismissed=()=>{try{return localStorage
 function paintUpdateIcon(state,tip){const b=$('#update-ready');b.dataset.state=state;b.dataset.tip=tip;b.setAttribute('aria-label',tip);
   b.classList.toggle('has-update',state==='available'&&dismissed()!==updateOffer?.latest);}
 // Read-only: never api.updateInfo() here, which closes an open robot page (a robot being driven) as the popup opens.
-async function offerUpdate(){if(updateBusy)return;try{updateInfoNow=await api.updateState();}catch{}
+async function offerUpdate(){if(updateBusy)return;const icon=$('#update-ready');icon.dataset.checking='';try{updateInfoNow=await api.updateState();}catch{}
   const here=updateInfoNow?`Torque ${updateInfoNow.version} · ${updateInfoNow.channel==='testing'?'Testing':'Main'}`:'Torque';
   try{const r=await api.updateCheck();updateOffer=r.status==='available'?r:null;
     if(updateOffer)paintUpdateIcon('available',`${here}. Update ${updateOffer.latest} is available: click to install.`);
     else paintUpdateIcon(r.status==='current'?'current':'unknown',r.status==='current'?`${here}. Up to date.`:`${here}. ${r.message}`);}
-  catch(e){paintUpdateIcon('unknown',`${here}. Could not check for updates: ${e.message}`);}}
-async function checkInDialog(){updateButtons(true);resetUpdateResult();$('#update-status').textContent='Checking GitHub…';
+  catch(e){paintUpdateIcon('unknown',`${here}. Could not check for updates: ${e.message}`);}finally{delete icon.dataset.checking;}}
+async function checkInDialog(){updateButtons(true,'update-check');resetUpdateResult();$('#update-status').textContent='Checking GitHub…';
   try{const result=await api.updateCheck();$('#update-status').textContent=result.message;
     if(result.status==='available'){const size=result.asset?.size;$('#update-download').textContent=size?`Download and install · ${megabytes(size)}`:'Download and install';$('#update-download').hidden=false;$('#update-dismiss').hidden=dismissed()===result.latest;
       if(result.notes){$('#update-notes').textContent=result.notes;$('#update-changelog').hidden=false;}}}

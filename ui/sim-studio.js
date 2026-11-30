@@ -31,7 +31,7 @@
           <button type="button" class="secondary" id="studio-discard" title="Throw away this recording">Discard</button>
           <progress id="studio-progress" max="1" value="0" hidden></progress><button type="button" class="primary" id="studio-save" title="Save the video as a file, with any changes made here">Save video…</button></div></div>
       <div class="studio-body">
-        <div class="studio-viewer"><div class="studio-screen" id="studio-screen"><canvas id="studio-canvas" width="960" height="540" aria-label="Video preview"></canvas><p class="studio-loading" id="studio-loading">Getting the cameras ready…</p></div>
+        <div class="studio-viewer"><div class="studio-screen" id="studio-screen"><canvas id="studio-canvas" width="960" height="540" aria-label="Video preview"></canvas><p class="studio-loading busy-line" id="studio-loading" aria-busy="true">Getting the cameras ready…</p></div>
           <div class="studio-transport">
             <button type="button" class="secondary" id="studio-start" title="Go to the start (Home)" aria-label="Go to the start"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M19 6v12l-9-6z"/></svg></button><button type="button" class="secondary" id="studio-back" title="Back one frame (←, Shift+← one second)" aria-label="Back one frame"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 7-5 5 5 5"/></svg></button>
             <button type="button" class="secondary" id="studio-play" title="Play or pause (Space)">Play</button>
@@ -83,6 +83,22 @@
     // settings change: keeping clear of the field takes a moment per camera.
     function track(id){if(id==='orbit'){if(!paths.orbit)paths.orbit=K.orbit(take.frames,take.ctx);return paths.orbit;}if(id==='auto'){if(!paths.auto)paths.auto=K.director(take.frames,take.ctx);return paths.auto;}if(id==='side'){if(!paths.side)paths.side=K.tripod(take.frames,take.ctx);return paths.side;}if(!K.IDS.includes(id))id='main';const cfg=K.settings(editor.doc.cameras)[id],key=JSON.stringify(cfg);
       if(pathKeys[id]!==key){pathKeys[id]=key;paths[id]=K.path(id,take.frames,take.ctx,cfg,{calm:true});}return paths[id];}
+    // Reduce motion (ui/motion.js, also the tick box in the Cameras tab) steadies the preview, never the saved video: each
+    // moving camera stands still where it is and only turns to keep the robot in view, slowly, and when the robot has
+    // moved on (the camera would turn more than STEADY.turn, or a shot has held STEADY.hold seconds) the picture cuts to
+    // the camera's next spot. Cuts and still shots, not glides: what people prone to motion sickness ask games and
+    // editors for (docs/MOTION.md). Worked out once per camera path, apart from the path itself, so the export is untouched.
+    const STEADY={hold:3,turn:30*Math.PI/180,look:1.2},steadyPaths=new WeakMap();
+    const steadyOn=()=>!!window.DeckMotion?.reduced();
+    function steadyOf(src){
+      let out=steadyPaths.get(src);if(out)return out;const F=take.frames,n=F.length,look=new Float32Array(src);K.calm(look,F,STEADY.look);out=new Float32Array(src.length);
+      const aim=i=>{const a=i*7,x=look[a+3]-out[a],y=look[a+4]-out[a+1],z=look[a+5]-out[a+2],l=Math.hypot(x,y,z)||1;return [x/l,y/l,z/l];};
+      let start=0,first=null;
+      for(let i=0;i<n;i++){const a=i*7,s=start*7;for(let c=0;c<3;c++)out[a+c]=src[s+c];for(let c=3;c<7;c++)out[a+c]=look[a+c];
+        const d=aim(i);if(!first)first=d;
+        if(i>start&&(F[i].time-F[start].time>=STEADY.hold||Math.acos(clamp(d[0]*first[0]+d[1]*first[1]+d[2]*first[2],-1,1))>STEADY.turn)){start=i;for(let c=0;c<3;c++)out[a+c]=src[a+c];first=aim(i);}}
+      steadyPaths.set(src,out);return out;
+    }
     function warmPaths(){const idle=f=>window.requestIdleCallback?requestIdleCallback(f,{timeout:400}):setTimeout(f,60),next=()=>{if(!editor)return;const id=K.IDS.find(x=>pathKeys[x]!==JSON.stringify(K.settings(editor.doc.cameras)[x]));if(id){track(id);idle(next);}};idle(next);}
 
     // ------------------------------------------------------------ drawing a picture
@@ -127,11 +143,11 @@
       return {scale,x:W/2-cx*scale,y:H/2-cy*scale,at:{x:W/2+(sx-cx)*scale,y:H/2+(sy-cy)*scale},r:RING*px*scale};
     }
     // The red mark on the contact (a dot, a ring and a ring pulsing out from it) and what was touched, with when.
-    function drawCrash(ctx,W,H,c,time){
+    function drawCrash(ctx,W,H,c,time,steady=false){
       const u=H/720,u0=time-c.clip.start,show=clamp(u0/.3,0,1)*clamp((E.len(c.clip)-u0)/.3,0,1)*c.alpha;if(show<=0)return;ctx.save();ctx.globalAlpha=show;
       if(c.at){const r=clamp(c.r||20*u,14*u,90*u),pulse=(u0%1.1)/1.1;ctx.strokeStyle=E.CRASH_COLOR;ctx.fillStyle=E.CRASH_COLOR;
         ctx.lineWidth=4*u;ctx.beginPath();ctx.arc(c.at.x,c.at.y,r,0,Math.PI*2);ctx.stroke();
-        ctx.globalAlpha=show*(1-pulse)*.9;ctx.lineWidth=3*u;ctx.beginPath();ctx.arc(c.at.x,c.at.y,r*(1+pulse*1.2),0,Math.PI*2);ctx.stroke();
+        if(!steady){ctx.globalAlpha=show*(1-pulse)*.9;ctx.lineWidth=3*u;ctx.beginPath();ctx.arc(c.at.x,c.at.y,r*(1+pulse*1.2),0,Math.PI*2);ctx.stroke();}
         ctx.globalAlpha=show;ctx.beginPath();ctx.arc(c.at.x,c.at.y,Math.max(4*u,r*.18),0,Math.PI*2);ctx.fill();}
       const line=`Contact with ${c.focus.label} at ${c.focus.at.toFixed(1)} s`;ctx.font=`600 ${19*u}px ${FONT}`;const w=ctx.measureText(line).width+36*u,h=46*u,y=H-140*u;
       plate(ctx,W/2-w/2,y,w,h,u,'rgb(215 40 40 / .92)');ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(line,W/2,y+h/2);
@@ -152,18 +168,18 @@
     }
     // The edit's picture at edit time `time`, drawn into ctx (W×H): the video tracks bottom to top, the overlays,
     // fades and dips to black, then the titles.
-    function paint(ctx,W,H,time){
+    function paint(ctx,W,H,time,steady=false){
       const doc=editor.doc,r=E.resolve(doc,time);ctx.save();ctx.globalAlpha=1;ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
       let lead=null;if(cam)cam.size(W,H);
       let crash=null;
-      for(const l of r.layers){if(!cam)break;const {f,i}=frameAt(l.source),shot={rect:[0,0,W,H]},focus=!l.pip&&l.clip.focus,k=focus?E.crashZoom(l.clip,time):0;
-        if(l.camera==='top')shot.top=true;else{shot.pose=K.poseAt(track(l.camera),take.frames,take.t0+l.source);shot.inset=!!doc.overlays.path&&!l.pip;if(focus)shot.pose=closeUp(shot.pose,focus,k);}
+      for(const l of r.layers){if(!cam)break;const {f,i}=frameAt(l.source),shot={rect:[0,0,W,H]},focus=!l.pip&&l.clip.focus,k=focus?(steady?1:E.crashZoom(l.clip,time)):0;
+        if(l.camera==='top')shot.top=true;else{shot.pose=K.poseAt(steady?steadyOf(track(l.camera)):track(l.camera),take.frames,take.t0+l.source);shot.inset=!!doc.overlays.path&&!l.pip;if(focus)shot.pose=closeUp(shot.pose,focus,k);}
         const pic=cam.picture(f,{...take.state,frame:f,trail:trailAt(i),guides:doc.overlays.guides===true},[shot]);ctx.globalAlpha=clamp(l.alpha*(l.fade??1),0,1);
         if(focus){crash={clip:l.clip,focus,alpha:ctx.globalAlpha};if(l.camera==='top'){const z=topZoom(focus,k,W,H);ctx.drawImage(pic,0,0,pic.width,pic.height,z.x,z.y,W*z.scale,H*z.scale);crash.at=z.at;crash.r=z.r;}
           else{ctx.drawImage(pic,0,0,W,H);const p=project(shot.pose,[focus.x,focus.y,3],W,H);crash.at=p;crash.r=p?.r;}lead={f,camera:l.camera,inset:l.camera==='top'?null:shot.insetRect||null};}
         else if(l.pip){const w=Math.round(W*.34),h=Math.round(w*H/W),m=Math.round(H*.03),x=W-w-m,y=Math.round(H*.12);ctx.drawImage(pic,x,y,w,h);ctx.lineWidth=Math.max(2,H/300);ctx.strokeStyle='rgb(232 236 241 / .9)';ctx.strokeRect(x,y,w,h);}
         else{ctx.drawImage(pic,0,0,W,H);lead={f,camera:l.camera,inset:shot.insetRect||null};}}
-      ctx.globalAlpha=1;if(lead)drawOverlays(ctx,W,H,lead,doc.overlays);if(crash)drawCrash(ctx,W,H,crash,time);
+      ctx.globalAlpha=1;if(lead)drawOverlays(ctx,W,H,lead,doc.overlays);if(crash)drawCrash(ctx,W,H,crash,time,steady);
       if(r.black>0){ctx.fillStyle=`rgb(0 0 0 / ${clamp(r.black,0,1)})`;ctx.fillRect(0,0,W,H);}
       for(const ti of r.titles)drawTitle(ctx,W,H,ti.clip,ti.alpha);
       // The end card: over the last END_CARD seconds, and for the whole transition that follows an autonomous on its own.
@@ -180,7 +196,7 @@
       ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillStyle=V.TEXT;ctx.font=`700 ${Math.round(92*s)}px ${V.DISPLAY}`;ctx.fillText(BRAND,x+size+gap,y+size/2+5*s);
       if(editor.doc.name){ctx.textAlign='center';ctx.textBaseline='alphabetic';ctx.fillStyle=V.MUTED;ctx.font=`500 ${Math.round(20*s)}px ${V.FONT}`;ctx.fillText(editor.doc.name,W/2,y+size+54*s);}
       ctx.restore();}
-    function drawNow(){if(!take||!shown||exporting)return;lastPaint=performance.now();try{paint(pctx,canvas.width,canvas.height,t);}catch(e){console.error(e);say(e.message);}}
+    function drawNow(){if(!take||!shown||exporting)return;lastPaint=performance.now();try{paint(pctx,canvas.width,canvas.height,t,steadyOn());}catch(e){console.error(e);say(e.message);}}
     function requestDraw(){if(drawQueued)return;drawQueued=true;requestAnimationFrame(()=>{drawQueued=false;drawNow();});}
     // The preview is drawn at the size it shows (up to 1280 wide), so a small window stays quick.
     // The preview is the video's own shape against the left edge, and the settings take the rest of the width: no black
@@ -320,6 +336,8 @@
         <div class="studio-cams">${CAMS.map(c=>`<button type="button" class="studio-cam" data-cam="${c.id}" data-css="--c:${c.color}" title="${esc(c.hint)}"><kbd>${c.key}</kbd><span>${esc(c.name)}</span></button>`).join('')}</div>
         <p class="hint studio-cam-hint" id="studio-cam-hint"></p>
         <div class="studio-row-buttons"><button type="button" class="secondary" id="studio-autocut" title="Cuts between the robot's cameras by what it is doing: the turret while it shoots, the intake while it collects, the chase camera while it drives">Pick cameras for me</button><button type="button" class="secondary" id="studio-onecam" title="Go back to one camera for the whole video">Start over</button></div>
+        <div class="studio-motion"><label class="studio-check"><input type="checkbox" id="studio-reduce-motion"> Reduce motion</label>
+        <p class="hint">The preview holds each moving camera still and cuts to a new spot when the robot moves on, and contact replays cut in instead of zooming. The saved video keeps every camera move. The same setting is in the three-dot menu.</p></div>
 `;
       // What happened in the run, as one list to pick from: the video jumps there.
       const moments=[...editor.doc.clips.filter(c=>c.focus).map(c=>({t:c.start,label:`Contact with ${c.focus.label} (replay)`})),...events].sort((a,b)=>a.t-b.t);
@@ -328,8 +346,11 @@
       const moment=pane('moments').querySelector('#studio-moment');if(moment)moment.onchange=()=>{if(moment.value==='')return;pause();setTime(+moment.value);};
       p.querySelector('#studio-autocut').onclick=()=>{const clips=E.autoCut(take.frames,{duration:take.duration,cuts:true});if(!clips.length)return say('This run is too short to cut.');editor.change('Pick cameras',d=>{E.ops.replaceTrack(d,'V1',clips);recrash(d);});selected.clear();refresh();{const used=[...new Set(clips.map(c=>CAM[c.camera]?.name||c.camera))];say(clips.length>1?`${clips.length} shots across ${used.length} cameras (${used.join(', ')}), switching with what the robot does. Press Play to watch, or Undo to go back.`:'Nothing in this run needed a second camera, so it stays one shot. Press Undo to go back.');}};
       p.querySelector('#studio-onecam').onclick=()=>{const camera=take.view==='2d'?'top':'side';editor.change('Start over',d=>{E.ops.replaceTrack(d,'V1',[E.videoClip({start:0,in:0,out:take.duration,camera})]);recrash(d);});selected.clear();refresh();say('Back to one camera for the whole video.');};
+      const motion=p.querySelector('#studio-reduce-motion');motion.checked=steadyOn();motion.onchange=()=>window.DeckMotion?.set(motion.checked);
       cameraMarks();
     }
+    // The menu's Reduce motion, the Cameras tab's and another window's are one switch: either shows the other's change.
+    window.DeckMotion?.watch(on=>{const box=host.querySelector('#studio-reduce-motion');if(box)box.checked=on;requestDraw();});
     // Which camera shows at the playhead, and its fine-tuning.
     function cameraMarks(){
       const p=pane('cameras');if(!editor)return;const c=E.at(editor.doc,'V1',t),id=c?.kind==='video'?c.camera:null;
@@ -463,8 +484,8 @@
       $('#studio-name').value=doc.name;$('#studio-meta').textContent=`${E.timecode(take.duration).replace(/\.\d+$/,'')} long`;
       say(take.crashes.length?`The robot touched something ${take.crashes.length===1?'once':`${take.crashes.length} times`}. The video pauses and zooms in on each contact, marked red on the timeline. Press Play to watch.`:'Press Play to watch the run. Save video saves it as a file, and you can edit it first if you like.');
       camerasPane();requestAnimationFrame(fitZoom);refresh();
-      $('#studio-loading').hidden=false;$('#studio-loading').textContent='Getting the cameras ready…';
-      try{cam=await opts.camera();$('#studio-loading').hidden=true;}catch(e){$('#studio-loading').textContent=e.message||'The cameras could not load.';}
+      $('#studio-loading').hidden=false;$('#studio-loading').textContent='Getting the cameras ready…';window.DeckMotion?.busy($('#studio-loading'),true);
+      try{cam=await opts.camera();$('#studio-loading').hidden=true;}catch(e){window.DeckMotion?.busy($('#studio-loading'),false);$('#studio-loading').textContent=e.message||'The cameras could not load.';}
       requestDraw();
     }
     function clear(){pause();exporting?.abort();run=null;parts=null;partDocs={};$('#studio-part-box').hidden=true;take=null;editor=null;paths={};pathKeys={};trail=null;events=[];selected.clear();pctx.clearRect(0,0,canvas.width,canvas.height);tracks.innerHTML='';for(const k of ['cameras','clip','look','export'])pane(k).innerHTML='';say('');}

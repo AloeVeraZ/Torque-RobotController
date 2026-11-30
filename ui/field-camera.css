@@ -64,7 +64,6 @@
 .fc-rtag > svg { position: relative; display: block; width: 100%; height: auto; }
 .fc-rtag > img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: contain; }
 .fc-rt-robot { fill: var(--raised); stroke: var(--line-strong); stroke-width: 2; }
-.fc-rt-front { fill: var(--muted); font-family: var(--font); font-weight: 600; text-anchor: middle; }
 .fc-rt-axes path { fill: none; stroke: var(--text); stroke-linecap: round; }
 .fc-rt-headfill { fill: var(--text); }
 .fc-rt-words text { fill: var(--text); stroke: var(--bg); paint-order: stroke; font-family: var(--font); font-weight: 600; }

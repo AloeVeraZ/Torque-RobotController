@@ -80,6 +80,9 @@
   .studio-cam-hint { min-height: calc(2 * 1.45em); }
   .studio-pane .studio-cam-hint { margin-bottom: 12px; }
   .studio-row-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+  /* Reduce motion, under the cameras it steadies. */
+  .studio-motion { margin-top: 12px; padding-top: 4px; border-top: 1px solid var(--line); }
+  .studio-motion .hint { margin: 0; }
   #studio-tune-body > .hint:only-child { margin: 0; }
   #studio-tune-body > .text-button { margin-top: 8px; }
 
