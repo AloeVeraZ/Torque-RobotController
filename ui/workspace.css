@@ -36,14 +36,18 @@
   /* A rail is words set in a line, from the left. Where a row of places is too long for its window the places take
      another line, and the lines come out even (text-wrap: balance), so no place is left on a line of its own and none
      is cut off or hidden past the edge, at any window size and in any font. Calibrate's rail is two such lines of words,
-     the five steps and then the tools, set close together from the left: the tools follow the steps after a wider space
-     when both fit one row, and when they do not the tools move down whole, still from the left, so as the window narrows
-     the rail only closes up, one line at a time, and nothing jumps to the far side or is left behind. Spacing is each
-     place's own end margin (--rail-gap), never a negative margin, so a place that starts a line starts at the rail's
-     edge. The mark under where you are sits inside the place's own box, so it is never clipped. A page that runs longer
-     than its window scrolls; it never squashes the rail above it (its clipped overflow would otherwise let a page's
-     column shrink it to nothing, under the page's title). */
-  .flow-steps { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-start; gap: 0 36px; }
+     the five steps and then the tools. While both fit one row the tools stand well apart from the steps, a gap of up to
+     200px, and the rail is no wider than that (calc-size: its words plus 160px, never more than the window), so the tools
+     are never pushed to the far edge. As the window narrows the rail is the window and the gap closes up with it,
+     smoothly, until it is 40px; only then, once the tools no longer fit beside the steps, do they move down whole to the
+     start of the next row, and below that the rail only closes up, a line at a time. Spacing is each place's own end
+     margin (--rail-gap), never a negative margin, so a place that starts a line starts at the rail's edge. The mark
+     under where you are sits inside the place's own box, so it is never clipped. A page that runs longer than its window
+     scrolls; it never squashes the rail above it (its clipped overflow would otherwise let a page's column shrink it to
+     nothing, under the page's title). */
+  .flow-steps { display: block; }
+  .flow-groups { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0 40px; width: 100%; max-width: 100%; }
+  @supports (width: calc-size(max-content, size + 1px)) { .flow-groups { width: calc-size(max-content, size + 160px); } }
   :is(.flow-steps, .sim-tabs) { flex-shrink: 0; min-width: 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; border-bottom: 1px solid var(--line); box-shadow: none; }
   :is(.flow-group, .sim-tabs) { display: block; flex: 0 1 auto; min-width: 0; max-width: 100%; text-wrap: balance; --rail-gap: 20px; }
   /* The tools sit nearer together. */
@@ -92,7 +96,8 @@
   :is(.sim-mech-label, .cal-group-title, .cal-port-group > h4, .cal-measures li.cal-group, .axon-group, .axon-side-title, .ce-heading, .ce-menu h4, .sim-run-timing h3, .sim-pop-label, .cal-elec-slots thead th, .sim-stats dt, .cal-elec-list > h3, .sim-garage > h3) { color: var(--quiet); font: 500 var(--text-sm)/1.35 var(--font); letter-spacing: 0; text-transform: none; }
   :is(.sim-mech-label, .cal-group-title, .cal-port-group > h4) { margin: var(--space-4) 0 var(--space-2); }
   .sim-run-timing h3 { margin: var(--space-3) 0 var(--space-2); }
-  :is(#sim-panel-setup, #setup-view, #calibrate-view) :is(.hint, small) { color: var(--quiet); }
+  /* Text inside a button keeps the button's own colour: STOP's red, a primary's ink. */
+  :is(#sim-panel-setup, #setup-view, #calibrate-view) :is(.hint, small):not(button *, [role=button] *) { color: var(--quiet); }
   :is(.cal-card, .cal-gate, .cal-mech) .button-row > :is(.primary, .secondary) { min-height: var(--h-lg); }
   .cal-mech-sim .button-row { justify-content: flex-start; }
   .cal-mech-sim .button-row > .primary { flex: none; min-width: 160px; min-height: var(--h-lg); padding: 0 20px; }
@@ -325,6 +330,8 @@
   :is(#sim-send-home .sim-send, .sim-export-card) + :is(.sim-send, .sim-export-card) { padding-top: var(--space-4); border-top: 1px solid var(--line); }
   /* Was a card in a stack, is a row in a list. */
   :is(.sim-joint, .sim-joint-action, .sim-stop-row, .sim-path-list .sim-stop-row, .sim-step, .sim-wire-row, .ce-port, .cal-link, .cal-seen) { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; }
+  /* The last row of a part's box in Calibrate → Electronics ends at the box's own edge: no rule under it. */
+  .cal-elec-device :is(.cal-seen, .cal-link):last-child { border-bottom: 0; }
   :is(.sim-stop-row, .sim-path-list .sim-stop-row).selected { border-color: var(--line); background: var(--selected); }
   .sim-path-list .sim-path-row > .sim-path-body, .sim-path-list .sim-path-row > .sim-stop-row > .sim-path-body { border: 0; border-radius: 0; background: none; }
   .sim-stats > dl > div { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }

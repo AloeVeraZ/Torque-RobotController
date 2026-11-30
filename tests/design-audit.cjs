@@ -50,8 +50,8 @@ function probe(){
     if(!e.closest('[disabled],:disabled,[aria-disabled=true],[inert]')){const on=ground(e),c=contrast(over(colour(cs.color),on),on),need=size>=18.66||(size>=14&&+cs.fontWeight>=700)?3:4.5;if(c<need-.05)add('faint text',name(e)+' '+c.toFixed(2)+' “'+own.slice(0,24)+'”');}
   }
   // Corners (rule 3): a rounded corner is continuous (squircle); what is fully round (a dot, a knob, a pill) is exactly round.
-  // Elements and their ::before and ::after, each by its top left corner as drawn; a mark thinner than 6 px has no corner to see.
-  const shapeOf=(cs,w,h,what)=>{const raw=cs.borderTopLeftRadius,v=parseFloat(raw);if(!(v>.5)||!(Math.min(w,h)>=6))return;const full=/%/.test(raw)?v>=50:v>=Math.min(w,h)/2-.01,shape=cs.getPropertyValue('corner-top-left-shape').trim();
+  // Elements and their ::before and ::after, each by its top left corner as drawn; a mark thinner than 6 px, or one with no fill, edge or shadow, has no corner to see.
+  const shapeOf=(cs,w,h,what)=>{const raw=cs.borderTopLeftRadius,v=parseFloat(raw);if(!(v>.5)||!(Math.min(w,h)>=6))return;const drawn=colour(cs.backgroundColor).a>.04||cs.backgroundImage!=='none'||['Top','Right','Bottom','Left'].some(k=>parseFloat(cs['border'+k+'Width'])>0&&cs['border'+k+'Style']!=='none')||cs.boxShadow!=='none'||cs.outlineStyle!=='none'&&parseFloat(cs.outlineWidth)>0;if(!drawn)return;const full=/%/.test(raw)?v>=50:v>=Math.min(w,h)/2-.01,shape=cs.getPropertyValue('corner-top-left-shape').trim();
     if(full&&!/^(round|superellipse\(1\))$/.test(shape))add('round thing not round',what+' '+shape);else if(!full&&!/^(squircle|superellipse\(2\))$/.test(shape))add('corner not continuous',what+' '+(shape||'(none)'));};
   for(const e of all){const cs=getComputedStyle(e),r=e.getBoundingClientRect();shapeOf(cs,r.width,r.height,name(e));
     for(const p of ['::before','::after']){const ps=getComputedStyle(e,p);if(ps.content==='none'||ps.display==='none')continue;shapeOf(ps,parseFloat(ps.width),parseFloat(ps.height),name(e)+p);}}
