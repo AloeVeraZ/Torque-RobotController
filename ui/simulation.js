@@ -2689,52 +2689,69 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function sampleSync(){const on=sampleOn();if(on===sampleWas)return;sampleWas=on;const page=calPage();
     if(page){sampleWatch?.disconnect();sampleWatch=null;if(on){sampleWatch=new MutationObserver(()=>{if(sampleWas)viewOnly(page,true);});sampleWatch.observe(page,WATCH);}}
     liveDebug?.layout();viewOnly(page,on);linksCal?.refresh();}
-  // Torque Debug runs by itself whenever a Control Hub answers and Setup, Calibrate or Simulate shows: nobody presses Start.
-  // It puts this version on the robot first if the robot's copy is missing or older (over the cable or the robot's Wi-Fi; never
-  // over Wi-Fi in Competition mode, which main refuses), starts it, and keeps it running. The robot runs one op mode at a time,
-  // so it waits while Torque is reading, scanning, sending or testing (debugBusy), and opening Drive stops it (main's setPage);
-  // it starts again on return. Opening one of these pages is the press that may start a Robot Controller app that is not
-  // answering, over the cable only (wake).
-  // A start that fails says why in Calibrate → Debug, with Try again, and tries again by itself after 5 s, 10 s, 20 s and so on up
-  // to a minute. What another try would only repeat waits for Try again or the next visit: a build that failed, the crash guard's
-  // refusal, Competition mode over Wi-Fi, and an op mode someone else started (which Torque never stops by itself).
+  // Torque Debug runs by itself while Setup, Calibrate or Simulate shows and a Control Hub answers: nobody presses Start. Over
+  // the USB-C cable it runs on all three; over the robot's Wi-Fi only in Calibrate, which needs it, because it holds the robot's one
+  // Driver Station place and a team's Driver Hub would be locked out. Nothing starts or tries again while Torque's window is
+  // hidden or minimised; it picks up when the window shows.
+  // It puts this version on the robot first if the robot's copy is missing or older (never over Wi-Fi in Competition mode, which
+  // main refuses), starts it, and keeps it running. The robot runs one op mode at a time, so it waits while Torque is reading,
+  // scanning, sending or testing (debugBusy), and opening Drive stops it (main's setPage); it starts again on return.
+  // The first try of a visit over the cable may start a Robot Controller app that is not answering (wake); after that, an app
+  // that stays down is left alone (it may be updating, or stopped on purpose) until Try again.
+  // A start that fails tries again by itself after 5 s, 10 s, 20 s and so on up to a minute, a link that drops counting the same;
+  // the count starts over once a run has stayed up 30 s. The first failure of a visit says nothing alarming (a hub just plugged
+  // in is often still starting); later ones say why in Calibrate → Debug, with Try again. What another try would only repeat
+  // waits for Try again or the next visit: a build that failed, the crash guard's refusal, Competition mode over Wi-Fi, a Robot
+  // Controller app that is not running, and an op mode someone else started (which Torque never stops by itself).
   // The link it works over: the one the Control Hub answered on (the USB-C cable, or the robot's own Wi-Fi), else the one picked
   // for Send to robot. What is measured is kept with the robot in Torque either way.
   const calHost=()=>setupConn?.host||$('#sim-send-robot')?.value||'usb';
   let calAutoText='';
-  const debugAuto={page:'',going:false,fails:0,retryAt:0,hold:'',pressed:false};
+  const debugAuto={page:'',going:false,fails:0,retryAt:0,hold:'',pressed:false,woke:false,upAt:0};
   const debugPage=()=>setupShown?'setup':calibrating?(['axon','swyft','servotest'].includes(calTop)?'':'calibrate'):active?'simulate':'';
   const debugBusy=()=>!!robotSending||!!checking?.running||!!hubTest||setupBusy||autoBusy||!!setupScanning;
-  const debugWanted=()=>!!liveDebug&&!!debugPage()&&!!setupConn&&!!pipeline().config&&!window.deckHoldAuto;
-  const DEBUG_WAITS=/Competition mode is on|Press Try again|is running on the robot\. Stop it first|could not build|did not build/i;
+  const debugAway=()=>document.visibilityState==='hidden';
+  const debugWanted=()=>{const page=debugPage();return !!liveDebug&&!!page&&!!setupConn&&!!pipeline().config&&!window.deckHoldAuto&&(page==='calibrate'||calHost()==='usb');};
+  const DEBUG_WAITS=/Competition mode is on|Press Try again|is running on the robot\. Stop it first|could not build|did not build/i,DEBUG_DOWN=/Robot Controller app on this Control Hub is not answering/;
+  const sentence=t=>{const x=String(t||'').trim();return !x||/[.!?…]$/.test(x)?x:x+'.';};
   function debugSay(text){calAutoText=text;liveDebug?.problem?.(text);linksCal?.refresh();}
-  function debugFailed(why,hold){debugAuto.fails++;debugAuto.retryAt=Date.now()+Math.min(60000,5000*2**(debugAuto.fails-1));if(hold)debugAuto.hold=why;
+  function debugFailed(why,hold){why=sentence(why);
+    // The hidden copy would not run: main has picked the visible one, which goes on at once.
+    if(!hold&&/couldn't run Torque Debug hidden|crashed when it loaded Torque Debug hidden/.test(why)){debugAuto.retryAt=Date.now()+300;debugSay(why);return;}
+    // A Robot Controller app that stays down after the one wake of this visit: left alone until Try again.
+    if(!hold&&DEBUG_DOWN.test(why)&&debugAuto.woke){hold=true;why='The Robot Controller app on the Control Hub is not running. It may be updating, or stopped on purpose. Start it on the robot, or press Try again in Calibrate → Debug and Torque starts it.';debugAuto.fails++;debugAuto.hold=why;debugSay(why);return;}
+    debugAuto.fails++;debugAuto.retryAt=Date.now()+Math.min(60000,5000*2**(debugAuto.fails-1));if(hold)debugAuto.hold=why;
+    // The first try of a visit failing is usually a hub still starting: no red, it only waits.
+    if(!hold&&debugAuto.fails===1){calAutoText='';liveDebug?.problem?.('');liveDebug?.say?.('Waiting for the robot to be ready…');linksCal?.refresh();return;}
     debugSay(`Torque Debug did not start: ${why}${!hold?' Torque tries again by itself.':/Try again/.test(why)?'':' Press Try again in Calibrate → Debug once that is sorted.'}`);}
   async function debugAutoTick(){if(!liveDebug)return;const page=debugPage();
     // A new visit (another of these pages, or back from Drive) starts afresh.
     // Torque Debug that a test in Calibrate took over (debug-claim) is Torque's own again on another page, so Setup's reads can stop it there.
-    if(page!==debugAuto.page){debugAuto.page=page;debugAuto.hold='';debugAuto.fails=0;debugAuto.retryAt=0;liveDebug.release?.();
+    if(page!==debugAuto.page){debugAuto.page=page;debugAuto.hold='';debugAuto.fails=0;debugAuto.retryAt=0;debugAuto.woke=false;liveDebug.release?.();
       // Drive or Settings: main stops it as the page changes (setPage); this side lets go of its readings too.
       if(!setupShown&&!calibrating&&!active&&liveDebug.running())void liveDebug.stop();}
-    if(!page||debugAuto.going||debugAuto.hold||!debugWanted()||debugBusy()||Date.now()<debugAuto.retryAt)return;
+    // Up for 30 s: the next failure counts from the start again.
+    if(liveDebug.running()&&debugAuto.upAt&&Date.now()-debugAuto.upAt>30000){debugAuto.fails=0;debugAuto.upAt=0;}
+    if(!page||debugAuto.going||debugAuto.hold||debugAway()||!debugWanted()||debugBusy()||Date.now()<debugAuto.retryAt)return;
     const s=liveDebug.state();if(liveDebug.running()||s.starting||s.installing)return;
     // Try again is a press: it may start a stopped Robot Controller app, and put Torque Debug back on a hub it crashed once.
-    const host=calHost(),usb=host==='usb',pressed=debugAuto.pressed;debugAuto.pressed=false;debugAuto.going=true;let r;
-    try{r=await liveDebug.run({host,noStart:!pressed,wake:usb,mayBuild:true,still:()=>debugWanted()&&debugPage()===page}).catch(e=>({error:e.message}));}finally{debugAuto.going=false;}
+    // Otherwise only the first try of a visit over the cable may wake the app.
+    const host=calHost(),usb=host==='usb',pressed=debugAuto.pressed,wake=usb&&(pressed||!debugAuto.woke);debugAuto.pressed=false;if(wake)debugAuto.woke=true;debugAuto.going=true;let r;
+    try{r=await liveDebug.run({host,noStart:!pressed,wake,mayBuild:true,still:()=>debugWanted()&&debugPage()===page&&!debugAway()}).catch(e=>({error:e.message}));}finally{debugAuto.going=false;}
     liveCamera?.ran?.(r,{usb});
-    if(r?.started){debugAuto.fails=0;debugAuto.retryAt=0;debugSay('');return;}
+    if(r?.started){debugAuto.upAt=Date.now();debugAuto.retryAt=0;debugSay('');return;}
     if(r?.problem)return debugFailed(r.problem,true);
     if(r?.error)return debugFailed(r.error,DEBUG_WAITS.test(r.error));
-    // Left: the page changed, the hub went, or something else started it first. The next tick looks again.
+    // Left: the page changed, the hub went, the window was hidden, or something else started it first. The next tick looks again.
     debugAuto.retryAt=Date.now()+1000;}
   // Try again: at once, whatever was waiting.
   function debugRetry(){debugAuto.hold='';debugAuto.fails=0;debugAuto.retryAt=0;debugAuto.pressed=true;debugSay('');void debugAutoTick();}
   // It ended on the robot: the Driver Station (or a person at it) started another op mode or pressed Stop. That is theirs, so it
-  // waits for the next visit or Try again. A lost link or the hour's limit is only tried again.
+  // waits for the next visit or Try again. A lost link or the hour's limit is tried again, with the same backoff as a failed start.
   function debugEnded(e){if(!debugPage()||e?.ended==='stopped')return;
     if(e?.ended==='ended'){debugAuto.hold='ended';debugSay('Torque Debug stopped because another op mode started on the robot, or it was stopped there. It starts again the next time you open Setup, Calibrate or Simulate, or when you press Try again in Calibrate → Debug.');return;}
     if(e?.error)return debugFailed(e.error,DEBUG_WAITS.test(e.error));
-    debugAuto.retryAt=Date.now()+3000;}
+    debugAuto.fails++;debugAuto.upAt=0;debugAuto.retryAt=Date.now()+Math.min(60000,3000*2**(debugAuto.fails-1));}
   function calGate(){const p=pipeline(),sample=sampleOn();sampleSync();for(const b of $$('.flow-steps [data-flow]')){if(b.id.startsWith('sim-setup-step-'))continue;const f=b.dataset.flow,locked=!sample&&(f==='configure'?!p.robot:['debug','electronics','tune','camera'].includes(f)?!p.config:false);if(b.hasAttribute('data-locked')!==locked)b.toggleAttribute('data-locked',locked);const why=locked?'Finish the step before this one first':'';if(b.title!==why)b.title=why;}
     if(!calRoot)return;
     // Whether the robot has Torque Debug is only known once asked: Calibrate asks for itself, at most every 5 s.
@@ -5585,7 +5602,7 @@ function calRender(){if(!calRoot||calRoot.hidden)return;syncChassisNames();if(ca
   function wiringNotes(){const n=setupRead?.active?.name||setupRead?.configurations?.[0],xml=n?setupRead?.files?.[n]:sampleOn()?virtualConfig()?.xml:null;try{return xml?RobotConfig.notesOf(xml):{};}catch{return {};}}
   // The same rule as Configure's tick (DeckWiring.encoderCable): the robot's configuration's note, else what Setup has.
   function encoderNote(name){if(project.controller!=='ftc')return undefined;return window.DeckWiring.encoderCable(window.DeckWiring.state(project),name,wiringNotes(),sampleOn()?{}:cablesOf(cableConfig()));}
-  const liveDebug=window.DeckLiveDebug&&calRoot?window.DeckLiveDebug.create({host:$('#cal-debug'),api,native,project:()=>project,encoder:encoderNote,alsoWanted:()=>debugWanted(),retry:()=>debugRetry(),holding:()=>!!debugAuto.hold,sample:()=>sampleOn()?sampleRobot():null,
+  const liveDebug=window.DeckLiveDebug&&calRoot?window.DeckLiveDebug.create({host:$('#cal-debug'),api,native,project:()=>project,encoder:encoderNote,alsoWanted:()=>debugWanted(),retry:()=>debugRetry(),holding:()=>!!debugAuto.hold||debugAway(),sample:()=>sampleOn()?sampleRobot():null,
     link:()=>{const host=calHost(),sel=$('#sim-send-robot');return {host,label:[...sel.options].find(o=>o.value===host)?.textContent||(host==='usb'?'the Control Hub on USB':`the robot at ${host}`)};},
     onChange:()=>{const m=liveDebug?.latest().manifest;if(m&&calHubHash()!==project.calibration.hub?.hash)calHubRead({source:'live',devices:(m.motors?.length||0)+(m.servos?.length||0)+(m.crservos?.length||0)+(m.digital?.length||0)+(m.touch?.length||0)+(m.analog?.length||0)+(m.i2c?.length||0)});else calRender();}}):null;
   // Torque Debug starting by itself (debugAutoTick): looked at every second on any page, and told whatever ends it on the robot

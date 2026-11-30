@@ -3,7 +3,14 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 
 test('Torque Debug is named by when it went on, on a 24-hour clock, and has no package or nested class',()=>{
   assert.equal(L.debugName(new Date(2026,9,30,18,11)),'TorqueDebug-18.11-10-30-26');assert.equal(L.debugName(new Date(2026,0,2,6,5)),'TorqueDebug-06.05-01-02-26');
-  const src=L.debugSource('TorqueDebug-18.11-10-30-26');assert.ok(src.includes('@TeleOp(name = "TorqueDebug-18.11-10-30-26"'));assert.ok(L.isDebugOpMode({name:'TorqueDebug-18.11-10-30-26'}));assert.ok(!L.isDebugOpMode({name:'Deck Debug'}));
+  // Hidden (the default): no @TeleOp, registered as a system op mode by its $Torque$Debug$<when>$ name. Visible: the @TeleOp a Driver Station lists.
+  const src=L.debugSource('TorqueDebug-18.11-10-30-26'),shown=L.debugSource('TorqueDebug-18.11-10-30-26',{hidden:false});
+  assert.ok(src.includes('setName("$Torque$Debug$18.11-10-30-26$").setFlavor(OpModeMeta.Flavor.SYSTEM)'));assert.doesNotMatch(src,/@TeleOp\(/);assert.match(src,/^ {4}@OpModeRegistrar\n {4}public static void torqueRegister\(OpModeManager manager\)/m);
+  assert.ok(shown.includes('@TeleOp(name = "TorqueDebug-18.11-10-30-26", group = "Torque")'));assert.doesNotMatch(shown,/@OpModeRegistrar/);
+  for(const s of [src,shown])assert.match(s,/^\/\/ Torque manages this file/,'it says Torque manages it');
+  assert.equal(L.opModeNameIn(src),'$Torque$Debug$18.11-10-30-26$');assert.equal(L.opModeNameIn(shown),'TorqueDebug-18.11-10-30-26');assert.ok(L.isDebugOpMode({name:'$Torque$Debug$18.11-10-30-26$'}));
+  assert.ok(L.isDebugOpMode({name:'TorqueDebug-18.11-10-30-26'}));
+  for(const s of [src,shown]){const c=s.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g,'');assert.doesNotMatch(c,/^package /m);assert.deepEqual([...c.matchAll(/^[ \t]+(?:(?:public|private|protected|static|final|abstract)\s+)*(?:class|interface|enum)\s+\w+/gm)],[]);assert.doesNotMatch(c,/new\s+\w+(?:<[^>]*>)?\([^)]*\)\s*\{/);}assert.ok(!L.isDebugOpMode({name:'Deck Debug'}));
   const code=fs.readFileSync(path.join(__dirname,'../src/onbot/TorqueDebug.java'),'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*/g,'');
   assert.doesNotMatch(code,/^package /m,'Sinister crashes the Robot Controller on an OnBot Java class in a package');
   assert.deepEqual([...code.matchAll(/^[ \t]+(?:(?:public|private|protected|static|final|abstract)\s+)*(?:class|interface|enum)\s+\w+/gm)],[],'nor a nested class');

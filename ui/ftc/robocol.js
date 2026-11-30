@@ -205,7 +205,8 @@ class DriverStation {
   }
   handle(name,extra){
     switch(name){
-      case 'CMD_NOTIFY_OP_MODE_LIST':{const list=json(extra,[]);this.update({opModes:Array.isArray(list)?list.filter(m=>m&&m.name&&m.flavor!=='SYSTEM'):[]});break;}
+      // The SDK's own system op modes are left out; Torque's own ($Torque$...$, src/robot-link.cjs) stay, for Torque to find them. Drive never lists them (ui/ftc/torque-own.js).
+      case 'CMD_NOTIFY_OP_MODE_LIST':{const list=json(extra,[]);this.update({opModes:Array.isArray(list)?list.filter(m=>m&&m.name&&(m.flavor!=='SYSTEM'||/^\$Torque\$/.test(m.name))):[]});break;}
       case 'CMD_NOTIFY_ACTIVE_CONFIGURATION':{const cfg=json(extra,{});this.update({activeConfig:cfg&&typeof cfg==='object'?{name:String(cfg.name||''),dirty:!!cfg.isDirty}:null});break;}
       case 'CMD_NOTIFY_INIT_OP_MODE':{
         const previous=this.state;const stopped=extra===STOP_OP_MODE;

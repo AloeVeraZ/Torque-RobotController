@@ -52,8 +52,8 @@ const MAN={deck:'debug',version:1,motors:['arm','lift'],servos:['claw'],crservos
     // Another op mode started on the robot (the Driver Station's): that is theirs, so it waits, says why, and offers Try again.
     await send({ended:'ended'});await soon('it says why',async()=>/another op mode started/.test(await page.textContent('[data-debug-status]'))&&await retry.isVisible());await wait(3500);assert.notEqual(await runState(),'running','nothing starts it again by itself');
     await retry.click();await soon('Try again starts it',async()=>await runState()==='running'&&!await retry.isVisible());
-    // An error on the robot is tried again by itself, with nothing pressed.
-    await send({error:'The robot has no Torque Debug op mode yet. Put Torque Debug on the robot first.'});await soon('it says what went wrong',async()=>/tries again by itself/.test(await page.textContent('[data-debug-status]')));
+    // An error on the robot is tried again by itself, with nothing pressed (the first one of a visit says nothing alarming).
+    await send({error:'The robot has no Torque Debug op mode yet. Put Torque Debug on the robot first.'});await soon('the first failure only waits, with nothing red',async()=>/Waiting for the robot to be ready/.test(await page.textContent('[data-debug-status]'))&&await page.getAttribute('#cal-debug [data-debug-dot]','class')==='dot');
     await soon('started again by itself',async()=>await runState()==='running');
     // No timeline, and nothing to read first.
     assert.equal(await page.locator('[data-debug-install]').isVisible(),false);assert.equal(await page.locator('[data-debug-tools]').isVisible(),false);assert.equal(await page.locator('[data-debug-gate]').isVisible(),false);
