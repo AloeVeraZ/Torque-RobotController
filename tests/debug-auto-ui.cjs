@@ -25,19 +25,25 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
     await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);await page.setViewportSize({width:1280,height:800});
     await app.evaluate(({BrowserWindow})=>{for(const w of BrowserWindow.getAllWindows())w.webContents.setBackgroundThrottling(false);});
     // The robot: g.current says whether its Torque Debug is this one; g.install, what the next installs answer, in turn.
-    await app.evaluate(({ipcMain,BrowserWindow},{xml,SERIAL})=>{const g=global;Object.assign(g,{__starts:0,__stops:0,__installs:0,current:true,install:[],hiddenFails:false,visible:false,startedWith:[]});ipcMain.removeHandler('robot-link');ipcMain.handle('robot-link',async(e,action,d)=>{const ok=value=>({ok:true,value}),usb={serial:SERIAL,devices:[],addresses:[],at:1};
+    await app.evaluate(({ipcMain,BrowserWindow},{xml,SERIAL})=>{const g=global;Object.assign(g,{__starts:0,__stops:0,__installs:0,current:true,install:[],hiddenFails:false,visible:false,startedWith:[],calls:[],startTimes:[],installDelay:0,rcDown:false,rcStarts:0,wifi:false});ipcMain.removeHandler('robot-link');ipcMain.handle('robot-link',async(e,action,d)=>{const ok=value=>({ok:true,value}),usb={serial:SERIAL,devices:[],addresses:[],at:1};g.calls.push([Date.now(),action]);
+      // wifi: no hub on the cable, the robot answering on its own Wi-Fi. rcDown: its Robot Controller app is not running.
+      if(action==='detect')return ok(g.wifi?{usb:{found:false,message:'Not plugged in.'},wifi:{ssid:'FTC-test-RC',robot:true,reachable:true,host:'192.168.43.1',name:'FTC-test'}}:{usb:{found:true,serial:SERIAL},wifi:{robot:false}});
+      if(action==='read-all')return ok({active:{name:'robot'},configurations:['robot'],files:{robot:xml}});if(action==='rc-start'){g.rcStarts++;return ok(true);}
       if(action==='detect')return ok({usb:{found:true,serial:SERIAL},wifi:{robot:false}});if(action==='usb-status')return ok({found:true,serial:SERIAL});if(action==='usb-recover')return ok(null);
+      if(action==='usb-watch'&&g.wifi)return ok({seq:2,at:Date.now(),usb:false,devices:[],hub:null,adb:{running:true,devices:[]},status:{found:false,message:'Not plugged in.'},why:'-',drop:null,hubUsb:null});
       if(action==='usb-watch')return ok({seq:1,at:Date.now(),usb:true,devices:[],hub:{serial:SERIAL,state:'device',model:null,vid:'2207',pid:'0011',usb:true},adb:{running:true,devices:[]},status:{found:true,serial:SERIAL},why:'+',drop:null,hubUsb:usb});
       if(action==='hub-usb')return ok(usb);if(action==='hub-usb-drops')return ok([]);if(action==='limelight')return ok({status:null});if(action==='hub-rc-up')return ok(true);
       if(action==='read-usb')return ok({serial:SERIAL,active:{name:'robot'},configurations:['robot'],files:{robot:xml}});if(action==='check')return ok([{name:'Robot Controller app',ok:true,detail:'FTC SDK 12.0'}]);
       if(action==='scan')return ok({portals:[{serial:'(embedded)',modules:[{address:173,parent:true,imu:'BHI260'}],servoHubs:[]}],others:[]});
       // hiddenFails: this robot will not run the hidden copy; main then wants the visible one (visible) and says so in note.
       const NOTE="The robot's software couldn't run Torque Debug hidden, so it shows in the Driver Station's TeleOp list for now.";
+      if(action==='debug-current'&&g.rcDown)return {ok:false,error:'The Robot Controller app on this Control Hub is not answering. Start it on the robot.'};
       if(action==='debug-current')return ok({current:g.current,opMode:g.current?(g.visible?'TorqueDebug-x':'$Torque$Debug$x$'):null,hidden:!g.visible,...(g.visible?{note:NOTE}:{})});
-      if(action==='debug-install'){g.__installs++;const next=g.install.shift();if(next?.error)return {ok:false,error:next.error};if(next?.problem)return ok({built:false,problem:next.problem});g.current=true;return ok({opMode:g.visible?'TorqueDebug-x':'$Torque$Debug$x$',hidden:!g.visible,...(g.visible?{note:NOTE}:{})});}
-      if(action==='debug-start'){g.__starts++;g.startedWith.push(d.opMode);if(g.hiddenFails&&/^\$Torque\$/.test(d.opMode||'')){g.visible=true;g.current=false;setTimeout(()=>{for(const w of BrowserWindow.getAllWindows())w.webContents.send('robot-link-debug',{error:"The robot's software couldn't run Torque Debug hidden, so Torque is putting on the copy that shows in the Driver Station's TeleOp list."});},300);}return ok(true);}if(action==='debug-stop'){g.__stops++;return ok(true);}
+      if(action==='debug-install'){g.__installs++;if(g.installDelay)await new Promise(r=>setTimeout(r,g.installDelay));const next=g.install.shift();if(next?.error)return {ok:false,error:next.error};if(next?.problem)return ok({built:false,problem:next.problem});g.current=true;return ok({opMode:g.visible?'TorqueDebug-x':'$Torque$Debug$x$',hidden:!g.visible,...(g.visible?{note:NOTE}:{})});}
+      if(action==='debug-start'){g.__starts++;g.startTimes.push(Date.now());g.startedWith.push(d.opMode);if(g.hiddenFails&&/^\$Torque\$/.test(d.opMode||'')){g.visible=true;g.current=false;setTimeout(()=>{for(const w of BrowserWindow.getAllWindows())w.webContents.send('robot-link-debug',{error:"The robot's software couldn't run Torque Debug hidden, so Torque is putting on the copy that shows in the Driver Station's TeleOp list."});},300);}return ok(true);}if(action==='debug-stop'){g.__stops++;return ok(true);}
       if(['debug-send','debug-claim','debug-release','net-log'].includes(action))return ok(true);return {ok:false,error:'not in this test: '+action};});},{xml:XML,SERIAL});
     const G=k=>app.evaluate((_,k)=>global[k],k),set=v=>app.evaluate((_,v)=>Object.assign(global,v),v),run=()=>page.getAttribute('#cal-debug','data-debug-run'),status=()=>page.textContent('#cal-debug [data-debug-status]');
+    const event=x=>app.evaluate(({BrowserWindow},x)=>{for(const w of BrowserWindow.getAllWindows())w.webContents.send('robot-link-debug',x);},x);
     const to=p=>page.evaluate(p=>window.deck.page(p),p).then(()=>page.waitForFunction(p=>state.page===p,p));
     // Setup, with the hub plugged in: it starts with nothing pressed.
     await to('setup');await soon('it starts in Setup',async()=>await G('__starts')===1&&await run()==='running',20000);
@@ -50,10 +56,12 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
     // Simulate runs it too.
     await to('drive');await soon('stopped again',async()=>await run()!=='running');await to('simulation');await soon('it starts in Simulate',async()=>await G('__starts')===3&&await run()==='running');
     // A robot with an older copy whose install fails: it says what went wrong, tries again by itself, and then runs.
-    await to('drive');await soon('stopped for the install test',async()=>await run()!=='running');await set({current:false,install:[{error:'The robot did not answer in time.'}]});
+    await to('drive');await soon('stopped for the install test',async()=>await run()!=='running');await set({current:false,install:[{error:'The robot did not answer in time'},{error:'The robot did not answer in time'}]});
     await to('calibrate');await page.click('#calibrate-view [data-flow=debug]');
-    await soon('it says what went wrong',async()=>/did not start: The robot did not answer in time\. Torque tries again by itself/.test(await status()));assert.equal(await page.locator('[data-debug-retry]').isVisible(),true,'Try again shows while it waits');
-    await soon('it tries again by itself and runs',async()=>await G('__installs')===2&&await run()==='running',15000);assert.equal(await page.locator('[data-debug-retry]').isVisible(),false,'Try again goes once it runs');
+    // The first failure of a visit is quiet (a hub just plugged in is often still starting); the next says why, in a full sentence.
+    await soon('the first failure only waits',async()=>/Waiting for the robot to be ready/.test(await status()));assert.equal(await page.getAttribute('#cal-debug [data-debug-dot]','class'),'dot','no red');assert.equal(await page.locator('[data-debug-retry]').isVisible(),false);
+    await soon('then it says what went wrong',async()=>/did not start: The robot did not answer in time\. Torque tries again by itself\./.test(await status()),10000);assert.equal(await page.locator('[data-debug-retry]').isVisible(),true,'Try again shows while it waits');
+    await soon('it tries again by itself and runs',async()=>await G('__installs')===3&&await run()==='running',15000);assert.equal(await page.locator('[data-debug-retry]').isVisible(),false,'Try again goes once it runs');
     // A build that failed would only fail again: it waits for Try again, which builds and starts it.
     await to('drive');await soon('stopped for the build test',async()=>await run()!=='running');await set({current:false,install:[{problem:'TeamAuto.java does not compile: a semicolon is missing on line 12.'}]});
     await to('calibrate');await page.click('#calibrate-view [data-flow=debug]');
@@ -71,6 +79,23 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
     // Next time it is the visible copy straight away, and the note still says why.
     await to('drive');await soon('stopped again',async()=>await run()!=='running');await to('calibrate');await soon('it starts again',async()=>(await G('startedWith')).at(-1)==='TorqueDebug-x'&&await run()==='running');assert.equal(await G('__installs'),before+1,'not built again');
     assert.match(await page.textContent('#cal-debug [data-debug-fixed]'),/couldn't run Torque Debug hidden/);
+    // A link that keeps dropping is tried again less and less often.
+    {await soon('running',async()=>await run()==='running');const n=(await G('startTimes')).length;await event({ended:'lost'});await soon('back after a dropped link',async()=>(await G('startTimes')).length===n+1&&await run()==='running',8000);
+      const back=(await G('startTimes')).at(-1);await event({ended:'lost'});await wait(4500);assert.equal((await G('startTimes')).length,n+1,'the second drop waits longer');await soon('and then it is back',async()=>(await G('startTimes')).length===n+2,8000);assert.ok((await G('startTimes')).at(-1)-back>=5500,'about 6 s');}
+    // A Robot Controller app that is down: one wake for the visit, then it waits for Try again with a plain sentence.
+    await to('drive');await soon('stopped for the app test',async()=>await run()!=='running');await set({rcDown:true,rcStarts:0});await to('calibrate');await page.click('#calibrate-view [data-flow=debug]');
+    await soon('it says the app is not running',async()=>/The Robot Controller app on the Control Hub is not running\./.test(await status())&&await page.locator('[data-debug-retry]').isVisible());assert.equal(await G('rcStarts'),1,'woken once');
+    await wait(7000);assert.equal(await G('rcStarts'),1,'not woken again by itself');await set({rcDown:false});await page.click('[data-debug-retry]');await soon('Try again starts it',async()=>await run()==='running');
+    // Drive opened while it is being put on: nothing more goes to the robot.
+    await to('drive');await soon('stopped for the Drive test',async()=>await run()!=='running');await set({current:false,installDelay:2500});const i0=await G('__installs');await to('calibrate');
+    await soon('an install is on its way',async()=>await G('__installs')===i0+1);await to('drive');const left=Date.now();await wait(5000);
+    assert.deepEqual((await G('calls')).filter(([at,a])=>at>left+50&&/^debug-(install|start|current)$/.test(a)),[],'no install, start or question after Drive opened');assert.notEqual(await run(),'running');await set({installDelay:0});
+    // Hidden or minimised, nothing starts; it picks up when the window shows.
+    await page.evaluate(()=>{Object.defineProperty(document,'visibilityState',{get:()=>'hidden',configurable:true});});const s0=await G('__starts');await to('calibrate');await wait(3000);assert.equal(await G('__starts'),s0,'nothing starts while the window is hidden');
+    await page.evaluate(()=>{delete document.visibilityState;});await soon('it starts once the window shows',async()=>await G('__starts')>s0&&await run()==='running');
+    // Over the robot's Wi-Fi it starts by itself only in Calibrate: elsewhere it would hold the robot's one Driver Station place.
+    await to('drive');await soon('stopped for the Wi-Fi test',async()=>await run()!=='running');await set({wifi:true});await to('setup');await wait(4000);if(await run()==='running')await event({ended:'lost'});/* the cable's run ends as an unplug ends it */await wait(500);const s1=await G('__starts');await wait(6000);assert.equal(await G('__starts'),s1,'not in Setup over Wi-Fi');
+    await to('simulation');await wait(3000);assert.equal(await G('__starts'),s1,'nor in Simulate');await to('calibrate');await soon('in Calibrate over Wi-Fi',async()=>await G('__starts')>s1&&await run()==='running',15000);
     assert.deepEqual(errors,[]);console.log('Debug auto-start: all passed');
   }finally{await app.close();fs.rmSync(data,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exit(1);});

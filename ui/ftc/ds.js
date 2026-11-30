@@ -22,7 +22,7 @@ function flavorOf(m){return m?.flavor==='AUTONOMOUS'?'auto':m?.flavor==='TELEOP'
 // The Driver Station takes its name from the robot's network: 9999-C-RC pairs with 9999-C-DS.
 function dsName(){const m=/^(.*?)[-_ ]?RC$/i.exec(robotNetwork||info.ssid||'');return m&&m[1]?`${m[1]}-DS`:'Driver Station';}
 const overUsb=()=>info.host==='usb';
-const OWN_WORDS={debug:'Torque Debug is running for Setup, Calibrate and Simulate. It stops by itself once Drive is open; then pick your op mode.',servo:'Servo Test is using the robot. Stop it there to drive.',turn:'An old IMU turn test from Torque is running. Press STOP, then pick your own op mode.',tune:'An old IMU tuning from Torque is running. Press STOP, then pick your own op mode.'};
+const OWN_WORDS={debug:'Torque Debug, the live readings Torque uses in Setup, Calibrate and Simulate, is running on the robot. If it does not stop in a few seconds, press STOP, then pick your op mode.',servo:'Servo Test is using the robot. Stop it there to drive.',turn:'An old IMU turn test from Torque is running. Press STOP, then pick your own op mode.',tune:'An old IMU tuning from Torque is running. Press STOP, then pick your own op mode.'};
 
 // ---- Rendering ---------------------------------------------------------------------------
 function queueRender(){if(renderQueued)return;renderQueued=true;setTimeout(()=>{renderQueued=false;render();},0);}

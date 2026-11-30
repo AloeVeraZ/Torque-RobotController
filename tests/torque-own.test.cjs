@@ -56,9 +56,30 @@ test('putting Torque Debug on clears Torque\'s old tool files and keeps the team
   }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 
-test('a robot that still has an old tool file needs Torque Debug put on again',async()=>{
+test('a robot that still has an old tool file needs Torque Debug put on again, asked once a robot',async()=>{
   const name='TorqueDebug-01.02-03-04-05',mine={[L.DEBUG_FILE]:L.debugSource(name)};
-  assert.deepEqual(await L.debugCurrent('h',{client:robot(mine).client}),{current:true,opMode:L.hiddenName(name),hidden:true});
-  assert.equal((await L.debugCurrent('h',{client:robot({...mine,'TorqueImuTune.java':OLD['TorqueImuTune.java']}).client})).current,false);
-  assert.equal((await L.debugCurrent('h',{client:robot({...mine,...THEIRS}).client})).current,true,'the team\'s look-alikes do not count');
+  L.retiredSeen.clear();assert.deepEqual(await L.debugCurrent('h',{client:robot(mine).client}),{current:true,opMode:L.hiddenName(name),hidden:true});
+  L.retiredSeen.clear();const old=robot({...mine,'TorqueImuTune.java':OLD['TorqueImuTune.java']});assert.equal((await L.debugCurrent('h',{client:old.client})).current,false);
+  // Asked once: after the install that clears them (or could not), a recheck does not ask again, so nothing installs over and over.
+  assert.equal((await L.debugCurrent('h',{client:old.client})).current,true,'not asked again this run');
+  L.retiredSeen.clear();assert.equal((await L.debugCurrent('h',{client:robot({...mine,...THEIRS}).client})).current,true,'the team\'s look-alikes do not count');
+});
+
+test('an old tool file that cannot be read or deleted is left, the install goes on, and no second copy of it is kept',async()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'torque-retired-'));
+  try{const r=robot({...OLD}),read=r.client.read,remove=r.client.remove;
+    r.client.read=async f=>{if(f==='TorqueTurnTune.java')throw Error('ECONNRESET');return read(f);};
+    r.client.remove=async f=>{if(f==='TorqueImuTune.java')throw Error('The robot did not delete TorqueImuTune.java (HTTP 500).');return remove(f);};
+    const out=await L.send('192.168.43.1',{[L.DEBUG_FILE]:L.debugSource()},{retired:L.RETIRED_FILES,client:r.client,backupDir:dir});
+    assert.equal(out.built,true,'it still builds');assert.deepEqual(out.uncleared.sort(),['TorqueImuTune.java','TorqueTurnTune.java']);assert.ok(Object.hasOwn(r.now,'TorqueImuTune.java')&&Object.hasOwn(r.now,'TorqueTurnTune.java'));
+    assert.equal(out.cleared.length,Object.keys(OLD).length-2);
+    const kept=()=>fs.readdirSync(path.join(dir,'192.168.43.1')).filter(f=>f.endsWith('-TorqueImuTune.java')).length;assert.equal(kept(),1);
+    const again=await L.send('192.168.43.1',{[L.DEBUG_FILE]:L.debugSource()},{retired:L.RETIRED_FILES,client:r.client,backupDir:dir});
+    assert.deepEqual(again.uncleared.sort(),['TorqueImuTune.java','TorqueTurnTune.java']);assert.equal(kept(),1,'the same copy is not kept twice');
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('an install stops between steps once it is no longer wanted',async()=>{
+  const r=robot({}),steps=[];let wanted=true;const save=r.client.save,build=r.client.build;r.client.save=async(f,t)=>{steps.push('save');wanted=false;return save(f,t);};r.client.build=async()=>{steps.push('build');return build();};
+  await assert.rejects(L.send('h',{'A.java':'class A {}','B.java':'class B {}'},{client:r.client,still:()=>wanted}),/left this page/);assert.deepEqual(steps,['save'],'no second file, no build');
 });

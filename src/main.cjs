@@ -469,7 +469,8 @@ async function setPage(page){
   else {simulation?.stop();robotCheck?.stop();}
   // Live debug drives the robot's outputs: it only runs while Setup, Calibrate or Simulate shows, and Drive (or Settings) stops it.
   // A test's claim on it (debug-claim) ends with the page it was on: on the next one it gives way to anything asked of the robot.
-  if(!DEBUG_PAGES.has(page))robotDebug?.stop();else if(robotDebug&&page!==from)robotDebug.auto=true;if(page!=='calibrate')servoTest?.stop();
+  // Awaited (5 s at most), so Drive's connect right after finds the robot's Driver Station place free. An install on its way stops at its next step (send's still).
+  if(!DEBUG_PAGES.has(page))await debugStop();else if(robotDebug&&page!==from)robotDebug.auto=true;if(page!=='calibrate')servoTest?.stop();
   if(page==='drive'&&driveRobot)void driveAgain();
   return snapshot();
 }
@@ -609,7 +610,7 @@ async function debugInstall(data,overLink,usbOptions){const usb=data?.host==='us
     if(nobody&&debugTrips()[serial])throw Error('Last time, the Robot Controller app on this robot crashed when it loaded Torque Debug, so Torque will not put it back by itself. Press Try again to put it on once more.');
     await overLink(o=>robotLink.debugIdle(data?.host,o),undefined,usbOptions);here();}
   if(serial&&!nobody)debugTrip(serial,false);
-  const visible=debugVisible.has('debug',await debugVisible.key(data?.host)),before=usb?await robotLink.usbCrashes({serial}):undefined,stamp=robotLink.debugName(),opMode=visible?stamp:robotLink.hiddenName(stamp),built=await robotLink.send(data?.host,{[robotLink.DEBUG_FILE]:robotLink.debugSource(stamp,{hidden:!visible})},{retired:robotLink.RETIRED_FILES,backupDir:path.join(app.getPath('userData'),'robot-backups'),onProgress:(stage,file)=>emit('robot-link-progress',{stage,file})});
+  const visible=debugVisible.has('debug',await debugVisible.key(data?.host)),before=usb?await robotLink.usbCrashes({serial}):undefined,stamp=robotLink.debugName(),opMode=visible?stamp:robotLink.hiddenName(stamp),built=await robotLink.send(data?.host,{[robotLink.DEBUG_FILE]:robotLink.debugSource(stamp,{hidden:!visible})},{retired:robotLink.RETIRED_FILES,still:()=>DEBUG_PAGES.has(state.page),backupDir:path.join(app.getPath('userData'),'robot-backups'),onProgress:(stage,file)=>emit('robot-link-progress',{stage,file})});
   if(built.built&&usb)debugWatch(before,serial);
   return {...built,opMode,hidden:!visible,...(visible?{note:VISIBLE_NOTE}:{}),...(built.fixed?.length?{fixedNote:robotLink.fixNote(built.fixed)}:{}),...(built.built?{}:{problem:robotLink.buildProblem(built.errors)})};}
 // What waits while that runs: a save or a restart would look like a crash to the guard, and a build is not to be interrupted. Reading the hub's files and ports does neither.
