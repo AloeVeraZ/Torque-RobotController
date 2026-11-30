@@ -15,9 +15,9 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);await page.setViewportSize({width:1280,height:800});
     const shoot=async name=>{for(const theme of ['light','dark']){await page.evaluate(t=>{document.documentElement.dataset.theme=t;},theme);await wait(200);await page.screenshot({path:path.join(shots,`${name}-${theme}.png`)});}await page.evaluate(()=>{delete document.documentElement.dataset.theme;});};
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');
-    // Calibrate's steps: Electronics, Mechanisms and Camera. What goes to the robot is Export's: Autonomous, TeleOp, Save to a file.
+    // Calibrate's steps: Electronics, Mechanisms and Camera. What goes to the robot is Export's: Autonomous and TeleOp, each with a Save to a file sub-tab.
     assert.deepEqual(await page.$$eval('#calibrate-view nav.cal-flow [data-flow]',l=>l.filter(b=>b.querySelector('.flow-num')).map(b=>b.textContent)),['1Electronics','2Mechanisms','3Camera']);
-    assert.deepEqual(await page.$$eval('#export-view nav.export-flow [data-flow]',l=>l.map(b=>b.textContent)),['1Autonomous','2TeleOp','3Save to a file']);
+    assert.deepEqual(await page.$$eval('#export-view nav.export-flow [data-flow]',l=>l.map(b=>b.textContent)),['1Autonomous','2TeleOp']);
     // Camera: the camera and its settings first; Measure this lens is its own sub-tab.
     await page.evaluate(()=>document.querySelector('#cal-tab-camera').click());await page.waitForSelector('[data-cam-tabs]:not([hidden])');
     assert.deepEqual(await page.$$eval('[data-cam-tab]',l=>l.map(b=>[b.textContent,b.getAttribute('aria-selected')])),[['Camera and settings','true'],['Measure this lens','false']]);
@@ -39,8 +39,21 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.click('#export-tab-teleop');await page.waitForSelector('#export-teleop .cal-elec-list');assert.equal(await page.locator('#export-panel-auto').isVisible(),false);
     assert.equal(await page.locator('#export-tab-send, #export-panel-send, #sim-send, [data-link]').count(),0,'no Send to robot step and no connection to pick');
     assert.match(await page.textContent('#export-link'),/^No robot is connected, so Send to robot is off\. Plug in the Control Hub by USB-C, or join its Wi-Fi/);assert.ok(await page.locator('#export-link').isVisible(),'the line shows on TeleOp');
-    await page.click('#export-tab-files');await page.waitForSelector('#sim-export-files .sim-export-buttons');assert.equal(await page.locator('#sim-export-files #sim-export-ready').count(),1,'the on-robot checklist is with the files');await shoot('export-files');
-    assert.ok(await page.locator('#export-link').isVisible(),'and on Save to a file');assert.equal(await page.locator('#simulation-view #sim-export-files').count(),0,'Simulate keeps none of it');
+    // TeleOp's sub-tabs: Controls and sending (the list) first, then Save to a file with the TeleOp, the calibration class and the robot configuration.
+    assert.deepEqual(await page.$$eval('[data-export-sub^="teleop:"]',l=>l.map(b=>[b.textContent,b.getAttribute('aria-selected')])),[['Controls and sending','true'],['Save to a file','false']]);await shoot('export-teleop-controls');
+    await page.click('#export-teleop-tab-files');await page.waitForSelector('#export-teleop-files [data-rt="save"]');assert.equal(await page.locator('#export-teleop .cal-elec-list').isVisible(),false);
+    assert.equal(await page.locator('#export-teleop-files [data-rt="config"]').count(),1,'the robot configuration is here too');assert.equal(await page.locator('#export-teleop [data-rt="save"], #export-teleop [data-rt="values-java"]').count(),0,'no save left in the list');await shoot('export-teleop-files');
+    await page.focus('#export-teleop-tab-files');await page.keyboard.press('ArrowRight');assert.equal(await page.getAttribute('#export-teleop-tab-controls','aria-selected'),'true','arrow keys move between them');
+    // Autonomous' sub-tabs: Send to robot first, then Save to a file with the autonomous' own code and every file format, the notes, options and on-robot checklist.
+    await page.click('#export-tab-auto');assert.deepEqual(await page.$$eval('[data-export-sub^="auto:"]',l=>l.map(b=>[b.textContent,b.getAttribute('aria-selected')])),[['Send to robot','true'],['Save to a file','false']]);
+    assert.ok(await page.locator('[data-at-fieldcam]').isVisible(),'the Field camera tick box is on Send to robot');assert.equal(await page.locator('#export-auto [data-at="save"]').count(),0,'no save on Send to robot');await shoot('export-auto-send');
+    await page.click('#export-auto-tab-files');await page.waitForSelector('#sim-export-files .sim-export-buttons');assert.equal(await page.locator('#sim-export-files #sim-export-ready').count(),1,'the on-robot checklist is with the files');
+    assert.ok(await page.locator('#export-auto-files [data-at="save"]').isVisible(),'the autonomous saves from here (off until the IMU is tuned)');assert.ok(await page.locator('#sim-export-config').isVisible());await shoot('export-auto-files');
+    assert.ok(await page.locator('#export-link').isVisible(),'and on Save to a file');
+    // The sub-tab picked stays picked: on TeleOp and back, and on leaving Export and coming back.
+    await page.click('#export-tab-teleop');await page.click('#export-tab-auto');assert.equal(await page.getAttribute('#export-auto-tab-files','aria-selected'),'true');
+    await page.evaluate(()=>window.deck.page('simulation'));await page.waitForFunction(()=>state.page==='simulation');await page.evaluate(()=>window.deck.page('export'));await page.waitForFunction(()=>state.page==='export');
+    assert.ok(await page.locator('#sim-export-files .sim-export-buttons').isVisible(),'still on Save to a file after Simulate');assert.equal(await page.locator('#simulation-view #sim-export-files').count(),0,'Simulate keeps none of it');
     assert.deepEqual(await page.$$eval('#simulation-view .sim-settings-tabs button',l=>l.map(b=>b.textContent).filter(t=>/Export/.test(t))),[],'no place in Simulate is called Export');
     assert.deepEqual(errors,[]);console.log('Calibrate sub-tabs, Export and its route picker: all passed');
   }finally{await app.close();fs.rmSync(data,{recursive:true,force:true});}

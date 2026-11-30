@@ -2,7 +2,8 @@
 // Calibrate → Field camera, the main process's part. The page's CSP keeps it off other hosts, so a Raspberry Pi camera
 // (examples/field-camera-pi) is reached from here: its /status.json, and its /stream.mjpg split into JPEGs, of which only
 // the newest is handed to the page, and only once the page has taken the last one (so nothing queues). Also the files a
-// team saves: the Pi's server and the tags to print.
+// team saves: the Pi's server and the files to print the tags from (ui/field-camera-print.js). Also the Pi's picture size and
+// frame rate (POST /settings).
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path');
 
 const DEFAULT_PORT=8090;
@@ -99,19 +100,53 @@ function savePiFiles(folder){
   return dest;
 }
 
-// The tags to print, one page each, at their real size: an HTML page for printToPDF. Sizes the page to fit the biggest.
-function tagsPage(list){
-  const Tags=require('../ui/field-camera-tags.js');
-  const items=(Array.isArray(list)?list:[]).slice(0,8).map(t=>({id:Number(t?.id),size:Number(t?.size),name:String(t?.name||'').replace(/[<>&"]/g,'').slice(0,60)}))
-    .filter(t=>Tags.CODES[t.id]!==undefined&&t.size>=1&&t.size<=30);
-  if(!items.length)throw Error('There are no tags to print.');
-  const sheets=items.map(t=>({...t,svg:Tags.printSheet(t.id,t.size)})),dims=s=>{const m=/width="([\d.]+)in" height="([\d.]+)in"/.exec(s.svg);return [Number(m[1]),Number(m[2])];};
-  const w=Math.max(...sheets.map(s=>dims(s)[0])),h=Math.max(...sheets.map(s=>dims(s)[1]))+.4;
-  const page=w<=8.3&&h<=10.8?{name:'Letter',w:8.5,h:11}:w<=10.8&&h<=16.8?{name:'Tabloid',w:11,h:17}:{name:null,w:Math.ceil(w+.5),h:Math.ceil(h+.5)};
-  const html=`<!doctype html><html><head><meta charset="utf-8"><style>@page{size:${page.w}in ${page.h}in;margin:0}html,body{margin:0;background:#fff}
-    .p{width:${page.w}in;height:${page.h}in;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.15in;break-after:page;font:10pt Helvetica,Arial,sans-serif;color:#000}.p:last-child{break-after:auto}</style></head><body>${
-    sheets.map(s=>`<div class="p">${s.svg}<div>${s.name?`${s.name}. `:''}Print at actual size (100 %), then check that the black square is ${s.size} in across.</div></div>`).join('')}</body></html>`;
-  return {html,page};
+// The files a team prints its tags from (ui/field-camera-print.js), written into a folder of their own inside the folder
+// the team picks. input: {kind: 'two-colour'|'one-colour', sizeMm, tags: [{id, role: 'corner'|'robot'}]}. chooseFolder()
+// shows the folder picker and resolves to a path, or null when cancelled. → {folder, files (names), plates, oversize} or null.
+function checkPrint(input){
+  const Print=require('../ui/field-camera-print.js'),L=Print.LIMITS,o=input&&typeof input==='object'?input:{};
+  if(o.kind!=='two-colour'&&o.kind!=='one-colour')throw Error('Choose two colours or one colour.');
+  const size=o.sizeMm===undefined?L.defaultSize:o.sizeMm;
+  if(typeof size!=='number'||!Number.isFinite(size)||size<L.minSize||size>L.maxSize)throw Error(`The tag size must be from ${L.minSize} to ${L.maxSize} mm.`);
+  if(!Array.isArray(o.tags)||!o.tags.length)throw Error('Choose at least one tag to print.');
+  if(o.tags.length>L.maxTags)throw Error(`Torque makes at most ${L.maxTags} tags at a time.`);
+  const tags=o.tags.map(t=>{
+    if(!t||typeof t!=='object'||!Number.isInteger(t.id)||t.id<0||t.id>L.maxId)throw Error(`Tag numbers go from 0 to ${L.maxId}.`);
+    if(t.role!=='corner'&&t.role!=='robot')throw Error('Each tag is either a corner or the robot.');
+    return {id:t.id,role:t.role};});
+  return {kind:o.kind,sizeMm:size,tags};
+}
+async function makeFiles(input,{chooseFolder}){
+  const request=checkPrint(input),Print=require('../ui/field-camera-print.js');
+  const base=await chooseFolder();if(!base)return null;
+  const made=Print.makeFiles(request),folder=path.join(base,made.folder);
+  fs.mkdirSync(folder,{recursive:true});
+  for(const f of made.files)fs.writeFileSync(path.join(folder,f.name),f.data);
+  return {folder,files:made.files.map(f=>f.name),plates:made.plates,oversize:made.oversize};
 }
 
-module.exports={DEFAULT_PORT,parseAddress,MjpegSplitter,getJson,status,PiStream,savePiFiles,tagsPage};
+// A Pi camera's picture size and frame rate: POST /settings, then its new status. The Pi reopens its camera before it
+// answers (up to 5 s), so the answer may take that long; reaching it uses the same address rules and messages as status().
+async function piSettings(input){
+  const o=input&&typeof input==='object'?input:{},a=parseAddress(o.address);
+  const whole=(v,lo,hi,what)=>{if(!Number.isInteger(v)||v<lo||v>hi)throw Error(`The ${what} must be a whole number from ${lo} to ${hi}.`);return v;};
+  const body=JSON.stringify({width:whole(o.width,160,4096,'width'),height:whole(o.height,120,2160,'height'),fps:whole(o.fps,1,60,'frame rate')});
+  return new Promise((resolve,reject)=>{
+    let connected=false;
+    const req=http.request({host:a.host,port:a.port,path:'/settings',method:'POST',agent:false,timeout:2000,headers:{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body),Accept:'application/json'}},res=>{
+      let size=0;const parts=[];
+      res.on('data',c=>{size+=c.length;if(size>65536){req.destroy();reject(Error('The Pi sent too much.'));}else parts.push(c);});
+      res.on('end',()=>{let s=null;try{s=JSON.parse(Buffer.concat(parts).toString('utf8'));}catch{}
+        if(res.statusCode!==200)return reject(Error(s?.error?`The Pi did not take those settings: ${s.error}`:`The Pi answered with error ${res.statusCode}.`));
+        if(!s||s.app!=='torque-field-camera')return reject(Error('Something answers at that address, but it is not a Torque field camera.'));
+        resolve({address:a.text,version:String(s.version??''),camera:String(s.camera??''),width:Number(s.width)||0,height:Number(s.height)||0,fps:Number(s.fps)||0,ok:!!s.ok,error:s.error?String(s.error):''});});});
+    // 2 s to connect, as status(); once connected, the Pi may take up to 5 s to reopen its camera. A socket of its own
+    // (agent: false), so the longer wait starts when this one connects.
+    req.on('socket',sock=>sock.once('connect',()=>{connected=true;req.setTimeout(8000);}));
+    req.on('timeout',()=>req.destroy(Object.assign(Error('timeout'),{code:connected?'ESLOW':'ETIMEDOUT'})));
+    req.on('error',e=>reject(e.code==='ESLOW'?Error(`${a.host} took the settings but did not answer within 8 seconds. Check the camera on the Pi.`):reach(e,a.host)));
+    req.end(body);
+  });
+}
+
+module.exports={DEFAULT_PORT,parseAddress,MjpegSplitter,getJson,status,piSettings,PiStream,savePiFiles,checkPrint,makeFiles};

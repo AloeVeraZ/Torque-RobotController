@@ -236,8 +236,8 @@ test('a mechanism can be on any part of the controller: a button, a trigger, a s
 });
 
 test('the TeleOp tab is a list with one thing showing at a time: driving, a mechanism, sending, the calibration code',()=>{
-  let kept;const map={};
-  const o={box:{innerHTML:'',addEventListener(){},querySelector(){return null;}},T,chassis:()=>({...KINDS.mecanum,...common}),map:()=>T.mapOf(map),setMap:(k,v)=>{map[k]=v;},swerve:()=>false,mechs:()=>WHOLE,
+  let kept;const map={};let canConfig=true;
+  const o={box:{innerHTML:'',addEventListener(){},querySelector(){return null;}},filesBox:{innerHTML:'',addEventListener(){},querySelector(){return null;}},config:{can:()=>canConfig,save:async()=>null},T,chassis:()=>({...KINDS.mecanum,...common}),map:()=>T.mapOf(map),setMap:(k,v)=>{map[k]=v;},swerve:()=>false,mechs:()=>WHOLE,
     store:{get:()=>kept,set:v=>{kept=v;}},sent:{get:()=>null,set(){}},send:async()=>'ok',connected:()=>false,busy:()=>'',visible:()=>false,saveFile:async()=>null,copy:async()=>{},values:()=>({java:'public final class TorqueCalibration {}',json:'{}',jsonName:'x.json'})};
   const ui=R.create(o),html=()=>o.box.innerHTML,count=re=>(html().match(re)||[]).length;ui.refresh();
   // The list: Driving, every mechanism, Send to robot, Calibration code.
@@ -249,7 +249,12 @@ test('the TeleOp tab is a list with one thing showing at a time: driving, a mech
   kept={mechs:{arm:{mode:'axis'}}};ui.show('mech:arm');assert.match(html(),/<label for="rt-a">Follows<\/label>/);assert.match(html(),/<option value="right_stick_y" selected>Right stick, up and down<\/option>/);assert.match(html(),/<option value="triggers">Both triggers/);assert.doesNotMatch(html().split('id="rt-a"')[1].split('</select>')[0],/value="left_stick_y"/);
   ui.show('mech:mini');assert.match(html(),/<label for="rt-c">Right<\/label>/);assert.match(html(),/Front \(0 to 1\)/);assert.match(html(),/Right \(0 to 1\)/);
   // Sending and the calibration code each have their own page.
-  ui.show('send');assert.match(html(),/<h2>Send to robot<\/h2>/);assert.match(html(),/data-rt="send"/);assert.match(html(),/See the code/);ui.show('code');assert.match(html(),/<h2>Calibration code<\/h2>/);assert.match(html(),/Put it on the robot \(OnBot Java\)/);
+  ui.show('send');assert.match(html(),/<h2>Send to robot<\/h2>/);assert.match(html(),/data-rt="send"/);assert.doesNotMatch(html(),/data-rt="(save|copy)"|See the code/,'saving is in Save to a file');
+  ui.show('code');assert.match(html(),/<h2>Calibration code<\/h2>/);assert.match(html(),/Put it on the robot \(OnBot Java\)/);assert.doesNotMatch(html(),/data-rt="values-(java|json|copy)"/,'saving is in Save to a file');
+  // Save to a file (Export → TeleOp's second sub-tab): the TeleOp, the calibration class and the robot configuration, each saved or copied.
+  const files=()=>o.filesBox.innerHTML;assert.match(files(),/data-rt="save">Save as a file…/);assert.match(files(),/data-rt="copy">Copy/);assert.match(files(),/See the code/);
+  assert.match(files(),/data-rt="values-java">Save the Java class…/);assert.match(files(),/data-rt="values-json">Save as JSON…/);assert.match(files(),/data-rt="values-copy">Copy/);
+  assert.match(files(),/<h3 class="cal-group-title">Robot configuration<\/h3>/);assert.match(files(),/data-rt="config"/);canConfig=false;ui.refresh();assert.doesNotMatch(files(),/data-rt="config"/,'a MotionModule robot has none');
   // With no mechanisms in Setup the list says so, and where to add them.
   const none=R.create({...o,box:{innerHTML:'',addEventListener(){},querySelector(){return null;}},mechs:()=>[]});none.refresh();none.show('nomech');
 });
@@ -257,15 +262,17 @@ test('the TeleOp tab is a list with one thing showing at a time: driving, a mech
 test('Autonomous sends what Simulate has, under the name the team gives it',async()=>{
   assert.equal(A.cleanName('  Red "left"\n side \\ 2  '),'Red left side 2');assert.equal(A.cleanName('x'.repeat(90)).length,60);assert.equal(A.defaultName({name:'Qualifier'}),'Qualifier (Torque)');assert.equal(A.facts({paths:3,actions:1,seconds:12.34}),'3 paths · 1 action · about 12.3 s');assert.equal(A.facts({paths:1,actions:0,seconds:null}),'1 path');
   let name='',route={name:'Qualifier',paths:3,actions:2,seconds:14.2,stamp:1,problem:'',report:null},why='',sentNote=null,connected=true,made=0,badNames='';const sent=[];
-  const box={innerHTML:'',addEventListener(){},querySelector(){return null;}},wait=()=>new Promise(r=>setTimeout(r,20));
-  const ui=A.create({box,route:()=>route,supported:()=>why,name:{get:()=>name,set:v=>{name=v;}},code:async()=>{made++;return {files:{'a/QualifierAuto.java':'x'},name:'QualifierAuto.java',source:`@Autonomous(name = "${name||'Qualifier (Torque)'}")`,opMode:name||'Qualifier (Torque)'};},
+  const box={innerHTML:'',addEventListener(){},querySelector(){return null;}},filesBox={innerHTML:'',addEventListener(){},querySelector(){return null;}},wait=()=>new Promise(r=>setTimeout(r,20));
+  const ui=A.create({box,filesBox,route:()=>route,supported:()=>why,name:{get:()=>name,set:v=>{name=v;}},code:async()=>{made++;return {files:{'a/QualifierAuto.java':'x'},name:'QualifierAuto.java',source:`@Autonomous(name = "${name||'Qualifier (Torque)'}")`,opMode:name||'Qualifier (Torque)'};},
     send:async out=>{sent.push(out);return 'Built.';},sent:{get:()=>sentNote,set:v=>{sentNote=v;}},connected:()=>connected,busy:()=>'',names:()=>badNames,toRun(){},saveFile:async()=>null,copy:async()=>{}});
   ui.refresh();await wait();
   assert.match(box.innerHTML,/<b>Qualifier<\/b><span>3 paths · 2 actions · about 14\.2 s<\/span>/);assert.match(box.innerHTML,/Not run in Run &amp; review yet/);assert.match(box.innerHTML,/Shows on the Driver Station as “Qualifier \(Torque\)”/);assert.match(box.innerHTML,/Not on the robot yet\./);
   assert.match(box.innerHTML,/<dialog class="at-name"/,'Send to robot asks for the name in a pop-up');assert.match(box.innerHTML,/data-at="send">Send to robot/);assert.equal(ui.name(),'Qualifier (Torque)');
   // The same route is not written again; a changed one, or a new name, is.
   ui.refresh();await wait();assert.equal(made,1);route={...route,stamp:2,report:{title:'Finished in 13.9 s',level:'ok'}};ui.refresh();await wait();assert.equal(made,2);assert.match(box.innerHTML,/class="at-run ok">Run &amp; review: Finished in 13\.9 s/);
-  name='Red left';ui.refresh();await wait();assert.equal(made,3);assert.match(box.innerHTML,/Shows on the Driver Station as “Red left”/);assert.match(box.innerHTML,/@Autonomous\(name = &quot;Red left&quot;\)/);
+  name='Red left';ui.refresh();await wait();assert.equal(made,3);assert.match(box.innerHTML,/Shows on the Driver Station as “Red left”/);
+  // Save to a file (Export → Autonomous' second sub-tab) has the same code, saved, copied or read; the first sub-tab only sends it.
+  assert.match(filesBox.innerHTML,/@Autonomous\(name = &quot;Red left&quot;\)/);assert.match(filesBox.innerHTML,/data-at="save">Save as a file…/);assert.match(filesBox.innerHTML,/data-at="copy">Copy/);assert.doesNotMatch(box.innerHTML,/data-at="(save|copy)"|See the code/);
   // A route that cannot be sent, or a robot Torque writes no autonomous for, says why and sends nothing.
   route={...route,problem:'Add a path first by clicking the field in Path planning.'};ui.refresh();assert.match(box.innerHTML,/Add a path first/);assert.match(box.innerHTML,/data-at="send" disabled/);
   route={...route,problem:''};why='Autonomous on a Control Hub is exported for mecanum and tank drivetrains.';ui.refresh();assert.match(box.innerHTML,/exported for mecanum and tank drivetrains/);assert.match(box.innerHTML,/data-at="send" disabled/);assert.equal(sent.length,0);

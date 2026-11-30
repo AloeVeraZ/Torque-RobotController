@@ -1,27 +1,34 @@
 'use strict';
-// Calibrate → Field camera geometry (ui/field-camera-solve.js): the camera found from the four floor tags,
-// and the robot found from its tag, on synthetic pictures made with the same camera model plus 0.3 px noise.
+// Calibrate → Field camera geometry (ui/field-camera-solve.js): the camera found from the four corner tags, and the robot
+// found from its tag, on synthetic pictures made with the same camera model plus 0.3 px noise. The first half keeps the
+// older checks on 6 in tags laid on the floor (ids 30–33, robot 34); the second half is the team's real set-up: 64 mm tags in
+// corner pieces on the wall tops, ids not known until the team says which tag is at red's left.
 const test=require('node:test'),assert=require('node:assert/strict');
 const S=require('../ui/field-camera-solve.js');
 
 function rng(seed){let a=seed>>>0;const u=()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296;};
   return ()=>{const a1=Math.max(u(),1e-12),a2=u();return Math.sqrt(-2*Math.log(a1))*Math.cos(2*Math.PI*a2);};}
 const W=1280,H=720,NOISE=.3;
-// A detection the way a real detector would give it: dropped when any corner falls outside the picture.
-function detect(cam,pose,id,g){
-  const c=S.tagCorners(pose).map(X=>S.project(cam,X));
-  if(c.some(p=>!p||p[0]<0||p[1]<0||p[0]>W||p[1]>H))return null;
+// A detection the way a real detector would give it: dropped when any corner falls outside the picture, or (minPx) when the
+// tag is too small for the reader.
+function detectIn(cam,pose,id,g,{minPx=0}={}){
+  const w=cam.width||W,h=cam.height||H,c=S.tagCorners(pose).map(X=>S.project(cam,X));
+  if(c.some(p=>!p||p[0]<0||p[1]<0||p[0]>w||p[1]>h))return null;
+  if(minPx&&S.tagPx(c)<minPx)return null;
   const corners=c.map(p=>[p[0]+NOISE*g(),p[1]+NOISE*g()]);
   return {id,corners,center:[corners.reduce((s,p)=>s+p[0],0)/4,corners.reduce((s,p)=>s+p[1],0)/4]};
 }
-function frames(cam,lay,robot,g,n=12,skip=[]){
+const detect=(cam,pose,id,g)=>detectIn(cam,pose,id,g);
+function frames(cam,lay,robot,g,n=12,skip=[],opts){
   return [...Array(n)].map(()=>{
-    const out=lay.corners.filter(c=>!skip.includes(c.id)).map(c=>detect(cam,c,c.id,g));
-    if(robot)out.push(detect(cam,S.tagFromRobot(robot,lay.robot),lay.robot.id,g));
+    const out=lay.corners.filter(c=>!skip.includes(c.id)).map(c=>detectIn(cam,c,c.id,g,opts));
+    if(robot)out.push(detectIn(cam,S.tagFromRobot(robot,lay.robot),lay.robot.id,g,opts));
     return out.filter(Boolean);
   });
 }
-const LAY=S.layout({robot:{height:14,dx:-2,dy:1.5,yaw:90}});
+// The older layout: 6 in tags flat on the floor 6 in from both walls.
+const OLD=(size=6)=>[[6,6],[138,6],[138,138],[6,138]].map(([x,y],i)=>({id:30+i,x,y,z:0,yaw:0,size}));
+const LAY=S.layout({corners:OLD(),robot:{id:34,size:6,height:14,dx:-2,dy:1.5,yaw:90}});
 const CAMS={
   a:S.lookAt({position:[72,72,120],target:[72,72,0],f:600,width:W,height:H}),
   b:S.lookAt({position:[72,-60,90],target:[72,50,0],f:850,width:W,height:H}),
@@ -33,25 +40,23 @@ const wrap=d=>((d%360)+540)%360-180;
 // Robot poses at many points over the field; returns the worst errors. One frame's heading on a 6 in tag
 // 20–30 px across has about 0.4° of noise, so the 1° check averages five frames (a sixth of a second
 // of a still robot); the one-frame worst is printed alongside.
-function sweep(truth,found,g,{perPoint=1}={}){
+function sweep(truth,found,g,{perPoint=1,lay=LAY,step=15,headings=[0,37,-120]}={}){
   let worst={xy:0,heading:0,n:0};
-  for(let x=12;x<=132;x+=15)for(let y=12;y<=132;y+=15)for(const heading of [0,37,-120]){
-    const pose={x,y,heading},tag=S.tagFromRobot(pose,LAY.robot);
-    const dets=[...Array(perPoint)].map(()=>detect(truth,tag,34,g)).filter(Boolean);
+  for(let x=12;x<=132;x+=step)for(let y=12;y<=132;y+=step)for(const heading of headings){
+    const pose={x,y,heading},tag=S.tagFromRobot(pose,lay.robot);
+    const dets=[...Array(perPoint)].map(()=>detect(truth,tag,lay.robot.id,g)).filter(Boolean);
     if(dets.length<perPoint)continue;
-    const det={id:34,corners:[0,1,2,3].map(i=>[0,1].map(k=>dets.reduce((s,d)=>s+d.corners[i][k],0)/dets.length))};
-    const r=S.robotPose(det,found,LAY);
+    const det={id:lay.robot.id,corners:[0,1,2,3].map(i=>[0,1].map(k=>dets.reduce((s,d)=>s+d.corners[i][k],0)/dets.length))};
+    const r=S.robotPose(det,found,lay);
     worst.xy=Math.max(worst.xy,Math.hypot(r.x-x,r.y-y));worst.heading=Math.max(worst.heading,Math.abs(wrap(r.heading-heading)));worst.n++;
   }
   return worst;
 }
 
-test('layout defaults: a 144 in field, tags 30–33 6 in from both walls, robot tag 34',()=>{
-  const L=S.layout();
+test('layout with corner objects: the older 6 in floor tags still place where they say',()=>{
+  const L=S.layout({corners:OLD()});
   assert.deepEqual(L.field,{w:144,h:144});
-  assert.deepEqual(L.corners.map(c=>[c.id,c.x,c.y,c.size]),[[30,6,6,6],[31,138,6,6],[32,138,138,6],[33,6,138,6]]);
-  assert.equal(L.robot.id,34);
-  const M=S.layout({field:{w:120,h:120}});assert.equal(M.corners[2].x,114);
+  assert.deepEqual(L.corners.map(c=>[c.id,c.x,c.y,c.z,c.size]),[[30,6,6,0,6],[31,138,6,0,6],[32,138,138,0,6],[33,6,138,0,6]]);
 });
 
 test('corner order follows the printed tag: counter-clockwise on the floor, clockwise on the picture',()=>{
@@ -160,9 +165,9 @@ test('end to end: rendered pictures → tag detector → calibrate → robotPose
   // 8 in floor tags: from this camera a 6 in tag at the far wall is about 26×13 px, 1.6 px per code cell,
   // which is below what the detector can read (it finds only the two near tags).
   const Tags=require('../ui/field-camera-tags.js'),cam=CAMS.c,project=(x,y,z)=>S.project(cam,[x,y,z]);
-  const L8=S.layout({corners:[{size:8},{size:8},{size:8},{size:8}],robot:LAY.robot});
+  const L8=S.layout({corners:OLD(8),robot:LAY.robot});
   const floor=L8.corners.map(c=>({id:c.id,corners:S.tagCorners(c)}));
-  const picture=(extra,seed)=>Tags.detect(Tags.synth({width:W,height:H,project,tags:[...floor,...extra],background:'field',noise:2,blur:.7,seed}),W,H);
+  const picture=(extra,seed)=>Tags.detect(Tags.synth({width:W,height:H,project,tags:[...floor,...extra],background:'field',noise:2,blur:.7,seed}),W,H,{ids:[30,31,32,33,34]});
   const cal=[1,2,3].map(seed=>picture([],seed));
   cal.forEach(f=>assert.deepEqual(f.map(d=>d.id).sort(),[30,31,32,33]));
   const r=S.calibrate(cal,L8,{width:W,height:H});
@@ -177,4 +182,152 @@ test('end to end: rendered pictures → tag detector → calibrate → robotPose
   });
   t.diagnostic(`robot: worst ${worst.toFixed(3)} in, ${worstH.toFixed(2)}°`);
   assert.ok(worst<1,`position ${worst}`);
+});
+
+// ---------------------------------------------------------------- the team's set-up
+const MM=1/25.4,near=(a,b,e=1e-6)=>Math.abs(a-b)<e;
+test('defaults: robot tag 0 with a 51.2 mm black square, corner ids not known yet, corner pieces on the wall tops',()=>{
+  const L=S.layout();
+  assert.equal(L.fit,'walls');assert.equal(L.tagMm,64);
+  assert.equal(L.robot.id,0);assert.ok(near(L.robot.size,51.2*MM));
+  assert.deepEqual(L.corners.map(c=>c.id),[null,null,null,null]);
+  assert.ok(L.corners.every(c=>near(c.size,51.2*MM)&&near(c.z,12+6*MM)),'the tags face up at the wall top plus the 6 mm piece');
+  // The tag hangs over the corner, outside the field: 32 mm out from both walls.
+  const o=32*MM;assert.deepEqual(L.corners.map(c=>[c.x,c.y].map(v=>+v.toFixed(6))),[[-o,-o],[144+o,-o],[144+o,144+o],[-o,144+o]].map(p=>p.map(v=>+v.toFixed(6))));
+  // Flat on the floor: inside the corner, touching both walls, 6 mm up.
+  const F=S.layout({fit:'floor'});
+  assert.ok(F.corners.every(c=>near(c.z,6*MM)));assert.ok(near(F.corners[0].x,o)&&near(F.corners[0].y,o)&&near(F.corners[2].x,144-o));
+  // A bigger tag moves its middle out with it.
+  assert.ok(near(S.layout({tagMm:100}).corners[0].x,-50*MM));
+});
+
+test('corner pieces: the arms lie along the two wall tops, the tag outside the corner',()=>{
+  const f={w:144,h:144};
+  for(let i=0;i<4;i++){
+    const p=S.cornerPiece(f,'walls',64,i),C=[[0,0],[144,0],[144,144],[0,144]][i];
+    const inside=([x,y])=>x>1e-9&&x<144-1e-9&&y>1e-9&&y<144-1e-9;
+    assert.ok(![...p.armA,...p.armB,...p.tag].some(inside),`corner ${i}: nothing of the piece over the playing area`);
+    // P, where the arms meet, on the field's inner corner; each arm 88 mm long from it.
+    const P=p.armA[0];assert.ok(near(P[0],C[0])&&near(P[1],C[1]),`corner ${i}: P on the corner`);
+    const len=a=>Math.hypot(a[1][0]-a[0][0],a[1][1]-a[0][1]);assert.ok(near(len(p.armA),88*MM)&&near(len([p.armB[1],p.armB[2]]),25*MM));
+  }
+  const fl=S.cornerPiece(f,'floor',64,0);
+  assert.ok(fl.tag.every(([x,y])=>x>=-1e-9&&y>=-1e-9&&x<=64*MM+1e-9&&y<=64*MM+1e-9),'the floor tag sits in the corner');
+});
+
+test('relabel: the tag at red\'s left goes to the bottom-left, the rest follow round',()=>{
+  assert.deepEqual(S.relabel({ids:[1,4,2,3],turns:[3,0,2,1],known:false},3),{ids:[3,1,4,2],turns:[1,3,0,2],known:true});
+  assert.deepEqual(S.relabel({ids:[1,4,2,3],turns:[0,0,0,0]},1).ids,[1,4,2,3]);
+  assert.equal(S.relabel({ids:[1,4,2,3],turns:[0,0,0,0]},7),null);
+});
+
+test('the tag size that would read: the pixels a tag needs at the farthest tag, in 5 mm steps',()=>{
+  assert.equal(S.minPx(1920,1080),14);assert.equal(S.minPx(3840,2160),24);
+  assert.equal(S.sizeFor(15,64,20),90);// 64 × 20/15 = 85.3
+  assert.equal(S.sizeFor(10,64),90);// 64 × 14/10 = 89.6
+  assert.equal(S.sizeFor(20,64,24),80);assert.equal(S.sizeFor(40,64,24),40);
+  assert.equal(S.sizeForPicture(1280,720),95);// 720 px over 146 in of field and walls: 72 mm of black
+});
+
+// The team's corner pieces as a camera would find them: ids 3, 1, 4, 2 from red's left, each turned in its piece.
+const TRUTH={ids:[3,1,4,2],turns:[1,3,0,2]};
+const ROBOT={id:0,height:12,dx:-2,dy:1.5,yaw:90};
+const teamLayout=(fit='walls')=>S.layout({fit,corners:TRUTH.ids,turns:TRUTH.turns,robot:ROBOT});
+// Two places a camera might hang, each with the same view at three resolutions.
+const PLACES={
+  high:{position:[72,56,160],target:[72,66,0],f:640},
+  side:{position:[72,-16,180],target:[72,66,0],f:930,k1:-.1},
+};
+const camAt=(p,width)=>S.lookAt({position:p.position,target:p.target,f:p.f*width/1280,width,height:width*9/16,k1:p.k1||0});
+// The reader reads a tag down to about 10 px across in these clean pictures; Torque asks for 20 to be sure on a real camera.
+const READ_PX=10;
+// Find the field the way the page does: once with the ids not known, then again after the team presses red's left.
+function findWithPress(cam,truth,g,{fit='walls',robot={x:50,y:80,heading:20},transform=f=>f}={}){
+  const fr=transform(frames(cam,truth,robot,g,10,[],{minPx:READ_PX})),first=S.calibrate(fr,S.layout({fit,robot:ROBOT}),{width:cam.width,height:cam.height});
+  if(!first.ok)return {first};
+  const lab=S.relabel(first.corners,truth.corners[0].id),lay=S.layout({fit,corners:lab.ids,turns:lab.turns,robot:ROBOT});
+  return {first,lab,lay,second:S.calibrate(fr,lay,{width:cam.width,height:cam.height})};
+}
+
+for(const [place,p] of Object.entries(PLACES))for(const width of [3840,1920,1280]){
+  test(`${place} camera at ${width} wide: finds the field with any corner order and tracks the robot within 1 in, or says the tags are too small`,t=>{
+    const g=rng(width+place.length),cam=camAt(p,width),truth=teamLayout(),sizes=S.tagSizes(cam,truth);
+    const smallest=Math.min(...sizes.corners.map(c=>c.px),sizes.robot);
+    const {first,lab,lay,second}=findWithPress(cam,truth,g);
+    t.diagnostic(`smallest tag ${smallest.toFixed(1)} px; first find ${first.ok?'ok':first.problems.join(' ')}`);
+    if(smallest<READ_PX){
+      // Some tags cannot be read: no answer, and the size that would read.
+      assert.equal(first.ok,false,'no answer from tags it cannot read');
+      if(first.tooSmall)assert.ok(first.tooSmall.sizeMm>64);
+      assert.ok(S.sizeFor(smallest,64)>64);
+      return;
+    }
+    assert.ok(first.ok,first.problems.join(' '));assert.equal(first.corners.known,false);
+    // The provisional order is the true one turned round the field.
+    const k=first.corners.ids.indexOf(3);assert.deepEqual([0,1,2,3].map(i=>first.corners.ids[(i+k)%4]),TRUTH.ids);
+    assert.deepEqual(lab,{...TRUTH,known:true});
+    assert.ok(second.ok,second.problems.join(' '));
+    const need=S.minPx(width,width*9/16);
+    if(smallest<need){assert.ok(second.tooSmall,`tags under ${need} px are named`);assert.ok(second.tooSmall.sizeMm>64);}
+    else assert.equal(second.tooSmall,null);
+    // Small tags looking almost straight down leave the height a little loose; the robot's place is what matters.
+    const C=second.camera;assert.ok(Math.hypot(...C.position.map((x,i)=>x-cam.position[i]))<(smallest<need?6:3),`camera at ${C.position.map(v=>v.toFixed(1))}`);
+    const w=sweep(cam,C,g,{lay,perPoint:3,step:30,headings:[0,135]});
+    t.diagnostic(`camera ${C.position.map(v=>v.toFixed(1)).join(', ')}, robot over ${w.n} poses: worst ${w.xy.toFixed(3)} in, ${w.heading.toFixed(2)}°`);
+    assert.ok(w.n>=20);assert.ok(w.xy<1,`position ${w.xy}`);assert.ok(w.heading<2,`heading ${w.heading}`);
+  });
+}
+
+test('wall-top heights: the camera comes out at its real height, and a floor guess for wall-top pieces does not fit',()=>{
+  const g=rng(77),cam=camAt(PLACES.side,3840),truth=teamLayout('walls');
+  const {second}=findWithPress(cam,truth,g);assert.ok(second.ok);
+  assert.ok(Math.abs(second.camera.position[2]-180)<1,`height ${second.camera.position[2]}`);
+  const wrong=findWithPress(cam,truth,rng(78),{fit:'floor'}).second;
+  assert.ok(!wrong?.ok||Math.abs(wrong.camera.position[2]-180)>5,'floor pieces put the camera somewhere else');
+});
+
+test('flat on the floor: found the same way',()=>{
+  const g=rng(79),cam=camAt(PLACES.side,3840),truth=teamLayout('floor');
+  const {lab,lay,second}=findWithPress(cam,truth,g,{fit:'floor'});assert.deepEqual(lab.ids,TRUTH.ids);assert.ok(second.ok,second.problems.join(' '));
+  const w=sweep(cam,second.camera,g,{lay,step:30,headings:[0]});assert.ok(w.xy<1,`position ${w.xy}`);
+});
+
+test('a mirrored picture is noticed, said, and still finds the field and the robot',()=>{
+  const g=rng(81),cam=camAt(PLACES.high,3840),truth=teamLayout(),flip=f=>S.mirror(f,3840);
+  assert.equal(S.looksMirrored(flip(frames(cam,truth,null,g,2))),true);assert.equal(S.looksMirrored(frames(cam,truth,null,g,2)),false);
+  const {first,lab,second}=findWithPress(cam,truth,g,{transform:flip});
+  assert.ok(first.ok,first.problems.join(' '));assert.equal(first.mirrored,true);
+  assert.deepEqual(lab.ids,TRUTH.ids,'the order round the field is not flipped');
+  assert.ok(second.ok&&second.camera.mirrored);
+  const pose={x:100,y:40,heading:-60},det=S.mirror([[detect(cam,S.tagFromRobot(pose,truth.robot),0,g)]],3840)[0][0];
+  const got=S.robotPose(det,second.camera,truth);assert.ok(Math.hypot(got.x-pose.x,got.y-pose.y)<1&&Math.abs(wrap(got.heading-pose.heading))<2,JSON.stringify(got));
+});
+
+test('robot tag offsets: forward, left and turned are all taken into account',()=>{
+  const g=rng(91),cam=camAt(PLACES.high,3840);
+  for(const robot of [{dx:5,dy:0,yaw:0},{dx:0,dy:-4,yaw:0},{dx:3,dy:2,yaw:-90},{dx:-6,dy:3,yaw:180}]){
+    const R={...ROBOT,...robot},lay=S.layout({corners:TRUTH.ids,turns:TRUTH.turns,robot:R});
+    const r=S.calibrate(frames(cam,lay,null,g,6),lay,{width:3840,height:2160});assert.ok(r.ok,r.problems.join(' '));
+    for(const pose of [{x:30,y:40,heading:0},{x:100,y:110,heading:120}]){
+      const d=detect(cam,S.tagFromRobot(pose,lay.robot),0,g),got=S.robotPose(d,r.camera,lay);
+      assert.ok(Math.hypot(got.x-pose.x,got.y-pose.y)<1&&Math.abs(wrap(got.heading-pose.heading))<2,`${JSON.stringify(robot)}: ${JSON.stringify(got)} vs ${JSON.stringify(pose)}`);
+    }
+  }
+});
+
+test('game tags in view: the four outside tags are the corners',()=>{
+  const g=rng(95),cam=camAt(PLACES.high,3840),truth=teamLayout(),size=51.2*MM;
+  const game=[{id:20,x:72,y:30,z:0,yaw:15,size},{id:24,x:40,y:100,z:0,yaw:-70,size}];
+  const fr=frames(cam,truth,null,g,6).map(f=>[...f,...game.map(t=>detect(cam,t,t.id,g))]);
+  const r=S.calibrate(fr,S.layout({robot:ROBOT}),{width:3840,height:2160});
+  assert.ok(r.ok,r.problems.join(' '));assert.deepEqual([...r.corners.ids].sort(),[1,2,3,4]);
+});
+
+test('the first find needs all four corner tags; once known, three are enough',()=>{
+  const g=rng(97),cam=camAt(PLACES.side,3840),truth=teamLayout();
+  const three=frames(cam,truth,null,g,6,[4]);
+  const r=S.calibrate(three,S.layout({robot:ROBOT}),{width:3840,height:2160});
+  assert.equal(r.ok,false);assert.ok(r.problems.some(p=>/all four corner tags/.test(p)),r.problems.join(' '));
+  const known=S.calibrate(three,truth,{width:3840,height:2160});assert.ok(known.ok,known.problems.join(' '));
+  assert.ok(known.problems.some(p=>/top-right corner \(tag 4\)/.test(p)),'the missing one is named');
 });

@@ -555,11 +555,8 @@ handle('field-camera',async(action,data)=>{
   if(action==='pi-ack'){piStream?.ack();return true;}
   if(action==='pi-stop'){piStream?.stop();return true;}
   if(action==='save-pi-files'){const r=await dialog.showOpenDialog(win,{title:'Save the Raspberry Pi files',buttonLabel:'Save here',defaultPath:app.getPath('documents'),properties:['openDirectory','createDirectory']});if(r.canceled||!r.filePaths?.[0])return null;return FieldCamera.savePiFiles(r.filePaths[0]);}
-  if(action==='print-tags'){const {html,page}=FieldCamera.tagsPage(data);
-    const r=await dialog.showSaveDialog(win,{title:'Save the tags to print',defaultPath:path.join(app.getPath('documents'),'Torque field camera tags.pdf'),filters:[{name:'PDF',extensions:['pdf']}]});if(r.canceled||!r.filePath)return null;
-    const sheet=new BrowserWindow({show:false,width:900,height:1200,webPreferences:{javascript:false,sandbox:true,contextIsolation:true,nodeIntegration:false,partition:'field-camera-print'}});
-    try{await sheet.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html));const pdf=await sheet.webContents.printToPDF({pageSize:page.name||{width:page.w,height:page.h},printBackground:true,margins:{marginType:'none'},preferCSSPageSize:true});fs.writeFileSync(r.filePath,pdf);return r.filePath;}
-    finally{sheet.destroy();}}
+  if(action==='pi-settings')return FieldCamera.piSettings(data);
+  if(action==='make-files')return FieldCamera.makeFiles(data,{chooseFolder:async()=>{const r=await dialog.showOpenDialog(win,{title:'Save the tag print files',buttonLabel:'Save here',defaultPath:app.getPath('documents'),properties:['openDirectory','createDirectory']});return r.canceled?null:r.filePaths?.[0]||null;}});
   throw Error('Unknown field camera action.');});
 // Calibrate → Axon Programmer: Axon servos through Axon's V2 programmer. USB runs only between start and stop, while that tab shows.
 const axonSoftwareFolders=()=>{const home=app.getPath('home'),cloud=process.env.OneDrive;return [app.getPath('downloads'),app.getPath('desktop'),app.getPath('documents'),path.join(home,'Downloads'),path.join(home,'Desktop'),path.join(home,'Documents'),...(cloud?['Downloads','Desktop','Documents'].map(n=>path.join(cloud,n)):[])];};

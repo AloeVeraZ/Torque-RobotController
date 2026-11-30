@@ -791,7 +791,7 @@
 :is(#cal-camera .cal-cam-view, #sim-period-fold, #sim-export-options, .sim-report-leg-detail, #sim-run-save .sim-export-card, #sim-run-checks .sim-diag-pick,
   .sim-diagnostics li, .sim-diagnostics p.hint){border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important}
 :is(#sim-period-fold, #sim-export-options, .sim-report-leg-detail, #sim-run-save .sim-export-card, .sim-diagnostics li, .sim-diagnostics p.hint){padding-inline:0!important}
-:is(#cal-camera, #export-auto, #simulation-view .sim-panel, #simulation-view .sim-field-row) :is(.cal-sense-note.bad, .cal-note){padding:0!important;border:0!important;background:none!important;color:var(--warn)}
+:is(#cal-camera, #export-auto, #export-view .export-card, #simulation-view .sim-panel, #simulation-view .sim-field-row) :is(.cal-sense-note.bad, .cal-note){padding:0!important;border:0!important;background:none!important;color:var(--warn)}
 /* One level of boxes: inside a part's box, a warning is its colour and words, a code listing keeps its ground but no edge,
    and a panel of its own (a port, a battery reading, a check's result) is flat. */
 :is(.cal-mech-pane :is(#cal-hub-card, .cal-chassis-step, #cal-sensors > section, .cal-mech, [data-cal-none], .cal-sim-settings), .cal-elec-main .cal-elec-device) :is(.cal-sense-note.bad, .cal-note){padding:0!important;border:0!important;background:none!important;color:var(--warn)}
@@ -1009,7 +1009,9 @@
   :is(#calibrate-view,#export-view)>.cal-page>[role=tabpanel]:not([hidden]),#cal-panel-calibrate>[data-cal-panel]:not([hidden]){flex:1;min-height:0;display:flex;flex-direction:column}
   #cal-electronics,#cal-links{flex:1;min-height:0;display:flex;flex-direction:column}
   :is(#calibrate-view,#export-view) .cal-elec2{flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
-  :is(#calibrate-view,#export-view) .cal-elec-list,#cal-mech-pane,#cal-links .cal-elec-main>.cal-links,#cal-camera,#cal-camera .cal-cam-side,#cal-panel-debug,#export-panel-auto,#export-panel-files,#export-teleop .rt-pane{min-height:0;overflow-y:auto;overscroll-behavior:contain}
+  :is(#calibrate-view,#export-view) .cal-elec-list,#cal-mech-pane,#cal-links .cal-elec-main>.cal-links,#cal-camera,#cal-camera .cal-cam-side,#cal-panel-debug,#export-auto-pane-send,#export-auto-pane-files,#export-teleop-pane-files,#export-teleop .rt-pane{min-height:0;overflow-y:auto;overscroll-behavior:contain}
+  /* Export's sub-tabs: the tab row stays put and the pane under it takes the room left. */
+  #export-view .export-subtabs{flex:none}#export-view [data-export-pane]:not([hidden]){flex:1;min-height:0}#export-teleop-pane-controls:not([hidden]){display:flex;flex-direction:column}
   #export-teleop{flex:1;min-height:0;display:flex;flex-direction:column}#export-teleop .rt-pane{max-height:100%;padding-right:4px}
   :is(#calibrate-view,#export-view) .cal-elec-list,#cal-mech-pane,#cal-links .cal-elec-main,#cal-camera{position:static;max-height:100%}
   :is(#calibrate-view,#export-view) .cal-elec-list .sim-garage-rail{flex-direction:column;overflow:visible}
@@ -1043,7 +1045,7 @@
 .cal-debug-banner{align-items:center;flex-wrap:wrap;margin:0 0 var(--space-3);padding:14px 16px}.cal-debug-banner[hidden]{display:none}
 .cal-debug-banner>p{flex:1 1 320px;margin:0;color:inherit;font-size:var(--text-xl);font-weight:700;line-height:1.25}.cal-debug-banner>button{flex:none}
 [data-debug-locked]{opacity:.45;transition:opacity var(--dur-slow) ease-out}@media (prefers-reduced-motion:reduce){[data-debug-locked]{transition:none}}
-/* Calibrate → Camera's two sub-tabs (ui/sim-camera.js), and Export → Autonomous' route picker (ui/sim-auto-tab.js). */
-.cal-cam-tabs{margin:0 0 var(--space-3)}.cal-cam-tabs>button{white-space:nowrap}.cal-cam[hidden],.cal-cam-lens[hidden]{display:none}.cal-cam-lens{max-width:720px}
+/* Calibrate → Camera's two sub-tabs (ui/sim-camera.js), Export → Autonomous' and TeleOp's drawn the same way (ui/simulation.js), and Export → Autonomous' route picker (ui/sim-auto-tab.js). */
+#export-view [data-export-pane][hidden]{display:none}.cal-cam-tabs{margin:0 0 var(--space-3)}.cal-cam-tabs>button{white-space:nowrap}.cal-cam[hidden],.cal-cam-lens[hidden]{display:none}.cal-cam-lens{max-width:720px}
 .at-pick{max-width:360px;margin:0 0 var(--space-3)}.at-pick select{width:100%}
 }

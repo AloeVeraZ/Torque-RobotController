@@ -3,7 +3,8 @@
   // Calibrate → Field camera: AprilTag 36h11 in pure JavaScript, in pixels only (the camera geometry lives elsewhere).
   //  - cells(id) draws a tag as a 10×10 grid, exactly as Torque's 3D view does.
   //  - detect(gray,w,h,opts) finds tags in a grey camera frame and returns their outer black-border corners.
-  //  - synth(opts) renders tags and an FTC floor through any forward projection: the tests' camera and the simulated overhead camera.
+  //  - synth(opts) renders tags, flat shapes (walls, the corner pieces' arms) and an FTC floor through any forward projection:
+  //    the tests' camera and the simulated overhead camera.
   //  - printSheet(id,sizeIn) is an SVG in real inches for teams to print.
   //
   // Image coordinates: u to the right, v down, and integer (u,v) is the centre of that pixel (OpenCV style),
@@ -14,13 +15,13 @@
   // where s is the side of the black square. On the 10×10 grid (gx = column, gy = row, growing down, white ring included)
   // the black square is [1,9]² and the corners are 0 → (1,9), 1 → (9,9), 2 → (9,1), 3 → (1,1).
 
-  // Bit placement and the codes of ids 30–45, copied from ui/vendor/three-view.js (sX, aX, rX and wY, near
-  // "apriltag36h11Cells"). BIT_X/BIT_Y match AprilTag 3's tag36h11.c bit_x/bit_y; bit 0 is the code's most significant bit
-  // and 1 means white. Never add a code here that was not copied from an official 36h11 table.
+  // Bit placement: BIT_X/BIT_Y match AprilTag 3's tag36h11.c bit_x/bit_y; bit 0 is the code's most significant bit and
+  // 1 means white. The codes are the official table of all 587 in ui/field-camera-36h11.js (DeckFieldTags36h11 on a page
+  // or in a worker, which loads it first; require in Node). Never add a code that was not copied from an official 36h11 table.
   const BIT_X=[1,2,3,4,5,2,3,4,3,6,6,6,6,6,5,5,5,4,6,5,4,3,2,5,4,3,4,1,1,1,1,1,2,2,2,3];
   const BIT_Y=[1,1,1,1,1,2,2,2,3,1,2,3,4,5,2,3,4,3,6,6,6,6,6,5,5,5,4,6,5,4,3,2,5,4,3,4];
-  const CODES=Object.freeze({30:60884361568,31:12872940643,32:19096692507,33:21549952597,34:26672269255,35:28204941670,36:28173392202,37:29781966262,
-    38:37813287046,39:42389124888,40:47235095178,41:50168524841,42:56410991961,43:60007549953,44:61056786991,45:67567695709});
+  const CODES=globalThis.DeckFieldTags36h11||(typeof module==='object'&&module.exports&&typeof require==='function'?require('./field-camera-36h11.js'):null);
+  if(!CODES||CODES.length!==587)throw new Error('Field camera tags: load field-camera-36h11.js before field-camera-tags.js');
   const CORNER_GRID=[[1,9],[9,9],[9,1],[1,1]];
 
   function cells(id,codes=CODES){
@@ -81,20 +82,30 @@
   // neighbourhood; low-contrast places are left unknown so plain foam tiles and noise segment to nothing.
   // 3. Dark pixels grouped by runs and union-find. 4. Each component's outline (row extremes) gives four corners by
   // farthest-point picking, checked for size, shape, straight sides and fill. 5. Edges refined at full resolution with
-  // sub-pixel steps (a curved fit, so lens distortion does not bias the corners). 6. 8×8 cells read through the
-  // homography: black border, white ring, 36 bits matched in four turns.
+  // sub-pixel steps (a curved fit, so lens distortion does not bias the corners). 6. The 10×10 cells read through the
+  // homography, sharpened when cells are small (as AprilTag 3's decode_sharpening, against blur): black border, white
+  // ring, 36 bits matched against all 587 codes in four turns (a popcount scan of about 2,350 words, about 3 µs a quad on an M5).
+  //
+  // Options: ids (only these are returned; the rest of the table still decodes, so a near miss never lands on a wanted id),
+  // codes (another id → code table), maxHamming (2; the family is 11 apart, so 2 leaves 9 bits of room), decimate
+  // (1, 2, … or 'auto': 2 above 6 megapixels, so a 4K frame's quad search runs at 1920×1080 while edges and bits stay at
+  // full resolution; 4K tags of 24 px or more still read), minSize (10: the smallest black square searched for, full-
+  // resolution px), minContrast (20 grey levels), sharpen (default 1 at 2 px a cell easing to 0 at 5 px a cell).
+  // Reliable sizes (the black square in px, 98% or more of 300 random placements; tests/field-camera-tags.test.cjs checks a
+  // few): clean or the simulated camera's noise 2 + blur 0.6, 12 px; noise 4 + blur 1, 16 px; at decimate 2, 24 px.
+  const autoDecimate=(W,H)=>W*H>6e6?2:1;
   function detect(gray,width,height,opts={}){
     const W=width|0,H=height|0;
     if(!gray||gray.length<W*H)throw new Error('Field camera tags: the image is smaller than width × height');
     const codes=opts.codes||CODES,table=codeTable(codes),maxHam=opts.maxHamming??2;
     const want=opts.ids==null?null:new Set(Array.from(opts.ids,Number));
-    const d=Math.max(1,Math.floor(opts.decimate||1));
+    const d=opts.decimate==='auto'?autoDecimate(W,H):Math.max(1,Math.floor(opts.decimate||1));
     const minContrast=opts.minContrast??20;
     // 1. decimate
     let img=gray,w=W,h=H;
     if(d>1){
       w=Math.floor(W/d);h=Math.floor(H/d);img=new Uint8Array(w*h);
-      for(let y=0;y<h;y++)for(let x=0;x<w;x++){let s=0;for(let j=0;j<d;j++){const o=(y*d+j)*W+x*d;for(let i=0;i<d;i++)if(gray[o+i]>s)s=gray[o+i];}img[y*w+x]=s;}
+      const n=d*d;for(let y=0;y<h;y++)for(let x=0;x<w;x++){let s=0;for(let j=0;j<d;j++){const o=(y*d+j)*W+x*d;for(let i=0;i<d;i++)s+=gray[o+i];}img[y*w+x]=(s/n+.5)|0;}
     }
     // 2. threshold
     const T=4,tw=Math.ceil(w/T),th=Math.ceil(h/T),tmin=new Uint8Array(tw*th),tmax=new Uint8Array(tw*th);
@@ -136,7 +147,7 @@
       if(!s){s={n:0,x0:1e9,x1:-1,y0:ry[r],y1:ry[r],runs:[]};stats.set(root,s);}
       s.n+=rx1[r]-rx0[r];if(rx0[r]<s.x0)s.x0=rx0[r];if(rx1[r]>s.x1)s.x1=rx1[r];s.y1=ry[r];s.runs.push(r);
     }
-    const minSide=Math.max(4,(opts.minSize??16)/d),out=[];
+    const minSide=Math.max(4,(opts.minSize??10)/d),out=[];
     for(const s of stats.values()){
       const bw=s.x1-s.x0,bh=s.y1-s.y0+1;
       if(bw<minSide||bh<minSide||s.x0<=0||s.y0<=0||s.x1>=w||s.y1>=h-1)continue;
@@ -144,7 +155,7 @@
       const quad=fitQuad(s,rx0,rx1,ry,minSide);
       if(!quad)continue;
       const full=quad.map(([x,y])=>[(x+.5)*d-.5,(y+.5)*d-.5]);
-      const det=refineAndDecode(gray,W,H,full,table,maxHam,d);
+      const det=refineAndDecode(gray,W,H,full,table,maxHam,d,opts);
       if(det&&(!want||want.has(det.id)))out.push(det);
     }
     // one detection per id and place
@@ -187,7 +198,7 @@
       if(ux*vy-uy*vx>0)return null;// all turns one way (positive area means the cross at each vertex, prev→cur→next, is negative here)
     }
     // straight sides: outline points lie near the quad's boundary
-    const tol=Math.max(1.6,.08*(Lmin+Lmax)/2);let bad=0;
+    const tol=Math.max(2,.08*(Lmin+Lmax)/2);let bad=0;
     for(const p of pts){
       let best=1e9;
       for(let i=0;i<4;i++){
@@ -197,7 +208,7 @@
       }
       if(best>tol*tol)bad++;
     }
-    if(bad>n*.08)return null;
+    if(bad>Math.max(3,n*.08))return null;
     const fill=s.n/area(q);
     if(fill<.03||fill>1.3)return null;// big tags leave their cells' middles unknown, so fill can be low
     // the outline runs through the top and bottom rows' centres: push each corner half a pixel outward
@@ -220,6 +231,8 @@
         for(let k=-K;k<=K;k++){const v=bilinear(gray,W,H,px+nx*k*step,py+ny*k*step);if(v!==v){ok=false;break;}prof[k+K]=v;}
         if(!ok)continue;
         let best=0,bk=-1;for(let k=1;k<2*K;k++){const g=prof[k+1]-prof[k-1];if(g>best){best=g;bk=k;}}
+        // an edge through a pixel centre is a straight ramp in the bilinear profile: take the middle of the steepest run
+        if(bk>0){let k1=bk;while(k1<2*K-1&&prof[k1+2]-prof[k1]>=best*.97)k1++;bk=(bk+k1)>>1;}
         if(bk<2||bk>2*K-2)continue;
         let lo=255,hi=0;for(let k=0;k<=bk;k++)if(prof[k]<lo)lo=prof[k];for(let k=bk;k<=2*K;k++)if(prof[k]>hi)hi=prof[k];
         if(hi-lo<15)continue;
@@ -278,10 +291,10 @@
   }
 
   const QUAD_GRID=[[1,1],[9,1],[9,9],[1,9]];// observed grid points of q[0..3] (positive area order)
-  function refineAndDecode(gray,W,H,q0,table,maxHam,d){
+  function refineAndDecode(gray,W,H,q0,table,maxHam,d,tune={}){
     let q=q0;
     const side=Math.sqrt(Math.abs(area(q)));
-    for(const r of [cell=>Math.max(1.5,Math.min(cell*.7,1.5*d+1.5)),cell=>Math.max(1,Math.min(cell*.35,1.5))]){
+    for(const r of [cell=>Math.max(1.5,Math.min(cell*.7,1.5*d+1.5)),cell=>Math.max(1.5,Math.min(cell*.35,2))]){
       const n=refineEdges(gray,W,H,q,r);if(!n)return null;
       if(n.some((p,i)=>Math.hypot(p[0]-q[i][0],p[1]-q[i][1])>side*.2))return null;
       q=n;
@@ -289,13 +302,19 @@
     if(area(q)<=0)return null;
     const Hm=homography(QUAD_GRID,q);if(!Hm)return null;
     const ringOf=(r,c)=>r===0||r===9||c===0||c===9,borderOf=(r,c)=>!ringOf(r,c)&&(r===1||r===8||c===1||c===8);
-    // sample every cell of the 10×10 grid (3×3 points each, middle half of the cell)
-    const val=new Float64Array(100);
+    // sample every cell of the 10×10 grid: 3×3 points round its centre, closer together on small cells
+    const raw=new Float64Array(100),cellPx=Math.sqrt(Math.abs(area(q)))/8,sp=tune.spread??(cellPx<4?.15:.25);
     for(let r=0;r<10;r++)for(let c=0;c<10;c++){
       let s=0;
-      for(let j=0;j<3;j++)for(let i=0;i<3;i++){const [u,v]=applyH(Hm,c+.25+.25*i,r+.25+.25*j);s+=bilinear(gray,W,H,u,v);}
+      for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){const [u,v]=applyH(Hm,c+.5+sp*i,r+.5+sp*j);s+=bilinear(gray,W,H,u,v);}
       if(s!==s&&!ringOf(r,c))return null;// only the white ring may run off the frame
-      val[r*10+c]=s/9;
+      raw[r*10+c]=s/9;
+    }
+    const k=tune.sharpen??Math.max(0,Math.min(1,(5-cellPx)/3)),val=k?new Float64Array(100):raw;
+    if(k)for(let r=0;r<10;r++)for(let c=0;c<10;c++){
+      const v=raw[r*10+c];if(v!==v){val[r*10+c]=v;continue;}
+      let lap=0;for(const [dr,dc] of [[-1,0],[1,0],[0,-1],[0,1]]){const rr=r+dr,cc=c+dc,n=rr>=0&&rr<10&&cc>=0&&cc<10?raw[rr*10+cc]:v;lap+=v-(n===n?n:v);}
+      val[r*10+c]=v+k*lap;
     }
     // black and white levels as planes over the tag, from the border and the white ring
     const plane=pick=>{
@@ -326,7 +345,7 @@
     const id=table.id[bi>>2],rot=bi&3;
     // canonical corner k sits at rot quarter turns (clockwise) of its grid point in the observed grid
     const corners=CORNER_GRID.map(([x,y])=>{for(let k=0;k<rot;k++)[x,y]=[10-y,x];const i=QUAD_GRID.findIndex(([a,b])=>a===x&&b===y);return q[i];});
-    const margin=Math.min(wN?wSum/wN:255,bN?bSum/bN:255);
+    const margin=Math.min(wN?wSum/wN:255,bN?bSum/bN:255);// grey levels after sharpening
     return {id,hamming:best,margin:Math.round(margin*10)/10,corners:corners.map(p=>[p[0],p[1]]),center:diagonalCross(corners)};
   }
 
@@ -335,11 +354,12 @@
   const rng=seed=>{let a=(seed>>>0)||1;return ()=>{a=(a+0x6D2B79F5)|0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return ((t^(t>>>14))>>>0)/4294967296;};};
   const LEVEL={black:28,white:222,sky:38,surround:58,seam:78,tile:128};
 
-  // What a surface looks like at texture point (s,t). tex.tag set: a tag's 10×10 cells at grid point (s,t).
-  // Otherwise the floor at (x,y) inches: 24 in tiles of slightly different greys, darker seams and a darker surround.
+  // What a surface looks like at texture point (s,t). tex.flat set: one grey (a shape). tex.tag set: a tag's 10×10 cells
+  // at grid point (s,t). Otherwise the floor at (x,y) inches: 24 in tiles of slightly different greys, darker seams and a darker surround.
   // One function for both keeps the fill loop's call monomorphic, which roughly halves synth's time.
   const SEAM=.35;// half-width of a seam, inches
   function shadeAt(tex,s,t){
+    if(tex.flat!==null)return tex.flat;
     const g=tex.tag;
     if(g!==null){const c=s<0?0:s>=10?9:s|0,r=t<0?0:t>=10?9:t|0;return g[r*10+c]?LEVEL.white:LEVEL.black;}
     if(s<0||t<0||s>=144||t>=144)return LEVEL.surround;
@@ -398,6 +418,59 @@
     }
   }
 
+  // A flat polygon in 3D (convex or not, points in order around it) filled with one grey: walls, the corner pieces' arms.
+  // It is cut into triangles in its own plane, and each triangle into a mesh about 3 in across, so lens distortion bends
+  // its edges as it bends the floor's. Shapes are drawn in the order given, after the floor and before the tags.
+  function drawShape(buf,W,H,project,sh){
+    const P=(sh&&sh.points||[]).map(p=>[+p[0],+p[1],+(p[2]||0)]),shade=Math.max(0,Math.min(255,+sh.shade));
+    if(P.length<3||!P.every(p=>p.every(Number.isFinite))||!Number.isFinite(shade))throw new Error('Field camera tags: a shape needs three or more [x,y,z] points and a shade from 0 to 255');
+    // the plane: Newell's normal, an axis along the longest edge from the first point, and 2D coordinates in it
+    let nx=0,ny=0,nz=0;
+    for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];nx+=(a[1]-b[1])*(a[2]+b[2]);ny+=(a[2]-b[2])*(a[0]+b[0]);nz+=(a[0]-b[0])*(a[1]+b[1]);}
+    const nl=Math.hypot(nx,ny,nz);if(nl<1e-9)return;
+    nx/=nl;ny/=nl;nz/=nl;
+    let ux=0,uy=0,uz=0,ul=0;for(const p of P){const dx=p[0]-P[0][0],dy=p[1]-P[0][1],dz=p[2]-P[0][2],l=Math.hypot(dx,dy,dz);if(l>ul){ul=l;ux=dx/l;uy=dy/l;uz=dz/l;}}
+    const vx=ny*uz-nz*uy,vy=nz*ux-nx*uz,vz=nx*uy-ny*ux;
+    const Q=P.map(p=>{const dx=p[0]-P[0][0],dy=p[1]-P[0][1],dz=p[2]-P[0][2];return [dx*ux+dy*uy+dz*uz,dx*vx+dy*vy+dz*vz];});
+    const tris=earClip(Q),tex={flat:shade,tag:null,tone:null},off=new Float64Array([0]);
+    const ip=(a,b,c,i,j,n)=>{const f=i/n,g=j/n;const p=[0,1,2].map(k=>a[k]+f*(b[k]-a[k])+g*(c[k]-a[k]));const q=project(p[0],p[1],p[2]);return q&&Number.isFinite(q[0])&&Number.isFinite(q[1])?q:null;};
+    const ZT=[[0,0],[0,0],[0,0]];
+    for(const [i0,i1,i2] of tris){
+      const a=P[i0],b=P[i1],c=P[i2],longest=Math.max(Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2]),Math.hypot(c[0]-a[0],c[1]-a[1],c[2]-a[2]),Math.hypot(c[0]-b[0],c[1]-b[1],c[2]-b[2]));
+      const n=Math.max(1,Math.min(48,Math.ceil(longest/3))),V=[];
+      for(let j=0;j<=n;j++){const row=[];for(let i=0;i<=n-j;i++)row.push(ip(a,b,c,i,j,n));V.push(row);}
+      for(let j=0;j<n;j++)for(let i=0;i<n-j;i++){
+        const p=V[j][i],q=V[j][i+1],r=V[j+1][i];
+        if(p&&q&&r)fillTriangle(buf,W,H,[p,q,r],ZT,tex,1,off);
+        if(i+j+1<n){const s=V[j+1][i+1];if(q&&s&&r)fillTriangle(buf,W,H,[q,s,r],ZT,tex,1,off);}
+      }
+    }
+  }
+  // Triangles of a simple polygon (2D points), as index triples: ear clipping.
+  function earClip(Q){
+    const n=Q.length;let a2=0;for(let i=0;i<n;i++){const p=Q[i],q=Q[(i+1)%n];a2+=p[0]*q[1]-q[0]*p[1];}
+    const idx=[...Array(n).keys()];if(a2<0)idx.reverse();
+    const cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);
+    const out=[];let guard=0;
+    while(idx.length>3&&guard++<n*n){
+      let cut=false;
+      for(let k=0;k<idx.length;k++){
+        const ia=idx[(k+idx.length-1)%idx.length],ib=idx[k],ic=idx[(k+1)%idx.length],A=Q[ia],B=Q[ib],C=Q[ic];
+        if(cr(A,B,C)<=1e-12)continue;
+        let inside=false;
+        for(const j of idx){if(j===ia||j===ib||j===ic)continue;const p=Q[j];if(cr(A,B,p)>=0&&cr(B,C,p)>=0&&cr(C,A,p)>=0){inside=true;break;}}
+        if(inside)continue;
+        out.push([ia,ib,ic]);idx.splice(k,1);cut=true;break;
+      }
+      if(!cut)break;// not a simple polygon: fill what is left as a fan
+    }
+    for(let k=1;k+1<idx.length;k++)out.push([idx[0],idx[k],idx[k+1]]);
+    return out;
+  }
+
+  // synth({width, height, project(x,y,z) → [u,v] or null, background: 'field' | grey | none, shapes: [{points, shade}],
+  //   tags: [{id, corners: four [x,y,z] in AprilTag order, at any height}], blur, noise, gradient, seed, codes}).
+  // World units are inches; the field's frame has its origin at the bottom-left corner, +X right, +Y up, +Z up.
   function synth(o={}){
     const W=o.width|0,H=o.height|0,project=o.project,seed=o.seed??1;
     if(!(W>0&&H>0))throw new Error('Field camera tags: synth needs a width and a height');
@@ -406,14 +479,15 @@
     if(o.background==='field'){
       const r=rng(seed^0x9e3779b9),tone=new Float32Array(36);for(let i=0;i<36;i++)tone[i]=LEVEL.tile+(r()-.5)*14;
       // 6 in mesh over the floor and a 48 in surround, so lens distortion bends the seams
-      drawSurface(buf,W,H,project,(x,y)=>[x,y,0],-48,192,-48,192,40,40,{tag:null,tone},2);
+      drawSurface(buf,W,H,project,(x,y)=>[x,y,0],-48,192,-48,192,40,40,{flat:null,tag:null,tone},2);
     }else if(typeof o.background==='number')buf.fill(o.background);
+    for(const sh of o.shapes||[])drawShape(buf,W,H,project,sh);
     for(const tag of o.tags||[]){
       const g=cells(tag.id,o.codes||CODES),[c0,c1,c2,c3]=tag.corners;
       if(!c0||!c1||!c2||!c3)throw new Error('Field camera tags: each tag needs four corners');
       // grid point (gx,gy) = c3 + (gx−1)/8·(c2−c3) + (gy−1)/8·(c0−c3); [0,10]² includes the white ring
       const world=(gx,gy)=>{const a=(gx-1)/8,b=(gy-1)/8;return [0,1,2].map(i=>c3[i]+a*(c2[i]-c3[i])+b*(c0[i]-c3[i]));};
-      drawSurface(buf,W,H,project,world,0,10,0,10,20,20,{tag:g,tone:null},4);
+      drawSurface(buf,W,H,project,world,0,10,0,10,20,20,{flat:null,tag:g,tone:null},4);
     }
     if(o.blur>0)blurInPlace(buf,W,H,o.blur);
     if(o.gradient){const g=o.gradient;for(let v=0;v<H;v++){const o2=v*W;for(let u=0;u<W;u++)buf[o2+u]*=1+g*((u/(W-1)-.5)*.8+(v/(H-1)-.5)*.4);}}

@@ -9,9 +9,11 @@
   //                 Each job is picked from a list or bound by moving the stick or pressing the button it should be on.
   //   A mechanism   each one Setup has: what it does, on which button, trigger or stick, with a meter showing what the
   //                 controller is telling it right now (mechStep, the same steps as its Java).
-  //   Send to robot the TeleOp, sent whenever it changes while a robot is connected; saved or copied for the team's code.
+  //   Send to robot the TeleOp, sent whenever it changes while a robot is connected.
   //   Calibration   everything Calibrate measured (chassis, mechanisms, cameras) as one class that builds in OnBot Java.
-  //   o: {box, T (DeckChassisTeleop), art (DeckControllerArt), chassis() -> teleopOf's input or null, map(), setMap(k, v),
+  // That list is Export → TeleOp → Controls and sending. Its files are in filesBox (Export → TeleOp → Save to a file), when
+  // there is one: the TeleOp and the calibration class saved or copied, and the robot configuration (o.config).
+  //   o: {box, filesBox, config: {can() -> bool, save() -> Promise<file name|null>}, T (DeckChassisTeleop), art (DeckControllerArt), chassis() -> teleopOf's input or null, map(), setMap(k, v),
   //       swerve(), mechs() -> [{id, label, device, kind, type, template, states, reversed, posA, posB}],
   //       store: {get() -> {pad, auto, mechs}, set(v)}, sent: {get() -> text, set(text)} (what was last sent, kept apart),
   //       send(t) -> Promise, connected(), busy() -> why it cannot be sent now or '', visible(),
@@ -71,7 +73,7 @@
     mecanum:'Push the drive stick forward or back to drive, left or right to strafe, or anywhere between to go diagonally. The robot can turn at the same time.',xdrive:'Its four wheels sit at 45°, so like a mecanum it can drive in any direction while it turns.',
     kiwi:'Its three omni wheels sit across its corners. Together they can push it in any direction and turn it.',tank:'Forward and back drive both sides. To turn, one side runs against the other. It cannot drive sideways.'};
   function create(o){const box=o.box,T=o.T,dom=typeof box.querySelectorAll==='function'&&typeof requestAnimationFrame==='function';
-    let sending=false,said='',savedNote='',valuesNote='',valuesSending=false,timer=null,drawn='',info=null,raf=0,lastT=0,binding=null,sim={key:'',angles:[],targets:[]},live=null,view='drive',shown='',mechSt={id:'',st:{}};
+    let sending=false,said='',savedNote='',valuesNote='',valuesSaved='',configNote='',valuesSending=false,timer=null,drawn='',filesDrawn='',info=null,raf=0,lastT=0,binding=null,sim={key:'',angles:[],targets:[]},live=null,view='drive',shown='',mechSt={id:'',st:{}};
     const lastSent=()=>{try{return JSON.parse(o.sent.get()||'null')||{};}catch{return {};}};
     // What is kept has a controller for the mechanisms only once the team picked one.
     const keep=fn=>{const raw=o.store.get(),s=clean(raw,T);if(raw?.pad!=='gamepad1'&&raw?.pad!=='gamepad2')delete s.pad;fn(s);o.store.set(s);};
@@ -123,19 +125,28 @@
         ${b.tele.error?`<p class="cal-sense-note bad">${esc(b.tele.error)}</p>`:''}${clashNote}
         <div class="button-row rt-send"><button type="button" class="primary" data-rt="send"${!can||sending||!o.connected()?' disabled':''}>${sending?'Sending…':'Send to robot'}</button><label class="rt-auto"><input type="checkbox" data-rt-auto${b.state.auto?' checked':''}> Send it automatically when it changes</label></div>
         <p class="hint at-named">Shows in Drive as “${esc(b.tele.opMode||b.state.name||T.FULL_OP_MODE)}”. <button type="button" class="text-button" data-rt="rename"${can?'':' disabled'}>Rename…</button></p>
-        <p class="hint" role="status" data-rt-status>${esc(status(b))}</p>
-        <div class="button-row"><button type="button" class="secondary" data-rt="save"${can?'':' disabled'}>Save as a file…</button><button type="button" class="secondary" data-rt="copy"${can?'':' disabled'}>Copy</button><span class="hint" role="status" data-rt-saved>${esc(savedNote)}</span></div>
-        ${src?`<details class="usb-facts"><summary>See the code</summary><pre class="cal-cam-code cal-chassis-code" data-rt-code>${esc(src)}</pre></details>`:''}</section>
+        <p class="hint" role="status" data-rt-status>${esc(status(b))}</p></section>
         <dialog class="at-name" aria-labelledby="rt-name-title"><form method="dialog"><h2 id="rt-name-title">Name the TeleOp</h2><p class="hint">This is the name Drive shows in its TeleOp list.</p><div class="cal-field"><label for="rt-name-input">Name</label><input id="rt-name-input" type="text" maxlength="60" autocomplete="off" spellcheck="false"></div><div class="button-row"><button type="submit" value="go" class="primary" data-rt-go>Send to robot</button><button type="submit" value="no" class="secondary">Cancel</button></div></form></dialog>`;
-      else{const values=o.values?.()||null;pane=`<section class="cal-card rt-card"><h2>Calibration code</h2><p class="hint">TorqueCalibration is one Java class with everything Calibrate measured on this robot: the chassis, the mechanisms and the cameras. Use it in your team’s own code. It builds in OnBot Java as it is, so you can put it on the robot or save the file. You can also save the raw numbers as JSON.</p>
-        ${values?`<div class="button-row"><button type="button" class="primary" data-rt="values-send"${valuesSending?' disabled':''}>${valuesSending?'Sending…':'Put it on the robot (OnBot Java)'}</button><button type="button" class="secondary" data-rt="values-java">Save the Java class…</button><button type="button" class="secondary" data-rt="values-json">Save as JSON…</button><button type="button" class="secondary" data-rt="values-copy">Copy</button></div><p class="hint" role="status" data-rt-values>${esc(valuesNote)}</p><details class="usb-facts" open><summary>See the code</summary><pre class="cal-cam-code cal-chassis-code" data-rt-values-code>${esc(values.java)}</pre></details>`:'<p class="hint">Nothing is measured yet. Measure the robot in Calibrate → Mechanisms and Calibrate → Camera first.</p>'}</section>`;}
+      else{const values=o.values?.()||null;pane=`<section class="cal-card rt-card"><h2>Calibration code</h2><p class="hint">TorqueCalibration is one Java class with everything Calibrate measured on this robot: the chassis, the mechanisms and the cameras. Use it in your team’s own code. It builds in OnBot Java as it is, so you can put it on the robot from here. To save it as Java or as JSON, open Save to a file.</p>
+        ${values?`<div class="button-row"><button type="button" class="primary" data-rt="values-send"${valuesSending?' disabled':''}>${valuesSending?'Sending…':'Put it on the robot (OnBot Java)'}</button></div><p class="hint" role="status" data-rt-values>${esc(valuesNote)}</p><details class="usb-facts" open><summary>See the code</summary><pre class="cal-cam-code cal-chassis-code" data-rt-values-code>${esc(values.java)}</pre></details>`:'<p class="hint">Nothing is measured yet. Measure the robot in Calibrate → Mechanisms and Calibrate → Camera first.</p>'}</section>`;}
       const html=`<div class="cal-elec2 rt2"><aside class="sim-garage cal-elec-list" aria-label="TeleOp: driving, each mechanism, and sending it">${rail}</aside><div class="rt-pane">${pane}</div></div>`;
       // The same page again changes nothing: an open list or a field being typed in is left alone.
       if(html!==drawn&&!box.querySelector?.('dialog[open]')){const same=shown===view,at=dom&&same?[box.querySelector('.rt-pane')?.scrollTop||0,box.querySelector('.cal-elec-list')?.scrollTop||0]:null,focus=dom&&same?document.activeElement?.id:'';
         drawn=html;shown=view;box.innerHTML=html;live=null;
         // Where the page was scrolled to, and the field in use, stay as they were through a redraw.
         if(at){const pn=box.querySelector('.rt-pane'),ls=box.querySelector('.cal-elec-list');if(pn)pn.scrollTop=at[0];if(ls)ls.scrollTop=at[1];if(focus&&/^rt-/.test(focus))box.querySelector('#'+focus)?.focus?.();}}
-      auto(b);if(dom)kick();}
+      files(b,can,src);auto(b);if(dom)kick();}
+    // Save to a file: the TeleOp, the calibration class and the robot configuration, each saved or copied for the team's own code.
+    function files(b,can,src){if(!o.filesBox)return;const values=o.values?.()||null,config=!!o.config?.can?.();
+      const html=`<h3 class="cal-group-title">TeleOp</h3><p class="hint">This is the code Send to robot puts on the robot as “${esc(b.tele.opMode||b.state.name||T.FULL_OP_MODE)}”. Save it as a file or copy it to use in your team’s own code.</p>
+        ${b.tele.error?`<p class="cal-sense-note bad">${esc(b.tele.error)}</p>`:''}
+        <div class="button-row"><button type="button" class="secondary" data-rt="save"${can?'':' disabled'}>Save as a file…</button><button type="button" class="secondary" data-rt="copy"${can?'':' disabled'}>Copy</button><span class="hint" role="status" data-rt-saved>${esc(savedNote)}</span></div>
+        ${src?`<details class="usb-facts"><summary>See the code</summary><pre class="cal-cam-code cal-chassis-code" data-rt-code>${esc(src)}</pre></details>`:''}
+        <h3 class="cal-group-title">Calibration code</h3>${values?`<p class="hint">TorqueCalibration.java holds everything Calibrate measured on this robot. Save the Java class, or save the raw numbers as JSON.</p>
+        <div class="button-row"><button type="button" class="secondary" data-rt="values-java">Save the Java class…</button><button type="button" class="secondary" data-rt="values-json">Save as JSON…</button><button type="button" class="secondary" data-rt="values-copy">Copy</button><span class="hint" role="status" data-rt-values-saved>${esc(valuesSaved)}</span></div>`:'<p class="hint">Nothing is measured yet. Measure the robot in Calibrate → Mechanisms and Calibrate → Camera first.</p>'}
+        ${config?`<h3 class="cal-group-title">Robot configuration</h3><p class="hint">The robot’s configuration from Setup, with every device on its port, as an .xml file.</p>
+        <div class="button-row"><button type="button" class="secondary" data-rt="config">Save as a file…</button><span class="hint" role="status" data-rt-config-saved>${esc(configNote)}</span></div>`:''}`;
+      if(html!==filesDrawn){filesDrawn=html;o.filesBox.innerHTML=html;}}
     // Sent by itself: when the tab is showing, a robot is connected, nothing else is using it, and what is on the robot
     // is not what is written now. It waits a moment, so a run of changes goes as one.
     function auto(b){clearTimeout(timer);if(!b.state.auto||sending||b.tele.error||!b.tele.source||b.clashes.length||!o.visible()||!o.connected()||o.busy())return;if(lastSent().sig===sig(b.tele.source))return;
@@ -201,19 +212,22 @@
       if(d.rtMode){keep(s=>{s.mechs[d.rtMode]={...s.mechs[d.rtMode],mode:t.value};for(const k of ['a','b','c'])delete s.mechs[d.rtMode][k];});return render();}
       if(d.rtBtn){pickBtn(d.rtBtn,d.k,t.value);return render();}
       if(d.rtNum){const v=+t.value;if(!Number.isFinite(v))return;keep(s=>{s.mechs[d.rtNum]={...s.mechs[d.rtNum],[d.k]:d.k==='power'?Math.max(.05,Math.min(1,v)):Math.max(0,Math.min(1,v))};});return render();}});
-    box.addEventListener('click',e=>{const to=e.target.closest?.('[data-rt-view]')?.dataset.rtView;if(to){view=to;binding=null;return render();}
+    const click=e=>{const to=e.target.closest?.('[data-rt-view]')?.dataset.rtView;if(to){view=to;binding=null;return render();}
       const bindKey=e.target.closest?.('[data-rt-bind]')?.dataset.rtBind;
       if(bindKey){if(binding?.key===bindKey)binding=null;else{const [kind,a1,a2]=keyOf(bindKey),me=kind==='mech'?build(o).list.find(x=>x.id===a1):null,analog=me&&(me.mode==='axis'||me.mode==='follow')&&a2==='a';binding={key:bindKey,at:typeof performance==='object'?performance.now():0,base:[padOf(info?.readings?.[0]),padOf(info?.readings?.[1])],ask:kind==='map'?ASK[a1]:analog?'Move the stick, or squeeze the trigger, it should follow…':'Press the button for it on the controller…'};}drawn='';return render();}
-      const a=e.target.closest?.('[data-rt]')?.dataset.rt;if(!a)return;const b=build(o),note=t=>{savedNote=t;const n=box.querySelector('[data-rt-saved]');if(n)n.textContent=t;drawn='';},vnote=t=>{valuesNote=t;const n=box.querySelector('[data-rt-values]');if(n)n.textContent=t;drawn='';};
+      const a=e.target.closest?.('[data-rt]')?.dataset.rt;if(!a)return;const b=build(o),say=(sel,set)=>t=>{set(t);const n=o.filesBox?.querySelector?.(sel);if(n)n.textContent=t;filesDrawn='';};
+      const note=say('[data-rt-saved]',t=>{savedNote=t;}),vnote=say('[data-rt-values-saved]',t=>{valuesSaved=t;}),cnote=say('[data-rt-config-saved]',t=>{configNote=t;});
       const saved=say=>f=>say(f?`Saved to ${f}`:''),failed=say=>x=>say(`It was not saved: ${x?.message||x}`);
       if(a==='setup')return void o.toSetup?.();if(a==='controller')return void o.openController?.();
       if(a==='send'&&!o.connected())return render();if(a==='send'||a==='rename')return ask(a==='send');
       if(a==='save'&&b.tele.source)return void Promise.resolve(o.saveFile(b.tele.file,b.tele.source)).then(saved(note),failed(note));
       if(a==='copy'&&b.tele.source)return void Promise.resolve(o.copy(b.tele.source)).then(()=>note('Copied.'),()=>note('It could not be copied. Open See the code and copy it from there.'));
+      if(a==='config')return void Promise.resolve().then(()=>o.config?.save()).then(f=>cnote(f?`Saved ${f}.`:''),x=>cnote(`It was not saved: ${x?.message||x}`));
       const v=o.values?.();if(!v)return;
       if(a==='values-send'){if(valuesSending)return;valuesSending=true;valuesNote='';drawn='';render();return void Promise.resolve().then(()=>o.sendValues(v.java)).then(t=>{valuesNote=t||'On the robot.';},x=>{valuesNote=`It was not sent: ${x?.message||x}`;}).finally(()=>{valuesSending=false;drawn='';render();});}
       if(a==='values-java')return void Promise.resolve(o.saveFile('TorqueCalibration.java',v.java)).then(saved(vnote),failed(vnote));
       if(a==='values-json')return void Promise.resolve(o.saveFile(v.jsonName||'torque-calibration.json',v.json)).then(saved(vnote),failed(vnote));
-      if(a==='values-copy')return void Promise.resolve(o.copy(v.java)).then(()=>vnote('Copied.'),()=>vnote('It could not be copied.'));});
+      if(a==='values-copy')return void Promise.resolve(o.copy(v.java)).then(()=>vnote('Copied.'),()=>vnote('It could not be copied.'));};
+    box.addEventListener('click',click);o.filesBox?.addEventListener?.('click',click);
     return {refresh:render,build:()=>build(o),show:v=>{view=v;render();}};}
   return {create,build,clean,padOf,chassisArt,says};});

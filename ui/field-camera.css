@@ -20,11 +20,14 @@
 .fc-quality { color: var(--text); font-size: var(--text-md); font-weight: 600; }
 .fc-result { display: flex; flex-direction: column; gap: 8px; }
 .fc-result:empty { display: none; }
-.fc-tags { display: flex; flex-direction: column; gap: 6px; }
-.fc-tagrow { display: grid; grid-template-columns: minmax(0, 1fr) 72px 72px 16px; align-items: center; gap: 8px; font-size: var(--text-sm); }
-.fc-tagrow > span:first-child { min-width: 0; overflow-wrap: anywhere; }
-.fc-unit { color: var(--quiet); }
-:root[data-font-wide] .fc-tagrow { grid-template-columns: minmax(0, 1fr) 80px 80px 18px; }
+.fc-unit { color: var(--quiet); font-size: var(--text-sm); white-space: nowrap; }
+.fc-sizefield { display: flex; align-items: center; gap: 8px; }
+.fc-sizefield > input { width: 96px; }
+.fc-make { display: flex; flex-direction: column; gap: 4px; }
+.fc-make > b { font-size: var(--text-sm); }
+.fc-make > p, .fc-make > .button-row { margin: 0; }
+.fc-make > .button-row { margin-top: 4px; }
+.fc-red { flex-wrap: wrap; }
 .fc-robot-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .fc-readings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin: 0; }
 .fc-reading { min-width: 0; }
@@ -45,6 +48,7 @@
 .fc-cam { aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: var(--r-box); background: var(--well); }
 .fc-view > svg, .fc-pic { display: block; width: 100%; height: 100%; }
 .fc-pic { object-fit: contain; }
+.fc-pic.fc-flip { transform: scaleX(-1); }
 .fc-over { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .fc-nopic { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 12px; text-align: center; }
 .fc-fps { position: absolute; top: 8px; left: 8px; padding: 2px 6px; border-radius: var(--r-tag); background: var(--bg); color: var(--text); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
@@ -60,12 +64,26 @@
 /* The field from above. */
 .fc-top { overflow: visible; font-family: var(--font); }
 .fc-tile { fill: var(--well); stroke: var(--line); stroke-width: .4; }
-.fc-wall { fill: none; stroke: var(--line-strong); stroke-width: 1; }
+.fc-wall { fill: none; stroke: var(--line-strong); stroke-width: .5; }
+/* A corner piece: its L outline, the tag's black square, and its number out past the corner. Before Find the field asks
+   which is at red's left they are pressable. */
+.fc-piece .fc-arms { fill: var(--surface); fill-opacity: .85; stroke: var(--muted); stroke-width: .35; }
+.fc-piece .fc-mark { fill: var(--muted); }
+.fc-piece text { fill: var(--muted); font-size: 5px; font-weight: 600; text-anchor: middle; }
+.fc-piece.seen .fc-arms { stroke: var(--accent); }
+.fc-piece.seen .fc-mark { fill: var(--accent); }
+.fc-piece.seen text { fill: var(--accent-text); }
+.fc-piece.pick { cursor: pointer; }
+.fc-piece.pick .fc-arms { stroke: var(--accent); stroke-width: .6; }
+.fc-piece.pick:is(:hover, :focus-visible) .fc-arms { fill: var(--accent); fill-opacity: .3; }
+.fc-piece:focus-visible { outline: none; }
 .fc-tag :is(polygon, rect) { fill: none; stroke: var(--muted); stroke-width: .7; stroke-dasharray: 1.4 1; }
 .fc-tag text { fill: var(--muted); font-size: 5px; font-weight: 600; text-anchor: middle; dominant-baseline: middle; }
 .fc-tag.seen :is(polygon, rect) { fill: var(--accent); fill-opacity: .3; stroke: var(--accent); stroke-dasharray: none; }
 .fc-tag.seen text { fill: var(--accent-text); }
-.fc-robot .fc-tag text { font-size: 3.6px; fill: var(--text); }
+.fc-tagup { stroke: var(--text); stroke-width: .35; }
+.fc-robot.preview { opacity: .6; }
+.fc-robot.preview > rect { stroke-dasharray: 2 1.5; }
 .fc-foot { fill: var(--accent); fill-opacity: .07; stroke: var(--accent); stroke-opacity: .6; stroke-width: .6; stroke-dasharray: 3 2; }
 .fc-camera line { stroke: var(--accent); stroke-width: .8; stroke-dasharray: 2 1.5; }
 .fc-camera circle { fill: var(--accent); }
@@ -80,4 +98,8 @@
 /* The camera's picture: each tag Torque reads is outlined, its id under it. */
 .fc-out polygon { fill: none; stroke: var(--accent); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
 .fc-out text { fill: var(--accent-text); stroke: var(--bg); stroke-width: 4px; paint-order: stroke; font: 600 22px var(--font); text-anchor: middle; }
+/* While Find the field asks which tag is at red's left, the corner tags in the picture can be pressed. */
+.fc-over.picking .fc-out.pick { pointer-events: auto; cursor: pointer; }
+.fc-over.picking .fc-out.pick polygon { fill: var(--accent); fill-opacity: .15; stroke-width: 4; }
+.fc-over.picking .fc-out.pick:hover polygon { fill-opacity: .4; }
 }

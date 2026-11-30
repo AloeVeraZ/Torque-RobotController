@@ -1,5 +1,5 @@
 // Calibrate → Field camera, the main process's part (src/field-camera.cjs): the Pi's address, the MJPEG splitter, the Pi's
-// status and stream against the real server in test-image mode, the Pi files and the page of tags to print.
+// status, stream and settings against the real server in test-image mode, the Pi files and the tag print files.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn, spawnSync } = require('node:child_process');
@@ -61,14 +61,30 @@ test('PiStream hands over only the newest frame, and the next only after an ack'
   assert.equal(sent.length, 2);
 });
 
-test('tagsPage: one page each, at real size, on Letter when it fits', () => {
-  const { html, page } = FC.tagsPage([{ id: 30, size: 6, name: 'Bottom-left corner' }, { id: 34, size: 6 }, { id: 99, size: 6 }, { id: 31, size: 0 }]);
-  assert.equal(page.name, 'Letter');
-  assert.equal((html.match(/<svg /g) || []).length, 2, 'unknown ids and bad sizes are left out');
-  assert.match(html, /width="8in"/);
-  assert.equal(FC.tagsPage([{ id: 30, size: 8 }]).page.name, 'Tabloid');
-  assert.equal(FC.tagsPage([{ id: 30, size: 12 }]).page.name, null, 'a page of its own size');
-  assert.throws(() => FC.tagsPage([]));
+test('make-files: checks the request, asks for a folder and writes every file into a folder of its own', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fc-print-'));
+  try {
+    const tags = [{ id: 1, role: 'corner' }, { id: 2, role: 'corner' }, { id: 0, role: 'robot' }];
+    let asked = 0;
+    const r = await FC.makeFiles({ kind: 'two-colour', sizeMm: 64, tags }, { chooseFolder: async () => { asked++; return dir; } });
+    assert.equal(asked, 1);
+    assert.equal(r.folder, path.join(dir, 'Torque field camera tags (64 mm, two colours)'));
+    assert.deepEqual(fs.readdirSync(r.folder).sort(), ['Torque field camera tags.3mf', 'Torque tag 0 robot.step', 'Torque tag 1 corner.step', 'Torque tag 2 corner.step']);
+    assert.deepEqual([...r.files].sort(), fs.readdirSync(r.folder).sort());
+    assert.match(fs.readFileSync(path.join(r.folder, 'Torque tag 1 corner.step'), 'utf8'), /^ISO-10303-21;/);
+    assert.equal(fs.readFileSync(path.join(r.folder, 'Torque field camera tags.3mf')).readUInt32LE(0), 0x04034b50, 'a zip');
+    const one = await FC.makeFiles({ kind: 'one-colour', sizeMm: 40, tags }, { chooseFolder: async () => dir });
+    assert.deepEqual(fs.readdirSync(one.folder).sort(), ['README.txt', 'Torque field camera tags.3mf', 'Torque tag 0 robot.step', 'Torque tag 0.png', 'Torque tag 1 corner.step', 'Torque tag 1.png', 'Torque tag 2 corner.step', 'Torque tag 2.png']);
+    assert.equal(one.folder, path.join(dir, 'Torque field camera tags (40 mm, one colour)'));
+    // Cancelled: nothing written.
+    assert.equal(await FC.makeFiles({ kind: 'two-colour', sizeMm: 64, tags }, { chooseFolder: async () => null }), null);
+    // Bad requests are refused before the folder picker shows.
+    const bad = [null, 'two-colour', {}, { kind: 'four', tags }, { kind: 'two-colour', sizeMm: 29.9, tags }, { kind: 'two-colour', sizeMm: 200.1, tags }, { kind: 'two-colour', sizeMm: '64', tags },
+      { kind: 'two-colour', tags: [] }, { kind: 'two-colour', tags: 'all' }, { kind: 'two-colour', tags: [{ id: -1, role: 'corner' }] }, { kind: 'two-colour', tags: [{ id: 587, role: 'corner' }] },
+      { kind: 'two-colour', tags: [{ id: 1.5, role: 'corner' }] }, { kind: 'two-colour', tags: [{ id: '1', role: 'corner' }] }, { kind: 'two-colour', tags: [{ id: 1, role: 'floor' }] }, { kind: 'two-colour', tags: [null] },
+      { kind: 'two-colour', tags: Array.from({ length: 9 }, (_, i) => ({ id: i, role: 'corner' })) }];
+    for (const b of bad) await assert.rejects(FC.makeFiles(b, { chooseFolder: async () => { throw Error('the picker must not show'); } }), (e) => !/picker/.test(e.message), JSON.stringify(b));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('savePiFiles copies the Pi server into the folder picked', () => {
@@ -112,4 +128,32 @@ test('status and stream against the Pi server in test-image mode', { skip: hasPy
   await assert.rejects(FC.status(`127.0.0.1:${other.address().port}`), /not a Torque field camera/);
   other.close();
   await assert.rejects(FC.status(`127.0.0.1:${await freePort()}`), /nothing answers/);
+
+  // pi-settings: the new picture size and frame rate, and the Pi's status after it.
+  const set = await FC.piSettings({ address: `127.0.0.1:${port}`, width: 640, height: 480, fps: 15 });
+  assert.equal(set.address, `127.0.0.1:${port}`);
+  assert.equal(set.width, 640); assert.equal(set.height, 480); assert.equal(set.ok, true);
+  const after = await FC.status(`127.0.0.1:${port}`);
+  assert.equal(after.width, 640); assert.equal(after.height, 480);
+  for (const bad of [{ width: 100, height: 480, fps: 15 }, { width: 640, height: 4000, fps: 15 }, { width: 640, height: 480, fps: 0 }, { width: 640.5, height: 480, fps: 15 }, { width: '640', height: 480, fps: 15 }])
+    await assert.rejects(FC.piSettings({ address: `127.0.0.1:${port}`, ...bad }), /whole number/);
+  await assert.rejects(FC.piSettings({ address: 'https://pi.local', width: 640, height: 480, fps: 15 }), /plain address/);
+  await assert.rejects(FC.piSettings({ address: `127.0.0.1:${await freePort()}`, width: 640, height: 480, fps: 15 }), /nothing answers/);
+  // The Pi's own refusal comes through in its words.
+  const refuse = require('node:http').createServer((_q, r) => { r.statusCode = 400; r.setHeader('content-type', 'application/json'); r.end('{"error":"width must be a whole number from 160 to 4096."}'); });
+  await new Promise((r) => refuse.listen(0, '127.0.0.1', r));
+  await assert.rejects(FC.piSettings({ address: `127.0.0.1:${refuse.address().port}`, width: 640, height: 480, fps: 15 }), /did not take those settings: width must be/);
+  refuse.close();
+  // A Pi that takes 3 s to reopen its camera, reached right after a status check (which leaves a kept-alive socket).
+  const slow = require('node:http').createServer((q, r) => {
+    const reply = () => { r.setHeader('content-type', 'application/json'); r.end(JSON.stringify({ app: 'torque-field-camera', version: 1, camera: '0', width: 800, height: 600, fps: 10, ok: true, error: '' })); };
+    if (q.url === '/settings') setTimeout(reply, 3000); else reply();
+  });
+  slow.keepAliveTimeout = 10000;
+  await new Promise((r) => slow.listen(0, '127.0.0.1', r));
+  const at = `127.0.0.1:${slow.address().port}`;
+  await FC.status(at);
+  const slowSet = await FC.piSettings({ address: at, width: 800, height: 600, fps: 10 });
+  assert.equal(slowSet.width, 800);
+  slow.closeAllConnections(); slow.close();
 });

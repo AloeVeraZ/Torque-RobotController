@@ -199,7 +199,7 @@ public class MyAuto implements DeckAutonomous {
   // Run & review's side views (Results, Program and log) and the Results parts shown before and after a run.
   let runViews=null,resultsReady=null,replayBox=null,reportShown=-1;
   // Export (its own app view) shows, and which of its tabs.
-  let exporting=false,exportTab='auto';
+  let exporting=false,exportTab='auto';const exportSub={auto:'send',teleop:'controls'};
   // The run report's chosen path ({index, pin}): its breakdown shows under the time bar and Run & review marks it on the field.
   let reviewLeg=null;
   let tab='field',planningStep='pins',setupStep=(s=>s==='controller'&&!MECH.PRESETS[project.robotPreset]?.adjustable?'mechanisms':s)(!project.setupDone&&project.setupStep||'robot'),runAttempt=0,loadError='';
@@ -356,15 +356,22 @@ public class MyAuto implements DeckAutonomous {
   const flowStep_=(id,flow,n,name,extra='')=>`<button type="button"${id?` id="${id}"`:''} data-flow="${flow}"${extra}><span class="flow-num" aria-hidden="true">${n}</span>${name}</button>`;
   const setupFlow=`<nav class="flow-steps setup-flow" aria-label="Setup steps"><div class="flow-group">${flowStep_('sim-setup-step-robot','robot',1,'Robot')}${flowArrow}${flowStep_('sim-setup-step-mechanisms','mechanisms',2,'Mechanisms')}${flowArrow}${flowStep_('sim-setup-step-controller','controller',2,'Chassis',' hidden')}${flowArrow}${flowStep_('','setup',3,'Hubs')}${flowArrow}${flowStep_('','configure',4,'Configure')}</div></nav>`;
   const calFlow=`<nav class="flow-steps cal-flow" aria-label="Calibrate steps"><div class="flow-groups"><div class="flow-group">${flowStep_('cal-tab-electronics','electronics',1,'Electronics',' role="tab" data-cal-tab="electronics" aria-controls="cal-panel-electronics"')}${flowArrow}${flowStep_('cal-tab-mechanisms','tune',2,'Mechanisms',' role="tab" data-cal-tab="mechanisms" aria-controls="cal-panel-mechanisms"')}${flowArrow}${flowStep_('cal-tab-camera','camera',3,'Camera',' role="tab" data-cal-top="camera" aria-controls="cal-panel-camera"')}</div><div class="flow-group flow-tools"><button type="button" class="flow-fieldcam flow-tool" data-flow="fieldcam" data-cal-top="fieldcam" aria-controls="cal-panel-fieldcam">Field camera</button><button type="button" role="tab" id="cal-tab-debug" class="flow-debug flow-tool" data-flow="debug" data-cal-top="debug" aria-controls="cal-panel-debug">Debug</button><button type="button" class="flow-axon flow-tool" data-flow="axon" data-cal-top="axon"><span class="flow-new">New</span>Axon Programmer</button><button type="button" class="flow-swyft flow-tool" data-flow="swyft" data-cal-top="swyft">SWYFT Programmer</button><button type="button" class="flow-servotest flow-tool" data-flow="servotest" data-cal-top="servotest">Servo Test</button></div></div></nav>${sampleBanner}`;
-  // Export (its own app view): everything that goes to the robot or into a file for it. The autonomous and the TeleOp Torque
-  // writes, each with its own Send to robot, and the route saved as a file. The line under the steps (#export-link, exportLink)
-  // says which robot those sends reach and how, found by itself: the one Setup is connected to (setupConn). Nothing here runs
-  // Torque Debug: opening Export stops it (src/main.cjs setPage).
-  const exportFlow=`<nav class="flow-steps export-flow" aria-label="Export steps"><div class="flow-group">${flowStep_('export-tab-auto','export-auto',1,'Autonomous',' role="tab" data-export-tab="auto" aria-controls="export-panel-auto"')}${flowArrow}${flowStep_('export-tab-teleop','export-teleop',2,'TeleOp',' role="tab" data-export-tab="teleop" aria-controls="export-panel-teleop"')}${flowArrow}${flowStep_('export-tab-files','export-files',3,'Save to a file',' role="tab" data-export-tab="files" aria-controls="export-panel-files"')}</div></nav>`;
+  // Export (its own app view): everything that goes to the robot or into a file for it, in two steps, Autonomous and TeleOp.
+  // Each has two sub-tabs (the same tab row as Calibrate → Camera's): the first sends it to the robot, Save to a file holds
+  // its files. The line under the steps (#export-link, exportLink) says which robot those sends reach and how, found by
+  // itself: the one Setup is connected to (setupConn). Nothing here runs Torque Debug: opening Export stops it (src/main.cjs setPage).
+  // The sub-tab rows and their panes are drawn here, not by ui/sim-auto-tab.js or ui/sim-teleop-tab.js: those redraw their
+  // own boxes, and Autonomous' Save to a file also holds Simulate's own export nodes (moved into #sim-export-files below).
+  const exportFlow=`<nav class="flow-steps export-flow" aria-label="Export steps"><div class="flow-group">${flowStep_('export-tab-auto','export-auto',1,'Autonomous',' role="tab" data-export-tab="auto" aria-controls="export-panel-auto"')}${flowArrow}${flowStep_('export-tab-teleop','export-teleop',2,'TeleOp',' role="tab" data-export-tab="teleop" aria-controls="export-panel-teleop"')}</div></nav>`;
+  const exportSubs=(tab,label,subs)=>`<div class="segmented cal-cam-tabs export-subtabs" role="tablist" aria-label="${label}">${subs.map(([k,name],i)=>`<button type="button" role="tab" id="export-${tab}-tab-${k}" aria-controls="export-${tab}-pane-${k}" data-export-sub="${tab}:${k}" aria-selected="${i===0}"${i?' tabindex="-1"':''}>${name}</button>`).join('')}</div>`;
+  const exportPane=(tab,k,inner,hidden)=>`<div id="export-${tab}-pane-${k}" class="export-pane" role="tabpanel" aria-labelledby="export-${tab}-tab-${k}" data-export-pane="${tab}:${k}"${hidden?' hidden':''}>${inner}</div>`;
   if(exportRoot)exportRoot.innerHTML=`<div class="cal-page">${exportFlow}<p id="export-link" class="notice export-link" role="status"></p>
-    <div id="export-panel-auto" role="tabpanel" aria-labelledby="export-tab-auto" data-export-panel="auto"><div id="export-auto" class="rt at"></div></div>
-    <div id="export-panel-teleop" role="tabpanel" aria-labelledby="export-tab-teleop" data-export-panel="teleop" hidden><div id="export-teleop" class="rt"></div></div>
-    <div id="export-panel-files" role="tabpanel" aria-labelledby="export-tab-files" data-export-panel="files" hidden><section class="cal-card export-card" id="sim-export-files" aria-labelledby="export-files-title"><h2 id="export-files-title">Save to a file</h2></section></div></div>`;
+    <div id="export-panel-auto" role="tabpanel" aria-labelledby="export-tab-auto" data-export-panel="auto">${exportSubs('auto','Autonomous',[['send','Send to robot'],['files','Save to a file']])}
+      ${exportPane('auto','send','<div id="export-auto" class="rt at"></div>')}
+      ${exportPane('auto','files','<section class="cal-card export-card" id="sim-export-files" aria-label="Save the autonomous to a file"><div id="export-auto-files"></div><h3 class="cal-group-title">Every file format</h3></section>',true)}</div>
+    <div id="export-panel-teleop" role="tabpanel" aria-labelledby="export-tab-teleop" data-export-panel="teleop" hidden>${exportSubs('teleop','TeleOp',[['controls','Controls and sending'],['files','Save to a file']])}
+      ${exportPane('teleop','controls','<div id="export-teleop" class="rt"></div>')}
+      ${exportPane('teleop','files','<section class="cal-card export-card" id="export-teleop-files" aria-label="Save the TeleOp to a file"></section>',true)}</div></div>`;
   // Setup (its own app view): the electronics on the robot and what is plugged into them, typed in or read from the Control
   // Hub's configuration. Simulate and Calibrate work from this.
   if(setupRoot)setupRoot.innerHTML=`<div class="cal-page">${setupFlow}<section class="start-controls sim-panel sim-robot-panel" id="rs-step-robot" aria-label="Robot setup" hidden></section><div class="cal-grid" id="rs-step-setup" hidden><div class="cal-flow">
@@ -1528,11 +1535,14 @@ public class MyAuto implements DeckAutonomous {
   // The OnBot Java check TeleOp goes beside the autonomous on every export.
   const beside=format=>{if(format!=='onbot'||!L().route)return undefined;const check=teamCode(L().route,true).check;return [{name:check.name,text:check.source}];};
   async function exportRoute(format){
-    try{const text=exportText(format),name=format==='config'?`${(project.setupName||'Deck').replace(/[^\w -]/g,'')||'Deck'} configuration.xml`:format==='onbot'?exportClass()+'Auto.java':format==='java'?exportClass()+'.java':format==='motionmodule'?'autonomous.py':(L().name.replace(/[^\w -]/g,'')||'route')+(format==='timed'?'.json':'.pp');
+    try{const text=exportText(format),name=exportName(format);
       const r=await api.simFile('export-save',{key:L().id,format,text,name,keep:project.export.keep,companion:companion(format),beside:beside(format)});
       if(r)status('#sim-export-status',(project.export.keep?`Exported ${r.name}. It updates whenever this route changes.`:`Exported ${r.name}.`)+(r.beside?.length?` It comes with ${r.beside.join(', ')}, a TeleOp that tests each device on the robot. Upload both to OnBot Java.`:'')+(r.created?` Created ${r.created} for your action code.`:''));}
     catch(e){status('#sim-export-status',e.message);}
   }
+  // The robot configuration as a file, for Export → TeleOp → Save to a file: its name once saved, or null when the save was cancelled.
+  async function exportConfig(){const r=await api.simFile('export-save',{key:L().id,format:'config',text:exportText('config'),name:exportName('config'),keep:false});return r?.name||null;}
+  function exportName(format){return format==='config'?`${(project.setupName||'Deck').replace(/[^\w -]/g,'')||'Deck'} configuration.xml`:format==='onbot'?exportClass()+'Auto.java':format==='java'?exportClass()+'.java':format==='motionmodule'?'autonomous.py':(L().name.replace(/[^\w -]/g,'')||'route')+(format==='timed'?'.json':'.pp');}
   async function autoExport(){
     if(!native||!project.export.keep||!L().route)return;
     for(const format of ['onbot','java','pp','timed','motionmodule']){try{const r=await api.simFile('export-update',{key:L().id,format,text:exportText(format),companion:companion(format),beside:beside(format)});if(r)status('#sim-export-status',`Updated ${r.name}.`);}catch(e){status('#sim-export-status',e.message);}}
@@ -1886,7 +1896,7 @@ public class MyAuto implements DeckAutonomous {
     $('#sim-imu-note').textContent='';
     $('#sim-sensor-note').textContent={gyro:'Nothing measures position: the robot drives for set times and the IMU keeps it facing the right way. It cannot correct a missed spot, so expect a few inches of error.',odometry:'Two odometry pods, one along the robot and one across it, plus the IMU you chose.',odometry3:'Three odometry pods, two along the robot and one across it, plus the IMU you chose.',encoders:'The drive motors’ encoders and the IMU, with no odometry pods. When a wheel slips, the position drifts.',fused:'Two odometry pods plugged into the goBILDA Pinpoint, which has its own IMU.',optical:'The SparkFun OTOS tracks position and heading by watching the floor, with no odometry pods. How high it sits and the floor surface affect how well it works.'}[project.sensors.localization];
     $('#sim-timed-settings').hidden=s.translation;timedPanel(committed);sensorList();odometryPanel();wiringPanel();
-    const hub=!motion&&s.translation&&['mecanum','tank'].includes(C.drives[project.robot.drivetrain].engine);$('#sim-export-onbot').hidden=!hub;$('#sim-export-config').hidden=motion;$('#sim-export-java').hidden=motion||!s.translation;$('#sim-export-timed').hidden=s.translation;$('#sim-export-teamcode').hidden=!hub;$('#sim-export-pedro').hidden=motion||!s.translation||!['mecanum','swerve'].includes(C.drives[project.robot.drivetrain].engine);$('#sim-export-motionmodule').hidden=!motion;for(const b of $$('[data-program=opmode]'))b.hidden=!hub;if(!hub&&project.program.kind==='opmode')project.program.kind='route';$('#sim-execution-note').textContent=motion?'Saves the route as autonomous.py for MotionModule, with a Mechanisms class on its motor and servo outputs.':!s.translation?'The timed-command JSON file lists powers, seconds, pauses and an IMU heading. It does not set up or send anything to a robot.':hub?'To upload it yourself, use Program & Manage → OnBot Java, then press Build Everything.':'This drivetrain exports as Route Java or Pedro Pathing 3, under Other formats.';
+    const hub=!motion&&s.translation&&['mecanum','tank'].includes(C.drives[project.robot.drivetrain].engine);$('#sim-export-onbot').hidden=!hub;$('#sim-export-config').hidden=motion;$('#sim-export-java').hidden=motion||!s.translation;$('#sim-export-timed').hidden=s.translation;$('#sim-export-teamcode').hidden=!hub;$('#sim-export-pedro').hidden=motion||!s.translation||!['mecanum','swerve'].includes(C.drives[project.robot.drivetrain].engine);$('#sim-export-motionmodule').hidden=!motion;for(const b of $$('[data-program=opmode]'))b.hidden=!hub;if(!hub&&project.program.kind==='opmode')project.program.kind='route';$('#sim-execution-note').textContent=motion?'Saves the route as autonomous.py for MotionModule, with a Mechanisms class on its motor and servo outputs.':!s.translation?'The timed-command JSON file lists powers, seconds, pauses and an IMU heading. It does not set up or send anything to a robot.':hub?'To upload it yourself, use Program & Manage → OnBot Java, then press Build Everything.':'This drivetrain exports as Route Java or Pedro Pathing 3.';
     $('#sim-export-names-note').textContent=s.translation&&!motion?'Before you run it, make sure the device names, sensor offsets and calibration match your robot. '+(project.mechanisms.enabled?'Intake and shooter actions drive the mechanisms you set up in Torque (check their device names); other actions need your own code.':'Actions need your own mechanism code. Set up Mechanisms in Setup to get working intake and shooter code.'):'';
     transport();queueMicrotask(stageMarks);
   }
@@ -2560,7 +2570,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Calibrate's steps and tools are this flow's too; each step bar's buttons say where they go.
   const CAL_FLOWS={electronics:'electronics',tune:'mechanisms',camera:'camera',debug:'debug',calibrate:null,axon:'axon',swyft:'swyft',servotest:'servotest',fieldcam:'fieldcam'};
   // Export's steps, the same way: each step bar button's flow and the tab it opens.
-  const EXPORT_FLOWS={'export-auto':'auto','export-teleop':'teleop','export-files':'files'};
+  const EXPORT_FLOWS={'export-auto':'auto','export-teleop':'teleop'};
   // The steps are a pipeline: Setup finds the robot, Configure gives it a configuration, Debug puts Torque Debug on it, then Calibrate.
   // A step whose step before is not done shows one line saying what to do, and nothing else. A robot without a Control Hub has no such steps.
   function pipeline(){const ftc=project.controller==='ftc',robot=!ftc||!!setupRobot,config=!ftc||robot&&!!setupRead?.active?.name,debug=!ftc||config&&liveDebug?.ready?.()===true,sim=simTodo();return {robot,config,debug,sim};}
@@ -5255,6 +5265,12 @@ r.sensorPlace=sp;
   // Export's tabs: one shows at a time, and each draws itself when it opens. The line above them says which robot their sends reach (exportLink).
   function exportSelect(key){if(!Object.values(EXPORT_FLOWS).includes(key))return;exportTab=key;calTabs('export-tab','export-panel',key);flowMarks();exportRender();}
   function exportRender(){exportLink();if(!exporting)return;if(exportTab==='auto')autoTab?.refresh(true);if(exportTab==='teleop')teleopTab?.refresh();}
+  // Each step's two sub-tabs, as Calibrate → Camera's: the one picked stays picked while Torque is open, across the steps and
+  // leaving Export, and the arrow keys move between them.
+  function exportSubSelect(tab,key){if(!exportSub[tab])return;exportSub[tab]=key;for(const b of $$(`[data-export-sub^="${tab}:"]`)){const on=b.dataset.exportSub===`${tab}:${key}`;b.setAttribute('aria-selected',String(on));b.tabIndex=on?0:-1;}
+    for(const p of $$(`[data-export-pane^="${tab}:"]`))p.hidden=p.dataset.exportPane!==`${tab}:${key}`;exportRender();}
+  for(const b of $$('[data-export-sub]')){const [tab,key]=b.dataset.exportSub.split(':');b.onclick=()=>exportSubSelect(tab,key);
+    b.onkeydown=e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();const row=[...b.parentElement.querySelectorAll('[data-export-sub]')],other=row[(row.indexOf(b)+(e.key==='ArrowRight'?1:row.length-1))%row.length];other.click();other.focus();};}
   for(const b of $$('[data-export-tab]')){b.onclick=()=>exportSelect(b.dataset.exportTab);b.onkeydown=e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();const row=[...b.closest('.flow-steps').querySelectorAll('[role=tab]')].filter(x=>!x.hidden),other=row[(row.indexOf(b)+(e.key==='ArrowRight'?1:row.length-1))%row.length];exportSelect(other.dataset.exportTab);other.focus();};}
   // Both tabs follow the setup (another one picked, a device changed in Simulate), only while Calibrate shows.
   let calLayout='';
@@ -5364,7 +5380,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // Export → TeleOp (ui/sim-teleop-tab.js): the controller live, the chassis on its sticks, each mechanism Setup has on
   // buttons, the file sent to the robot by itself, and the one class of everything Calibrate measured. Its choices are kept
   // with the calibration; what was last sent is remembered apart, by setup.
-  teleopTab=window.DeckTeleopTab&&window.DeckChassisTeleop&&$('#export-teleop')?window.DeckTeleopTab.create({box:$('#export-teleop'),T:window.DeckChassisTeleop,art:window.DeckControllerArt,
+  teleopTab=window.DeckTeleopTab&&window.DeckChassisTeleop&&$('#export-teleop')?window.DeckTeleopTab.create({box:$('#export-teleop'),filesBox:$('#export-teleop-files'),T:window.DeckChassisTeleop,art:window.DeckControllerArt,
     chassis:()=>chassisCal?.teleopInput()||null,map:()=>chassisCal?.map()||window.DeckChassisTeleop.mapOf({}),setMap:(k,v)=>chassisCal?.setMap(k,v),swerve:()=>!!chassisCal?.swerve(),
     mechs:()=>{try{return calMechList().map(m=>{const kind=m.row.family==='motor'?'motor':m.row.kind==='crservo'?'crservo':'servo',sv=kind==='servo'&&/^kin:/.test(m.id)?window.DeckActuators?.servo?.((project.kinematics.actuators||[]).find(a=>'kin:'+a.id===m.id)):null;
       // Its named positions (open and closed, down and up, front, left and right) label its controls; what only spins has none.
@@ -5375,23 +5391,25 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     // Live readings use the robot's one program slot: they are stopped first, unless a check or a tune is using them.
     send:async t=>{if(liveDebug?.running())await liveDebug.stop();return sendTeleopFile(t);},connected:()=>!!setupConn,
     busy:()=>robotSending?'Torque is sending something else to the robot.':checking?.running||hubTest||setupBusy||autoBusy?'Torque is busy with the robot.':chassisCal?.busy?.()?'A check or a tune is running in Mechanisms.':'',
-    visible:()=>exporting&&exportTab==='teleop',
+    visible:()=>exporting&&exportTab==='teleop'&&exportSub.teleop==='controls',
     // The controller as the app has it (the keyboard can be Controller 1): its sticks and buttons, live.
     onInput:fn=>api.onControllerState?.(fn),inputNow:()=>api.controllerInfo?api.controllerInfo():Promise.resolve(null),openController:()=>$('#controller-1')?.click(),
     saveFile:(name,text)=>native?api.simFile('code-save',{name,text}):Promise.reject(Error('saving needs the desktop app')),copy:t=>navigator.clipboard.writeText(t),
     values:()=>{const java=chassisCal?.code();if(!java)return null;const name=(project.setups||[]).find(x=>x.id===project.setupId)?.name||'robot';
       return {java,jsonName:`torque-calibration-${name.replace(/[^\w-]+/g,'-').toLowerCase()||'robot'}.json`,json:JSON.stringify({torque:'calibration',setup:name,saved:new Date().toISOString(),drivetrain:project.robot?.drivetrain||'',chassis:chassisCal.values(),mechanisms:project.calibration?.mechs||{},cameras:project.calibration?.lens||{}},null,2)};},
     sendValues:async java=>{if(liveDebug?.running()&&!chassisCal?.busy?.())await liveDebug.stop();await sendJava('TorqueCalibration.java',java);return 'On the robot, in OnBot Java, as TorqueCalibration.java.';},
-    toSetup:()=>toSetupParts()}):null;
+    toSetup:()=>toSetupParts(),
+    // Robot configuration (.xml), the same file as Export → Autonomous → Save to a file's. A MotionModule robot has none.
+    config:{can:()=>project.controller!=='motionmodule',save:()=>native?exportConfig():Promise.reject(Error('saving needs the desktop app'))}}):null;
   // Export → Autonomous (ui/sim-auto-tab.js): what Simulate planned and ran, sent to the robot as its autonomous under
   // the name the team gives it. The code is Simulate's own (teamCode), so both places send the same thing.
   const routeStamps=new WeakMap();let routeStampN=0;const routeStamp=r=>{if(!r)return 0;if(!routeStamps.has(r))routeStamps.set(r,++routeStampN);return routeStamps.get(r);};
-  autoTab=window.DeckAutoTab&&$('#export-auto')?window.DeckAutoTab.create({box:$('#export-auto'),
+  autoTab=window.DeckAutoTab&&$('#export-auto')?window.DeckAutoTab.create({box:$('#export-auto'),filesBox:$('#export-auto-files'),
     // This robot's routes, and the one in use: picking one here picks it in Simulate too (switchLayout).
     routes:()=>project.layouts.map(l=>({id:l.id,name:l.name})),activeRoute:()=>L()?.id,pickRoute:id=>project.layouts.some(l=>l.id===id)?switchLayout(id):null,
     route:()=>{const l=L(),r=l.route;let actions=0;try{actions=r?exporter.actions(r).length:0;}catch{}
       return {name:l.name,paths:l.pins.length,actions,seconds:routeEstimate()?.time??null,stamp:routeStamp(r),problem:!r||r.unclear?.length?noRoute():'',report:lastReport&&project.practice.mode!=='teleop'?{title:lastReport.title,level:lastReport.level}:null};},
-    supported:()=>{if(project.controller==='motionmodule')return 'A MotionModule robot runs its autonomous from autonomous.py. Save it in Export → Save to a file.';
+    supported:()=>{if(project.controller==='motionmodule')return 'A MotionModule robot runs its autonomous from autonomous.py. Save it in Export → Autonomous → Save to a file, under Every file format.';
       if(chassisCal?.needsImu?.())return 'Tune the IMU first: Calibrate → Mechanisms → the chassis → IMU tuning. The autonomous turns by what it finds.';
       try{window.DeckSimFtc.hardware(project.robot,project.sensors.localization,swerveNow());return '';}catch(e){return e.message;}},
     name:{get:()=>L().autoName||'',set:v=>{const l=L();if(v)l.autoName=v;else delete l.autoName;save();}},
