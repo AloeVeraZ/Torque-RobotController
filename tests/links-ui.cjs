@@ -165,9 +165,10 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     assert.deepEqual(await tileText('leftFront'),['leftFront','Front left · to do'],'to do until which way it rolled is answered');
     // Its settings are its own, and kept: leftFront still says 60%.
     await pick('rightFront');assert.equal(await page.inputValue('[data-elec-set=speed]'),'50');await pick('leftFront');assert.equal(await page.inputValue('[data-elec-set=speed]'),'60');
-    // rightFront negative: another port's encoder counts, which the configuration does not have on it; its planned link stays planned.
-    await pick('rightFront');await page.selectOption('[data-elec-set=dir]','-1');await moveIt();assert.ok(motorLines.includes('M\trightFront\t-0.500'));
-    assert.match(await seenRow('m:rightBack:pos').innerText(),/counts down/);assert.equal((await page.textContent('[data-elec-enc-said]')).trim(),'Its encoder did not count, but rightBack’s did, so the encoder cables may be swapped. Check the ports in Setup → Configure.');
+    // A motor has no Direction to pick: it always moves on positive power, with only its Speed and Burst to set.
+    // rightFront: another port's encoder counts, which the configuration does not have on it; its planned link stays planned.
+    await pick('rightFront');assert.equal(await page.locator('[data-elec-set=dir]').count(),0,'no Direction on a motor');assert.deepEqual(await page.$$eval('[data-elec-device="rightFront"] [data-elec-set]',l=>l.map(x=>x.dataset.elecSet)),['speed','secs']);await moveIt();assert.ok(motorLines.includes('M\trightFront\t0.500'));
+    assert.match(await seenRow('m:rightBack:pos').innerText(),/counts up/);assert.equal((await page.textContent('[data-elec-enc-said]')).trim(),'Its encoder did not count, but rightBack’s did, so the encoder cables may be swapped. Check the ports in Setup → Configure.');
     assert.ok((await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.links)).find(l=>l.effect.key==='m:rightFront:pos').planned,'its own encoder’s link stays planned');
     await pick('leftBack');await moveIt();assert.match(await page.textContent('[data-elec-enc-said]'),/^Its encoder counted up/);
     // rightBack: Configure says no encoder, so it only has to turn.
@@ -252,7 +253,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     await way('leftFront','yes');await way('rightFront','yes');await way('leftBack','no');leftBackWay=-1;assert.equal((await page.textContent('[data-elec-device="leftBack"] [data-elec-dir-kept]')).trim(),'✓ Torque runs this motor reversed, so the wheel rolls forward.');
     // Answered backwards, Torque flips it there and then: Move it again, its control still on Positive, sends the opposite power,
     // so the wheel rolls forward, and Yes keeps it reversed in Setup.
-    motorLines.length=0;await way('leftBack','yes');assert.ok(motorLines.some(l=>/^M\tleftBack\t-0\.[1-9]/.test(l))&&!motorLines.some(l=>/^M\tleftBack\t0\.[1-9]/.test(l)),'Positive is forward now: the motor got the opposite power');await pick('leftBack');assert.equal(await page.inputValue('[data-elec-set=dir]'),'1','its control still says Positive');
+    motorLines.length=0;await way('leftBack','yes');assert.ok(motorLines.some(l=>/^M\tleftBack\t-0\.[1-9]/.test(l))&&!motorLines.some(l=>/^M\tleftBack\t0\.[1-9]/.test(l)),'Positive is forward now: the motor got the opposite power');await pick('leftBack');assert.equal(await page.locator('[data-elec-set=dir]').count(),0,'still no Direction to set: the answer did the flip');
     assert.ok(await page.evaluate(()=>{const a=document.querySelector('[data-elec-dir-kept]'),b=document.querySelector('#cal-links h4.cal-group-title');return !!a;}));await way('rightBack','yes');
     assert.equal((await page.textContent('[data-elec-dir-kept]')).trim(),'✓ The wheel rolls forward.');assert.equal(await page.locator('[data-elec-dir-ask]').count(),0,'the question goes once answered');
     assert.deepEqual(await tileText('leftBack'),['✓ leftBack','Back left']);assert.deepEqual(await tileText('leftFront'),['✓ leftFront','Front left']);assert.deepEqual(await tileText('rightBack'),['✓ rightBack','Back right'],'its answer says it turned');
