@@ -66,6 +66,7 @@ when they build for a real robot.
 | [Inter](https://rsms.me/inter/) | The Inter Project Authors | SIL Open Font License 1.1 |
 | [Barlow Condensed](https://github.com/jpt/barlow) | The Barlow Project Authors | SIL Open Font License 1.1 |
 | [OpenDyslexic](https://github.com/antijingoist/opendyslexic) | Abbie Gonzalez | SIL Open Font License 1.1, Reserved Font Name OpenDyslexic |
+| [AprilTag](https://github.com/AprilRobotics/apriltag) 36h11 tag codes (`ui/field-camera-36h11.js`, Calibrate → Field camera) | The Regents of The University of Michigan, APRIL Robotics Lab | BSD 2-Clause (the notice is kept in the file) |
 | [NSIS](https://nsis.sourceforge.io) (Windows installer, build only) | NSIS contributors | zlib/libpng license |
 
 ## What is not included
