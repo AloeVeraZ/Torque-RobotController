@@ -125,11 +125,13 @@
   //    moves faster than MOVING, to the first still one after the last, so its slow ends count and waiting adds nothing.
   //  - A turn about Z slower than MOVING all the way is read from the yaw.
   //  - A gap in the readings (the link, a busy robot) is filled from the yaw where the turn is about Z.
-  //  - The turn must be about one axis: the next one under half of it. A robot tipped while it turned is turned again.
+  //  - The axis it turned about most is the one it turned about, however much the others turned: a team may lift the robot or
+  //    hold it tipped while it turns. Its own share is what `turned` says (a quarter turn held 30° off level still counts about
+  //    78° on it). Only a near tie, the next axis within a tenth of it, says nothing for sure: that turn is not kept (unclear).
   //  - About Z, the yaw is in every reading too: a rate and a yaw that disagree about the way it went are not kept.
   // samples: [{t (ms, the robot's clock), v (values)}]
-  // -> {ok, axis:'X'|'Y'|'Z'|'heading', sign:1|-1, turned (degrees, the turn's size), unread?, tilted?, disagree?}
-  const LEFT_MIN=20,MOVING=5,STILL=1,REST=1.5,GAP_S=.1,AXES=[['X','wx'],['Y','wy'],['Z','wz']];
+  // -> {ok, axis:'X'|'Y'|'Z'|'heading', sign:1|-1, turned (degrees, the turn's size), unread?, unclear?, disagree?}
+  const TIE=.9,LEFT_MIN=20,MOVING=5,STILL=1,REST=1.5,GAP_S=.1,AXES=[['X','wx'],['Y','wy'],['Z','wz']];
   function leftTurn(kind,name,samples){const list=(samples||[]).filter(s=>s&&s.v&&Number.isFinite(s.t)),val=(s,k)=>s.v[`i:${name}:${k}`],none={ok:false,unread:true,turned:0};
     const unwrap=(from,to,k)=>{let last=null,total=0,seen=false;for(let i=from;i<=to;i++){const x=val(list[i],k);if(!Number.isFinite(x))continue;seen=true;if(last!==null)total+=wrap(x-last);last=x;}return seen?total:null;};
     const out=(axis,total)=>({ok:Math.abs(total)>=LEFT_MIN,axis,sign:total<0?-1:1,turned:Math.abs(total)});
@@ -148,7 +150,7 @@
         if(dt>GAP_S&&axis==='Z'){const y0=val(a,'yaw'),y1=val(b,'yaw');if(Number.isFinite(y0)&&Number.isFinite(y1)){total+=wrap(y1-y0);continue;}}
         total+=(rate(a,k)-bias[k]+rate(b,k)-bias[k])/2*dt;}return {axis,total};}).sort((x,y)=>Math.abs(y.total)-Math.abs(x.total));
     const best=sums[0],r=out(best.axis,best.total);
-    if(Math.abs(best.total)>=3&&sums[1]&&Math.abs(sums[1].total)*2>Math.abs(best.total))return {...r,ok:false,tilted:true};
+    if(Math.abs(best.total)>=3&&sums[1]&&Math.abs(sums[1].total)>=Math.abs(best.total)*TIE)return {...r,ok:false,unclear:true};
     if(best.axis==='Z'){const y=unwrap(from,to,'yaw');if(y!==null&&Math.abs(y)>=LEFT_MIN/2&&Math.abs(best.total)>=LEFT_MIN/2&&Math.sign(y)!==Math.sign(best.total))return {...r,ok:false,disagree:true};}
     return r;}
   // Which of the hub's axes Setup → Mechanisms has pointing up through the robot, and which way: {axis, sign}. The hub's Z
@@ -575,8 +577,12 @@
     function watch(done){return new Promise(resolve=>{const rec=recorder();let before=null,during=[],timer=null;const end=stopped=>{clearInterval(timer);rec.stop();stopWatch=null;resolve({before:before||[],during,stopped});};stopWatch=()=>end(true);
       ready=false;paint();void rest(rec).then(got=>{before=got;ready=true;paint();const began=performance.now();timer=setInterval(()=>{during.push(...rec.take());if(done(before,during))end(false);else if(performance.now()-began>30000)end(false);},100);});});}
     // The cause the picked device's settings describe (a servo: the way From to To goes).
-    function causeOf(a){if(a.kind==='servo'){const s=set(a.name,'servo');return {name:a.name,kind:'servo',dir:s.to>=s.from?1:-1};}// Always the power the controls say: what the student answers after it moves is what decides forward.
-      return {name:a.name,kind:a.kind,dir:set(a.name,a.kind).dir};}
+    // A motor moves the way its controls say, as Torque knows the motor by then: once the student has answered which way it
+    // went, a motor found reversed gets the opposite power, so Positive is forward from that answer on and nobody flips it by
+    // hand. dir is the sign of the power really sent: the answer, the encoder's sign and every link are worked out from it.
+    // A continuous servo is moved as its controls say.
+    function causeOf(a){if(a.kind==='servo'){const s=set(a.name,'servo');return {name:a.name,kind:'servo',dir:s.to>=s.from?1:-1};}
+      const way=set(a.name,a.kind).dir;return {name:a.name,kind:a.kind,dir:a.kind==='motor'&&dirOf(a.name)?.reversed?-way:way};}
     // A passing link from what was seen: it replaces a planned or failed one between the same two.
     function linkSeen(c,x,d){const s=d.sensors.find(y=>y.key===x.key),dir=x.dir*(c.kind==='piece'?1:c.dir);
       cal().links=[...links().filter(k=>!(k.effect.key===x.key&&k.causes.length===1&&k.causes[0].name===c.name)),{id:newId(),causes:[{...c,dir:c.kind==='piece'?1:1}],effect:{key:x.key,dir:c.kind==='piece'?x.dir:dir},result:{state:'pass',text:`It ${wordsOf(s,x.dir)} (${fix2(x.delta)}) when ${causeName(c)} ${causeWords(c)}.${configured(c,x.key)==='own'?' Matches Configure: its encoder is on its own port.':''}`,at:new Date().toISOString(),delta:x.delta}}];

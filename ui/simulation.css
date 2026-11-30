@@ -798,6 +798,15 @@
    zero bar stays above it. What a part is moved with (Direction, Speed, Burst, Move it) is a group by its spacing. */
 .cal-elec-main .cal-elec-device{box-sizing:border-box;width:fit-content;max-width:100%;padding:14px 16px;border:1px solid var(--line);border-radius:var(--r-box);background:var(--surface)}
 .cal-elec-controls.cal-elec-move{margin:2px 0}
+/* Calibrate → Mechanisms the same way: each part's pane (the Control Hub, each chassis step such as IMU tuning, each sensor's
+   checks, each mechanism, the simulation's settings) is one box, as wide as what is in it. ui/workspace.css (the system
+   layer) draws .cal-card and .cal-mech flat, so these win over it with !important, as a features rule can only that way. */
+.cal-mech-pane :is(#cal-hub-card, .cal-chassis-step, #cal-sensors > section, .cal-mech, [data-cal-none], .cal-sim-settings){box-sizing:border-box!important;width:fit-content!important;max-width:100%!important;margin-top:0!important;padding:14px 16px!important;border:1px solid var(--line)!important;border-radius:var(--r-box)!important;background:var(--surface)!important}
+/* One level of boxes: inside a part's box, a warning is its colour and words, a code listing keeps its ground but no edge,
+   and a panel of its own (a port, a battery reading, a check's result) is flat. */
+:is(.cal-mech-pane :is(#cal-hub-card, .cal-chassis-step, #cal-sensors > section, .cal-mech, [data-cal-none], .cal-sim-settings), .cal-elec-main .cal-elec-device) :is(.cal-sense-note.bad, .cal-note){padding:0!important;border:0!important;background:none!important;color:var(--warn)}
+:is(.cal-mech-pane :is(#cal-hub-card, .cal-chassis-step, #cal-sensors > section, .cal-mech, [data-cal-none], .cal-sim-settings), .cal-elec-main .cal-elec-device) :is(.cal-java, .cal-cam-code){border:0!important}
+:is(.cal-mech-pane :is(#cal-hub-card, .cal-chassis-step, #cal-sensors > section, .cal-mech, [data-cal-none], .cal-sim-settings), .cal-elec-main .cal-elec-device) :is(.cal-port, .cal-run-battery, .sim-check-run, .sim-record-result, .cal-seen, .cal-link){padding-inline:0!important;border:0!important;border-radius:0!important;background:none!important}
 .cal-elec-controls>.cal-elec-enable{display:flex;align-items:center;gap:8px;min-height:40px;margin:0;font-size:var(--text-base);color:var(--text)}.driver-station .cal-elec-controls>button{flex:0 0 auto;min-width:140px;min-height:40px}.cal-elec-controls>.hint{margin:0}
 .cal-elec-main .cal-link-diagram{max-width:640px}.driver-station .cal-elec-device>.button-row>button{flex:0 0 auto}
 /* Calibrate → Electronics: the chassis's wheels, a motor's encoder, and the board that joins what moves to what it moves. */

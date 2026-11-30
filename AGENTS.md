@@ -7,6 +7,35 @@
 - After publishing 2.4.21 to testing, future prompts default to local development on this laptop's Windows driver station. Hold GitHub pushes/releases and Apple/Linux work until the user requests them; this release's push authorization does not carry forward to future prompts.
 - The robot supplies its own web controls. Connection setup (saved robots, a new robot's address, finding it) lives on Drive, and the Wi-Fi list under the bar's Wi-Fi button. Settings is Torque's own settings (themes, text, driving, about). App updates stay in the three-dot menu.
 
+# How a change gets made
+
+Work has two parts. The first is quick and goes round as many times as the user needs. The second, the audit, is slow and happens once, when the user says so. Do not audit after every feature: that is what made a few UI changes take hours.
+
+**1. Build it, then let the user try it.**
+- The user asks for a feature or a fix. Make it.
+- Run only what shows it is not broken: the unit tests for the code you touched, and one look at the screen you changed (a screenshot, or the one UI test nearest the change). Nothing that takes more than a couple of minutes.
+- Start the latest app on this computer (`npm start` from the repository folder) and say it is ready and what to look at. The user testing it is the first check, before any review.
+- No reviewer agents, no full test list and no audits (`design-audit`, `layout-audit`, `window-fit-ui`) in this part.
+
+**2. Go round with the user.**
+- The user tries it and says what is wrong, what they meant instead, or how it should look. Change that, start the app again on the latest code, and say so. Repeat until the user says that feature is right.
+- Then the next feature, the same way. Several features can be settled before anything is audited.
+- Commit each round on local `testing` as you go, so nothing is lost. Until the audit these commits are work in progress: do not call them finished, and never push them to GitHub.
+
+**3. Ask before the audit.**
+- When the user says everything looks good, or every feature they asked for seems settled, ask once: "Should I start the audit now?" Do not start it unasked.
+- The user may also ask for it outright: "audit it" and "push it to testing" both mean run the audit first.
+
+**4. The audit, once, over everything built since the last one.**
+- First start the latest app on this computer, so the user can keep testing while the audit runs.
+- Review all the changed code (fresh reviewer agents for a large change), run every check (`npm test`, the UI tests near the changes, and the audits under Design below), fix what they find, and go again until a round finds nothing.
+- Then the work counts as on `testing`: start the app once more on the audited code, and report what the audit found and fixed and anything that could not be checked (for example, what only a real robot can show).
+
+**Always, in either part.**
+- Code that moves a real robot, or writes or deletes files on one, is read through before the user runs it on real hardware, however quick the round.
+- A real Control Hub is often plugged into this computer. Every test that starts the app goes through `tests/no-robot.cjs`, so no test copy of Torque reaches it.
+- When a change is big enough for sub-agents, the main session manages and checks the work. Worker agents run at Opus medium effort at most, and on a cheaper model when that is good enough.
+
 # Design
 
 - The rules of the UI's look are at the top of `ui/tokens.css`; read them before changing a screen. The colour's accent (Settings → App colour, `ui/themes.js`) marks the main action, where you are and what is picked; other colour means the robot's state or an alliance. Motion uses the shared keyframes and durations in `tokens.css` and stops under reduced motion.
@@ -18,5 +47,5 @@
 - A bar that sticks while its pane scrolls is clear where it starts and fills with the theme's ground once it sticks (`container-type: scroll-state` in `ui/workspace.css`), so nothing shows through its words.
 - On-screen words read like a person wrote them: plain full sentences that say what to do, buttons and places named exactly as they appear (Setup → Mechanisms), "Torque" and never "Deck". Cut a line that only repeats its label. Words copied from the real FTC Driver Station stay as they are.
 - Settings → Text can put OpenDyslexic or a user's own font on every screen, each drawn at Inter's size so no screen changes with the font. A label still wraps before it runs into its neighbour, and a place sized for Inter's words gives way under `:root[data-font-wide]` (a user's font that stays much wider).
-- After changing the UI, run `tests/design-audit.cjs` (it measures these rules on the real app in both themes) with `tests/layout-audit.cjs` and `tests/window-fit-ui.cjs`. Run `tests/layout-audit.cjs` again with `DECK_TEST_FONT=dyslexic`.
+- In the audit (see How a change gets made), when the UI changed, run `tests/design-audit.cjs` (it measures these rules on the real app in both themes) with `tests/layout-audit.cjs` and `tests/window-fit-ui.cjs`. Run `tests/layout-audit.cjs` again with `DECK_TEST_FONT=dyslexic`. These are not run while the user is still trying a feature.
 

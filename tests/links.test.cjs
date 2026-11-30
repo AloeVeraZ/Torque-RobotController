@@ -184,8 +184,16 @@ test('the left turn is measured from the turn alone: the gyro’s offset at rest
   near(L.leftTurn('hub','imu',run({rate:2,ms:45000})).turned,90,2,'2°/s');near(L.leftTurn('hub','imu',run({rate:4,ms:22500})).turned,90,2,'4°/s');
   {const out=[];let yaw=0;for(let t=0;t<=6000;t+=20){const r=t<1000||t>5000?0:t<2000?(t-1000)/1000*4:t<4000?60:(5000-t)/1000*4;yaw+=r*.02;out.push({t,v:{'i:imu:wx':0,'i:imu:wy':0,'i:imu:wz':r,'i:imu:yaw':yaw}});}
     near(L.leftTurn('hub','imu',out).turned,124,1.5,'4°/s for a second at each end, 60°/s between: the slow ends count');}
-  // Tipped: 45°/s about X with 28°/s about Z is not one axis.
-  const tip=L.leftTurn('hub','imu',run({rate:45,axis:'wx',also:{wz:28}}));assert.equal(tip.ok,false);assert.equal(tip.tilted,true);
+  // Lifted or tipped while it turned: the axis it turned about most is the one, however much the others turned.
+  const tip=L.leftTurn('hub','imu',run({rate:45,axis:'wx',also:{wz:28}}));assert.equal(tip.ok,true);assert.equal(tip.axis,'X');assert.equal(tip.sign,1);assert.equal(tip.unclear,undefined);
+  // A real quarter turn held 30° off level (about X): Z sees cos 30° of it, X sin 30°; Z is the axis, left as positive, and it counts.
+  {const c=Math.cos(Math.PI/6),sn=Math.sin(Math.PI/6),lift=L.leftTurn('hub','imu',run({rate:90*c,also:{wx:90*sn,wy:-12}}));assert.equal(lift.ok,true);assert.equal(lift.axis,'Z');assert.equal(lift.sign,1);near(lift.turned,90*c,2,'its own share of the turn');assert.ok(lift.turned>=L.LEFT_MIN);
+    const right=L.leftTurn('hub','imu',run({rate:-90*c,also:{wx:-90*sn,wy:10}}));assert.equal(right.axis,'Z');assert.equal(right.sign,-1,'the other way round, the other sign');}
+  // A near tie (the next axis within a tenth of the first) says nothing for sure: not kept.
+  const tie=L.leftTurn('hub','imu',run({rate:60,also:{wx:57}}));assert.equal(tie.ok,false);assert.equal(tie.unclear,true);
+  assert.equal(L.leftTurn('hub','imu',run({rate:60,also:{wx:50}})).ok,true,'a sixth apart is clear enough');
+  // A Pinpoint has one heading: it is read as before, whatever else is in the readings.
+  assert.deepEqual((r=>[r.axis,r.sign,r.ok,r.unclear])(L.leftTurn('pinpoint','pp',[{t:0,v:{'i:pp:h':0,'i:pp:wx':80,'i:pp:wz':79}},{t:20,v:{'i:pp:h':-60,'i:pp:wx':80,'i:pp:wz':79}}])),['heading',-1,true,undefined]);
   assert.equal(L.leftTurn('hub','imu',run({rate:90,axis:'wx',also:{wz:20}})).ok,true,'a little wobble on another axis is fine');
   // The rate says left, the yaw says right: not kept.
   const odd=L.leftTurn('hub','imu',run({yawWay:-1}));assert.equal(odd.ok,false);assert.equal(odd.disagree,true);});
