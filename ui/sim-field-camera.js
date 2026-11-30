@@ -2,8 +2,8 @@
   'use strict';
   // Calibrate → Field camera: a camera high over the field finds the field from four tags near its corners and tracks the
   // robot from a fifth tag on top of it. A list on the left (Camera, Tags, Find the field, Watch) with one pane showing, and
-  // beside them the one picture every entry uses: the field from above with the tags, the robot and the camera, and the
-  // camera's own picture as a smaller inset (press it to swap them).
+  // beside them the two pictures every entry shows: the field from above with the tags, the robot and the camera, and
+  // under it the camera's own picture. Neither covers the other.
   //
   // The geometry is ui/field-camera-solve.js (DeckFieldSolve), the tags ui/field-camera-tags.js (DeckFieldTags), the runs
   // ui/field-camera-track.js (DeckFieldTrack). Pictures are read in ui/field-camera-worker.js, one frame at a time, so the
@@ -100,7 +100,7 @@
 
   // ---------------------------------------------------------------- the page
   function create(o){
-    const box=o.box;let st=settings(o.store.get()),view='camera',shown=false,big=null,clicked=false;
+    const box=o.box;let st=settings(o.store.get()),view='camera',shown=false;
     let worker=null,busy=false,seq=0,sent=0,timer=0,lastDets=[],lastAt=0,size={w:0,h:0},fpsTimes=[],note='';
     let stream=null,video=null,devices=[],camErr='',camStarting=false,piState={on:false,busy:false,said:'',error:''},piOff=null;
     let finding=null,found=null,simClock=0,simLast=0,track={pose:null,seenAt:0,trail:[]},rec=recorder(),compare=null,recSaid='',printSaid='',piSaid='';
@@ -109,11 +109,11 @@
     const save=()=>{o.store.set(JSON.parse(JSON.stringify(st)));};
     const time=()=>performance.now()/1000;
 
-    // The skeleton: rail, pane, stage. Only the rail and the pane are drawn again; the stage is updated in place.
+    // The skeleton: rail, pane, and the stage with the field above the camera's picture. Only the rail and the pane are drawn again; the stage is updated in place.
     box.innerHTML=`<div class="cal-elec2 fc"><aside class="sim-garage cal-elec-list fc-rail" aria-label="Field camera steps"></aside><section class="cal-card fc-pane" data-fc-pane></section>
-      <div class="fc-stage" data-fc-stage><figure class="fc-view fc-field" data-fc-field><svg class="fc-top" viewBox="0 0 144 144" role="img" aria-label="The field from above"></svg><button type="button" class="fc-swap" data-fc-swap aria-label="Show the field large"></button></figure>
+      <div class="fc-stage" data-fc-stage><figure class="fc-view fc-field" data-fc-field><svg class="fc-top" viewBox="0 0 144 144" role="img" aria-label="The field from above"></svg></figure>
       <figure class="fc-view fc-cam" data-fc-cam><canvas class="fc-pic" width="${W}" height="${H}" hidden></canvas><video class="fc-pic" muted playsinline hidden></video><svg class="fc-over" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg>
-        <p class="fc-nopic hint" data-fc-nopic>No picture yet.</p><figcaption class="fc-fps" data-fc-fps></figcaption><button type="button" class="fc-swap" data-fc-swap aria-label="Show the camera’s picture large"></button></figure></div></div>`;
+        <p class="fc-nopic hint" data-fc-nopic>The camera’s picture shows here once it starts.</p><figcaption class="fc-fps" data-fc-fps></figcaption></figure></div></div>`;
     const $=s=>box.querySelector(s),rail=$('.fc-rail'),pane=$('[data-fc-pane]'),stage=$('[data-fc-stage]'),top=$('.fc-top'),canvas=$('canvas.fc-pic'),over=$('.fc-over');video=$('video.fc-pic');
     const ctx=canvas.getContext('2d');
 
@@ -292,13 +292,11 @@
       // Typing is not interrupted: while a box in the pane has focus it is left as it is, and drawn again once focus leaves it.
       const typing=pane.contains(document.activeElement)&&document.activeElement.matches?.('input');
       if(paneHtml!==html&&!typing){paneHtml=html;pane.innerHTML=html;}
-      if(view==='watch')readings();paintFps();
-      const want=clicked?big:(view==='camera'?'cam':'field');stage.dataset.big=want;}
+      if(view==='watch')readings();paintFps();}
 
     // ---- what the person does
-    box.addEventListener('click',e=>{const t=e.target.closest?.('[data-fc-view],[data-fc-src],[data-fc-place],[data-fc],[data-fc-go],[data-fc-swap]');if(!t)return;
-      if(t.dataset.fcView||t.dataset.fcGo){const v=t.dataset.fcView||t.dataset.fcGo;if(v==='run')return void o.toRun?.();view=v;clicked=false;return render();}
-      if(t.hasAttribute('data-fc-swap')){clicked=true;big=stage.dataset.big==='cam'?'field':'cam';return render();}
+    box.addEventListener('click',e=>{const t=e.target.closest?.('[data-fc-view],[data-fc-src],[data-fc-place],[data-fc],[data-fc-go]');if(!t)return;
+      if(t.dataset.fcView||t.dataset.fcGo){const v=t.dataset.fcView||t.dataset.fcGo;if(v==='run')return void o.toRun?.();view=v;return render();}
       if(t.dataset.fcSrc){if(t.dataset.fcSrc===st.source.kind)return;switchSource(t.dataset.fcSrc);return;}
       if(t.dataset.fcPlace){if(t.dataset.fcPlace===st.source.placement)return;st.source.placement=t.dataset.fcPlace;save();resetPicture();drawField();return render();}
       const a=t.dataset.fc;

@@ -2,7 +2,8 @@
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Calibrate → Field camera in the real app with no robot, on the Simulated camera: Off to one side, then Above the middle.
 // Each time: all 5 tags are seen, Find the field succeeds with a quality line, and on Watch the tracked robot is within 1 in
-// of where the simulated camera drew it. Pictures of each entry in both themes go to DECK_SHOTS (or the temp folder).
+// of where the simulated camera drew it. On every entry, at 1280 × 800 and 1024 × 600, the whole field shows, square, with
+// the camera's picture beside it and never over it. Pictures of each entry in both themes go to DECK_SHOTS (or the temp folder).
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright [DECK_SHOTS=dir] node tests/field-camera-ui.cjs
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
 const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.join(__dirname,'..'),wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -30,8 +31,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
       await wait(2000);const fps=Number((await page.textContent('[data-fc-fps]')).match(/\d+/)[0]);console.log(`${label}: ${fps} frames a second`);
       assert.ok(fps>=4,`reads at least 4 frames a second (${fps})`);
       await shoot(`camera-${placement}`);
-      // The camera large: press the inset.
-      await page.click('[data-fc-view=tags]');assert.equal(await page.getAttribute('[data-fc-stage]','data-big'),'field');
+      await page.click('[data-fc-view=tags]');
       if(placement==='side')await shoot('tags');
       // Find the field: success, a quality line, the camera drawn over the field.
       await page.click('[data-fc-view=find]');await page.click('[data-fc=find]');
@@ -51,6 +51,22 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
       assert.match(await page.textContent('[data-fc-read=x]'),/^\d+\.\d$/);assert.equal(await page.locator('.fc-top [data-fc-robot]:not([hidden])').count(),1);
       await shoot(`watch-${placement}`);
     }
+    // Every entry shows the whole field, square and on screen, and the camera's picture (with its frame rate) in its own
+    // place, not over the field, with no sideways scrolling.
+    assert.equal(await page.locator('[data-fc-swap]').count(),0,'nothing swaps the pictures');
+    for(const [width,height] of [[1280,800],[1024,600]]){await page.setViewportSize({width,height});
+      for(const v of ['camera','tags','find','watch']){await page.click(`[data-fc-view=${v}]`);await wait(150);
+        const g=await page.evaluate(()=>{const r=s=>{const b=document.querySelector(s).getBoundingClientRect();return {l:b.left,t:b.top,r:b.right,b:b.bottom,w:b.width,h:b.height};};
+          return {field:r('[data-fc-field]'),cam:r('[data-fc-cam]'),fps:r('[data-fc-fps]'),vw:innerWidth,vh:innerHeight,sw:document.scrollingElement.scrollWidth};});
+        const at=`${v} at ${width} × ${height}: ${JSON.stringify(g)}`,f=g.field,c=g.cam;
+        assert.ok(f.w>=200&&Math.abs(f.w-f.h)<1.5,`the field is square and a fair size, ${at}`);
+        for(const b of [f,c])assert.ok(b.l>=0&&b.t>=0&&b.r<=g.vw+.5&&b.b<=g.vh+.5,`fully on screen, ${at}`);
+        assert.ok(f.r<=c.l+.5||c.r<=f.l+.5||f.b<=c.t+.5||c.b<=f.t+.5,`the camera's picture does not cover the field, ${at}`);
+        assert.ok(c.w>=120,`the camera's picture is big enough to see, ${at}`);
+        if(g.fps.w)assert.ok(g.fps.l>=c.l&&g.fps.r<=c.r&&g.fps.t>=c.t&&g.fps.b<=c.b,`the frame rate sits on the camera's picture, ${at}`);
+        assert.ok(g.sw<=g.vw,`no sideways scrolling, ${at}`);}
+      if(width===1024)await shoot('watch-1024x600');}
+    await page.setViewportSize({width:1280,height:800});
     // Saved: the camera, its source and the layout.
     const saved=await page.evaluate(()=>{const p=JSON.parse(localStorage.getItem('deck-simulation-project-v2'));const s=p.setups.find(x=>x.id===p.setupId);return (s?.data||p).calibration?.fieldCamera||p.calibration?.fieldCamera;});
     assert.equal(saved?.camera?.source,'sim:middle');assert.equal(saved.source.placement,'middle');assert.deepEqual(saved.tags.corners.map(c=>c.id),[30,31,32,33]);
