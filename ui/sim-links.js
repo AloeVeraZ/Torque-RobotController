@@ -405,7 +405,8 @@
       const ask=`<div data-elec-dir-ask><p><b>${wheel?`Did the ${esc(wheel.label.toLowerCase())} wheel roll forward?`:'Did it go forward: up, out or in?'}</b></p><div class="button-row"><button type="button" class="primary" data-elec-dir="yes">Yes</button><button type="button" class="secondary" data-elec-dir="no">No</button></div></div>`;
       const none=!seen.changes.length&&!wheel&&enc!==false?'<div class="button-row"><button type="button" class="secondary" data-seen-none>It has no sensor</button></div>':'';
       return `<div class="cal-seen" data-seen>${said}${ask}${rest.length?`<p class="hint cal-seen-also">Also changed</p>${changedList(c,rest,d)}`:''}${none}</div>`;}
-    const lockText=()=>!live()?'Start live readings first.':'';
+    // Torque starts live readings by itself in Calibrate (no button): until they are on, a part says it waits for them.
+    const lockText=()=>!live()?'Waiting for live readings from the robot.':'';
     // Which way a motor turns is checked here, one motor at a time: it is moved, and the student says whether that was
     // forward. A drive motor's wheel rolling forward is the robot driving forward; any other motor's forward is the way its
     // mechanism goes up, out or in. The answer is kept by the motor's name (electronics.dir: reversed, and its encoder's
@@ -421,7 +422,7 @@
     const photoFits=()=>{const k=slotsOf(chassis().type).map(s=>s.key).sort();return k.length===4&&k.every((x,i)=>x===PHOTO_WHEELS[i]);};
     // The picked device: its controls, what followed its last move, and its links.
     function deviceHtml(d,pr){const a=d.actuators.find(x=>x.name===picked),sensorsHere=d.sensors.filter(s=>s.name===picked&&!(a?.kind==='motor'&&s.key===`m:${picked}:pos`)),dev=read().find(x=>x.name===picked)||{name:picked,kind:a?.kind||sensorsHere[0]?.kind},act=a&&pr.acts.find(x=>x.name===a.name);
-      const lock=!a&&byHand(dev.kind)?(live()?"":"Start live readings first."):lockText(),row=rows(d,pr).find(x=>x.name===picked),done=row?.done,wheel=a?.kind==='motor'?wheelOf(a.name):null;
+      const lock=lockText(),row=rows(d,pr).find(x=>x.name===picked),done=row?.done,wheel=a?.kind==='motor'?wheelOf(a.name):null;
       const skipped=(el().skipped||[]).includes(picked),where=IMUS.has(dev.kind)&&dev.bus!==undefined?`I2C ${dev.bus}`:dev.port!==undefined||dev.bus!==undefined?place(dev):'';
       const what=wheel?`${wheel.label}${/\d/.test(wheel.label)?'':' wheel'}`:IMUS.has(dev.kind)?imuTitle(dev):KIND_WORD[dev.kind]||dev.kind||'';
       const imu=IMUS.has(dev.kind),head=`<div class="cal-hub-head"><div><h3>${esc(imu?what:picked)}</h3><small class="hint">${esc([imu?picked:what,where].filter(Boolean).join(' · '))}</small></div><div class="cal-elec-skip">${skipped?'<span class="rs-pill">Skipped</span><button type="button" class="text-button" data-elec-skip="off">Check it after all</button>':`${done?'<span class="rs-pill ok">Done</span>':''}<button type="button" class="text-button" data-elec-skip="on">Skip this check</button>`}</div></div>`;
@@ -526,8 +527,8 @@
         if(!ok)picked=picked===LINKS?CHASSIS:wheelsDone(d,all)?(all.find(x=>!x.done)||all[0])?.name||CHASSIS:CHASSIS;
         const at=e.zeroedAt&&zeroed?new Date(e.zeroedAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'',doneTiles=all.filter(x=>x.done).length;
         html=`<div class="cal-elec2"><aside class="sim-garage cal-elec-list" aria-label="The robot’s configuration"><div class="cal-elec-listhead"><b>${esc(opts.config?.()||'Configuration')}</b><span class="rs-pill${doneTiles===all.length?' ok':''}">${doneTiles} of ${all.length} done</span></div>${listHtml(d,pr)}</aside>
-          <div class="cal-elec-main"><section class="cal-card cal-links"><div class="cal-elec-zero"><p data-elec-zero-said>${!live()?'Put the robot on a stand with its wheels off the ground, then start live readings.':zeroed?`Zeroed at ${esc(at)}.`:'Live readings are on.'}</p>
-            ${live()?zeroed?`<button type="button" class="secondary" data-elec-zero${busy||checking?' disabled':''}>Zero again</button>`:'':debugGoing()?`<span class="hint" role="status" data-elec-starting>${esc(debugGoing())}</span>`:'<button type="button" class="primary" data-link-live>Start live readings</button>'}</div>${!live()&&debug?.state?.()?.problem?`<p class="cal-sense-note bad">${esc(debug.state().problem)}</p>`:''}
+          <div class="cal-elec-main"><section class="cal-card cal-links"><div class="cal-elec-zero"><p data-elec-zero-said>${!live()?'Put the robot on a stand with its wheels off the ground.':zeroed?`Zeroed at ${esc(at)}.`:'Live readings are on.'}</p>
+            ${live()?zeroed?`<button type="button" class="secondary" data-elec-zero${busy||checking?' disabled':''}>Zero again</button>`:'':`<span class="hint" role="status" data-elec-starting>${esc(debugGoing()||(debug?.state?.()?.problem?'':'Live readings start on the robot by themselves once its Control Hub is connected.'))}</span>`}</div>${!live()&&debug?.state?.()?.problem?`<p class="cal-sense-note bad">${esc(debug.state().problem)}</p>`:''}
             ${picked===CHASSIS?wheelsHtml(d,pr):picked===LINKS?linksHtml(d):picked.startsWith(SCAN_IMU)?scanImuHtml(picked.slice(SCAN_IMU.length)):picked?deviceHtml(d,pr):''}</section></div></div>`;}
       if(box.dataset.html===html){drawBoard();return;}const focus=document.activeElement,fset=focus?.dataset?.elecSet,fpick=focus?.dataset?.elecPick;
       // On a wide window the list and the pane scroll on their own, and this redraw replaces both: each keeps its place,
@@ -631,7 +632,6 @@
       if(b.dataset.elecPick!==undefined){if(b.dataset.elecPick!==picked){picked=b.dataset.elecPick;seen=null;}return paint();}
       if(b.dataset.elecNext){picked=b.dataset.elecNext;seen=null;return paint();}
       if(b.hasAttribute('data-elec-next')){const all=rows(d,progress(links(),d,el(),encoderOf,mountNow()));picked=(all.find(x=>!x.done&&x.name!==picked)||all.find(x=>!x.done))?.name||picked;seen=null;return paint();}
-      if(b.hasAttribute('data-link-live'))return void debug?.start?.();
       if(b.hasAttribute('data-elec-configure'))return opts.toConfigure?.();
       if(b.hasAttribute('data-elec-zero')){if(!busy&&!checking)zeroAll(d);return paint();}
       if(b.hasAttribute('data-elec-go'))return void move(false);

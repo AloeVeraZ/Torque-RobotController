@@ -65,6 +65,17 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     await page.click('#cal-tab-electronics');await page.waitForSelector('#cal-links .cal-elec2');
     assert.deepEqual(await page.$$eval('#cal-links [data-elec-pick]',l=>l.map(b=>b.dataset.elecPick)),['@setup','@links','leftFront','leftBack','rightFront','rightBack','claw','beam','imu'],'Setup’s two steps, then the configuration port by port');
     // Setup in two steps: Wheels, then Links, since this robot has a claw and a beam to link beyond its drivetrain. Each heading sensor is under IMUs, by where it is.
+    // Each part's pane is one box (a fill and a hairline all round), as wide as what is in it: its right edge is where its widest
+    // text or control ends, not the pane's; nothing inside it is a box. -> {box, fill, edge (content right - box inner right), room
+    // (pane right - box right), inner: boxes inside}.
+    const paneBox=sel=>page.evaluate(sel=>{const b=document.querySelector(sel),cs=getComputedStyle(b),r=b.getBoundingClientRect(),pane=b.closest('.cal-links').getBoundingClientRect();
+      const filled=c=>!/rgba\(0, 0, 0, 0\)|transparent/.test(c),all=s=>['Top','Right','Bottom','Left'].every(k=>parseFloat(s['border'+k+'Width'])>0&&s['border'+k+'Style']!=='none');
+      let right=0;const walk=n=>{for(const c of n.childNodes){if(c.nodeType===3&&c.textContent.trim()){const g=document.createRange();g.selectNodeContents(c);for(const q of g.getClientRects())right=Math.max(right,q.right);}
+        else if(c.nodeType===1&&c.getClientRects().length){if(c.matches('button,select,input,img,svg,canvas,textarea,figure'))right=Math.max(right,c.getBoundingClientRect().right);else walk(c);}}};walk(b);
+      const inner=[...b.querySelectorAll('*')].filter(e=>!e.matches('button,select,input,textarea,img,svg,svg *,figure,figure *,label.check *')&&e.getClientRects().length&&all(getComputedStyle(e))&&filled(getComputedStyle(e).backgroundColor)).map(e=>e.className||e.tagName);
+      return {box:all(cs)&&filled(cs.backgroundColor),edge:Math.round(right-(r.right-parseFloat(cs.paddingRight)-parseFloat(cs.borderRightWidth))),room:Math.round(pane.right-r.right),inner};},sel);
+    const oneBox=async(sel,what,{narrow=true}={})=>{const b=await paneBox(sel);assert.ok(b.box,`${what}: one box`);assert.ok(Math.abs(b.edge)<=4,`${what}: its right edge is where its content ends (${b.edge} px)`);
+      if(narrow)assert.ok(b.room>=24,`${what}: not stretched to the pane’s edge (${b.room} px short of it)`);assert.deepEqual(b.inner,[],`${what}: no box inside it`);};
     const tileText=async name=>[(await page.textContent(`[data-elec-pick="${name}"] b`)).trim(),(await page.textContent(`[data-elec-pick="${name}"] small`)).trim()];
     assert.deepEqual(await tileText('@setup'),['Wheels','Mecanum · to do']);assert.deepEqual(await tileText('@links'),['Links','Motors to sensors · to do']);
     assert.deepEqual(await page.$$eval('#cal-links .cal-elec-list>h3',l=>l.map(h=>h.textContent)),['Setup','Motors','Servos','Digital','IMUs']);assert.equal((await tileText('imu'))[0],'Control Hub IMU');
@@ -84,7 +95,8 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     const cables=()=>page.$$eval('[data-elec-cable-tick]',l=>l.map(i=>[i.dataset.elecCableTick,i.checked]));
     assert.deepEqual(await page.$$eval('[data-elec-cable-tick]',l=>l.map(i=>[i.dataset.elecCableTick,i.checked,i.getAttribute('aria-label'),i.closest('label').textContent.trim()])),
       [['leftFront',true,'Front left: encoder cable plugged in','Plugged in'],['rightFront',true,'Front right: encoder cable plugged in','Plugged in'],['leftBack',true,'Back left: encoder cable plugged in','Plugged in'],['rightBack',false,'Back right: encoder cable plugged in','Plugged in']],'each encoder cable, as Configure says, as a tick');
-    assert.equal(await page.locator('[data-elec-device="@setup"] [data-elec-configure]').count(),0,'the ticks are here: nothing to go to Configure for');assert.equal(await page.locator('[data-elec-chassis-use]').count(),0,'nothing to press to use the guess');
+    assert.equal(await page.locator('[data-elec-device="@setup"] [data-elec-configure]').count(),0,'the ticks are here: nothing to go to Configure for');
+    await oneBox('[data-elec-device="@setup"]','Wheels');assert.equal(await page.locator('.cal-elec-zero').evaluate(z=>!z.closest('[data-elec-device]')),true,'the zero bar is above it, not in it');assert.equal(await page.locator('[data-elec-chassis-use]').count(),0,'nothing to press to use the guess');
     assert.doesNotMatch(await page.textContent('[data-elec-device="@setup"]'),/That makes|Ctrl\+Z/);
     // The guess goes on the board by itself, as planned links to be checked at the end: nothing to press.
     const pick=name=>page.click(`[data-elec-pick="${name}"]`);
@@ -92,6 +104,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     await pick('@links');assert.equal((await page.textContent('[data-elec-device="@links"] .cal-board-card>p.hint')).trim(),'Tap a motor or servo on the left, then tap each reading on the right that it moves.');
     assert.equal(await page.locator('[data-elec-device="@links"] .cal-hub-head small').count(),0);assert.equal((await page.textContent('[data-elec-device="@links"] [data-elec-keys]')).trim(),'Ctrl+Z undoes, Ctrl+Shift+Z redoes, and Esc lets go.');
     assert.ok(await page.evaluate(()=>{const k=document.querySelector('[data-elec-keys]'),b=document.querySelector('[data-board]');return !!(b.compareDocumentPosition(k)&Node.DOCUMENT_POSITION_FOLLOWING);}),'after the board');
+    await oneBox('[data-elec-device="@links"]','Links');
     await soon('three planned lines on the board, with nothing pressed',async()=>await page.locator('#cal-links svg .cal-board-line.planned').count()===3);await pick('@setup');
     const simName=key=>page.evaluate(k=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.devices[k]?.name,key),savedLinks=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.links);
     await soon('Simulate has the names',async()=>(await simName('backRight'))==='rightBack');
@@ -136,12 +149,14 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     // The robot photo, ringed at that wheel, is bigger than a thumbnail on a laptop.
     assert.ok((await page.locator('[data-elec-device="leftFront"] .robot-photo img').boundingBox()).width>=240,'the photo is at least 240 px wide at 1280×800');
     await page.screenshot({path:path.join(root,'test-results/links-motor-1280x800.png')}).catch(()=>{});
+    await oneBox('[data-elec-device="leftFront"]','A motor');
     // On a 1024×600 screen, Move it, what the encoder did and the question are all in view after a move, with nothing scrolled.
     await page.setViewportSize({width:1024,height:600});
     await page.selectOption('[data-elec-set=speed]','60');await page.selectOption('[data-elec-set=secs]','0.3');await moveIt();
     {const off=await page.evaluate(()=>['[data-elec-go]','[data-elec-enc-said]','[data-elec-dir-ask]'].filter(sel=>{const r=document.querySelector(sel).getBoundingClientRect();return !(r.top>=0&&r.bottom<=innerHeight&&r.right<=innerWidth);}));
       await page.screenshot({path:path.join(root,'test-results/links-motor-1024x600.png')}).catch(()=>{});
-      assert.deepEqual(off,[],'in view at 1024×600');assert.equal(await page.evaluate(()=>document.querySelector('#cal-links .cal-elec-main>.cal-links').scrollTop),0);await page.setViewportSize({width:1280,height:800});}
+      assert.deepEqual(off,[],'in view at 1024×600');await oneBox('[data-elec-device="leftFront"]','A motor after a move at 1024×600',{narrow:false});
+      assert.equal(await page.locator('[data-elec-device="leftFront"]').evaluate(b=>['[data-elec-go]','[data-elec-enc-said]','[data-elec-dir-ask]'].every(s=>b.contains(document.querySelector(s)))),true,'its controls, encoder line and question are in its box');assert.equal(await page.evaluate(()=>document.querySelector('#cal-links .cal-elec-main>.cal-links').scrollTop),0);await page.setViewportSize({width:1280,height:800});}
     assert.ok(motorLines.includes('M\tleftFront\t0.600'),'the burst at the picked speed');
     assert.match((await page.textContent('[data-elec-enc-said]')).trim(),/^Its encoder counted up \d+\.$/,'its own encoder checks itself off');assert.equal(await seenRow('m:leftFront:pos').count(),0,'and is not listed again');
     assert.match(await page.textContent('[data-elec-dir-ask]'),/^Did the front left wheel roll forward\?YesNo$/);assert.match(await seenRow('i:imu:yaw').innerText(),/turns right/);
@@ -173,7 +188,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     await page.click('[data-elec-skip="off"]');assert.match(await page.textContent('#cal-links .cal-elec-listhead'),/2 of 7 done/);
     // The IMU: nothing turns it by itself, so the student turns the robot to its left once, in a pop-up. Here the pop-up is only
     // looked at and closed: the turn is made later, when IMU tuning's Run test asks for it, and comes back here as the same record.
-    await pick('imu');assert.equal((await page.textContent('[data-elec-device="imu"] .cal-hub-head h3')).trim(),'Control Hub IMU');assert.equal((await page.textContent('[data-elec-device="imu"] .cal-hub-head small')).trim(),'imu · I2C 0');
+    await pick('imu');await oneBox('[data-elec-device="imu"]','An IMU');assert.equal((await page.textContent('[data-elec-device="imu"] .cal-hub-head h3')).trim(),'Control Hub IMU');assert.equal((await page.textContent('[data-elec-device="imu"] .cal-hub-head small')).trim(),'imu · I2C 0');
     // Setup has this robot turning by a Pinpoint its configuration does not have: the IMU's step says so, by what it is.
     assert.equal((await page.textContent('[data-elec-device="imu"] [data-elec-left-by]')).trim(),'The robot turns by the Pinpoint, which the robot’s configuration doesn’t have.');assert.equal(await page.locator('[data-elec-device="imu"] [data-elec-left]').count(),1);
     await page.click('[data-elec-left]');await page.waitForSelector('dialog.cal-left-dialog[open]');
@@ -359,8 +374,8 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     // Live readings started again (Torque Debug stopped, then started): the encoders are zeroed again by themselves.
     await page.click('#calibrate-view [data-flow=debug]');await page.click('[data-debug-start]');await soon('live readings stop',async()=>!/Stop live debug/.test(await page.textContent('[data-debug-start]')));
     await page.click('#calibrate-view [data-flow=electronics]');await page.click('#cal-tab-electronics');
-    // Calibrate starts them again by itself, or the student presses Start live readings: either way, nothing to zero by hand.
-    await soon('zeroed again by itself',async()=>{if(resets.length===8)return true;const go=page.locator('[data-link-live]');if(await go.count()){assert.equal((await page.textContent('[data-elec-zero-said]')).trim(),'Put the robot on a stand with its wheels off the ground, then start live readings.');await go.click();}return false;},20000);assert.match((await page.textContent('[data-elec-zero-said]')).trim(),/^Zeroed at /);
+    // Calibrate starts them again by itself (there is no button for it): nothing to zero by hand.
+    await soon('zeroed again by itself',async()=>resets.length===8,20000);assert.equal(await page.locator('[data-link-live]').count(),0,'no Start live readings button');
 
     // Kept with the setup: saved, and back after a reload.
     const cal=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration);
