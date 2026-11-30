@@ -125,11 +125,13 @@
   //    moves faster than MOVING, to the first still one after the last, so its slow ends count and waiting adds nothing.
   //  - A turn about Z slower than MOVING all the way is read from the yaw.
   //  - A gap in the readings (the link, a busy robot) is filled from the yaw where the turn is about Z.
-  //  - The turn must be about one axis: the next one under half of it. A robot tipped while it turned is turned again.
+  //  - The axis it turned about most is the one it turned about, however much the others turned: a team may lift the robot or
+  //    hold it tipped while it turns. Its own share is what `turned` says (a quarter turn held 30° off level still counts about
+  //    78° on it). Only a near tie, the next axis within a tenth of it, says nothing for sure: that turn is not kept (unclear).
   //  - About Z, the yaw is in every reading too: a rate and a yaw that disagree about the way it went are not kept.
   // samples: [{t (ms, the robot's clock), v (values)}]
-  // -> {ok, axis:'X'|'Y'|'Z'|'heading', sign:1|-1, turned (degrees, the turn's size), unread?, tilted?, disagree?}
-  const LEFT_MIN=20,MOVING=5,STILL=1,REST=1.5,GAP_S=.1,AXES=[['X','wx'],['Y','wy'],['Z','wz']];
+  // -> {ok, axis:'X'|'Y'|'Z'|'heading', sign:1|-1, turned (degrees, the turn's size), unread?, unclear?, disagree?}
+  const TIE=.9,LEFT_MIN=20,MOVING=5,STILL=1,REST=1.5,GAP_S=.1,AXES=[['X','wx'],['Y','wy'],['Z','wz']];
   function leftTurn(kind,name,samples){const list=(samples||[]).filter(s=>s&&s.v&&Number.isFinite(s.t)),val=(s,k)=>s.v[`i:${name}:${k}`],none={ok:false,unread:true,turned:0};
     const unwrap=(from,to,k)=>{let last=null,total=0,seen=false;for(let i=from;i<=to;i++){const x=val(list[i],k);if(!Number.isFinite(x))continue;seen=true;if(last!==null)total+=wrap(x-last);last=x;}return seen?total:null;};
     const out=(axis,total)=>({ok:Math.abs(total)>=LEFT_MIN,axis,sign:total<0?-1:1,turned:Math.abs(total)});
@@ -148,7 +150,7 @@
         if(dt>GAP_S&&axis==='Z'){const y0=val(a,'yaw'),y1=val(b,'yaw');if(Number.isFinite(y0)&&Number.isFinite(y1)){total+=wrap(y1-y0);continue;}}
         total+=(rate(a,k)-bias[k]+rate(b,k)-bias[k])/2*dt;}return {axis,total};}).sort((x,y)=>Math.abs(y.total)-Math.abs(x.total));
     const best=sums[0],r=out(best.axis,best.total);
-    if(Math.abs(best.total)>=3&&sums[1]&&Math.abs(sums[1].total)*2>Math.abs(best.total))return {...r,ok:false,tilted:true};
+    if(Math.abs(best.total)>=3&&sums[1]&&Math.abs(sums[1].total)>=Math.abs(best.total)*TIE)return {...r,ok:false,unclear:true};
     if(best.axis==='Z'){const y=unwrap(from,to,'yaw');if(y!==null&&Math.abs(y)>=LEFT_MIN/2&&Math.abs(best.total)>=LEFT_MIN/2&&Math.sign(y)!==Math.sign(best.total))return {...r,ok:false,disagree:true};}
     return r;}
   // Which of the hub's axes Setup → Mechanisms has pointing up through the robot, and which way: {axis, sign}. The hub's Z
