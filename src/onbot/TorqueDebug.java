@@ -372,10 +372,12 @@ public class TorqueDebug extends LinearOpMode {
         int k = -1; for (int i = 0; i < i2c.size(); i++) if (i2cNames.get(i).equals(sensor) && i2cKinds.get(i).equals(pin ? "pinpoint" : "imu")) k = i;
         final HardwareDevice device = k < 0 ? null : i2c.get(k);
         final List<Integer> drive = new ArrayList<>(); final List<Double> powers = new ArrayList<>(); String missing = "";
-        for (int i = 12; i + 1 < f.length; i += 2) { int m = motorNames.indexOf(f[i]); if (m < 0) missing = f[i]; else { drive.add(m); powers.add(clamp(Double.parseDouble(f[i + 1]), -1, 1)); } }
+        // After the drive motors' name and power pairs, an odd last field is the turn power IMU tuning starts at (none: 100%).
+        int end = f.length; double most = 1; if ((f.length - 12) % 2 == 1) { most = clamp(Double.parseDouble(f[f.length - 1]), 0.5, 1); end--; }
+        for (int i = 12; i + 1 < end; i += 2) { int m = motorNames.indexOf(f[i]); if (m < 0) missing = f[i]; else { drive.add(m); powers.add(clamp(Double.parseDouble(f[i + 1]), -1, 1)); } }
         final String[] mnt = mount.split(":");
         TorqueDebugTurnHub robot = new TorqueDebugTurnHub(this, device, pin, drive, mnt);
-        TorqueDebugTurn t = new TorqueDebugTurn(robot, job, id, tol); t.pinpoint = pin;
+        TorqueDebugTurn t = new TorqueDebugTurn(robot, job, id, tol); t.pinpoint = pin; t.most = most;
         t.top = clamp(Double.parseDouble(f[4]), 0.1, 1); t.least = clamp(Double.parseDouble(f[5]), 0.02, 0.3); t.slowFrom = clamp(Double.parseDouble(f[6]), 10, 180);
         t.brake = clamp(Double.parseDouble(f[7]), 0, 0.02); t.lag = clamp(Double.parseDouble(f[8]), 0, 0.3); t.scale = scale == 0 || Double.isNaN(scale) ? 1 : scale;
         t.i2cIndex = k; t.motors = new int[drive.size()]; t.powers = new double[drive.size()];
@@ -1037,13 +1039,29 @@ final class TorqueDebugTurn implements Runnable {
 
     static final double RAMP = 0.25, STILL = 10, WINDOW = 0.05;
     /** The turn powers it tries, in order: full power first, then 5% less after each power whose turns miss, down to 50%. The first that lands is kept. */
-    static final double[] POWERS = {1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5};
     static final int REPEATS = 3;
     /** The turn test's angles, in order: degrees from where it stood, left positive (ui/sim-chassis-teleop.js TURN_TEST.angles). */
     static final double[] TEST_ANGLES = {90, 0, -90, 0, 180, 0};
 
     // The law: the numbers it turns by, and its state for one turn.
     double top = 0.25, least = 0.07, slowFrom = 60, brake = 0.002, done = 2, lag = 0.02;
+    /** The turn power IMU tuning starts at (the team's Turn power, 50% to 100%): it goes up from there to 100%. */
+    double most = 1;
+    /** The powers a tuning tries: from where it starts up to full power, 5% at a time. */
+    static double[] ladder(double start) {
+        double from = Math.max(0.5, Math.min(1, start)); int n = (int) Math.round((1 - from) / 0.05) + 1;
+        double[] out = new double[n]; for (int i = 0; i < n; i++) out[i] = Math.min(1, Math.round((from + 0.05 * i) * 100) / 100.0);
+        return out;
+    }
+    /** Misses in a row that end a tuning early: a power that misses does not stop it by itself. */
+    static final int MISSES = 3;
+    /** A tuning's walk over its powers, given whether each would land: {how many were tried, which is kept (-1: none)}. It goes on
+     *  after a miss, stops after MISSES misses in a row or at the last power, and keeps the highest power that landed. */
+    static int[] walk(boolean[] landed) {
+        int inRow = 0, keep = -1, i = 0;
+        for (; i < landed.length; i++) { if (landed[i]) { keep = i; inRow = 0; } else if (++inRow >= MISSES) { i++; break; } }
+        return new int[]{Math.min(i, landed.length), keep};
+    }
     double at = Double.NaN, h0, rate, last = Double.NaN, sent, push, way;
     boolean there;
 
@@ -1218,7 +1236,8 @@ final class TorqueDebugTurn implements Runnable {
     int tried, wrongWay;
 
     void tune() throws InterruptedException {
-        double[] list = POWERS;
+        double[] list = ladder(most);
+        boolean landedAny = false; int inRow = 0; double keepTop = top, keepSlow = slowFrom, keepBrake = brake;
         pause(300); read(); heading = 0;
 
         // Which way the heading counts: a turn to the left has to count up.
@@ -1255,7 +1274,7 @@ final class TorqueDebugTurn implements Runnable {
             double cutAt = read();
             rest();
             double coast = Math.abs(read() - cutAt), speed = Math.abs(spin);
-            if (speed < 20) { rows.add(String.format(java.util.Locale.US, "%.0f%% too slow to measure", power * 100)); continue; }
+            if (speed < 20) { rows.add(String.format(java.util.Locale.US, "%.0f%% too slow to measure", power * 100)); if (++inRow >= MISSES) break; continue; }
             // Where it starts to slow: what it rolls on once cut, with room to spare, and a little turning for the readings to catch up.
             top = power; this.least = least;
             slowFrom = Math.min(150, Math.max(30, 2.5 * coast + 0.25 * speed));
@@ -1280,12 +1299,15 @@ final class TorqueDebugTurn implements Runnable {
             double each = turns > 0 ? seconds / turns : 0;
             rows.add(wentWrong ? String.format(java.util.Locale.US, "%.0f%% no: a turn went the wrong way", power * 100) : String.format(java.util.Locale.US, "%.0f%% %s: %.1f° off, %.1f° past, %.2f s a turn", power * 100, ok ? "good" : "no", worst, over, each));
             json.add(String.format(java.util.Locale.US, "{\"power\":%.2f,\"rate\":%.1f,\"coast\":%.1f,\"slowFrom\":%.0f,\"brake\":%.5f,\"worst\":%.2f,\"over\":%.2f,\"seconds\":%.2f,\"ok\":%s}", power, speed, coast, slowFrom, brake, worst, over, each, ok));
-            if (ok) { finish(backwards, least, ""); return; }
+            // Up from the team's power to 100%: a miss goes on to the next power, three in a row end it; the highest that landed is kept.
+            if (!ok) { if (++inRow >= MISSES) break; continue; }
+            inRow = 0; landedAny = true; keepTop = top; keepSlow = slowFrom; keepBrake = brake;
         }
+        if (landedAny) { top = keepTop; slowFrom = keepSlow; brake = keepBrake; finish(backwards, least, ""); return; }
         // Every power that was tried had a turn go the wrong way: not a matter of power, so it says what it is.
         String sensorWords = pinpoint ? "the Pinpoint" : "the Control Hub’s IMU";
         if (tried > 0 && wrongWay == tried) { finish(backwards, least, "At every power, a turn went the wrong way, so Torque kept none of them. The drive motors may be on the wrong wheels, or " + sensorWords + " may count a turn the other way from your turn by hand. Check which motor is on each wheel in Calibrate → Electronics, turn the robot left again there, then run the tuning again."); return; }
-        finish(backwards, least, String.format(java.util.Locale.US, "Even at 50%% power its turns did not stop within %s°. %s", "±" + tolerance, pinpoint ? "Check that the Pinpoint is screwed down firmly, not on a plate that flexes or rattles." : "Check that the Control Hub in Setup → Mechanisms sits and faces the way it does on the robot, and that the hub is screwed down firmly, not on a plate that flexes or rattles."));
+        finish(backwards, least, most > 0.5 + 1e-9 ? "Pick a lower turn power, or allow a few more degrees." : "Allow a few more degrees, then run it again.");
     }
 
     void finish(boolean backwards, double least, String problem) {

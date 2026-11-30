@@ -269,73 +269,71 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     await drive('back','yes');await drive('left','no');assert.match(await page.textContent('[data-chassis-step="1"]'),/check that motor again in Electronics/);assert.equal(await page.locator('[data-chassis-step="1"]').getAttribute('data-state'),'todo','not done until all four are seen');
     await drive('left','yes');assert.ok(motorLines.some(l=>/^M\tleftFront\t-0\.30$/.test(l))&&motorLines.some(l=>/^M\trightBack\t-0\.30$/.test(l)),'sliding left: front left and back right backward');await drive('right','yes');
     await soon('the wheels are checked together',async()=>/✓/.test(await page.textContent('[data-mech-pick="chassis-1"]')));
-    // IMU tuning, required, after the wheels: it runs in Torque Debug, the live readings already running, so nothing is sent to the robot. The robot in this
-    // test reports what a real one would, from full power down: 100% and 95% swing past, 90% lands and the tuning stops there.
+    // IMU tuning, required, after the wheels: it runs in Torque Debug, the live readings already running, so nothing is sent to the robot. It starts at
+    // its Turn power and goes up 5% at a time to 100%; the highest power that lands is kept. The robot in this test reports 80, 85 and 90% landing,
+    // 95 and 100% swinging past.
     assert.doesNotMatch(await page.textContent('#cal-chassis .cal-chassis>.cal-hub-head'),/Good to use|Calibrated/,'not good to use until the IMU is tuned');
-    await page.click('[data-mech-pick="chassis-2"]');assert.match(await page.textContent('[data-chassis-step="2"]'),/Required\..*A turn has to end within.*Not tuned yet\./s);assert.equal(await page.locator('[data-chassis=tune-aggressive]').count(),0,'one tuning');
-    // No live heading, no drive buttons and no Start live readings here: only the tolerance and Run test.
-    assert.equal(await page.locator('[data-chassis-step="2"] [data-chassis-heading], [data-chassis-step="2"] [data-chassis=nudge], [data-chassis-step="2"] [data-chassis=live]').count(),0);
+    await page.click('[data-mech-pick="chassis-2"]');const imu='[data-chassis-step="2"]';
+    // The pane in both themes, to look at: test-results/imu-tuning-<when>-<theme>.png.
+    const imuShots=async when=>{for(const t of ['light','dark']){await page.evaluate(x=>{document.documentElement.dataset.theme=x;},t);await page.locator('#cal-mech-pane').screenshot({path:path.join(root,`test-results/imu-tuning-${when}-${t}.png`)}).catch(()=>{});}await page.evaluate(()=>{delete document.documentElement.dataset.theme;});};
+    await imuShots('rest');
+    // At rest: its name and Required, the turn ends within and Turn power side by side, Run test. Nothing else.
+    assert.equal((await page.textContent(`${imu} h4`)).trim(),'IMU tuning');assert.equal((await page.textContent(`${imu} [data-chassis-required]`)).trim(),'Required');
+    assert.deepEqual(await page.$$eval(`${imu} .cal-field label`,l=>l.map(x=>x.textContent.trim())),['The turn ends within','Turn power']);
+    assert.deepEqual(await page.$$eval(`${imu} [data-chassis-turn-most] option`,l=>l.map(o=>[o.textContent,o.selected])),[['100%',true],['80%',false]],'before a test has finished: 100% or 80%');
+    assert.doesNotMatch(await page.textContent(imu),/Required\.|full power|Now: up to|Check it|Not tuned yet|quarter turns/);assert.equal(await page.locator(`${imu} table, [data-chassis=tune-check]`).count(),0);
+    assert.equal(await page.locator(`${imu} [data-chassis-heading], ${imu} [data-chassis=nudge], ${imu} [data-chassis=live]`).count(),0);
     assert.equal((await page.textContent('[data-chassis=tune-tune]')).trim(),'Run test');
     const rnd=(power,seconds,ok,worst=1.1,over=2)=>({power,rate:200,coast:12,slowFrom:80,brake:.0017,worst,over,seconds,ok});
-    const tuned=(mode,backwards,rounds)=>{turnNext={rows:rounds.map(r=>`${Math.round(r.power*100)}% ${r.ok?'good':'no'}`),result:JSON.stringify({v:2,mode,backwards,least:.07,tolerance:3,repeats:3,readMs:7.2,problem:'',rounds})};};
-    tuned('standard',true,[rnd(1,1.2,false,6.1,19),rnd(.95,1.3,false,4.2,14),rnd(.9,1.4,true)]);
+    const tuned=(backwards,rounds)=>{turnNext={rows:rounds.map(r=>`${Math.round(r.power*100)}% ${r.ok?'good':'no'}`),result:JSON.stringify({v:2,mode:'standard',backwards,least:.07,tolerance:3,repeats:3,readMs:7.2,problem:'',rounds})};};
+    const climb=[rnd(.8,1.5,true),rnd(.85,1.45,true),rnd(.9,1.4,true),rnd(.95,1.3,false,4.2,14),rnd(1,1.2,false,6.1,19)];tuned(true,climb);
     const devsBefore=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.devices);
     // No left turn yet: the step says so and names Electronics, and Run test asks for it in the same pop-up first. This hub counts the
     // turn down on its Z axis while Setup has its logo facing Top, so Setup has it upside down. Then the tuning starts by itself.
     assert.equal((await page.textContent('[data-chassis-left]')).trim(),'Torque doesn’t know which way is left on this robot yet, so Run test first asks you to turn it left by hand. You can also do that in Calibrate → Electronics → imu.');
-    await page.selectOption('[data-chassis-turn-want]','3');await page.click('[data-chassis=tune-tune]');
+    await page.selectOption('[data-chassis-turn-want]','3');await page.selectOption('[data-chassis-turn-most]','0.8');await page.click('[data-chassis=tune-tune]');
     await page.waitForSelector('dialog.cal-left-dialog[open]');assert.equal(turnLines.length,0,'nothing sent to the robot before the turn');
     wz=-60;await soon('it was turned',async()=>+(await page.textContent('[data-left-turned]'))>=45,15000);wz=0;await page.locator('dialog.cal-left-dialog').screenshot({path:path.join(root,'test-results/left-turn-ui.png')}).catch(()=>{});
     await page.keyboard.press('Enter');await soon('the pop-up closes',async()=>await page.locator('dialog.cal-left-dialog').count()===0);
     await soon('the tuning line went',async()=>turnLines.length>=1);
     {const l=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.electronics.left);assert.deepEqual(l.map(x=>[x.name,x.kind,x.axis,x.sign,x.where,x.mount?.logo,x.mount?.usb]),[['imu','hub','Z',-1,'Control Hub','up','backward']],'kept in one place, with Setup’s facing');}
-    await soon('it says where it is',async()=>/50%: round 1 of 3/.test(await page.textContent('[data-chassis-step="2"]')));
-    await soon('the standard tuning finishes and shows what it found',async()=>/Tuning: 90% is the quickest power that landed within ±3° every time/.test(await page.textContent('[data-chassis-step="2"]')),20000);
-    assert.equal(turnLines.length,1);assert.match(turnLines[0],/^U\ttune\t\d+\t3\t[^\t]+\t[^\t]+\t[^\t]+\t[^\t]+\t[^\t]+\timu:imu\tL:UP:BACKWARD\t-1\tleftFront\t-?1\trightFront\t-?1\tleftBack\t-?1\trightBack\t-?1$/,'one line to Torque Debug, by the heading the left turn found: '+turnLines[0]);
+    // While it runs: what it is doing, and Stop; the choices wait.
+    await soon('it says where it is',async()=>/50%: round 1 of 3/.test(await page.textContent(imu)));assert.equal(await page.locator(`${imu} [data-chassis=tune-stop]`).count(),1);assert.equal(await page.locator(`${imu} [data-chassis-turn-most]`).isDisabled(),true);
+    await imuShots('running');
+    await soon('the tuning finishes and says what it kept',async()=>(await page.textContent(`${imu} [data-chassis-imu-result]`).catch(()=>''))==='It kept 90% turn power and stopped within 1.1° of each target.',20000);
+    assert.equal(turnLines.length,1);assert.match(turnLines[0],/^U\ttune\t\d+\t3\t[^\t]+\t[^\t]+\t[^\t]+\t[^\t]+\t[^\t]+\timu:imu\tL:UP:BACKWARD\t-1\tleftFront\t-?1\trightFront\t-?1\tleftBack\t-?1\trightBack\t-?1\t0\.8$/,'one line to Torque Debug, by the heading the left turn found, starting at 80%: '+turnLines[0]);
     assert.equal(await app.evaluate(()=>Object.keys(global.__files||{}).filter(f=>/Imu|Tune/i.test(f)).length),0,'nothing sent to the robot');
-    {const p=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2'))),t=p.calibration.chassis.turnTune;assert.equal(t.standard.top,.9);assert.equal(t.standard.done,3);assert.equal(t.standard.rounds.length,3);assert.equal(!!t.backwards,false);assert.equal(p.robot.odometry?.imu?.reversed,true,'Setup’s copy, written from the left turn');
+    {const p=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2'))),t=p.calibration.chassis.turnTune;assert.equal(t.standard.top,.9,'the highest power that landed');assert.equal(t.standard.done,3);assert.equal(t.standard.rounds.length,5);assert.equal(!!t.backwards,false);assert.equal(p.robot.odometry?.imu?.reversed,true,'Setup’s copy, written from the left turn');
+      assert.equal(p.calibration.chassis.turnMost,.8,'its Turn power is kept');
       // It found a turn to the left counted backwards, after the IMU was known right: Torque says what it saw and what may cause it, and
       // changes nothing in Setup until the team presses the swap.
       assert.deepEqual(p.robot.devices,devsBefore,'Setup untouched');assert.match(await page.textContent('[data-chassis-right]'),/Asked to turn left, the robot turned right\. The left and right drive motors may be swapped in Setup → Configure, the turn by hand in Calibrate → Electronics may have gone to the right, or the hub may have been turned round on the robot since then\./);}
+    // A test has finished: Turn power now goes from 50% to 100%, and keeps 80%.
+    assert.deepEqual(await page.$$eval(`${imu} [data-chassis-turn-most] option`,l=>l.map(o=>o.textContent)),['100%','95%','90%','85%','80%','75%','70%','65%','60%','55%','50%']);assert.equal(await page.inputValue(`${imu} [data-chassis-turn-most]`),'0.8');
     await page.click('[data-chassis=swap-sides]');
     await soon('swapped when asked',async()=>(await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.devices)).frontLeft.name===devsBefore.frontRight.name);
     assert.match(await page.textContent('[data-chassis-imu-said]'),/^Torque swapped .* in Setup → Configure\. Press Run test again\. If that was wrong, press Swap the left and right drive motors again to put them back\./);
-    assert.equal(await page.locator('[data-chassis-step="2"] [data-imu-best]').count(),1);
-    // Check it is not offered while the robot turns right when asked to turn left: each turn would drive it away from its target.
-    assert.equal(await page.locator('[data-chassis=tune-check]').count(),0);assert.equal((await page.textContent('[data-chassis-check-held]')).trim(),'Check it waits until the robot turns left when asked. Do what it says above first.');
-    // Run test again, with the motors on their own sides: it turns left when asked, and Check it is back.
-    const tuneAgain=async why=>{const n=turnLines.length;tuned('standard',false,[rnd(1,1.2,false,6.1,19),rnd(.95,1.3,false,4.2,14),rnd(.9,1.4,true)]);await page.click('[data-chassis=tune-tune]');
-      await soon(why,async()=>turnLines.length>n&&/Tuning: 90% is the quickest/.test(await page.textContent('[data-chassis-step="2"]')),20000);await page.waitForSelector('[data-chassis=tune-check]');assert.equal(await page.locator('[data-chassis-right]').count(),0);};
-    await tuneAgain('tuned again');
-    assert.doesNotMatch(await page.textContent('#cal-chassis .cal-chassis>.cal-hub-head'),/Good to use|Calibrated/,'not good to use until it is checked');
-    // A check whose turns drive away from their targets: Torque Debug stops it, and the page says so plainly and holds Check it again.
-    turnNext={problem:'The robot turned away from where it was asked to go, so Torque stopped it. Its left and right drive motors may be swapped in Setup → Configure, or its heading may count a left turn as a right one. See IMU tuning in Calibrate → Mechanisms.'};await page.click('[data-chassis=tune-check]');
+    assert.doesNotMatch(await page.textContent('#cal-chassis .cal-chassis>.cal-hub-head'),/Good to use|Calibrated/,'not while it turns right when asked to turn left');
+    // A tuning whose turns drive away from their targets: Torque Debug stops it, and the page says so plainly.
+    turnNext={problem:'The robot turned away from where it was asked to go, so Torque stopped it. Its left and right drive motors may be swapped in Setup → Configure, or its heading may count a left turn as a right one. See IMU tuning in Calibrate → Mechanisms.'};await page.click('[data-chassis=tune-tune]');
     await soon('stopped',async()=>/^Torque stopped a turn that drove the robot away from where it was asked to go\./.test(await page.textContent('[data-chassis-right]').catch(()=>'')),20000);
-    assert.equal(await page.locator('[data-chassis-imu-said]').count(),0,'said once, not twice');assert.equal(await page.locator('[data-chassis=tune-check]').count(),0);
-    await tuneAgain('tuned once more');
-    // Then the check: four quarter turns by what it found, and the student says whether it lands.
-    turnNext={rows:['Left 90°: 0.8° off','Back to 0°: 0.5° off','Right 90°: 1.1° off','Back to 0°: 0.4° off'],result:JSON.stringify({v:2,check:true,tolerance:3,readMs:7,turns:[]})};await page.click('[data-chassis=tune-check]');
-    await soon('it asks whether it landed',async()=>/Did it turn left first/.test(await page.textContent('[data-chassis-step="2"]')),20000);
-    assert.match(turnLines.at(-1),/^U\tcheck\t\d+\t3\t0\.9\t0\.07\t80\t0\.0017\t[^\t]+\timu:imu\tL:UP:BACKWARD\t-1\t/,'turned by what was found, the heading the other way round: '+turnLines.at(-1));
-    assert.match(await page.textContent('[data-chassis-step="2"]'),/Right 90°: 1\.1° off/);await page.click('[data-chassis=check-yes]');
-    await soon('good to use once the IMU is tuned and checked',async()=>/Calibrated|Good to use/.test(await page.textContent('#cal-chassis .cal-chassis>.cal-hub-head')));
-    // It stopped on every turn but turned right first: the record of left and the motors are both the wrong way round. Torque says to fix
-    // both, in order, and changes nothing itself: turn it left again, swap, run the test again, then check.
-    turnNext={rows:['Left 90°: 1.2° off'],result:JSON.stringify({v:2,check:true,tolerance:3,turns:[]})};await page.click('[data-chassis=tune-check]');
-    await soon('asked again',async()=>/Did it turn left first/.test(await page.textContent('[data-chassis-step="2"]')),20000);
-    {const before=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.devices);await page.click('[data-chassis=check-mirror]');
-      await page.waitForSelector('[data-chassis-right]');assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.devices),before,'nothing changed for the team');
-      assert.match(await page.textContent('[data-chassis-right]'),/both the wrong way round\.Press Turn it left again, then press Swap the left and right drive motors, then press Run test again\./);assert.equal(await page.locator('[data-chassis=tune-check]').count(),0);
-      await page.click('[data-chassis=left-again]');await page.waitForSelector('dialog.cal-left-dialog[open]');
-      wz=60;await soon('turned left again',async()=>+(await page.textContent('[data-left-turned]'))>=45,15000);wz=0;await page.click('dialog.cal-left-dialog [data-left=done]');
-      // This turn flips the tuned robot's heading, so the pop-up asks first; it was a turn to the left, so it is kept.
-      await page.waitForSelector('dialog.cal-left-dialog [data-left=keep]');await page.click('dialog.cal-left-dialog [data-left=keep]');await soon('closed',async()=>await page.locator('dialog.cal-left-dialog').count()===0);
-      await soon('the one record and Setup’s copy follow',async()=>{const p=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')));return p.calibration.electronics.left[0].sign===1&&!p.robot.odometry?.imu?.reversed;});
-      await page.click('[data-chassis=swap-sides]');await soon('swapped back',async()=>(await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.devices)).frontLeft.name===before.frontRight.name);}
-    await tuneAgain('tuned after both fixes');
-    turnNext={rows:['Left 90°: 0.9° off'],result:JSON.stringify({v:2,check:true,tolerance:3,turns:[]})};await page.click('[data-chassis=tune-check]');
-    await soon('asked once more',async()=>/Did it turn left first/.test(await page.textContent('[data-chassis-step="2"]')),20000);assert.match(turnLines.at(-1),/\timu:imu\tL:UP:BACKWARD\t1\t/,'by the heading as it is now');await page.click('[data-chassis=check-yes]');
-    await soon('calibrated once the IMU is tuned too',async()=>/Calibrated/.test(await page.textContent('#cal-chassis .cal-chassis>.cal-hub-head')));
+    assert.equal(await page.locator('[data-chassis-imu-said]').count(),0,'said once, not twice');
+    // Both fixes, in order: the turn by hand had gone the wrong way (turn it left again; it flips the tuned heading, so the pop-up asks first), and
+    // the motors go back on their own sides.
+    await page.click('[data-chassis=left-again]');await page.waitForSelector('dialog.cal-left-dialog[open]');
+    wz=60;await soon('turned left again',async()=>+(await page.textContent('[data-left-turned]'))>=45,15000);wz=0;await page.click('dialog.cal-left-dialog [data-left=done]');
+    await page.waitForSelector('dialog.cal-left-dialog [data-left=keep]');await page.click('dialog.cal-left-dialog [data-left=keep]');await soon('closed',async()=>await page.locator('dialog.cal-left-dialog').count()===0);
+    await soon('the one record and Setup’s copy follow',async()=>{const p=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')));return p.calibration.electronics.left[0].sign===1&&!p.robot.odometry?.imu?.reversed;});
+    await page.click('[data-chassis=swap-sides]');await soon('swapped back',async()=>(await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.devices)).frontLeft.name===devsBefore.frontLeft.name);
+    // Run test again, with the motors on their own sides: it turns left when asked, and once a power lands the step is done.
+    const tuneAgain=async(why,rounds=climb)=>{const n=turnLines.length;tuned(false,rounds);await page.click('[data-chassis=tune-tune]');
+      await soon(why,async()=>turnLines.length>n&&/^It kept /.test(await page.textContent(`${imu} [data-chassis-imu-result]`).catch(()=>'')),20000);assert.equal(await page.locator('[data-chassis-right]').count(),0);};
+    await tuneAgain('tuned again');
+    await soon('good to use once a tuning lands',async()=>/Calibrated|Good to use/.test(await page.textContent('#cal-chassis .cal-chassis>.cal-hub-head')));
+    // No power lands: one plain sentence, with the robot's one line of what to change.
+    {const n=turnLines.length;turnNext={rows:[],result:JSON.stringify({v:2,mode:'standard',backwards:false,least:.07,tolerance:3,repeats:3,readMs:7.2,problem:'Pick a lower turn power, or allow a few more degrees.',rounds:[rnd(.8,1.5,false,4,9),rnd(.85,1.4,false,4,9),rnd(.9,1.3,false,4,9)]})};await page.click('[data-chassis=tune-tune]');
+      await soon('none landed',async()=>turnLines.length>n&&(await page.textContent(`${imu} [data-chassis-imu-result]`).catch(()=>''))==='No power stopped within ±3°. Pick a lower turn power, or allow a few more degrees.',20000);await imuShots('none-landed');}
+    await tuneAgain('tuned after that');await soon('calibrated once the IMU is tuned too',async()=>/Calibrated/.test(await page.textContent('#cal-chassis .cal-chassis>.cal-hub-head')));await imuShots('after');
     await page.locator('[data-chassis-step="2"]').screenshot({path:path.join(root,'test-results/imu-tuning-ui.png')}).catch(()=>{});
     await page.click('[data-mech-pick="chassis-code"]');assert.match(await page.textContent('[data-chassis-code]'),/LEFT_FRONT_REVERSED = (true|false);\n/);
     assert.equal(await page.locator('[data-cal-mech-row="drive"]').count(),0,'the chassis is not listed again below');
@@ -361,16 +359,16 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     await page.click('dialog.cal-left-dialog [data-left=again]');await page.waitForSelector('dialog.cal-left-dialog [data-left=done]');
     wz=60;await soon('turned the right way',async()=>+(await page.textContent('[data-left-turned]'))>=45,15000);wz=0;
     await page.keyboard.press('Enter');await soon('closed',async()=>await page.locator('dialog.cal-left-dialog').count()===0);
-    {const t=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.chassis.turnTune);assert.ok(t.checked,'the same way: the check still counts');assert.equal(t.leftChanged,undefined);}
+    {const t=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.chassis.turnTune);assert.ok(t.standard.top,'the same way: the tuning still counts');assert.equal(t.leftChanged,undefined);}
     await page.locator('[data-elec-device="imu"]').screenshot({path:path.join(root,'test-results/left-turn-kept-ui.png')}).catch(()=>{});
     assert.equal((await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.electronics.left)).length,1);
-    // Kept the other way after all: the check is un-ticked, and IMU tuning says to press Run test again and holds Check it.
+    // Kept the other way after all: the tuning no longer counts, and IMU tuning says to press Run test again.
     await page.click('[data-elec-left]');await page.waitForSelector('dialog.cal-left-dialog[open]');wz=-60;await soon('turned',async()=>+(await page.textContent('[data-left-turned]'))>=45,15000);wz=0;
     await page.keyboard.press('Enter');await page.click('dialog.cal-left-dialog [data-left=keep]');await soon('closed',async()=>await page.locator('dialog.cal-left-dialog').count()===0);
-    {const p=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')));assert.equal(p.calibration.electronics.left[0].sign,-1);assert.equal(p.calibration.chassis.turnTune.checked,undefined);assert.ok(p.calibration.chassis.turnTune.leftChanged);assert.equal(p.robot.odometry?.imu?.reversed,true);}
+    {const p=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')));assert.equal(p.calibration.electronics.left[0].sign,-1);assert.ok(p.calibration.chassis.turnTune.leftChanged);assert.equal(p.robot.odometry?.imu?.reversed,true);}
     await page.click('#cal-tab-mechanisms');await page.click('[data-mech-pick="chassis-2"]');
-    assert.equal((await page.textContent('[data-chassis-left-changed]')).trim(),'Which way is left changed since IMU tuning ran, so its check no longer counts. Press Run test again.');
-    assert.equal((await page.textContent('[data-chassis-check-held]')).trim(),'Check it waits until Run test has run again.');assert.doesNotMatch(await page.textContent('#cal-chassis .cal-chassis>.cal-hub-head'),/Calibrated|Good to use/);
+    assert.equal((await page.textContent('[data-chassis-left-changed]')).trim(),'Which way is left changed since IMU tuning ran, so its tuning no longer counts. Press Run test again.');
+    assert.doesNotMatch(await page.textContent('#cal-chassis .cal-chassis>.cal-hub-head'),/Calibrated|Good to use/);
     await page.click('#cal-tab-electronics');await pick('leftBack');await moveIt();assert.match(await page.textContent('[data-elec-enc-said]'),/^Its encoder counted down/,'Electronics works with Simulate unfinished (leftBack runs reversed, so rolling forward counts down)');
     assert.equal(resets.length,4,'zeroed once, not on every redraw');
     // Live readings started again (the link to the robot dropped, and Torque Debug started again by itself): the encoders are zeroed again by themselves.
