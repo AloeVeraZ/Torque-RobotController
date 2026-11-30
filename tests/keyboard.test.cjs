@@ -101,3 +101,51 @@ test('the keyboard holds Controller 1 while selected and a physical controller m
   hub.ingest([xbox]);assert.equal(hub.state().slots[0],null,'a lost Controller 1 is not refilled from Controller 2 by itself');
   hub.promote();hub.ingest([xbox]);assert.equal(hub.state().slots[0].id,xbox.id,'choosing Controller again moves it back to Controller 1');
 });
+
+// Keybinds: rebinding, profiles and their files, and the keyboard as Controller 2.
+const {KeybindStore}=require('../src/keybinds.cjs'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+test('a rebound key drives its new control, and a key taken from another control leaves it with none',()=>{
+  const {keys,moved}=K.assign(K.DEFAULT_KEYS,'b4','KeyW');
+  assert.equal(moved.id,'ls-up');assert.equal(keys['ls-up'],'');assert.equal(keys.b4,'KeyW');assert.equal(K.DEFAULT_KEYS['ls-up'],'KeyW','the defaults are never changed');
+  const pad=K.pad(new Set(['KeyW']),keys);assert.equal(pad.buttons[4],1);assert.deepEqual(pad.axes,[0,0,0,0]);
+  assert.ok(K.usedOf(keys).has('KeyW')&&!K.usedOf(keys).has('KeyQ'),'Q pressed nothing once LB moved off it');
+  for(const code of ['Escape','F5','ControlLeft','MetaRight','AltLeft','CapsLock'])assert.ok(K.refused(code),code);
+  for(const code of ['KeyQ','Digit1','Numpad4','ShiftRight','Tab'])assert.equal(K.refused(code),'',code);
+});
+test('the keyboard reads only its profile’s keys, and a reset after a rebind leaves nothing held',()=>{
+  let used=K.usedOf();const keyboard=new KeyboardInput({used:()=>used});
+  keyboard.key({type:'keyDown',code:'KeyQ',isAutoRepeat:false});assert.ok(keyboard.down.has('KeyQ'));
+  used=K.usedOf(K.assign(K.DEFAULT_KEYS,'b4','KeyP').keys);keyboard.reset();
+  assert.equal(keyboard.down.size,0);assert.equal(keyboard.key({type:'keyDown',code:'KeyQ',isAutoRepeat:false}),false,'Q no longer presses anything');
+  assert.equal(keyboard.key({type:'keyDown',code:'KeyP',isAutoRepeat:false}),true);
+});
+test('profiles are saved to a file, survive a reload, and Default is never changed',()=>{
+  const file=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'torque-keybinds-')),'keybinds.json');
+  const store=new KeybindStore({file}).load();
+  const first=store.set(1,'b4','KeyW');assert.equal(first.created,'My keybinds');assert.equal(first.moved,'ls-up');
+  assert.equal(store.state().active[1],'My keybinds');assert.equal(store.keys(2).b4,'KeyQ','Controller 2 still has Default');
+  store.saveAs(1,'Driver Sam');assert.throws(()=>store.saveAs(1,'driver sam'),/already a profile called/);assert.throws(()=>store.saveAs(1,'Default'),/Default/);
+  const again=new KeybindStore({file}).load();assert.deepEqual(again.state().names,['Default','Driver Sam','My keybinds']);assert.equal(again.state().active[1],'Driver Sam');assert.equal(again.keys(1).b4,'KeyW');
+  const {text}=again.exported(1),imported=again.imported(2,text);assert.deepEqual(imported,{name:'Driver Sam 2',renamed:true});assert.equal(again.keys(2).b4,'KeyW');
+  again.defaults(1);assert.equal(again.keys(1).b4,'KeyQ');again.remove(1);assert.equal(again.state().active[1],'Default');assert.throws(()=>again.remove(1),/Default cannot be deleted/);
+});
+test('a bad keybind file is refused with a sentence that says what is wrong',()=>{
+  const file=keys=>JSON.stringify({kind:'torque-keybinds',version:1,name:'Mine',keys});
+  assert.throws(()=>K.readFile('{oops'),/not JSON/);
+  assert.throws(()=>K.readFile('{"name":"x"}'),/not a Torque keybind profile/);
+  assert.throws(()=>K.readFile(JSON.stringify({kind:'torque-keybinds',version:2,name:'x',keys:{}})),/newer Torque/);
+  assert.throws(()=>K.readFile(file({b0:'KeyQ',b1:'KeyQ'})),/A and B both use Q/);
+  assert.throws(()=>K.readFile(file({b0:'F5'})),/A uses F5\. The F-keys/);
+  assert.throws(()=>K.readFile(file({b99:'KeyQ'})),/controls Torque does not have: b99/);
+  assert.throws(()=>K.readFile(JSON.stringify({kind:'torque-keybinds',version:1,name:'',keys:{}})),/Type a name/);
+  assert.equal(K.readFile(file({b0:'KeyZ'})).keys.b0,'KeyZ');
+});
+test('the keyboard kept for Controller 2 is never picked for Controller 1',()=>{
+  const hub=new ControllerHub({hardware:{}}),xbox={id:'Xbox Series X Controller',index:0,mapping:'standard',connected:true,axes:[0,0,0,0],buttons:Array(17).fill(0)};
+  const keyboard=K.pad(new Set(['KeyD']));
+  hub.ingest([keyboard,xbox],{pin:K.ID,pinSlot:2});let state=hub.state();
+  assert.equal(state.slots[0].id,xbox.id);assert.equal(state.slots[1].id,K.ID);
+  assert.equal(controllerOutput({...state,paused:false,deadzones:[0,0]})[1].axes[0],1,'D drives Controller 2’s left stick');
+  hub.ingest([keyboard],{pin:K.ID,pinSlot:2});state=hub.state();assert.equal(state.slots[0],null);assert.equal(state.slots[1].id,K.ID);
+  hub.ingest([keyboard,xbox],{pin:K.ID,pinSlot:1});state=hub.state();assert.equal(state.slots[0].id,K.ID,'choosing it for Controller 1 moves it back');
+});

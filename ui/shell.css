@@ -371,6 +371,74 @@
   .input-help p { margin-bottom: 8px; font-size: var(--text-sm); }
   #controller-robot-note { margin: 10px 0 0; }
   .keyboard-bindings { margin: 4px 0 12px; }
+
+  /* One screen each, no scrolling: the title, Controller or Keyboard, the view's tabs and the keybind controls share the
+     heading's row; the drawing gives up height before anything else does. */
+  #controller-dialog .controller-heading { flex-wrap: wrap; justify-content: flex-start; gap: 10px 20px; }
+  #controller-dialog .controller-heading h2 { flex: none; }
+  .controller-bar { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+  #controller-cancel { margin-left: auto; }
+  .segmented.input-source { margin-bottom: 0; }
+  .controller-bar .controller-tabs { flex: none; margin: 0; }
+  .controller-bar .controller-tabs > button { flex: none; padding: 0 14px; }
+  .keybind-bar:not([hidden]) { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
+  .keybind-bar label { color: var(--muted); font-size: var(--text-sm); }
+  .keybind-bar select { width: 180px; min-width: 0; }
+  .controller-scroll { display: flex; flex-direction: column; }
+  .controller-identity { margin-bottom: 8px; }
+  #controller-input-view:not([hidden]) { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+  #controller-visual svg.tester-diagram { height: clamp(112px, calc(100dvh - 460px), 230px); }
+  .stick-plots { margin-top: 0; }
+  .stick-plot svg { width: 64px; height: 64px; }
+  .axis-readings { margin-top: 6px; padding-top: 6px; }
+  .input-button { padding: 3px 6px; }
+  .input-button > span { line-height: 1.3; }
+  .input-button :is(small, output) { line-height: 1.3; }
+  .controller-buttons-panel > h3 { margin: 0 0 6px; }
+  .controller-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; margin-top: 8px; border-top: 1px solid var(--line); }
+  .controller-foot .input-help { flex: none; margin: 0; border-top: 0; }
+  .controller-foot .input-help[open] { flex-basis: 100%; }
+  .controller-foot #controller-robot-note { flex: 1 1 260px; margin: 8px 0; }
+  @media (max-height: 760px) { .controller-buttons-panel > .hint { display: none; } }
+  /* Calibration: the two plots on the left, what to do and the deadzone on the right. */
+  @media (min-width: 801px) {
+    #controller-calibration-view:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-content: start; column-gap: 24px; }
+    #controller-calibration-view > * { grid-column: 2; margin-top: 0; }
+    #controller-calibration-view > #calibration-plots { grid-column: 1; grid-row: 1 / span 9; align-self: start; }
+    #controller-calibration-view > p { margin-bottom: 8px; }
+    #controller-calibration-view > .button-row { margin: 0 0 10px; }
+    #calibration-status { margin: 0 0 8px; }
+    #controller-calibration-view .button-row { gap: 8px; }
+    #controller-calibration-view .button-row > button { min-height: var(--h-md); height: auto; }
+  }
+  #controller-dialog[data-view=calibration] .controller-foot { display: none; }
+
+  /* The keyboard: one list of its keys, each lit while it is held, beside the drawing. */
+  #controller-dialog[data-source=keyboard] :is(.controller-buttons, .controller-buttons-panel > .hint) { display: none; }
+  .keyboard-bindings { margin: 0; }
+  .keyboard-bindings > div { padding: 5px 0; }
+  .keyboard-bindings kbd.pressed { border-color: var(--ok-line); background: var(--ok-bg); color: var(--ok); }
+  .keyboard-bindings kbd.unbound { color: var(--quiet); }
+  .keyboard-bindings > div.pressed dd { color: var(--ok); }
+
+  /* Change keybinds: the profile's tools, what to do next, and every control with its key in three columns. */
+  #controller-dialog[data-editing] :is(.controller-identity, .controller-foot) { display: none; }
+  .keybind-editor:not([hidden]) { display: flex; flex-direction: column; gap: 8px; }
+  .keybind-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  #keybind-name { flex: 1 1 180px; min-width: 0; max-width: 260px; }
+  #keybind-status { min-height: 1.5em; margin: 0; color: var(--muted); font-size: var(--text-sm); outline: none; }
+  .keybind-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .keybind-list > section { min-width: 0; padding: 0 20px; }
+  .keybind-list > section:first-child { padding-left: 0; }
+  .keybind-list > section:last-child { padding-right: 0; }
+  .keybind-list > section + section { border-left: 1px solid var(--line); }
+  .keybind-list h3 { margin: 0 0 4px; font-size: var(--text-md); }
+  .keybind-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 34px; border-top: 1px solid var(--line); font-size: var(--text-sm); }
+  .keybind-row > span { min-width: 0; }
+  .keybind-key { flex: none; min-width: 84px; height: 28px; min-height: 28px; padding: 0 10px; font-size: var(--text-sm); }
+  .keybind-key kbd { border: 0; padding: 0; background: none; color: inherit; font-size: var(--text-sm); }
+  .keybind-key kbd.unbound { color: var(--quiet); font-family: inherit; }
+  @media (max-width: 800px) { .keybind-list { grid-template-columns: minmax(0, 1fr); } .keybind-list > section { padding: 8px 0 0; } .keybind-list > section + section { border-left: 0; } .keybind-bar:not([hidden]) { margin-left: 0; } }
   /* The pad drawing and the stick plots: line drawings on the dialog's own surface. Pressed is the live green. */
   .tester-shell-shadow { fill: none; stroke: none; }
   .tester-shell { fill: var(--well); stroke: var(--line-strong); }

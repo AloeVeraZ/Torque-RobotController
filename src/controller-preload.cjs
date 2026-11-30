@@ -22,7 +22,7 @@ if(window.top===window){
       editing();
     }
     for(const type of ['keydown','keyup'])window.addEventListener(type,event=>{
-      const code=event.code||(/^[a-z]$/i.test(event.key||'')?'Key'+event.key.toUpperCase():({' ':'Space',Shift:'ShiftLeft','`':'Backquote'}[event.key]||event.key));
+      const code=event.code||(/^[a-z]$/i.test(event.key||'')?'Key'+event.key.toUpperCase():/^[0-9]$/.test(event.key||'')?'Digit'+event.key:({' ':'Space',Shift:'ShiftLeft','`':'Backquote'}[event.key]||event.key));
       if(event.ctrlKey||event.metaKey||event.altKey||event.isComposing||!config.keyboardKeys?.includes(code))return;
       if(event.composedPath().some(editable))return;
       event.preventDefault();event.stopImmediatePropagation();

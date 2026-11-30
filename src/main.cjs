@@ -7,7 +7,11 @@ const {Updater,prepareInstall,launchInstall,pruneStages}=require('./updater.cjs'
 const {identifyHardware,detectHardware}=require('./hardware.cjs');let device=identifyHardware();
 const {ControllerHub}=require('./controller-hub.cjs');let controllerHub,lastControllerState='',lastInputConfig='';
 // Controller 1 can be the keyboard: a virtual standard pad built from held physical keys.
-const DeckKeyboard=require('../ui/keyboard-layout.js');let keyboardSource=false,sourceFile='',lastPads=[];const {KeyboardInput}=require('./keyboard-input.cjs');const keyboardInput=new KeyboardInput();let shellKeyboardEditing=false;
+// keyboardSource is the controller the keyboard is (1 or 2), or 0; its keys come from that controller's keybind profile.
+// While Change keybinds waits for a key (keybindListening), the keyboard presses nothing and every key reaches the app.
+const DeckKeyboard=require('../ui/keyboard-layout.js');let keyboardSource=0,sourceFile='',lastPads=[];const {KeyboardInput}=require('./keyboard-input.cjs');const {KeybindStore}=require('./keybinds.cjs');
+let keybinds=new KeybindStore(),keybindListening=false,keyboardUsed=DeckKeyboard.usedOf();const keyboardKeysNow=()=>keyboardSource?keybinds.keys(keyboardSource):DeckKeyboard.DEFAULT_KEYS;
+const keyboardInput=new KeyboardInput({used:()=>keybindListening?new Set():keyboardUsed});let shellKeyboardEditing=false;
 const {controllerOutput}=require('./controller-output.cjs');let lastControllerInput=0;
 const {deadzone}=require('../ui/controller-calibration.js');let calibrationFile,calibrations=Object.create(null);
 const discovery=require('./discovery.cjs');let finding=null;
@@ -77,13 +81,15 @@ handle('bug-report-browser',async report=>{const r=BugReport.clean(report);
   if(r.images.length){const dir=fs.mkdtempSync(path.join(app.getPath('temp'),'torque-bug-report-'));r.images.forEach((image,i)=>fs.writeFileSync(path.join(dir,`picture-${i+1}.${image.type}`),image.bytes));void shell.openPath(dir);}
   await shell.openExternal(BugReport.issueUrl(report,{repo:meta.repository.url,about:bugAbout()}));return true;});
 function hardware(){const d=screen.getDisplayMatching(win.getBounds());return {...device,platform:process.platform,launchedThroughSteam:[process.env.SteamGameId,process.env.SteamAppId].some(id=>/^[1-9]\d*$/.test(id||'')),display:{width:d.size.width,height:d.size.height,scale:d.scaleFactor}};}
-function controllerState(){const value=controllerHub?.state()||{count:1,slots:[null,null],capture:null,blocked:[]};return {...value,source1:keyboardSource?'keyboard':'controller',deadzones:value.slots.map(p=>p?calibrations[p.id]||0:0),paused:suspended||state.recovering||state.page!=='drive'||!!overlay||!!auth||!!managerView||!!robotKeyboard?.visible||keyboardSource&&shellKeyboardEditing};}
+function controllerState(){const value=controllerHub?.state()||{count:1,slots:[null,null],capture:null,blocked:[]};return {...value,source1:keyboardSource===1?'keyboard':'controller',keyboardSlot:keyboardSource,keybinds:keybinds.state(),keybindListening,deadzones:value.slots.map(p=>p?calibrations[p.id]||0:0),paused:suspended||state.recovering||state.page!=='drive'||!!overlay||!!auth||!!managerView||!!robotKeyboard?.visible||keyboardSource&&shellKeyboardEditing};}
 function blockHeldControllers(){for(const pad of controllerHub?.state().slots||[])if(pad){recoveryControllers.add(pad.id);controllerHub.blocked.add(`${pad.index}:${pad.id}`);}}
-function inputConfig(value=controllerState()){const {count,slots,capture,blocked,paused,deadzones}=value;return {count,slots,capture,blocked,paused,deadzones,keyboardKeys:keyboardSource&&(state.page!=='simulation'||overlay)?[...DeckKeyboard.used]:[],pads:controllerOutput(value)};}
+function inputConfig(value=controllerState()){const {count,slots,capture,blocked,paused,deadzones}=value;return {count,slots,capture,blocked,paused,deadzones,keyboardKeys:keyboardSource&&!keybindListening&&(state.page!=='simulation'||overlay)?[...keyboardUsed]:[],pads:controllerOutput(value)};}
 function ingestPads(pads){
   lastPads=Array.isArray(pads)?pads:[];
-  controllerHub.ingest(keyboardSource?[...lastPads.filter(p=>p?.index!==DeckKeyboard.INDEX),DeckKeyboard.pad(keyboardInput.down)]:lastPads,{pin:keyboardSource?DeckKeyboard.ID:null});
+  controllerHub.ingest(keyboardSource?[...lastPads.filter(p=>p?.index!==DeckKeyboard.INDEX),DeckKeyboard.pad(keyboardInput.down,keyboardKeysNow())]:lastPads,{pin:keyboardSource?DeckKeyboard.ID:null,pinSlot:keyboardSource||1});
 }
+// A changed profile or keyboard controller: nothing stays held, and the robot and the app learn the new keys.
+function keybindsChanged(){keyboardUsed=DeckKeyboard.usedOf(keyboardKeysNow());keyboardInput.reset();simulation?.practiceInput(null);if(controllerHub)ingestPads(lastPads);sendControllers(true);return controllerState();}
 function keyboardKey(input){
   if(keyboardInput.key(input)&&controllerHub){ingestPads(lastPads);sendControllers();}
 }
@@ -235,7 +241,7 @@ async function runShortcut(action){
 // said so, so a menu left open when its robot closed holds nothing back for the next robot.
 let stationMenu=null;
 function leaveFullscreen(){if(robotWanted||state.robotFullscreen)void setRobotFullscreen(false);else if(windowTarget())setWindowFullscreen(false);}
-function keys(contents,{shell=false}={}){contents.on('before-input-event',(event,input)=>{if(keyboardSource&&DeckKeyboard.used.has(DeckKeyboard.code(input)))keyboardKey(input);if(input.type==='keyDown'&&input.key==='Escape'&&!(shell&&(overlay||auth))&&stationMenu!==contents)leaveFullscreen();const action=shortcut(input);if(!action||shell&&(overlay||auth)&&action!=='reload')return;event.preventDefault();void runShortcut(action).catch(e=>emit('notice',e.message));});}
+function keys(contents,{shell=false}={}){contents.on('before-input-event',(event,input)=>{if(keyboardSource&&!keybindListening&&keyboardUsed.has(DeckKeyboard.code(input)))keyboardKey(input);if(input.type==='keyDown'&&input.key==='Escape'&&!(shell&&(overlay||auth))&&stationMenu!==contents)leaveFullscreen();const action=shortcut(input);if(!action||shell&&(overlay||auth)&&action!=='reload')return;event.preventDefault();void runShortcut(action).catch(e=>emit('notice',e.message));});}
 function robotEscape(contents){keys(contents);contents.on('dom-ready',()=>sendTouchKeyboard(contents));contents.on('zoom-changed',(_event,direction)=>setZoom(direction==='in'?1:-1));contents.on('did-finish-load',()=>applyZoom(contents));contents.on('before-input-event',(_event,input)=>{if(input.type==='keyDown'&&input.key==='Escape')robotKeyboard?.hide();});contents.on('did-start-navigation',(_event,_url,inPlace,mainFrame)=>{if(mainFrame&&!inPlace)robotKeyboard?.hide({focus:false});});}
 handle('robot-fullscreen',setRobotFullscreen);
 ipcMain.handle('robot-fullscreen-exit',async e=>{if(e.sender!==robotExitView?.webContents||e.senderFrame!==e.sender.mainFrame)throw Error('Only the fullscreen exit button can restore this view.');await setRobotFullscreen(false);});
@@ -808,13 +814,37 @@ handle('system-wifi',async()=>{
   await run('systemsettings',['kcm_networkmanagement'],{timeout:5000}).catch(e=>{if(e.killed)return;throw Error('Open Wi-Fi from the SteamOS quick settings menu.');});
 });
 handle('bounds',bounds=>{if(!bounds||!['x','y','width','height'].every(k=>Number.isFinite(bounds[k])&&bounds[k]>=0))throw Error('Invalid robot view bounds.');if(!state.robotFullscreen)viewBounds=bounds;fitView();});
-handle('overlay',visible=>{const previous=overlay;overlay=!!visible;if(previous!==overlay)releaseKeys();if(overlay)robotKeyboard?.hide({focus:false});fitView();if(previous&&!overlay&&state.page==='drive'&&win.isFocused())robotView?.webContents.focus();});
+handle('overlay',visible=>{const previous=overlay;overlay=!!visible;if(!overlay)keybindListening=false;if(previous!==overlay)releaseKeys();if(overlay)robotKeyboard?.hide({focus:false});fitView();if(previous&&!overlay&&state.page==='drive'&&win.isFocused())robotView?.webContents.focus();});
 handle('robot-focus',()=>{if(state.page==='drive'&&!overlay&&!auth&&!robotKeyboard?.visible&&win.isFocused())(managerView||robotView)?.webContents.focus();});
 async function goBack(){const view=managerView||robotView;if(view?.webContents.navigationHistory.canGoBack())view.webContents.navigationHistory.goBack();else if(managerView)await closeManager();}
 handle('reload',()=>{const view=managerView||robotView;if(view)view.webContents.reload();});handle('back',goBack);handle('zoom',step=>setZoom(Math.sign(Number(step))||0));handle('keep-awake',enabled=>{keepAwake=enabled!==false;syncAwake();return keepAwake;});handle('touch-keyboard',enabled=>{touchKeyboard=enabled!==false;if(!touchKeyboard)robotKeyboard?.hide({focus:false});for(const view of [robotView,managerView])sendTouchKeyboard(view?.webContents);return touchKeyboard;});
 handle('controllers',()=>controllerHub.state().slots);
 handle('controller-info',()=>controllerState());handle('controller-capture',captureController);handle('controller-cancel',()=>{controllerHub.cancel();sendControllers(true);return controllerState();});
-handle('controller-source',source=>{if(!['controller','keyboard'].includes(source))throw Error('Choose a controller or the keyboard.');keyboardSource=source==='keyboard';keyboardInput.reset();simulation?.practiceInput(null);try{fs.writeFileSync(sourceFile,JSON.stringify({controller1:source}),{mode:0o600});}catch{}ingestPads(lastPads);if(!keyboardSource){controllerHub.promote();ingestPads(lastPads);}sendControllers(true);return controllerState();});
+// The keyboard is one controller at a time: choosing it for one takes it from the other.
+handle('controller-source',(source,slot=1)=>{if(!['controller','keyboard'].includes(source))throw Error('Choose a controller or the keyboard.');if(![1,2].includes(slot))throw Error('Choose controller 1 or controller 2.');
+  const was=keyboardSource;keyboardSource=source==='keyboard'?slot:keyboardSource===slot?0:keyboardSource;keybindListening=false;
+  // The keyboard keeps its profile when it moves to the other controller.
+  if(was&&keyboardSource&&was!==keyboardSource)try{keybinds.use(keyboardSource,keybinds.active[was]);}catch{}
+  try{fs.writeFileSync(sourceFile,JSON.stringify({controller1:keyboardSource===1?'keyboard':'controller',keyboard:keyboardSource}),{mode:0o600});}catch{}
+  keybindsChanged();if(was===1&&keyboardSource!==1){controllerHub.promote();ingestPads(lastPads);}sendControllers(true);return controllerState();});
+// Keybind profiles (src/keybinds.cjs) for the controller the keyboard is. Export and import go through the system's
+// save and open windows; an imported file is checked, and what is wrong with a bad one is said in the error.
+handle('keybinds',async(action,data={})=>{
+  const slot=Number(data?.slot)||keyboardSource||1;
+  if(action==='listen'){keybindListening=!!data?.on;keyboardInput.reset();if(controllerHub)ingestPads(lastPads);sendControllers(true);return controllerState();}
+  let result;
+  if(action==='use')result=keybinds.use(slot,String(data?.name||''));
+  else if(action==='set')result=keybinds.set(slot,String(data?.id||''),String(data?.code||''));
+  else if(action==='defaults')result=keybinds.defaults(slot);
+  else if(action==='save-as')result=keybinds.saveAs(slot,data?.name);
+  else if(action==='delete')result=keybinds.remove(slot);
+  else if(action==='export'){const {name,text}=keybinds.exported(slot),safe=colourFileName(name).replace(/ colour$/,' keybinds');
+    const r=await dialog.showSaveDialog(win,{title:'Export keybinds',defaultPath:path.join(app.getPath('documents'),`${safe}.torque-keybinds.json`),filters:[{name:'Torque keybinds',extensions:['json']}]});
+    if(r.canceled||!r.filePath)return null;fs.writeFileSync(r.filePath,text);return {file:r.filePath,state:controllerState()};}
+  else if(action==='import'){const r=await dialog.showOpenDialog(win,{title:'Import keybinds',filters:[{name:'Torque keybinds',extensions:['json']}],properties:['openFile']});if(r.canceled||!r.filePaths?.[0])return null;
+    const file=r.filePaths[0];if(fs.statSync(file).size>64*1024)throw Error('This file is too big to be a Torque keybind profile.');result=keybinds.imported(slot,fs.readFileSync(file,'utf8'));}
+  else throw Error('Unknown keybind action.');
+  return {...result,state:keybindsChanged()};});
 handle('controller-automatic',()=>{controllerHub.automatic();sendControllers(true);return controllerState();});
 handle('controller-calibration',({slot,zone})=>{if(![1,2].includes(slot))throw Error('Choose controller 1 or controller 2.');const pad=controllerHub.state().slots[slot-1];if(!pad||pad.mapping!=='standard')throw Error('Connect a mapped controller first.');const next=Object.assign(Object.create(null),calibrations,{[pad.id]:deadzone(zone)});fs.writeFileSync(calibrationFile+'.tmp',JSON.stringify(next),{mode:0o600});fs.renameSync(calibrationFile+'.tmp',calibrationFile);calibrations=next;controllerHub.blocked.add(`${pad.index}:${pad.id}`);sendControllers(true);return controllerState();});
 handle('auth',({id,username,password,cancel})=>{if(!auth||auth.id!==id)throw Error('This sign-in prompt expired.');const pending=auth;auth=null;if(cancel)pending.callback();else pending.callback(String(username||'').slice(0,256),String(password||'').slice(0,1024));fitView();});
@@ -862,7 +892,8 @@ app.whenReady().then(async()=>{
   powerMonitor.on('resume',()=>{suspended=false;lastControllerInput=0;if(controllerHub)ingestPads([]);sendControllers(true);void (async()=>{if(interruption)await interruption;await refreshNetwork();if(state.recovering)update({error:'Device resumed. Your robot address is saved. Check Wi-Fi, then choose Try again. Robot controls stay neutral until released.'});})().catch(e=>emit('notice',e.message));});
   device=await detectHardware();
   recoverSandboxedLibrary(app.getPath('userData'));
-  sourceFile=path.join(app.getPath('userData'),'input-source.json');try{keyboardSource=JSON.parse(fs.readFileSync(sourceFile,'utf8')).controller1==='keyboard';}catch{}
+  sourceFile=path.join(app.getPath('userData'),'input-source.json');try{const saved=JSON.parse(fs.readFileSync(sourceFile,'utf8'));keyboardSource=[1,2].includes(saved.keyboard)?saved.keyboard:saved.controller1==='keyboard'?1:0;}catch{}
+  keybinds=new KeybindStore({file:path.join(app.getPath('userData'),'keybinds.json')}).load();keyboardUsed=DeckKeyboard.usedOf(keyboardKeysNow());
   const controllerFile=path.join(app.getPath('userData'),'controller-settings.json');let preferred=[];try{const saved=JSON.parse(fs.readFileSync(controllerFile,'utf8'));if(Array.isArray(saved))preferred=saved;}catch{}
   controllerHub=new ControllerHub({hardware:device,preferred,zoneFor:id=>calibrations[id]||0,persist:value=>fs.writeFileSync(controllerFile,JSON.stringify(value),{mode:0o600})});
   calibrationFile=path.join(app.getPath('userData'),'controller-calibration.json');try{for(const [id,zone]of Object.entries(JSON.parse(fs.readFileSync(calibrationFile,'utf8')))){if(id.length<=2048)calibrations[id]=deadzone(zone);}}catch{}
