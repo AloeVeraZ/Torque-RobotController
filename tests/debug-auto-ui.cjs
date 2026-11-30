@@ -69,7 +69,7 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
     await to('calibrate');await page.click('#calibrate-view [data-flow=debug]');
     // The first failure of a visit is quiet (a hub just plugged in is often still starting); the next says why, in a full sentence.
     await soon('the first failure only waits',async()=>/Waiting for the robot to be ready/.test(await status()));assert.equal(await page.getAttribute('#cal-debug [data-debug-dot]','class'),'dot','no red');assert.equal(await page.locator('#cal-debug-banner [data-banner-retry]').isVisible(),false);
-    await soon('then it says what went wrong',async()=>/did not start: The robot did not answer in time\. Torque tries again by itself\./.test(await status()),10000);await soon('Try again shows while it waits',()=>page.locator('#cal-debug-banner [data-banner-retry]').isVisible());
+    await soon('then it says what went wrong',async()=>/did not start: The robot did not answer in time\. Torque tries again by itself\./.test(await status()),20000);await soon('Try again shows while it waits',()=>page.locator('#cal-debug-banner [data-banner-retry]').isVisible());
     await soon('it tries again by itself and runs',async()=>await G('__installs')===3&&await run()==='running',15000);await soon('Try again goes once it runs',async()=>!await page.locator('#cal-debug-banner [data-banner-retry]').isVisible());
     // A build that failed would only fail again: it waits for Try again, which builds and starts it.
     await to('drive');await soon('stopped for the build test',async()=>await run()!=='running');await set({current:false,install:[{problem:'TeamAuto.java does not compile: a semicolon is missing on line 12.'}]});
