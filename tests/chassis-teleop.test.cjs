@@ -67,10 +67,10 @@ test('IMU tuning: one line to Torque Debug, which runs it on the robot, and the 
   const chk=T.turnLineOf({job:'check',id:8,tolerance:1.5,turn:{top:.6,least:.08,slowFrom:70,brake:.0017,lag:.012},heading:{kind:'pinpoint',name:'GBPP'},mount:{quaternion:{w:.7071068,x:0,y:.7071068,z:0}},motors});
   assert.equal(chk.line.split('\t').slice(0,12).join(' '),'U check 8 1.5 0.6 0.08 70 0.0017 0.012 pin:GBPP Q:0.707107:0:0.707107:0 1');
   assert.equal(T.turnLineOf({motors,tolerance:99}).tolerance,10);assert.equal(T.turnLineOf({motors,job:'nonsense'}).job,'tune');assert.match(T.turnLineOf({motors:[]}).error,/do not steer/);
-  // What it sends back: the standard one keeps the quickest of the good powers, the aggressive one the most power that was good.
+  // What it sends back: the most power that was good (a tuning goes up from its Turn power until a power misses).
   const round=(power,seconds,ok,worst=1)=>({power,rate:200,coast:12,slowFrom:80,brake:.0017,worst,over:2,seconds,ok}),res=(mode,rounds)=>JSON.stringify({v:2,mode,backwards:false,least:.07,tolerance:2,repeats:3,problem:'',rounds});
-  assert.equal(T.turnResultOf(res('standard',[round(.5,2.2,true),round(.55,1.9,true),round(.6,1.95,true),round(.65,1.8,false)])).best.power,.55);
-  assert.equal(T.turnResultOf(res('standard',[round(.5,2,true,1.5),round(.55,2.01,true,.9)])).best.power,.55,'as quick within 0.02 s, the more accurate');
+  assert.equal(T.turnResultOf(res('standard',[round(.5,2.2,true),round(.55,1.9,true),round(.6,1.95,true),round(.65,1.8,false)])).best.power,.6);
+  assert.equal(T.turnResultOf(res('standard',[round(.5,2,true,1.5),round(.55,2.01,true,.9)])).best.power,.55,'the most power that landed');
   assert.equal(T.turnResultOf(res('aggressive',[round(.75,1.5,true),round(.8,1.4,true),round(.85,1.45,false),round(.9,1.3,true)])).best.power,.9);
   assert.equal(T.turnResultOf(res('aggressive',[round(.75,1.5,false)])).best,null);assert.equal(T.turnResultOf('not json'),null);assert.equal(T.turnResultOf(null),null);});
 

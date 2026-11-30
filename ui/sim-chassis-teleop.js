@@ -369,13 +369,20 @@
     const fx=(v,d=4)=>String(+(+v||0).toFixed(d)),m=o.mount?.quaternion?`Q:${['w','x','y','z'].map(a=>fx(o.mount.quaternion[a],6)).join(':')}`:`L:${FACE[o.mount?.logo]||'UP'}:${FACE[o.mount?.usb]||'FORWARD'}`;
     const src=o.heading?.kind==='pinpoint'?`pin:${o.heading.name||'pinpoint'}`:`imu:${o.heading?.name||'imu'}`;
     if(o.motors.some(x=>/[\t\n]/.test(x.name||'')))return {error:'A drive motor’s name has a tab in it.'};
-    return {line:['U',job,String(Math.round(+o.id||0)),fx(tol,2),fx(k.top,3),fx(k.least,3),fx(k.slowFrom,1),fx(k.brake,5),fx(k.lag,4),src,m,fx(o.scale??1,6),...o.motors.flatMap(x=>[x.name,fx(x.power,3)])].join('\t'),job,tolerance:tol};}
+    // most: the turn power a tuning starts at and goes up from (50% to 100%), after the motors as an odd last field; none means 100%.
+    const most=job==='tune'&&Number.isFinite(+o.most)&&+o.most<1?Math.min(1,Math.max(.5,+o.most)):null;
+    return {line:['U',job,String(Math.round(+o.id||0)),fx(tol,2),fx(k.top,3),fx(k.least,3),fx(k.slowFrom,1),fx(k.brake,5),fx(k.lag,4),src,m,fx(o.scale??1,6),...o.motors.flatMap(x=>[x.name,fx(x.power,3)]),...(most?[fx(most,2)]:[])].join('\t'),job,tolerance:tol};}
   // What the robot found (the torque.result line), as Torque uses it: {mode, backwards, least, tolerance, repeats, problem, rounds:
-  // [{power, rate, coast, slowFrom, brake, worst, over, seconds, ok}], best: the round to turn by (standard: the quickest of the good
-  // ones; aggressive: the most power that was good), or null}. null when it is not a result.
+  // [{power, rate, coast, slowFrom, brake, worst, over, seconds, ok}], best: the round to turn by (the most power that was good: a
+  // tuning goes up from the team's Turn power until a power misses), or null}. null when it is not a result.
+  // The robot's walk (TorqueDebugTurn.ladder, walk), for the page and the tests: the powers a tuning tries from its Turn power up
+  // to 100%, 5% at a time. A miss goes on to the next power; 3 misses in a row end it; the highest power that landed is kept.
+  // turnKept(landed) -> {tried: how many powers were tried, kept: the index kept (-1: none)}.
+  const turnLadder=start=>{const from=Math.max(.5,Math.min(1,+start||1)),n=Math.round((1-from)/.05)+1;return Array.from({length:n},(_,i)=>Math.min(1,Math.round((from+.05*i)*100)/100));};
+  const TURN_MISSES=3,turnKept=landed=>{let row=0,kept=-1,i=0;for(;i<landed.length;i++){if(landed[i]){kept=i;row=0;}else if(++row>=TURN_MISSES){i++;break;}}return {tried:Math.min(i,landed.length),kept};};
   function turnResultOf(text){let raw=String(text??'').trim();const m=/JSON = "((?:\\.|[^"\\])*)";/.exec(raw);if(m)raw=m[1].replace(/\\(.)/g,'$1');let v;try{v=JSON.parse(raw);}catch{return null;}
     if(!v||!Array.isArray(v.rounds))return null;const num=x=>Number.isFinite(+x)?+x:NaN,rounds=v.rounds.map(r=>({power:num(r.power),rate:num(r.rate),coast:num(r.coast),slowFrom:num(r.slowFrom),brake:num(r.brake),worst:num(r.worst),over:num(r.over),seconds:num(r.seconds),ok:r.ok===true})).filter(r=>r.power>0);
-    const mode=v.mode==='aggressive'?'aggressive':'standard',good=rounds.filter(r=>r.ok),best=good.length?mode==='aggressive'?good.reduce((a,b)=>b.power>a.power?b:a):good.reduce((a,b)=>b.seconds<a.seconds-.02||(Math.abs(b.seconds-a.seconds)<=.02&&b.worst<a.worst)?b:a):null;
+    const mode=v.mode==='aggressive'?'aggressive':'standard',good=rounds.filter(r=>r.ok),best=good.length?good.reduce((a,b)=>b.power>a.power?b:a):null;
     return {mode,backwards:v.backwards===true,least:num(v.least),tolerance:num(v.tolerance),repeats:num(v.repeats),readMs:num(v.readMs),problem:typeof v.problem==='string'?v.problem:'',rounds,best};}
   // ---- the same drive, in JavaScript ---------------------------------------------------------------------------------
   // What the TeleOp does with the controller each loop, for the TeleOp tab's live picture and for the tests: the Java
@@ -414,6 +421,6 @@
     if(Object.hasOwn(WHEELED,o.kind)){const need=o.kind==='kiwi'?3:o.kind==='tank'?2:4;if((o.motors||[]).length<need)return {error:`This chassis needs ${need} drive motors, but Setup has ${(o.motors||[]).length}.`};return done(wheels(o,{...m,lock:'none'}));}
     if(/^diffSwerve/.test(o.kind||''))return {error:'A differential swerve needs its own calibration (each module’s angle from its two motors) before Torque can write its TeleOp: that is not built yet.'};
     return {error:'Torque writes this TeleOp for swerve, mecanum, X-drive, kiwi and tank chassis.'};}
-  const api={TURN_TEST,teleopOf,turnLineOf,turnResultOf,TURN_TUNE,turnStep,turnState,TURN_LAW,mapOf,MAP,DEFAULT,NAME,OP_MODE,FULL_NAME:'TorqueTeleOp',FULL_OP_MODE:'Torque TeleOp',BUTTONS,AXES,MODES,USES,usesOf,modesFor,mechOf,mechMap,mechCode,mechStep,clashes,chassisButtons,chassisParts,partsOf,command,swerveDrive,swerveParts,wheelPowers,wrapDeg,WHEELED,steerClass:()=>STEER_CLASS.slice()};
+  const api={TURN_TEST,teleopOf,turnLineOf,turnResultOf,turnLadder,turnKept,TURN_TUNE,turnStep,turnState,TURN_LAW,mapOf,MAP,DEFAULT,NAME,OP_MODE,FULL_NAME:'TorqueTeleOp',FULL_OP_MODE:'Torque TeleOp',BUTTONS,AXES,MODES,USES,usesOf,modesFor,mechOf,mechMap,mechCode,mechStep,clashes,chassisButtons,chassisParts,partsOf,command,swerveDrive,swerveParts,wheelPowers,wrapDeg,WHEELED,steerClass:()=>STEER_CLASS.slice()};
   if(typeof module==='object'&&module.exports)module.exports=api;else root.DeckChassisTeleop=api;
 })(typeof globalThis==='object'?globalThis:this);
