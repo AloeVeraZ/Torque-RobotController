@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // A finger tap leaves no hover look behind. Taps and mouse moves go in as real input (the DevTools protocol's touch
 // and mouse events, as a touchscreen and a trackpad send them): after a tap opens and closes a menu its button looks
 // as it did before; once the mouse moves over it the hover look is back. It also checks that the hover really does
@@ -38,7 +39,7 @@ async function check(app,page,label,selector){
 }
 
 (async()=>{
-  const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-touch-hover-')),env={...process.env,DECK_HEADLESS:'1',DECK_CONTROLLER_TEST:'1',DECK_DATA_DIR:data,ADB:process.platform==='win32'?path.join(process.env.SystemRoot||'C:\\Windows','System32','where.exe'):'/bin/false'};delete env.ELECTRON_RUN_AS_NODE;
+  const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-touch-hover-')),env={...process.env,DECK_HEADLESS:'1',DECK_CONTROLLER_TEST:'1',DECK_DATA_DIR:data,ADB:NO_ROBOT_ADB};delete env.ELECTRON_RUN_AS_NODE;
   const app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root,...(env.DECK_ELECTRON_TEST_NO_SANDBOX==='1'?['--no-sandbox']:[])],env});
   try{
     const page=await app.firstWindow(),errors=[];page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(e.message));

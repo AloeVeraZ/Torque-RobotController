@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Calibrate → Electronics' left turn by hand, in the real app, on a stubbed robot with three heading sensors: the Control Hub's
 // IMU, an Expansion Hub's IMU and a Pinpoint. Each has its own step: the team's film of the robot turned to its left, one
 // sentence, and the button that opens the pop-up. The pop-up plays the same film (its still, with an arrow, under reduced
@@ -27,7 +28,7 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
 const MOTORS=['leftFront','leftBack','rightFront','rightBack'],I2C=[{n:'imu',k:'imu',h:173,b:0,a:40},{n:'imu2',k:'imu',h:2,b:0,a:40},{n:'pinpoint',k:'pinpoint',h:173,b:1,a:49}];
 const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[],touch:[],cameras:[],lights:[],analog:[],i2c:I2C,hubs:[{n:'Control Hub',address:173,parent:true},{n:'Expansion Hub 2',address:2}]};
 (async()=>{
-  const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-imu-left-')),env={...process.env,DECK_HEADLESS:'1',DECK_DATA_DIR:data,ADB:'C:\\Windows\\System32\\where.exe'};delete env.ELECTRON_RUN_AS_NODE;
+  const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-imu-left-')),env={...process.env,DECK_HEADLESS:'1',DECK_DATA_DIR:data,ADB:NO_ROBOT_ADB};delete env.ELECTRON_RUN_AS_NODE;
   const app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root],env});let run=true;
   try{
     const page=await app.firstWindow(),errors=[];page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(e.message));

@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // A camera on the Control Hub's USB in the real app, against a stubbed hub:
 //  A. Calibrate's row: Electronics, Mechanisms, Camera, TeleOp and Autonomous, then Debug and the programmers; Debug's link opens Camera on the simulated webcam;
 //  B. a scan's camera reaches Configure and Camera, a new scan redraws both with nothing lost, and neither writes to the robot until Save;

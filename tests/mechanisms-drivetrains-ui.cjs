@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Setup → Mechanisms on every drivetrain, in the real app, on a probe CAD with three swerve modules and two odometry pods
 // (tests/fixtures/probe_swerve.urdf: at each module a housing and a steering servo over a 3 in wheel):
 //  A. one Drivetrain choice per family (Mecanum, Swerve, Differential swerve, Tank, X-drive, Kiwi), with Swerve's

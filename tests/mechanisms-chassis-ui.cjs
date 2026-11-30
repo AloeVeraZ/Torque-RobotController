@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Setup → Mechanisms → Chassis, rebuilt as the user asked (2026-11-27), on the Starter Mecanum demo in the real app:
 //  A. Chassis itself: under Wheel RPM, a real button, Find all the wheels in the CAD, and one sentence on how Torque names
 //     the wheels from behind the robot. It finds every wheel.

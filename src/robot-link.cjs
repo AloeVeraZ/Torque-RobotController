@@ -509,7 +509,9 @@ function adbCandidates({platform=process.platform,env=process.env,home=os.homedi
   if(platform==='darwin'){const apps=['/Applications',join(home,'Applications')],names=['REV Hardware Client 2.app','REV Hardware Client.app'];
     return [env.ADB,...apps.flatMap(a=>names.map(n=>join(a,n,'Contents','bin',exe))),join(home,'Library','Android','sdk','platform-tools',exe),...sdk,'/opt/homebrew/bin/adb','/usr/local/bin/adb'].filter(Boolean);}
   return [env.ADB,join(home,'Android','Sdk','platform-tools',exe),...sdk,'/usr/bin/adb','/usr/local/bin/adb'].filter(Boolean);}
-function adbPath(){const fsx=require('node:fs');return adbCandidates().find(f=>fsx.existsSync(f))||'adb';}
+// Under test (DECK_HEADLESS=1) only the ADB the test gave is run, and with none a name that runs nothing: never the REV
+// Hardware Client's own copy, which would reach a real Control Hub on this computer's cable (tests/no-robot.cjs).
+function adbPath(){const fsx=require('node:fs');if(process.env.DECK_HEADLESS==='1')return process.env.ADB||'torque-test-has-no-adb';return adbCandidates().find(f=>fsx.existsSync(f))||'adb';}
 const adb=(args,{timeout=10000,run=execFile}={})=>new Promise((resolve,reject)=>run(adbPath(),args,{timeout,maxBuffer:8*1024*1024,windowsHide:true,encoding:'utf8'},(e,out,err)=>e?reject(Object.assign(Error(e.code==='ENOENT'?'Torque could not find its USB tool. Install the REV Hardware Client, which includes it.':(String(err||e.message).trim()||e.message)),{code:e.code})):resolve(String(out))));
 // GET a path of the robot's web server forwarded to this computer's port (it hangs up on a kept-alive request).
 const getLocal=(port,p,timeout=5000)=>new Promise((resolve,reject)=>{const req=http.get({host:'127.0.0.1',port,path:p,timeout,headers:{'User-Agent':'Deck Driver Station','Accept':'*/*','Connection':'close'}},res=>{let body='';res.setEncoding('utf8');res.on('data',c=>body+=c);res.on('end',()=>res.statusCode===200?resolve(body):reject(Error(`HTTP ${res.statusCode}`)));});req.on('timeout',()=>req.destroy(Error('timed out')));req.on('error',reject);});

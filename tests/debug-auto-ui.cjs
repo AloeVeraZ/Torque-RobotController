@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Torque Debug starts by itself, in the real app on a stubbed robot: with the Control Hub plugged in it runs in Setup, Calibrate
 // and Simulate with nothing pressed, opening Drive stops it, coming back starts it again, and a failed install says what went
 // wrong and tries again by itself (a build that failed waits for Try again).
@@ -17,7 +18,7 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
 </Robot>
 `;
 (async()=>{
-  const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-debug-auto-')),env={...process.env,DECK_HEADLESS:'1',DECK_DATA_DIR:data,ADB:'C:\\Windows\\System32\\where.exe'};delete env.ELECTRON_RUN_AS_NODE;
+  const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-debug-auto-')),env={...process.env,DECK_HEADLESS:'1',DECK_DATA_DIR:data,ADB:NO_ROBOT_ADB};delete env.ELECTRON_RUN_AS_NODE;
   const app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root],env});
   try{
     const page=await app.firstWindow(),errors=[];page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(e.message));

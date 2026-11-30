@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Setup → Robot in the real app, on the first run's Test setup (a generated robot attached like a CAD import):
 //  A. step 1 is Robot, with its CAD, and fits one screen: Import CAD and Remove model side by side, the model, which side is which, then the
 //     chassis hitbox (length, width, height, mass) above the robot's parts; only the parts list scrolls;

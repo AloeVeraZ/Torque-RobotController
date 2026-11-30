@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // One-button robot setup in the real app (Simulate → Run & review → Export → Send to robot), against the simulated
 // Control Hub and its OnBot Java server:
 //  A. a robot configured with other drive names and without two of the mechanism's devices: Deck takes the robot's
@@ -28,7 +29,7 @@ class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map
   const robot=await startUdpRobot({address:ROBOT,configurations:[{name:'competition',xml}]}),onbot=await startOnBotJava({address:ROBOT,port:8080,buildMs:300,built:listBuilt(robot.sim)});
   const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-robot-setup-')),env={...process.env,DECK_HEADLESS:'1',DECK_CONTROLLER_TEST:'1',DECK_DATA_DIR:data};delete env.ELECTRON_RUN_AS_NODE;
   // This test's robot is the simulated one. A real Control Hub on this computer's USB takes no part: with this in ADB's place, nothing can talk to it.
-  env.ADB=process.platform==='win32'?path.join(process.env.SystemRoot||'C:\\Windows','System32','where.exe'):'/bin/false';
+  env.ADB=NO_ROBOT_ADB;
   const app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root,`--remote-debugging-port=${DEBUG_PORT}`,`--deck-sim-open=${path.join(root,'examples/biobuzz-red-auto.json')}`,'--deck-sim-tab=run'],env});
   const errors=[];let drive=null,debug=null;
   try{

@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Setup in the real app, on the first run's Test setup (a generated robot attached like a CAD import): where the IMU and
 // odometry sit and which way they face (ui/sim-sensor-place.js).
 //  A. Mechanisms → Chassis → Control Hub: placement only (which IMU and its bus are Configure's), typed inches, a part clicked on the model, the logo/USB pickers (the

@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Setup with no robot plugged in, in the real app: everything in Setup is editable offline (only Calibrate needs the robot).
 //  A. The Starter Mecanum demo is set up on the same Mechanisms page as any robot: Your robot lists Chassis, the Control Hub,
 //     each wheel and the Pinpoint, with + Add to Chassis; motors, encoders and the Pinpoint are all on to start with.

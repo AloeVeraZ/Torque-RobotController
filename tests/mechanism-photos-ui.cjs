@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Setup → Mechanisms shows each part's real photo from its first draw, never its drawing first (the user, 2026-11-27: "the
 // real image is the only image that's used"). On a fresh data folder:
 //  1. First launch: the photos are fetched once (from the makers' listings, kept in the data folder). While one is on its way

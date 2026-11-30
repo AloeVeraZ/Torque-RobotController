@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Setup → Save file / Open file carries a robot to another computer whole: an imported CAD model (stored GLB, same id,
 // its joints on it), a kit chassis the other build does not include (kept in its data folder, still there after a
 // restart) and the device calibration kept beside the setup. Computer A saves; computer B starts with an empty data

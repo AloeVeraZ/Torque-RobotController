@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Setup → Mechanisms → Chassis: the robot's electronics, each an item of its own (asked for on 2026-11-28), in the real app.
 //  A. The Starter Mecanum demo starts with its Control Hub and its kit's Pinpoint only: no Expansion Hub. Its rail is the
 //     wheels, then the Control Hub, then (once added) each Expansion Hub, Servo Hub and Servo Power Module, then odometry last.

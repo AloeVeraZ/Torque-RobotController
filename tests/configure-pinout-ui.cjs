@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // In the real app, against a stubbed Control Hub:
 //  A. Configure → Get pinout, right beside Active configuration: the wiring sheet of what is on screen, unsaved changes and
 //     webcams included, saved as a picture;

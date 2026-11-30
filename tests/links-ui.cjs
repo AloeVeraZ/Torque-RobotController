@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Calibrate → Electronics in the real app, on a stubbed drivetrain-only robot (four motors, the hub's IMU, a beam-break
 // sensor and a claw servo with nothing on it): the student says everything is at zero, moves one thing at a time and
 // links what followed it, sees a swapped encoder cable against the configuration, says a servo moves no sensor, and links
@@ -27,7 +28,7 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
 const MOTORS=['leftFront','leftBack','rightFront','rightBack'];
 const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digital:['beam'],touch:[],cameras:[],lights:[],analog:[],i2c:[{n:'imu',k:'imu',h:173,b:0,a:40}],hubs:[{n:'Control Hub',address:173,parent:true}]};
 (async()=>{
-  const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-links-')),env={...process.env,DECK_HEADLESS:'1',DECK_DATA_DIR:data,ADB:'C:\\Windows\\System32\\where.exe'};delete env.ELECTRON_RUN_AS_NODE;
+  const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-links-')),env={...process.env,DECK_HEADLESS:'1',DECK_DATA_DIR:data,ADB:NO_ROBOT_ADB};delete env.ELECTRON_RUN_AS_NODE;
   const app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root],env});let run=true;
   try{
     const page=await app.firstWindow(),errors=[];page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(e.message));

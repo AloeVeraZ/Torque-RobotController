@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Inject standardized reports at the OS/Gamepad boundary. This exercises the
 // actual sandbox preload and robot Gamepad API, not Bluetooth or hardware drivers.
 const path=require('node:path'),fs=require('node:fs'),os=require('node:os'),http=require('node:http'),assert=require('node:assert/strict');

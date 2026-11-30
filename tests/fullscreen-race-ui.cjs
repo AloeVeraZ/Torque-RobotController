@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // The robot view's fullscreen when its button is pressed faster than the window can follow, in the real app on an FTC robot
 // kept in memory. macOS animates going in and out of fullscreen and tells the app only when each change ends; Electron holds
 // a change asked for during the animation until it ends. A test window is never on screen, so the window here stands in for

@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Setup → Mechanisms → Chassis → Control Hub on the Starter Mecanum demo, in the real app: placement only.
 //  A. Nothing on the page draws itself again while nobody touches it (a loop once re-rendered it several times a second,
 //     and the facing pickers jittered and dropped clicks).

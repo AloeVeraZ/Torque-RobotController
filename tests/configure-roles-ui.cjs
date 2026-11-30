@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Setup → Configure is where each part Setup → Mechanisms has is plugged in and named, with no robot connected:
 //  A. Configure opens this robot's own configuration straight away, even after another robot's was open.
 //  B. A drive motor moves to an Expansion Hub port: a motor is put on the port and Robot uses it as → Front left drive motor.

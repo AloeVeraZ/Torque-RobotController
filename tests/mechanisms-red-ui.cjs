@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Setup → Mechanisms has one rule for what is red (mechChecks in ui/simulation.js), read by the rail, the step bar and
 // Calibrate's lock, in the real app on the first run's Test setup:
 //  A. More servos than the game allows (R503): the step is red and so is every item whose servo counts, and the family

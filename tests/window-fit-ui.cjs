@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Every screen a student uses fits the window, in the real app: at a laptop's maximized 1280 × 718, the Steam Deck's
 // 1280 × 800 and a small 1024 × 600, the page itself never scrolls (what is long scrolls in its own list, pane or column),
 // and no button, field or tab is cut off where no scrolling reaches it. Drive is not checked here.
@@ -65,11 +66,14 @@ function check(along){
   return {stretched,bar,sideways,rails,down:Math.round(document.scrollingElement.scrollHeight-innerHeight),across:Math.round(document.scrollingElement.scrollWidth-innerWidth),cut};}
 
 (async()=>{
-  const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-window-fit-')),env={...process.env,DECK_HEADLESS:'1',DECK_CONTROLLER_TEST:'1',DECK_DATA_DIR:data,ADB:process.platform==='win32'?path.join(process.env.SystemRoot||'C:\\Windows','System32','where.exe'):'/bin/false'};delete env.ELECTRON_RUN_AS_NODE;
+  const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-window-fit-')),env={...process.env,DECK_HEADLESS:'1',DECK_CONTROLLER_TEST:'1',DECK_DATA_DIR:data,ADB:NO_ROBOT_ADB};delete env.ELECTRON_RUN_AS_NODE;
   const app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root],env});
   try{
     const page=await app.firstWindow(),errors=[];page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(e.message));
     await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);
+    // No real robot is reached (tests/no-robot.cjs): with a Control Hub on this computer's cable, Drive left alone opens nothing.
+    // With none plugged in it passes trivially.
+    await page.evaluate(()=>window.deck.page('drive'));await page.waitForTimeout(10000);assert.equal(await page.evaluate(()=>state.url||''),'','Drive opened a real robot: a test reached it');
     const go=async p=>{await page.evaluate(x=>window.deck.page(x),p);await page.waitForFunction(x=>state.page===x,p);},click=s=>page.locator(s).first().click(),simTab=t=>page.evaluate(x=>document.querySelector(`.sim-tabs [data-tab=${x}]`).click(),t);
     let loaded=false;const screens=[
       ['Setup → Robot',async()=>{await go('setup');await click('#sim-setup-step-robot');}],

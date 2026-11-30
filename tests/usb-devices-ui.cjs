@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Calibrate → USB devices, the checks and lens measurement in Calibrate → Camera, a Limelight, and Configure's Add for it, in the real app.
 // The hub is stubbed: hubUsb's devices are fed to instances of the tabs made here, on the real page with its real styles, and the app's own instances are used where no hub is needed.
 //  A. no hub: Electronics says so, and the simulated webcam's lens is measured and kept with the project;

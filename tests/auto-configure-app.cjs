@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Setup's Scan and Configure's Auto-configure end to end in the real app, against the virtual Control Hub (tools/ftc-sim.cjs). Nothing above the robot link is stubbed: the real Driver Station link
 // scans it, writes its configuration file and restarts it, and the app reads it back. It starts from what the real FTC-zWL4 measured: its configuration, without its webcam, and its USB ports.
 //  A. over the cable, as a student has it, with only ADB stood in for: a relay in place of the cable, the file list and port list it would have read;
@@ -46,7 +47,7 @@ const INSIDE=`3-1|05e3|0608|09|8538|480|3|2||USB2.0 Hub||100mA|e0|4|09/00/00/hub
 const ports=(...lines)=>parseUsb([INSIDE,...lines].join('\n'));
 const HUBS=[{serial:'(embedded)',modules:[{moduleAddress:173,isParent:true,imuType:'BHI260'},{moduleAddress:2,isParent:false,imuType:'NONE'},{moduleAddress:3,isParent:false,imuType:'NONE',revProductNumber:1120341}]}];
 (async()=>{
-  const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-auto-configure-')),env={...process.env,DECK_HEADLESS:'1',DECK_DATA_DIR:data,ADB:process.platform==='win32'?path.join(process.env.SystemRoot||'C:\\Windows','System32','where.exe'):'/bin/false'};delete env.ELECTRON_RUN_AS_NODE;
+  const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-auto-configure-')),env={...process.env,DECK_HEADLESS:'1',DECK_DATA_DIR:data,ADB:NO_ROBOT_ADB};delete env.ELECTRON_RUN_AS_NODE;
   const app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root],env});
   try{
     const page=await app.firstWindow(),errors=[];page.setDefaultTimeout(40000);page.on('pageerror',e=>errors.push(e.message));

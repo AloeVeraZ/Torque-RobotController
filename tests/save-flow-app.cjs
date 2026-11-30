@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // The straight line from Configure to Debug on the virtual Control Hub over the cable, with only ADB stood in for. Connecting puts the program on the robot in the background. Save takes what is plugged in with it,
 // the program is already going when Debug opens, Camera has its picture, Debug shows what was just configured, with no build and nothing pressed. A camera plugged in later configures itself.
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright node tests/save-flow-app.cjs
@@ -11,7 +12,7 @@ const INSIDE=`3-1|05e3|0608|09|8538|480|3|2||USB2.0 Hub||100mA|e0|4|09/00/00/hub
 const ports=(...lines)=>parseUsb([INSIDE,...lines].join('\n'));
 (async()=>{
   if(!onBotCompile()){console.log('The straight line: skipped, the simulator’s Java is not built');return;}
-  const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-save-flow-')),env={...process.env,DECK_HEADLESS:'1',DECK_DATA_DIR:data,ADB:process.platform==='win32'?path.join(process.env.SystemRoot||'C:\\Windows','System32','where.exe'):'/bin/false'};delete env.ELECTRON_RUN_AS_NODE;
+  const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-save-flow-')),env={...process.env,DECK_HEADLESS:'1',DECK_DATA_DIR:data,ADB:NO_ROBOT_ADB};delete env.ELECTRON_RUN_AS_NODE;
   const app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root],env});
   const soon=async(what,fn,ms=40000)=>{const end=Date.now()+ms;for(;;){if(await fn().catch(()=>false))return Date.now()-(end-ms);if(Date.now()>end)throw Error(`Not within ${ms} ms: ${what}`);await wait(100);}};
   try{

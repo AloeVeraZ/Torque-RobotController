@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 const path=require('node:path'),fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/strict'),http=require('node:http');const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright');
 const root=path.join(__dirname,'..'),out=path.join(root,'test-results','v2');fs.mkdirSync(out,{recursive:true});
 const launchArgs=[root,...(process.env.DECK_ELECTRON_TEST_NO_SANDBOX==='1'?['--no-sandbox']:[])];

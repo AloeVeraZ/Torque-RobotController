@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // End-to-end check on the CI runner's own OS with real packages from tools/package.py:
 // install version A with the shipped installer, launch it, update to B with the small App
 // package, launch again, update from the release's one download for this system (installer or zip), check icons, then uninstall (Windows).
@@ -28,7 +29,7 @@ function cleanUp(){
   }else try{fs.rmSync(home,{recursive:true,force:true,maxRetries:5,retryDelay:500});}catch(e){console.error('Could not remove '+home+': '+e.message);}
 }
 process.on('exit',cleanUp);for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>process.exit(1));
-const env={...process.env,ADB:process.env.ADB||(process.platform==='win32'?'C:\\Windows\\System32\\where.exe':process.platform==='darwin'?'/usr/bin/true':'/bin/true'),DECK_HEADLESS:'1',DECK_DATA_DIR:data,DECK_NO_LAUNCH:'1',DECK_NO_DOCK:'1'};delete env.ELECTRON_RUN_AS_NODE;
+const env={...process.env,ADB:NO_ROBOT_ADB,DECK_HEADLESS:'1',DECK_DATA_DIR:data,DECK_NO_LAUNCH:'1',DECK_NO_DOCK:'1'};delete env.ELECTRON_RUN_AS_NODE;
 // The update helper inherits from this process (and from the app copies started with `env`): DECK_NO_DOCK keeps it from
 // restarting this Mac's real Dock when an update changes the icon, while it still reopens the app as the check expects.
 process.env.DECK_NO_DOCK='1';

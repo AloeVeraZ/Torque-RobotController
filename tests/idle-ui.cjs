@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Nothing churns while nobody touches it, in the real app: on Drive, Setup, Calibrate, Simulate, Settings and the Driver
 // Station, two idle seconds change the page only a little (a clock, a status read once a second) and ask for no animation
 // frames. A loop that draws a page again and again (Setup's Mechanisms once re-rendered 6 times a second and jittered its

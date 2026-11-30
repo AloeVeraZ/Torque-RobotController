@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Setup → Mechanisms in the real app, on the first run's Test setup: only what a new student needs.
 //  A. no log of what the CAD held, no Configure from Setup, no range test, no Actuators sections; one Feeder and one Turret card;
 //  B. every device row is the same few choices in the same order, with one sensor list that starts at No sensor;

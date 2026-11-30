@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // The Driver Station's bar, in the real app on an FTC robot kept in memory: the Theme and colour menu beside Network, and
 // fullscreen. The menu's rows pick the Driver Station's theme and colour (Settings shows the same picks); it works from the
 // keyboard; a long colour name shows whole on two lines; and in a very short window the menu still fits, every row in reach.

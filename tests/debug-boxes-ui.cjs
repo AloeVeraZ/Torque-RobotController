@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Calibrate → Debug's boxes in the real app on a stubbed robot: each kind of device has the control that fits it, is checked from its own box with its own settings, and STOP or Space stops everything.
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright node tests/debug-boxes-ui.cjs
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
@@ -26,7 +27,7 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
 `;
 const MAN={deck:'debug',version:1,motors:['arm','lift'],servos:['claw'],crservos:['spinner','spark'],digital:['beam'],touch:['home'],cameras:[],lights:[{n:'lamp',k:'led'},{n:'strip',k:'blinkin'}],analog:[{n:'pot',max:3.3}],i2c:[{n:'imu',k:'imu',h:173,b:0,a:40},{n:'navx',k:'other',h:173,b:3,a:50}],hubs:[{n:'Control Hub',address:173,parent:true}]};
 (async()=>{
-  const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-debug-boxes-')),env={...process.env,DECK_HEADLESS:'1',DECK_DATA_DIR:data,ADB:'C:\\Windows\\System32\\where.exe'};delete env.ELECTRON_RUN_AS_NODE;
+  const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-debug-boxes-')),env={...process.env,DECK_HEADLESS:'1',DECK_DATA_DIR:data,ADB:NO_ROBOT_ADB};delete env.ELECTRON_RUN_AS_NODE;
   const app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root],env});
   try{
     const page=await app.firstWindow(),errors=[];page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(e.message));

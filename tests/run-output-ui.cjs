@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Simulate → Run & review: Run autonomous on the Starter Mecanum demo's planned route plays the autonomous Torque already drove
 // for the timeline. Run output still says what happened: it starts with "Starting autonomous…", ends with how the route
 // finished, and its tile counts the lines. Reset and Run again write it afresh.

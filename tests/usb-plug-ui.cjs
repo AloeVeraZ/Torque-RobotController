@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Setup in the real app when a Control Hub is plugged in, against a stubbed USB link: a hub still starting shows a calm note and is
 // read by itself when it is ready, and it scans by itself, once for each time it is plugged in. Then with the USB watch pushing what
 // src/usb-watch.cjs pushes: an unplug shows at once whatever is in flight, nothing late brings the hub back or overwrites the message,

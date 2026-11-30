@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Settings' looks, in the real app. App colour, App theme, Text, Driver Station colour and Driver Station theme, in that
 // order. A colour list holds Torque, Purple, Orange and Mono, then the user's own, then + (Add a colour), which opens an
 // editor: a name, a main colour and a background tint, shown on the screens while it is made; Save keeps a new one and

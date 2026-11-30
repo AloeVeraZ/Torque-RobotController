@@ -1,4 +1,5 @@
 'use strict';
+const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Calibrate → Camera end to end on the virtual Control Hub: the real app, the real main process and the real robot link, with nothing stubbed above it. Only the robot is simulated: its Driver Station
 // protocol and Camera Stream (startUdpRobot), its OnBot Java server with the real javac against stand-ins that carry SDK 12.0's classes (startOnBotJava, onBotCompile), and Torque Debug's port (startDebugServer).
 // Nothing is pressed but what a student would press: open the tab, one button puts it on the robot, since over Wi-Fi nothing could bring the app back from a crash, a picture arrives, rotate and exposure work, leaving releases it, coming back starts it with nothing pressed and does not rebuild, Drive stops it.
@@ -22,7 +23,7 @@ const WEBCAM={range:[0,100,1,10],modes:['Manual','AperturePriority']};
   const xml=config(true),robot=await startUdpRobot({address:ROBOT,opModes:[],configurations:[{name:'Control Hub only',xml}],active:'Control Hub only',usb:[WEBCAM_SCAN]}),onbot=await startOnBotJava({address:ROBOT,port:8080,buildMs:50,compile,built:listBuilt(robot.sim)});
   const debug=await startDebugServer({address:ROBOT,sim:robot.sim,xml,port:20886,webcam:WEBCAM});
   let cable=null,relay=null,cableData=null;const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-camera-hub-')),env={...process.env,DECK_HEADLESS:'1',DECK_DATA_DIR:data};delete env.ELECTRON_RUN_AS_NODE;
-  env.ADB=process.platform==='win32'?path.join(process.env.SystemRoot||'C:\\Windows','System32','where.exe'):'/bin/false';
+  env.ADB=NO_ROBOT_ADB;
   const app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root],env});
   try{
     const page=await app.firstWindow(),errors=[];page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(e.message));
