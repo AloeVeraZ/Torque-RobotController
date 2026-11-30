@@ -47,7 +47,7 @@ const MAN={deck:'debug',version:1,motors:['arm','lift'],servos:['claw'],crservos
     const send=m=>app.evaluate(({BrowserWindow},x)=>{for(const w of BrowserWindow.getAllWindows())w.webContents.send('robot-link-debug',x);},m),sent=()=>app.evaluate(()=>global.__sent.filter(l=>l!=='P')),clear=()=>app.evaluate(()=>{global.__sent.length=0;});
     const box=name=>page.locator(`#cal-debug [data-port$=":${name}"]`);
     // Over the cable it starts by itself, and there is no Start or Stop: Try again shows only after a start that failed.
-    const runState=()=>page.getAttribute('#cal-debug','data-debug-run'),retry=page.locator('[data-debug-retry]');
+    const runState=()=>page.getAttribute('#cal-debug','data-debug-run'),retry=page.locator('#cal-debug-banner [data-banner-retry]');
     await soon('it starts with nothing pressed',async()=>await runState()==='running');assert.equal(await page.locator('[data-debug-start]').count(),0,'no Start live debug');assert.equal(await retry.isVisible(),false);
     // Another op mode started on the robot (the Driver Station's): that is theirs, so it waits, says why, and offers Try again.
     await send({ended:'ended'});await soon('it says why',async()=>/another op mode started/.test(await page.textContent('[data-debug-status]'))&&await retry.isVisible());await wait(3500);assert.notEqual(await runState(),'running','nothing starts it again by itself');

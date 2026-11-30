@@ -45,11 +45,20 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
     const G=k=>app.evaluate((_,k)=>global[k],k),set=v=>app.evaluate((_,v)=>Object.assign(global,v),v),run=()=>page.getAttribute('#cal-debug','data-debug-run'),status=()=>page.textContent('#cal-debug [data-debug-status]');
     const event=x=>app.evaluate(({BrowserWindow},x)=>{for(const w of BrowserWindow.getAllWindows())w.webContents.send('robot-link-debug',x);},x);
     const to=p=>page.evaluate(p=>window.deck.page(p),p).then(()=>page.waitForFunction(p=>state.page===p,p));
+    // Calibrate's one Torque Debug banner: same sentence, same place, on all six tabs; the panes locked while it is put on.
+    const TABS=[['Electronics','#cal-tab-electronics'],['Mechanisms','#cal-tab-mechanisms'],['Camera','#cal-tab-camera'],['TeleOp','#cal-tab-teleop'],['Autonomous','#cal-tab-auto'],['Debug','#cal-tab-debug']];
+    const SHOTS=path.join(process.env.DECK_SHOTS||os.tmpdir(),'shots-c1');fs.mkdirSync(SHOTS,{recursive:true});
+    const banner=()=>page.evaluate(()=>{const b=document.querySelector('#cal-debug-banner'),r=b.getBoundingClientRect();return {shown:!b.hidden&&r.height>0,text:b.querySelector('[data-banner-text]').textContent,top:Math.round(r.top),left:Math.round(r.left),height:Math.round(r.height),kind:b.classList.contains('bad')?'bad':b.classList.contains('warn')?'warn':'',retry:!b.querySelector('[data-banner-retry]').hidden};});
+    const locked=()=>page.evaluate(()=>['#cal-panel-calibrate','#cal-panel-camera'].map(id=>document.querySelector(id).inert));
+    async function everyTab(label,shoot){const seen=[];for(const [name,sel] of TABS){await page.evaluate(s=>document.querySelector(s).click(),sel);await wait(350);const b=await banner();seen.push({name,...b});
+        if(shoot)for(const theme of ['light','dark']){await page.evaluate(t=>{document.documentElement.dataset.theme=t;},theme);await wait(150);await page.screenshot({path:path.join(SHOTS,`${label}-${name}-${theme}.png`)});}}
+      await page.evaluate(()=>{delete document.documentElement.dataset.theme;});return seen;}
+    function same(seen,what){for(const b of seen){assert.equal(b.shown,true,`${what}: the banner shows on ${b.name}`);for(const k of ['text','top','left','height','kind','retry'])assert.equal(b[k],seen[0][k],`${what}: the banner's ${k} on ${b.name} is the one on ${seen[0].name}`);}return seen[0];}
     // Setup, with the hub plugged in: it starts with nothing pressed.
     await to('setup');await soon('it starts in Setup',async()=>await G('__starts')===1&&await run()==='running',20000);
     // Calibrate keeps it: no second start, and no Start live debug anywhere.
     await to('calibrate');await wait(2500);assert.equal(await G('__starts'),1,'still the same run');assert.equal(await run(),'running');
-    await page.click('#calibrate-view [data-flow=debug]');assert.equal(await page.locator('[data-debug-start]').count(),0);assert.equal(await page.locator('[data-debug-retry]').isVisible(),false);
+    await page.click('#calibrate-view [data-flow=debug]');assert.equal(await page.locator('[data-debug-start]').count(),0);assert.equal(await page.locator('#cal-debug-banner [data-banner-retry]').isVisible(),false);
     // Drive stops it; coming back to Calibrate starts it again.
     await to('drive');await soon('Drive stops it',async()=>await G('__stops')>=1&&await run()!=='running');await wait(2500);assert.equal(await G('__starts'),1,'nothing starts it in Drive');
     await to('calibrate');await soon('back in Calibrate it starts again',async()=>await G('__starts')===2&&await run()==='running');
@@ -59,15 +68,15 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
     await to('drive');await soon('stopped for the install test',async()=>await run()!=='running');await set({current:false,install:[{error:'The robot did not answer in time'},{error:'The robot did not answer in time'}]});
     await to('calibrate');await page.click('#calibrate-view [data-flow=debug]');
     // The first failure of a visit is quiet (a hub just plugged in is often still starting); the next says why, in a full sentence.
-    await soon('the first failure only waits',async()=>/Waiting for the robot to be ready/.test(await status()));assert.equal(await page.getAttribute('#cal-debug [data-debug-dot]','class'),'dot','no red');assert.equal(await page.locator('[data-debug-retry]').isVisible(),false);
-    await soon('then it says what went wrong',async()=>/did not start: The robot did not answer in time\. Torque tries again by itself\./.test(await status()),10000);assert.equal(await page.locator('[data-debug-retry]').isVisible(),true,'Try again shows while it waits');
-    await soon('it tries again by itself and runs',async()=>await G('__installs')===3&&await run()==='running',15000);assert.equal(await page.locator('[data-debug-retry]').isVisible(),false,'Try again goes once it runs');
+    await soon('the first failure only waits',async()=>/Waiting for the robot to be ready/.test(await status()));assert.equal(await page.getAttribute('#cal-debug [data-debug-dot]','class'),'dot','no red');assert.equal(await page.locator('#cal-debug-banner [data-banner-retry]').isVisible(),false);
+    await soon('then it says what went wrong',async()=>/did not start: The robot did not answer in time\. Torque tries again by itself\./.test(await status()),20000);await soon('Try again shows while it waits',()=>page.locator('#cal-debug-banner [data-banner-retry]').isVisible());
+    await soon('it tries again by itself and runs',async()=>await G('__installs')===3&&await run()==='running',15000);await soon('Try again goes once it runs',async()=>!await page.locator('#cal-debug-banner [data-banner-retry]').isVisible());
     // A build that failed would only fail again: it waits for Try again, which builds and starts it.
     await to('drive');await soon('stopped for the build test',async()=>await run()!=='running');await set({current:false,install:[{problem:'TeamAuto.java does not compile: a semicolon is missing on line 12.'}]});
     await to('calibrate');await page.click('#calibrate-view [data-flow=debug]');
-    await soon('it says the build failed',async()=>/semicolon is missing/.test(await status())&&await page.locator('[data-debug-retry]').isVisible());const installs=await G('__installs');
+    await soon('it says the build failed',async()=>/semicolon is missing/.test(await status())&&await page.locator('#cal-debug-banner [data-banner-retry]').isVisible());const installs=await G('__installs');
     await wait(7000);assert.equal(await G('__installs'),installs,'no build again by itself');assert.notEqual(await run(),'running');
-    await page.click('[data-debug-retry]');await soon('Try again builds and starts it',async()=>await G('__installs')===installs+1&&await run()==='running');
+    await page.click('#cal-debug-banner [data-banner-retry]');await soon('Try again builds and starts it',async()=>await G('__installs')===installs+1&&await run()==='running');
     // Hidden by default: it is started by its system op mode's name.
     assert.match((await G('startedWith')).at(-1),/^\$Torque\$Debug\$/,'started hidden');
     // A robot that will not run it hidden: at once the visible copy goes on and starts, and Calibrate → Debug says why it shows in the Driver Station.
@@ -75,7 +84,7 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
     await to('calibrate');await page.click('#calibrate-view [data-flow=debug]');
     await soon('the visible copy goes on and runs',async()=>await G('__installs')===before+1&&(await G('startedWith')).at(-1)==='TorqueDebug-x'&&await run()==='running',8000);
     assert.equal((await page.textContent('#cal-debug [data-debug-fixed]')).trim(),"The robot's software couldn't run Torque Debug hidden, so it shows in the Driver Station's TeleOp list for now.");assert.equal(await page.locator('#cal-debug [data-debug-fixed]').isVisible(),true);
-    assert.equal(await page.locator('[data-debug-retry]').isVisible(),false,'nothing to press');
+    await soon('nothing to press',async()=>!await page.locator('#cal-debug-banner [data-banner-retry]').isVisible());
     // Next time it is the visible copy straight away, and the note still says why.
     await to('drive');await soon('stopped again',async()=>await run()!=='running');await to('calibrate');await soon('it starts again',async()=>(await G('startedWith')).at(-1)==='TorqueDebug-x'&&await run()==='running');assert.equal(await G('__installs'),before+1,'not built again');
     assert.match(await page.textContent('#cal-debug [data-debug-fixed]'),/couldn't run Torque Debug hidden/);
@@ -84,8 +93,8 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
       const back=(await G('startTimes')).at(-1);await event({ended:'lost'});await wait(4500);assert.equal((await G('startTimes')).length,n+1,'the second drop waits longer');await soon('and then it is back',async()=>(await G('startTimes')).length===n+2,8000);assert.ok((await G('startTimes')).at(-1)-back>=5500,'about 6 s');}
     // A Robot Controller app that is down: one wake for the visit, then it waits for Try again with a plain sentence.
     await to('drive');await soon('stopped for the app test',async()=>await run()!=='running');await set({rcDown:true,rcStarts:0});await to('calibrate');await page.click('#calibrate-view [data-flow=debug]');
-    await soon('it says the app is not running',async()=>/The Robot Controller app on the Control Hub is not running\./.test(await status())&&await page.locator('[data-debug-retry]').isVisible());assert.equal(await G('rcStarts'),1,'woken once');
-    await wait(7000);assert.equal(await G('rcStarts'),1,'not woken again by itself');await set({rcDown:false});await page.click('[data-debug-retry]');await soon('Try again starts it',async()=>await run()==='running');
+    await soon('it says the app is not running',async()=>/The Robot Controller app on the Control Hub is not running\./.test(await status())&&await page.locator('#cal-debug-banner [data-banner-retry]').isVisible());assert.equal(await G('rcStarts'),1,'woken once');
+    await wait(7000);assert.equal(await G('rcStarts'),1,'not woken again by itself');await set({rcDown:false});await page.click('#cal-debug-banner [data-banner-retry]');await soon('Try again starts it',async()=>await run()==='running');
     // Drive opened while it is being put on: nothing more goes to the robot.
     await to('drive');await soon('stopped for the Drive test',async()=>await run()!=='running');await set({current:false,installDelay:2500});const i0=await G('__installs');await to('calibrate');
     await soon('an install is on its way',async()=>await G('__installs')===i0+1);await to('drive');const left=Date.now();await wait(5000);
@@ -102,7 +111,24 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
       await soon('it starts again with the visible copy',async()=>await G('__starts')===n+1&&await run()==='running',4000);assert.match(await page.textContent('#cal-debug [data-debug-fixed]'),/couldn't run Torque Debug hidden/);
       // When the visible copy could not be put on, nothing is tried again until Try again.
       await event({error:"The Robot Controller app on this robot crashed when it loaded Torque Debug, so Torque took that program off and restarted the app. Torque could not put on its other copy of Torque Debug, so it is off the robot. Press Try again to put it on once more."});
-      await soon('it waits for Try again',async()=>await page.locator('[data-debug-retry]').isVisible());await wait(6000);assert.equal(await G('__starts'),n+1,'not started again by itself');}
+      await soon('it waits for Try again',async()=>await page.locator('#cal-debug-banner [data-banner-retry]').isVisible());await wait(6000);assert.equal(await G('__starts'),n+1,'not started again by itself');}
+    // Being put on: amber, the same sentence and place on all six tabs, and those tabs' panes cannot be used.
+    await set({wifi:false});await to('drive');await soon('stopped for the banner test',async()=>await run()!=='running');await set({current:false,installDelay:12000,install:[]});await to('calibrate');
+    await soon('the banner says it is being put on',async()=>(await banner()).text.startsWith('Putting Torque Debug on the robot'),15000);
+    {const b=same(await everyTab('installing',true),'installing');assert.equal(b.kind,'warn');assert.equal(b.retry,false);assert.equal(b.text,'Putting Torque Debug on the robot. The first build takes about a minute…');
+      await page.click('#cal-tab-electronics');assert.deepEqual(await locked(),[true,true],'the panes cannot be used');assert.equal(await page.evaluate(()=>document.querySelector('#cal-tab-mechanisms').closest('[inert]')),null,'the tab row can');}
+    // Live: no banner, nothing locked.
+    await soon('installed and started',async()=>await run()==='running',20000);await event({manifest:{deck:'debug',version:1,motors:[],servos:[],crservos:[],digital:[],touch:[],cameras:[],lights:[],analog:[],i2c:[],hubs:[]}});
+    await soon('no banner once live',async()=>!(await banner()).shown);assert.deepEqual(await locked(),[false,false],'unlocked once live');
+    // A start that failed: red, with Try again in it, the same on every tab, and nothing locked.
+    await to('drive');await soon('stopped for the failure test',async()=>await run()!=='running');await set({current:false,installDelay:0,install:[{problem:'TeamAuto.java does not compile: a semicolon is missing on line 12.'}]});await to('calibrate');
+    await soon('the banner says it failed',async()=>(await banner()).kind==='bad');{const b=same(await everyTab('failed',true),'failed');assert.equal(b.retry,true);assert.match(b.text,/semicolon is missing/);}
+    await page.click('#cal-tab-electronics');assert.deepEqual(await locked(),[false,false],'a failure leaves the panes usable');
+    await page.click('#cal-debug-banner [data-banner-retry]');await soon('Try again in the banner starts it',async()=>await run()==='running');
+    // The hidden copy will not run: while the visible copy goes on, the banner says so.
+    await to('drive');await soon('stopped for the swap test',async()=>await run()!=='running');await set({visible:false,current:true,hiddenFails:true,installDelay:6000});await to('calibrate');
+    await soon('the banner says the visible copy is going on',async()=>(await banner()).text==="The robot's software couldn't run Torque Debug hidden, so Torque is putting on the copy that shows in the Driver Station's TeleOp list.",15000);
+    {const b=same(await everyTab('swap',false),'swap');assert.equal(b.kind,'warn');}await set({installDelay:0});
     assert.deepEqual(errors,[]);console.log('Debug auto-start: all passed');
   }finally{await app.close();fs.rmSync(data,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exit(1);});

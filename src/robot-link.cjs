@@ -353,13 +353,18 @@ function runDebug(host,{onManifest=()=>{},onFrame=()=>{},onCamera=()=>{},limit=6
     if(ds.state.opModeState!=='stopped'&&ds.state.activeOpMode!==mode){if(!isDebugOpMode({name:ds.state.activeOpMode}))throw Error(`“${ds.state.activeOpMode}” is running on the robot. Stop it first.`);
       // Another build of Torque Debug, left running: it holds the camera, so it goes.
       ds.stopOpMode();await step(s=>s.opModeState==='stopped',5000,'The robot did not stop the Torque Debug it was running.');}
-    if(!stopping&&ds.state.opModeState==='stopped'){began=true;ds.initOpMode(mode);await step(s=>s.activeOpMode===mode&&(s.opModeState==='init'||s.opModeState==='running'),10000,'The robot did not INIT Torque Debug.');}
-    if(!stopping&&ds.state.opModeState!=='running'){began=true;ds.startOpMode(mode);await step(s=>s.opModeState==='running',10000,'The robot did not START Torque Debug.');}
+    // A hidden copy is asked for by name and judged by its port answering: a Robot Controller may not say a system op mode is
+    // active the way it does a listed one. What it did say is kept for the reason, should the port never answer.
+    const hidden=isHiddenName(mode);let said='';
+    if(!stopping&&ds.state.opModeState==='stopped'){began=true;ds.initOpMode(mode);
+      if(hidden){await step(s=>s.activeOpMode===mode&&(s.opModeState==='init'||s.opModeState==='running'),10000,'').catch(()=>{});said=`the Robot Controller reported “${ds.state.activeOpMode||'nothing'}” as ${ds.state.opModeState||'its state'}`;}
+      else await step(s=>s.activeOpMode===mode&&(s.opModeState==='init'||s.opModeState==='running'),10000,'The robot did not INIT Torque Debug.');}
+    if(!stopping&&ds.state.opModeState!=='running'&&(!hidden||ds.state.activeOpMode===mode)){began=true;ds.startOpMode(mode);await step(s=>s.opModeState==='running',10000,'The robot did not START Torque Debug.');}
     // The picture, as the Driver Station's Camera Stream asks for it: one frame, then the next once it has come. A stream that
     // is not up yet answers nothing, so the asking goes on.
     let ping=null,timer=null,offState=()=>{},asked=0,offFrame=ds.on('frame',bytes=>{onCamera(bytes);asked=0;if(wantCamera){asked=Date.now();ds.requestFrame();}});station=ds;const asking=setInterval(()=>{if(wantCamera&&Date.now()-asked>1000){asked=Date.now();ds.requestFrame();}},250);
     try{
-      const target=stopping?null:connect||(host==='usb'?{host:'127.0.0.1',port:(await usbForward()).debug}:{host:checkHost(host),port:DEBUG_PORT}),opened=target&&!stopping?await connectRetry(target,startWait,done):null;
+      const target=stopping?null:connect||(host==='usb'?{host:'127.0.0.1',port:(await usbForward()).debug}:{host:checkHost(host),port:DEBUG_PORT}),opened=target&&!stopping?await connectRetry(target,startWait,done).catch(e=>{throw hidden&&said?Error(`${e.message.replace(/\.$/,'')}, after Torque asked for it hidden: ${said}.`):e;}):null;
       if(opened){sock=opened.sock;sock.setNoDelay(true);
         let buffer='',first=true;
         const take=chunk=>{buffer+=chunk.toString('utf8');for(let i;(i=buffer.indexOf('\n'))>=0;){const line=buffer.slice(0,i);buffer=buffer.slice(i+1);if(!line)continue;let value;try{value=JSON.parse(line);}catch{continue;}
@@ -543,7 +548,7 @@ async function sendOwn(host,{file,hidden,visible},options={}){
   if(hidden){const r=await send(host,{[file]:hidden},options);if(r.built)return {...r,visible:false};
     const name=path.basename(file),errors=r.errors||[],ours=errors.some(e=>e.file===name),theirs=errors.some(e=>e.file!==name);
     if(!ours&&theirs)return {...r,visible:false};
-    const v=await send(host,{[file]:visible},{...options,retired:[]});return {...v,visible:true,fellBack:true,backups:[...(r.backups||[]),...(v.backups||[])],...(r.cleared?{cleared:r.cleared}:{}),...(r.uncleared?{uncleared:r.uncleared}:{})};}
+    const v=await send(host,{[file]:visible},{...options,retired:[]});return {...v,visible:true,fellBack:true,hiddenErrors:errors,backups:[...(r.backups||[]),...(v.backups||[])],...(r.cleared?{cleared:r.cleared}:{}),...(r.uncleared?{uncleared:r.uncleared}:{})};}
   return {...await send(host,{[file]:visible},options),visible:true};}
 // After the crash guard took a hidden Torque Debug off a robot it crashed (usbDebugGuard), the visible copy in its place, built
 // with the team's programs. Answers send's result, or {built:false, error} when the robot could not be reached for long enough.

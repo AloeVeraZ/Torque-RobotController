@@ -328,8 +328,7 @@
     const links=()=>Array.isArray(cal().links)?cal().links:[];
     const encoderOf=name=>opts.encoder?.(name);
     const live=()=>!!debug?.running?.();
-    // What Torque Debug is doing while it gets going by itself.
-    const debugGoing=()=>{const s=debug?.state?.()||{};return s.installing?'Putting Torque Debug on the robot. The first build takes about a minute…':s.starting?'Starting Torque Debug on the robot…':'';};
+    // What Torque Debug is doing, or what went wrong, is said once for every tab, in Calibrate's banner (simulation.js debugBanner).
     const undo=[],redo=[],snap=()=>JSON.stringify({links:links(),electronics:el()});
     const edit=fn=>{const was=snap();fn();if(snap()!==was){undo.push(was);if(undo.length>100)undo.shift();redo.length=0;}opts.save();paint();};
     // Undoing or redoing a change of wheels tells Simulate too, as the change itself did.
@@ -530,7 +529,7 @@
         const at=e.zeroedAt&&zeroed?new Date(e.zeroedAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'',doneTiles=all.filter(x=>x.done).length;
         html=`<div class="cal-elec2"><aside class="sim-garage cal-elec-list" aria-label="The robot’s configuration"><div class="cal-elec-listhead"><b>${esc(opts.config?.()||'Configuration')}</b><span class="rs-pill${doneTiles===all.length?' ok':''}">${doneTiles} of ${all.length} done</span></div>${listHtml(d,pr)}</aside>
           <div class="cal-elec-main"><section class="cal-card cal-links"><div class="cal-elec-zero"><p data-elec-zero-said>${!live()?'Put the robot on a stand with its wheels off the ground.':zeroed?`Zeroed at ${esc(at)}.`:'Live readings are on.'}</p>
-            ${live()?zeroed?`<button type="button" class="secondary" data-elec-zero${busy||checking?' disabled':''}>Zero again</button>`:'':`<span class="hint" role="status" data-elec-starting>${esc(debugGoing()||(debug?.state?.()?.problem?'':'Live readings start on the robot by themselves once its Control Hub is connected.'))}</span>`}</div>${!live()&&debug?.state?.()?.problem?`<p class="cal-sense-note bad">${esc(debug.state().problem)}</p>`:''}
+            ${live()?zeroed?`<button type="button" class="secondary" data-elec-zero${busy||checking?' disabled':''}>Zero again</button>`:'':''}</div>
             ${picked===CHASSIS?wheelsHtml(d,pr):picked===LINKS?linksHtml(d):picked.startsWith(SCAN_IMU)?scanImuHtml(picked.slice(SCAN_IMU.length)):picked?deviceHtml(d,pr):''}</section></div></div>`;}
       if(box.dataset.html===html){drawBoard();return;}const focus=document.activeElement,fset=focus?.dataset?.elecSet,fpick=focus?.dataset?.elecPick;
       // On a wide window the list and the pane scroll on their own, and this redraw replaces both: each keeps its place,

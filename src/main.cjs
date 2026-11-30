@@ -593,7 +593,7 @@ let debugGuarding=null;
 // (the guard has already taken the crashing file off and restarted the app), building the team's programs again with it. Only if
 // that cannot be done is the robot left without Torque Debug, and the crash is remembered as for the visible copy.
 function debugWatch(before,serial,{hidden=false,stamp}={}){const me={};debugGuarding=me;void robotLink.usbDebugGuard({before,still:()=>debugGuarding===me}).catch(async e=>{if(!e.crashed)return;
-    if(hidden){debugVisible.mark('debug',`usb:${serial}`);
+    if(hidden){debugVisible.mark('debug',`usb:${serial}`,e.message);
       const put=await robotLink.replaceCrashed('usb',stamp,{backupDir:path.join(app.getPath('userData'),'robot-backups')});
       if(put?.built){emit('robot-link-debug',{error:"The Robot Controller app crashed when it loaded Torque Debug hidden, so Torque put on the copy that shows in the Driver Station's TeleOp list instead and built your OnBot Java programs again."});return;}
       debugTrip(serial,true);emit('robot-link-debug',{error:`${e.message} Torque could not put on its other copy of Torque Debug, so it is off the robot. Press Try again to put it on once more.`});return;}
@@ -608,11 +608,17 @@ const DEBUG_PAGES=new Set(['setup','calibrate','simulation']);
 // A robot whose software will not run one that way (it does not INIT, START or open its port) gets the visible @TeleOp copy, and
 // that is kept for this robot on this computer until Torque's hidden copy changes, when hidden is tried again.
 const debugVisibleFile=()=>path.join(app.getPath('userData'),'torque-visible-op-modes.json');
-const visibleStamp=kind=>require('node:crypto').createHash('sha1').update(kind==='servo'?robotLink.servoTestSource():robotLink.debugSource('TorqueDebug-00.00-01-01-00')).digest('hex');
+// HIDDEN_TRY goes up when how Torque starts a hidden copy changes, so a robot marked visible tries hidden once more. Each mark keeps
+// why and when, which Calibrate → Debug shows.
+const HIDDEN_TRY='2';
+const visibleStamp=kind=>require('node:crypto').createHash('sha1').update(HIDDEN_TRY+(kind==='servo'?robotLink.servoTestSource():robotLink.debugSource('TorqueDebug-00.00-01-01-00'))).digest('hex');
 function visibleAll(){try{const all=JSON.parse(fs.readFileSync(debugVisibleFile(),'utf8'));return all&&typeof all==='object'?all:{};}catch{return {};}}
 const debugVisible={key:async host=>host==='usb'?`usb:${(await robotLink.usbForward()).serial}`:`wifi:${host}`,
-  has:(kind,key)=>visibleAll()[`${kind} ${key}`]===visibleStamp(kind),
-  mark(kind,key){const all=visibleAll();all[`${kind} ${key}`]=visibleStamp(kind);try{fs.writeFileSync(debugVisibleFile(),JSON.stringify(all));}catch{}}};
+  entry:(kind,key)=>{const e=visibleAll()[`${kind} ${key}`];return typeof e==='string'?{stamp:e}:e&&typeof e==='object'?e:null;},
+  has:(kind,key)=>debugVisible.entry(kind,key)?.stamp===visibleStamp(kind),
+  mark(kind,key,why=''){const all=visibleAll();all[`${kind} ${key}`]={stamp:visibleStamp(kind),why:String(why||'').slice(0,500),at:new Date().toISOString()};try{fs.writeFileSync(debugVisibleFile(),JSON.stringify(all));}catch{}},
+  // The note for Calibrate → Debug: the sentence, then what the robot said and when.
+  note(kind,key){const e=debugVisible.entry(kind,key);if(!e?.why)return VISIBLE_NOTE;const at=new Date(e.at);return `${VISIBLE_NOTE} What happened when it tried${Number.isNaN(+at)?'':`, at ${at.toLocaleString()}`}: ${e.why}`;}};
 // What says the hidden copy did not run: these are tried again with the visible one.
 const {HIDDEN_FAILED,VISIBLE_NOTE}=robotLink;
 async function debugInstall(data,overLink,usbOptions){const usb=data?.host==='usb',nobody=data?.noStart===true,here=()=>{if(!DEBUG_PAGES.has(state.page))throw Error('Torque left this page before the robot started.');},serial=usb?(await robotLink.usbForward()).serial:null;
@@ -623,9 +629,9 @@ async function debugInstall(data,overLink,usbOptions){const usb=data?.host==='us
   // A hidden copy that does not build goes straight back to the visible one (robotLink.sendOwn), and this robot keeps that.
   const key=await debugVisible.key(data?.host),before=usb?await robotLink.usbCrashes({serial}):undefined,stamp=robotLink.debugName(),wantHidden=!debugVisible.has('debug',key);
   const built=await robotLink.sendOwn(data?.host,{file:robotLink.DEBUG_FILE,hidden:wantHidden?robotLink.debugSource(stamp,{hidden:true}):null,visible:robotLink.debugSource(stamp,{hidden:false})},{retired:robotLink.RETIRED_FILES,still:()=>DEBUG_PAGES.has(state.page),backupDir:path.join(app.getPath('userData'),'robot-backups'),onProgress:(stage,file)=>emit('robot-link-progress',{stage,file})});
-  if(built.fellBack)debugVisible.mark('debug',key);const visible=built.visible,opMode=visible?stamp:robotLink.hiddenName(stamp);
+  if(built.fellBack)debugVisible.mark('debug',key,robotLink.buildProblem(built.hiddenErrors));const visible=built.visible,opMode=visible?stamp:robotLink.hiddenName(stamp);
   if(built.built&&usb)debugWatch(before,serial,{hidden:!visible,stamp});if(built.built&&!usb&&!visible)hiddenWatch.installed(`debug ${key}`);
-  return {...built,opMode,hidden:!visible,...(visible?{note:VISIBLE_NOTE}:{}),...(built.fixed?.length?{fixedNote:robotLink.fixNote(built.fixed)}:{}),...(built.built?{}:{problem:robotLink.buildProblem(built.errors)})};}
+  return {...built,opMode,hidden:!visible,...(visible?{note:debugVisible.note('debug',key)}:{}),...(built.fixed?.length?{fixedNote:robotLink.fixNote(built.fixed)}:{}),...(built.built?{}:{problem:robotLink.buildProblem(built.errors)})};}
 // What waits while that runs: a save or a restart would look like a crash to the guard, and a build is not to be interrupted. Reading the hub's files and ports does neither.
 const DEBUG_HOLDS=new Set(['check-start','debug-start','debug-current','debug-install','rc-start','read','read-all','hubs','scan','delete-config','check','activate','configure','send']);
 // Wiring notes read over the cable, for when Wi-Fi cannot read them (robotLink.notesThrough), and failing that those Drive's Configure Robot keeps. An entry here, empty or not, is what was last saved or read.
@@ -721,8 +727,8 @@ handle('robot-link',async(action,data)=>{
   if(action==='debug-current'){if(data?.host==='usb')await robotLink.usbLink(usbOptions);const key=await debugVisible.key(data?.host);let r;
     try{r=await robotLink.debugCurrent(data?.host,{hidden:!debugVisible.has('debug',key)});}catch(e){if(data?.host!=='usb'&&robotLink.NOT_ANSWERING.test(e.message))hiddenWatch.unanswered(`debug ${key}`);throw e;}
     // Back after going quiet with a hidden copy that never ran: that copy goes, and the visible one is wanted (so this one is not current).
-    if(data?.host!=='usb'&&hiddenWatch.answered(`debug ${key}`)){debugVisible.mark('debug',key);r=await robotLink.debugCurrent(data?.host,{hidden:false});}
-    return debugVisible.has('debug',key)?{...r,note:VISIBLE_NOTE}:r;}
+    if(data?.host!=='usb'&&hiddenWatch.answered(`debug ${key}`)){debugVisible.mark('debug',key,'The robot stopped answering after the hidden copy went on, before it had run.');r=await robotLink.debugCurrent(data?.host,{hidden:false});}
+    return debugVisible.has('debug',key)?{...r,note:debugVisible.note('debug',key)}:r;}
   if(action==='check-start'){if(competition&&data?.host!=='usb')throw Error(COMPETITION_WIFI);
     const shared=driveLink(data?.host),check=robotLink.runCheck(data?.host,data?.opMode,{socket:shared,onUpdate:update=>emit('robot-link-check',update)});robotCheck=check;check.usb=data?.host==='usb';
     check.ended.then(why=>{if(!check.told)emit('robot-link-check',{ended:why});},e=>{if(!check.told)emit('robot-link-check',{error:e.message});}).finally(()=>{if(robotCheck===check)robotCheck=null;void shared?.close();});
@@ -739,7 +745,7 @@ handle('robot-link',async(action,data)=>{
     say('connecting');await robotLink.usbLink(usbOptions);
     const servoKey=await debugVisible.key('usb');let hidden=!debugVisible.has('servo',servoKey);
     if(!await robotLink.servoTestCurrent('usb',{hidden})){say('building');const built=await robotLink.sendOwn('usb',{file:robotLink.SERVO_TEST_FILE,hidden:hidden?robotLink.servoTestSource({hidden:true}):null,visible:robotLink.servoTestSource({hidden:false})},{fix:false,backupDir:path.join(app.getPath('userData'),'robot-backups')});
-      if(built.fellBack){debugVisible.mark('servo',servoKey);hidden=false;}
+      if(built.fellBack){debugVisible.mark('servo',servoKey,robotLink.buildProblem(built.hiddenErrors));hidden=false;}
       if(!built.built)throw Error(robotLink.buildProblem(built.errors));}
     const live=data.live===true;if(live)servoLive={port:data.port??0,hub:data.hub??0,enable:data.enable!==false,us:Math.round(Number(data.us)||0),seq:0,writing:false,again:false,timer:null};
     let socket;
@@ -750,7 +756,7 @@ handle('robot-link',async(action,data)=>{
     say('starting');const test=robotLink.runServoTest('usb',{socket,live,opMode:hidden?robotLink.SERVO_TEST_HIDDEN:robotLink.SERVO_TEST_OP,steps:live?0:data.steps.length,onUpdate:update=>emit('robot-link-servo',{update})});servoTest=test;
     if(live){servoLive.timer=setInterval(servoLiveWrite,1000);servoLiveWrite();}
     // A hidden copy the robot will not run: the visible one goes on next time, and Start says so.
-    test.ended.then(why=>emit('robot-link-servo',{ended:why}),e=>{if(hidden&&HIDDEN_FAILED.test(e.message)){debugVisible.mark('servo',servoKey);emit('robot-link-servo',{error:"The robot's software couldn't run the Servo Test hidden. Press Start again: Torque puts on the copy that shows in the Driver Station's TeleOp list."});return;}emit('robot-link-servo',{error:e.message});}).finally(()=>{if(servoTest===test)servoTest=null;if(servoLive){clearInterval(servoLive.timer);servoLive=null;}void socket.close();});
+    test.ended.then(why=>emit('robot-link-servo',{ended:why}),e=>{if(hidden&&HIDDEN_FAILED.test(e.message)){debugVisible.mark('servo',servoKey,e.message);emit('robot-link-servo',{error:"The robot's software couldn't run the Servo Test hidden. Press Start again: Torque puts on the copy that shows in the Driver Station's TeleOp list."});return;}emit('robot-link-servo',{error:e.message});}).finally(()=>{if(servoTest===test)servoTest=null;if(servoLive){clearInterval(servoLive.timer);servoLive=null;}void socket.close();});
     return true;}
   if(action==='servo-test-stop'){servoTest?.stop();return true;}
   // The hubs on the robot now, for the Servo Test's Hub picker: the Control Hub's own, and any Expansion Hub on its RS485.
@@ -766,7 +772,7 @@ handle('robot-link',async(action,data)=>{
     const debug=robotLink.runDebug(host,{socket,opMode:typeof data?.opMode==='string'?data.opMode:null,onManifest:manifest=>{if(watchKey)hiddenWatch.ran(watchKey);emit('robot-link-debug',{manifest});},onFrame:frame=>emit('robot-link-debug',{frame}),onCamera:bytes=>emit('robot-link-debug',{camera:Uint8Array.from(bytes)})});robotDebug=debug;debug.usb=host==='usb';debug.auto=data?.auto===true;
     // A hidden copy the robot will not run: the visible one goes on next, which the page's next start does by itself.
     const hiddenRun=robotLink.isHiddenName(data?.opMode),runKey=hiddenRun?await debugVisible.key(host).catch(()=>null):null;
-    debug.ended.then(why=>{if(!debug.told)emit('robot-link-debug',{ended:why});},e=>{if(watchKey&&robotLink.NOT_ANSWERING.test(e.message))hiddenWatch.unanswered(watchKey);if(hiddenRun&&runKey&&HIDDEN_FAILED.test(e.message)){debugVisible.mark('debug',runKey);if(!debug.told)emit('robot-link-debug',{error:"The robot's software couldn't run Torque Debug hidden, so Torque is putting on the copy that shows in the Driver Station's TeleOp list."});return;}if(!debug.told)emit('robot-link-debug',{error:e.message});}).finally(()=>{if(robotDebug===debug)robotDebug=null;if(socket)void socket.close();});
+    debug.ended.then(why=>{if(!debug.told)emit('robot-link-debug',{ended:why});},e=>{if(watchKey&&robotLink.NOT_ANSWERING.test(e.message))hiddenWatch.unanswered(watchKey);if(hiddenRun&&runKey&&HIDDEN_FAILED.test(e.message)){debugVisible.mark('debug',runKey,e.message);if(!debug.told)emit('robot-link-debug',{error:"The robot's software couldn't run Torque Debug hidden, so Torque is putting on the copy that shows in the Driver Station's TeleOp list."});return;}if(!debug.told)emit('robot-link-debug',{error:e.message});}).finally(()=>{if(robotDebug===debug)robotDebug=null;if(socket)void socket.close();});
     return true;}
   if(action==='onbot-read')return robotLink.readFile(data?.host,String(data?.file||''));
   if(action==='read')return overLink(o=>robotLink.readRobot(data?.host,{...o,scan:data?.scan===true}));
