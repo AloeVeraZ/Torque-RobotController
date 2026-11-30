@@ -330,6 +330,8 @@
   :is(#sim-send-home .sim-send, .sim-export-card) + :is(.sim-send, .sim-export-card) { padding-top: var(--space-4); border-top: 1px solid var(--line); }
   /* Was a card in a stack, is a row in a list. */
   :is(.sim-joint, .sim-joint-action, .sim-stop-row, .sim-path-list .sim-stop-row, .sim-step, .sim-wire-row, .ce-port, .cal-link, .cal-seen) { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; }
+  /* The last row of a part's box in Calibrate → Electronics ends at the box's own edge: no rule under it. */
+  .cal-elec-device :is(.cal-seen, .cal-link):last-child { border-bottom: 0; }
   :is(.sim-stop-row, .sim-path-list .sim-stop-row).selected { border-color: var(--line); background: var(--selected); }
   .sim-path-list .sim-path-row > .sim-path-body, .sim-path-list .sim-path-row > .sim-stop-row > .sim-path-body { border: 0; border-radius: 0; background: none; }
   .sim-stats > dl > div { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
