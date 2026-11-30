@@ -442,7 +442,8 @@
       // Live readings: what they are doing right now, here where they are needed, not only in the Debug tab.
       const ds=debug?.state?.()||{},busy=!live()&&(ds.starting||ds.installing),liveSaid=ds.installing?'Putting Torque Debug on the robot. This takes about a minute, once after each Torque update…':busy?(ds.text||'Starting live readings…'):!live()&&ds.kind==='error'&&ds.text?ds.text:'';
       if(busy&&!paint.waiting){paint.waiting=setTimeout(()=>{paint.waiting=0;paint();},600);}
-      const blocksStart=live()?'':`<div class="button-row"><button type="button" class="primary" data-chassis="live"${busy?' disabled':''}>${busy?'Starting…':'Start live readings'}</button></div>${liveSaid?`<p class="hint${ds.kind==='error'&&!busy?' cal-sense-note bad':''}" role="status" data-chassis-live>${esc(liveSaid)}</p>`:''}`;
+      // Torque Debug starts by itself; what it is doing is said in Calibrate's banner, the same on every tab.
+      const blocksStart='';
       const blocks=`<p class="cal-note">Put the robot on a stand so its wheels are off the ground. These checks move it.</p>${blocksStart}${told?`<p class="hint" role="status">${esc(told)}</p>`:''}`;
       // A pod a motor steers: Torque's steering tuner measures continuous servos only, so it is not tuned here; left and right are checked straight away.
       const motorPod=q=>'<li class="cal-pod-check"><p class="hint">A motor steers this pod. Torque’s steering tuner is built for continuous servos, so it can’t tune a steering motor yet: the TeleOp uses gentle starting numbers for it.</p></li>'+check(q,'left','Turn left','Torque turns this wheel a quarter turn to the robot’s left and holds it there. If it goes right instead, answer No and Torque swaps the directions.','Turn it left',true)+check(q,'right','Turn right','Then Torque turns it a quarter turn to the right of straight.','Turn it right',true);
@@ -460,14 +461,14 @@
       const spots=r.spots||[],lastSpot=spots.at(-1);
       const b3=what==='nothing'?'<p class="hint">Nothing on this robot measures where it is: add odometry pods, a Pinpoint or an OTOS in Setup → Mechanisms.</p>':
         `<p class="hint">Put the robot on the field, lined up with a tile seam, and press Set zero here: that spot is (0, 0) facing 0°. Then drive or push it around: the map follows it from its sensors (${esc(c.locName)}).${what==='heading'?' This robot only measures its heading.':''}</p>
-        ${live()?'':'<div class="button-row"><button type="button" class="primary" data-chassis="live">Start live readings</button></div>'}
+
         <div class="cal-chassis-map"><div class="cal-fieldmap-box" data-chassis-fieldmap></div><div class="cal-chassis-now"><dl class="cal-stats"><div><dt>Forward</dt><dd data-chassis-now="x"></dd></div><div><dt>Left</dt><dd data-chassis-now="y"></dd></div><div><dt>Heading</dt><dd data-chassis-now="h"></dd></div></dl>
           <div class="button-row"><button type="button" class="secondary" data-chassis="zero"${live()?'':' disabled'}>${moving?'Set zero again':'Set zero here'}</button>${trail.length>1?'<button type="button" class="secondary" data-chassis="clear">Clear the trail</button>':''}</div>
           ${what==='position'?`<p class="hint">Drive it to a spot you can measure from the zero, then type where it really is.</p><div class="cal-fields"><div class="cal-field"><label for="cal-spot-x">Really forward · in</label><input id="cal-spot-x" type="number" step="0.5" data-slider="off" value="${esc(r.draftX??'')}"></div><div class="cal-field"><label for="cal-spot-y">Really left · in</label><input id="cal-spot-y" type="number" step="0.5" data-slider="off" value="${esc(r.draftY??'')}"></div></div>
           <div class="button-row"><button type="button" class="secondary" data-chassis="spot"${moving?'':' disabled'}>Compare</button></div>${spotSaid?`<p class="cal-sense-note bad" role="status">${esc(spotSaid)}</p>`:''}`:''}
           ${lastSpot?`<p class="${spotError(lastSpot.real,lastSpot.read)<=PASS_IN?'hint':'cal-sense-note bad'}">It read ${f(lastSpot.read.x)}, ${f(lastSpot.read.y)} for ${f(lastSpot.real.x)}, ${f(lastSpot.real.y)}: ${f(spotError(lastSpot.real,lastSpot.read),2)} in off.${spotError(lastSpot.real,lastSpot.read)<=PASS_IN?'':' More than an inch: calibrate the heading and pods in Electronics, or check the wheel size in Simulate.'}</p>`:''}
           <div class="button-row">${r.placed?'':`<button type="button" class="primary" data-chassis="placed"${what==='position'?(lastSpot&&spotError(lastSpot.real,lastSpot.read)<=PASS_IN?'':' disabled'):moving?'':' disabled'}>Where it is looks right</button>`}</div></div></div>`;
-      const start=live()?'':'<div class="button-row"><button type="button" class="primary" data-chassis="live">Start live readings</button></div>',volts=m=>now['a:'+m.name];
+      const start='',volts=m=>now['a:'+m.name];
       const bSteer=`<p class="hint">Turn each pod by hand until its wheel points straight ahead, all the same way round (gears on the same side), then press They all point straight. Torque takes those readings as each pod’s zero.</p>${start}
         <ul class="cal-sense-rows">${steer.map(m=>`<li><b>${esc(m.label)}</b> <code>${esc(m.name)}</code>: now <span data-chassis-volts="${esc(m.name)}"></span> V${Number.isFinite(r.steer?.zero?.[m.name])?` · zero kept at ${f(r.steer.zero[m.name],3)} V`:''}</li>`).join('')}</ul>
         <div class="button-row"><button type="button" class="${r.steer?'secondary':'primary'}" data-chassis="steer"${live()&&steer.every(m=>Number.isFinite(volts(m)))?'':' disabled'}>${r.steer?'Set straight again':'They all point straight'}</button></div>`;
@@ -572,7 +573,7 @@
     async function tune(q,long=false){for(let attempt=0;;attempt++){const t0=performance.now();try{await tuneBody(q,long);return;}catch(e){const run=runs.get(q.key);if(!run||run.kind!=='tune')return;const st=q.steer;if(st)still(st);freeFloor(q.key);taps.delete(q.key);
       if(e?.message===NO_READINGS&&attempt<2&&performance.now()-t0<25000&&!lostSince(t0)){run.note='Waiting for the robot’s readings to come back…';paint();if(await flowing(run,t0))continue;if(runs.get(q.key)!==run)return;}
       runs.delete(q.key);
-      const kept=!!podRec(q.key).pid;told=q.label+': '+(e?.message===NO_READINGS?`The robot stopped sending readings partway through, so tuning stopped.${kept?' The settings found so far are kept.':''} If Start live readings shows, press it, then tune the pod again.`:`Tuning stopped: ${e?.message||e}.${kept?' The settings found so far are kept.':''} Tune it again.`);paint();return;}}}
+      const kept=!!podRec(q.key).pid;told=q.label+': '+(e?.message===NO_READINGS?`The robot stopped sending readings partway through, so tuning stopped.${kept?' The settings found so far are kept.':''} Once Calibrate says nothing about Torque Debug above, tune the pod again.`:`Tuning stopped: ${e?.message||e}.${kept?' The settings found so far are kept.':''} Tune it again.`);paint();return;}}}
     // One pod at a time has the floor. A servo drawing current pushes every pod's encoder voltage up (1.5° at full power,
     // more for an instant), so a pod is measured and judged only while the others are still: pods tuned together take
     // turns, move by move, and each one's two minutes count only its own.
@@ -584,7 +585,7 @@
       const fail=text=>{if(!alive())return;still(st);freeFloor(q.key);taps.delete(q.key);runs.delete(q.key);told=q.label+': '+text;paint();};
       // Right after Torque Debug is put on the robot again (an update does it) the readings take a few seconds to start.
       if(performance.now()-seenAt>1000){say('Waiting for the robot’s readings to start…');for(const t0=performance.now();alive()&&performance.now()-seenAt>1000&&performance.now()-t0<45000;)await sleep(100);if(!alive())return;
-        if(performance.now()-seenAt>1000)return fail('The robot is not sending readings. If Start live readings shows, press it (or check the cable), then tune it again.');await sleep(600);}
+        if(performance.now()-seenAt>1000)return fail('The robot is not sending readings. Check the cable, wait until Calibrate says nothing about Torque Debug above, then tune it again.');await sleep(600);}
       if(floor.length)say('Waiting for the other pod to finish measuring…');waited+=await takeFloor(q.key,alive);if(!alive())return freeFloor(q.key);
       // First the encoder at rest (servo off): wiggles that small are the encoder, not the wheel.
       say('Reading the encoder at rest…');const still=[];T.tap=v=>{if(Number.isFinite(v[key]))still.push(v[key]);};await sleep(700);T.tap=null;if(!alive())return;

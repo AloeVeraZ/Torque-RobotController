@@ -279,15 +279,15 @@ test('the IMU turn test runs in Torque Debug, shows how it goes, and ends with a
     turnTest:()=>t,turnRun:()=>calls.push('run'),turnStop:()=>calls.push('stop'),turnAnswer:y=>calls.push(y?'yes':'no'),turnLive:()=>calls.push('live')});
   const press=a=>clicks({target:{closest:()=>({dataset:{at:a}})}});
   ui.refresh();assert.equal(card.hidden,true,'no turn test for this robot: no card');
-  t={live:false,busy:false,running:null,ask:null,said:'',last:null,checked:null};ui.turn();assert.equal(card.hidden,false);assert.match(card.innerHTML,/Nothing is sent to the robot/);assert.match(card.innerHTML,/data-at="turn-live">Start live readings/);assert.doesNotMatch(card.innerHTML,/Driver Station|Send/);
-  press('turn-live');t={...t,live:true};ui.turn();assert.match(card.innerHTML,/data-at="turn-run">Run the turn test/);press('turn-run');
+  t={live:false,busy:false,running:null,ask:null,said:'',last:null,checked:null};ui.turn();assert.equal(card.hidden,false);assert.match(card.innerHTML,/Nothing is sent to the robot/);assert.doesNotMatch(card.innerHTML,/Start live readings/,'Torque Debug starts by itself: Calibrate\'s banner says what it is doing');assert.match(card.innerHTML,/It can run once they are on/);assert.doesNotMatch(card.innerHTML,/Driver Station|Send/);
+  t={...t,live:true};ui.turn();assert.match(card.innerHTML,/data-at="turn-run">Run the turn test/);press('turn-run');
   t={...t,running:{state:'Turning to 90°',rows:['90°: 0.4° off, 1.0° past, 1.20 s'],h:45.04}};ui.turn();assert.match(card.innerHTML,/Turning to 90°/);assert.match(card.innerHTML,/data-at="turn-stop">Stop/);assert.equal(heading.textContent,'45.0');
   // A new heading is written in place: the card is not drawn again under the pointer.
   const before=card.innerHTML;t={...t,running:{...t.running,h:-12.3}};ui.turn();assert.equal(card.innerHTML,before);assert.equal(heading.textContent,'−12.3');press('turn-stop');
   t={...t,running:null,ask:{rows:['90°: 0.4° off']}};ui.turn();assert.match(card.innerHTML,/Did it stop facing each way in turn/);press('turn-yes');press('turn-no');
   t={...t,ask:null,checked:{at:'x'},last:{rows:['90°: 0.4° off']}};ui.turn();assert.match(card.innerHTML,/Checked<\/span> It faced each way/);assert.match(card.innerHTML,/>Run it again</);
   t={...t,busy:true};ui.turn();assert.match(card.innerHTML,/data-at="turn-run" disabled/);
-  assert.deepEqual(calls,['live','run','stop','yes','no']);
+  assert.deepEqual(calls,['run','stop','yes','no']);
   t={error:'Tune the IMU first: Calibrate → Mechanisms → the chassis → IMU tuning.'};ui.turn();assert.match(card.innerHTML,/Tune the IMU first/);assert.doesNotMatch(card.innerHTML,/data-at="turn-run"/);
 });
 

@@ -379,7 +379,7 @@ public class MyAuto implements DeckAutonomous {
     <dialog id="rs-active-confirm" aria-labelledby="rs-active-title"><form method="dialog"><h2 id="rs-active-title"></h2><p id="rs-active-text"></p><div class="button-row"><button id="rs-active-yes" class="primary" type="button">Yes, make it active</button><button id="rs-active-no" class="secondary" type="button">No</button></div></form></dialog>`;
   // Calibrate (its own app view): send the code with its check TeleOp, run the guided check, and the other things to
   // measure on the real robot. It uses this setup and the same Send to robot panel, moved here while it shows.
-  if(calRoot)calRoot.innerHTML=`<div class="cal-page">${calFlow}<div id="cal-gate" class="cal-gate" role="status" hidden><p class="hint ce-none"></p><ul id="cal-gate-items" class="cal-gate-items" hidden></ul><button id="cal-gate-sim" class="primary" type="button" hidden>Open Setup</button></div>
+  if(calRoot)calRoot.innerHTML=`<div class="cal-page">${calFlow}<div id="cal-gate" class="cal-gate" role="status" hidden><p class="hint ce-none"></p><ul id="cal-gate-items" class="cal-gate-items" hidden></ul><button id="cal-gate-sim" class="primary" type="button" hidden>Open Setup</button></div><div id="cal-debug-banner" class="notice cal-debug-banner" role="status" aria-live="polite" hidden><p data-banner-text></p><button type="button" class="secondary" data-banner-retry hidden>Try again</button></div>
     <p id="cal-told" class="rs-told" role="status" hidden></p>
     <div id="cal-panel-camera" role="tabpanel" aria-labelledby="cal-tab-camera" data-cal-top-panel="camera" hidden><div class="cal-elec2 cal-cam2"><aside class="sim-garage cal-elec-list" id="cal-cam-rail" aria-label="Cameras, and what to measure"></aside><section class="cal-card" id="cal-camera"></section></div></div>
     <div id="cal-panel-debug" role="tabpanel" aria-labelledby="cal-tab-debug" data-cal-top-panel="debug"><section class="cal-card cal-debug" id="cal-debug" aria-labelledby="cal-debug-title"></section><section class="cal-card" id="cal-usb" aria-labelledby="cal-usb-title"></section></div>
@@ -2716,18 +2716,18 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const sentence=t=>{const x=String(t||'').trim();return !x||/[.!?…]$/.test(x)?x:x+'.';};
   function debugSay(text){calAutoText=text;liveDebug?.problem?.(text);linksCal?.refresh();}
   function debugFailed(why,hold){why=sentence(why);
-    // The hidden copy would not run: main has picked the visible one, which goes on at once.
-    if(!hold&&/couldn't run Torque Debug hidden|crashed when it loaded Torque Debug hidden/.test(why)){debugAuto.retryAt=Date.now()+300;debugSay(why);return;}
+    // The hidden copy would not run: main has picked the visible one, which goes on at once (the banner says so while it does).
+    if(!hold&&/couldn't run Torque Debug hidden|crashed when it loaded Torque Debug hidden/.test(why)){debugAuto.retryAt=Date.now()+300;debugAuto.swap=true;debugSay('');return;}
     // A Robot Controller app that stays down after the one wake of this visit: left alone until Try again.
-    if(!hold&&DEBUG_DOWN.test(why)&&debugAuto.woke){hold=true;why='The Robot Controller app on the Control Hub is not running. It may be updating, or stopped on purpose. Start it on the robot, or press Try again in Calibrate → Debug and Torque starts it.';debugAuto.fails++;debugAuto.hold=why;debugSay(why);return;}
+    if(!hold&&DEBUG_DOWN.test(why)&&debugAuto.woke){hold=true;why='The Robot Controller app on the Control Hub is not running. It may be updating, or stopped on purpose. Start it on the robot, or press Try again and Torque starts it.';debugAuto.fails++;debugAuto.hold=why;debugSay(why);return;}
     debugAuto.fails++;debugAuto.retryAt=Date.now()+Math.min(60000,5000*2**(debugAuto.fails-1));if(hold)debugAuto.hold=why;
     // The first try of a visit failing is usually a hub still starting: no red, it only waits.
     if(!hold&&debugAuto.fails===1){calAutoText='';liveDebug?.problem?.('');liveDebug?.say?.('Waiting for the robot to be ready…');linksCal?.refresh();return;}
-    debugSay(`Torque Debug did not start: ${why}${!hold?' Torque tries again by itself.':/Try again/.test(why)?'':' Press Try again in Calibrate → Debug once that is sorted.'}`);}
+    debugSay(`Torque Debug did not start: ${why}${!hold?' Torque tries again by itself.':/Try again/.test(why)?'':' Press Try again once that is sorted.'}`);}
   async function debugAutoTick(){if(!liveDebug)return;const page=debugPage();
     // A new visit (another of these pages, or back from Drive) starts afresh.
     // Torque Debug that a test in Calibrate took over (debug-claim) is Torque's own again on another page, so Setup's reads can stop it there.
-    if(page!==debugAuto.page){debugAuto.page=page;debugAuto.hold='';debugAuto.fails=0;debugAuto.retryAt=0;debugAuto.woke=false;liveDebug.release?.();
+    if(page!==debugAuto.page){debugAuto.page=page;debugAuto.hold='';debugAuto.fails=0;debugAuto.retryAt=0;debugAuto.woke=false;debugAuto.swap=false;if(calAutoText)debugSay('');liveDebug.release?.();
       // Drive or Settings: main stops it as the page changes (setPage); this side lets go of its readings too.
       if(!setupShown&&!calibrating&&!active&&liveDebug.running())void liveDebug.stop();}
     // Up for 30 s: the next failure counts from the start again.
@@ -2744,12 +2744,33 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(r?.error)return debugFailed(r.error,DEBUG_WAITS.test(r.error));
     // Left: the page changed, the hub went, the window was hidden, or something else started it first. The next tick looks again.
     debugAuto.retryAt=Date.now()+1000;}
+  // Calibrate's one Torque Debug banner: what it is doing, or what went wrong, in one sentence in one place under the tab row, the
+  // same on Electronics, Mechanisms, Camera, TeleOp, Autonomous and Debug. Amber while it is being put on or started, red once a
+  // start has failed (with Try again), nothing once live readings are on. While it is being put on or started, those tabs' panes
+  // cannot be used (inert, and dimmed); the tab row and the bars above stay usable. Nothing of it shows without a Control Hub, or
+  // with the sample robot.
+  const DEBUG_SWAP="The robot's software couldn't run Torque Debug hidden, so Torque is putting on the copy that shows in the Driver Station's TeleOp list.";
+  function debugBanner(){const b=$('#cal-debug-banner');if(!b||!liveDebug)return;
+    const s=liveDebug.state(),live=liveDebug.running()&&!!liveDebug.latest().manifest;if(live)debugAuto.swap=false;
+    const want=calibrating&&!!setupConn&&!sampleOn()&&!!pipeline().config&&!['axon','swyft','servotest'].includes(calTop)&&project.controller==='ftc';
+    const failed=!!(debugAuto.hold||calAutoText),doing=!!(s.installing||s.starting||liveDebug.running()||debugAuto.going),busy=want&&!live&&!!(s.installing||s.starting||debugAuto.going||debugAuto.swap&&!failed);
+    let text='',kind='warn';
+    if(want&&!live){if(failed&&!doing){text=sentence(calAutoText||debugAuto.hold);kind='bad';}
+      else if(debugAuto.swap)text=DEBUG_SWAP;
+      else if(s.installing)text='Putting Torque Debug on the robot. The first build takes about a minute…';
+      else if(doing)text='Starting Torque Debug on the robot…';
+      else text='Waiting for the robot to be ready…';}
+    b.hidden=!text;b.classList.toggle('warn',kind==='warn');b.classList.toggle('bad',kind==='bad');const p=b.querySelector('[data-banner-text]');if(p.textContent!==text)p.textContent=text;
+    b.querySelector('[data-banner-retry]').hidden=kind!=='bad';
+    // Debug's own headline and Try again give way to the banner; its three steps stay.
+    const head=$('#cal-debug [data-debug-status]')?.closest('.cal-debug-state'),again=$('#cal-debug [data-debug-retry]');if(head)head.hidden=!!text;if(again&&text)again.hidden=true;
+    for(const id of ['#cal-panel-calibrate','#cal-panel-camera']){const el=$(id);if(!el)continue;if(el.inert!==busy)el.inert=busy;el.toggleAttribute('data-debug-locked',busy);}}
   // Try again: at once, whatever was waiting.
   function debugRetry(){debugAuto.hold='';debugAuto.fails=0;debugAuto.retryAt=0;debugAuto.pressed=true;debugSay('');void debugAutoTick();}
   // It ended on the robot: the Driver Station (or a person at it) started another op mode or pressed Stop. That is theirs, so it
   // waits for the next visit or Try again. A lost link or the hour's limit is tried again, with the same backoff as a failed start.
   function debugEnded(e){if(!debugPage()||e?.ended==='stopped')return;
-    if(e?.ended==='ended'){debugAuto.hold='ended';debugSay('Torque Debug stopped because another op mode started on the robot, or it was stopped there. It starts again the next time you open Setup, Calibrate or Simulate, or when you press Try again in Calibrate → Debug.');return;}
+    if(e?.ended==='ended'){debugAuto.hold='ended';debugSay('Torque Debug stopped because another op mode started on the robot, or it was stopped there. It starts again the next time you open Setup, Calibrate or Simulate, or when you press Try again.');return;}
     if(e?.error)return debugFailed(e.error,DEBUG_WAITS.test(e.error));
     debugAuto.fails++;debugAuto.upAt=0;debugAuto.retryAt=Date.now()+Math.min(60000,3000*2**(debugAuto.fails-1));}
   function calGate(){const p=pipeline(),sample=sampleOn();sampleSync();for(const b of $$('.flow-steps [data-flow]')){if(b.id.startsWith('sim-setup-step-'))continue;const f=b.dataset.flow,locked=!sample&&(f==='configure'?!p.robot:['debug','electronics','tune','camera'].includes(f)?!p.config:false);if(b.hasAttribute('data-locked')!==locked)b.toggleAttribute('data-locked',locked);const why=locked?'Finish the step before this one first':'';if(b.title!==why)b.title=why;}
@@ -5607,7 +5628,7 @@ function calRender(){if(!calRoot||calRoot.hidden)return;syncChassisNames();if(ca
     onChange:()=>{const m=liveDebug?.latest().manifest;if(m&&calHubHash()!==project.calibration.hub?.hash)calHubRead({source:'live',devices:(m.motors?.length||0)+(m.servos?.length||0)+(m.crservos?.length||0)+(m.digital?.length||0)+(m.touch?.length||0)+(m.analog?.length||0)+(m.i2c?.length||0)});else calRender();}}):null;
   // Torque Debug starting by itself (debugAutoTick): looked at every second on any page, and told whatever ends it on the robot
   // before Camera is, so a hold is in place before Camera's own link looks again.
-  if(liveDebug){setInterval(()=>void debugAutoTick(),1000);liveDebug.onEnd(debugEnded);}
+  if(liveDebug){setInterval(()=>void debugAutoTick(),1000);setInterval(debugBanner,250);liveDebug.onEnd(debugEnded);$('#cal-debug-banner [data-banner-retry]')?.addEventListener('click',()=>debugRetry());}
   // ---- Mechanisms: a gate stepper per mechanism (docs/CALIBRATION.md, ui/sim-tune.js). Nothing shows until the Control
   // Hub's devices are read (G0); then each mechanism Setup knows, with the devices it runs on, walks its template's gates:
   // identify, bind and direction, units, zero, range, feedforward, feedback, sensor thresholds, commit. Gates that drive

@@ -9,7 +9,8 @@ const STAMP='TorqueDebug-18.30-10-30-26',HIDDEN=L.hiddenName(STAMP);
 
 async function robotWith(t,address,port,files){let robot;try{robot=await startUdpRobot({address});}catch(e){t.skip('loopback unavailable: '+e.message);return null;}t.after(()=>robot.close());
   robot.sim.opModes=[...robot.sim.opModes,...opModesIn(files)];
-  const server=net.createServer(s=>{s.on('error',()=>{});s.resume();s.write('{"cameras":[]}\n{"t":1}\n');});await new Promise(r=>server.listen(port,address,r));t.after(()=>new Promise(r=>server.close(r)));
+  // Its port answers only while an op mode runs, as Torque Debug's does.
+  const server=net.createServer(s=>{s.on('error',()=>{});if(robot.sim.opState!=='running'){s.destroy();return;}s.resume();s.write('{"cameras":[]}\n{"t":1}\n');});await new Promise(r=>server.listen(port,address,r));t.after(()=>new Promise(r=>server.close(r)));
   return robot;}
 async function frames(address,port,opMode){let frame=null,list=null;const d=L.runDebug(address,{opMode,onFrame:f=>{frame=f;},connect:{host:address,port}});
   for(const end=Date.now()+15000;Date.now()<end&&!frame;)await new Promise(r=>setTimeout(r,50));return {d,frame,list};}
@@ -28,7 +29,7 @@ test('a robot that will not run it hidden fails in words that bring on the visib
   const address='127.0.0.59',port=20889,robot=await robotWith(t,address,port,{a:L.debugSource(STAMP),b:L.debugSource(STAMP,{hidden:false})});if(!robot)return;
   robot.sim.systemRuns=false;
   const hidden=L.runDebug(address,{opMode:HIDDEN,connect:{host:address,port}});
-  const why=await hidden.ended.then(()=>'',e=>e.message);assert.match(why,/did not INIT Torque Debug/);assert.match(why,L.HIDDEN_FAILED,'main takes this as: put on the visible copy');
+  const why=await hidden.ended.then(()=>'',e=>e.message);assert.match(why,/did not open its port.*after Torque asked for it hidden: the Robot Controller reported “\$Stop\$Robot\$” as stopped/,'its reason says what the robot reported');assert.match(why,L.HIDDEN_FAILED,'main takes this as: put on the visible copy');
   assert.match(L.VISIBLE_NOTE,/^The robot's software couldn't run Torque Debug hidden, so it shows in the Driver Station's TeleOp list for now\.$/);
   const {d,frame}=await frames(address,port,STAMP);
   try{assert.deepEqual(frame,{t:1},'the visible copy answers');assert.equal(robot.sim.opMode,STAMP);assert.equal(Own.kind(robot.sim.opMode),'debug','and Drive still does not list it');}
@@ -84,4 +85,13 @@ test('over Wi-Fi, a hidden copy followed by the robot going quiet is replaced on
   w.installed(k);w.ran(k);w.unanswered(k);assert.equal(w.answered(k),false,'it ran first: a dropped link is not its doing');
   w.unanswered('debug wifi:other');assert.equal(w.answered('debug wifi:other'),false,'nothing went on there');
   for(const m of ['connect ECONNREFUSED 192.168.43.1:8080','The robot did not list its op modes.','connect ETIMEDOUT'])assert.match(m,L.NOT_ANSWERING);
+});
+
+test('a hidden copy the robot does not list is asked for by name all the same, and runs',async t=>{
+  const address='127.0.0.60',port=20890,robot=await robotWith(t,address,port,{a:L.debugSource(STAMP)});if(!robot)return;
+  // A Robot Controller that never names its system op modes to a Driver Station.
+  robot.sim.opModes=robot.sim.opModes.filter(m=>m.name!==HIDDEN);
+  const {d,frame}=await frames(address,port,HIDDEN);
+  try{assert.deepEqual(frame,{t:1},'it answers on its port');assert.equal(robot.sim.opMode,HIDDEN);}
+  finally{d.stop();await d.ended.catch(()=>{});}
 });
