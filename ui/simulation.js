@@ -4556,7 +4556,7 @@ r.sensorPlace=sp;
   helpFields();
   $('#mech-add').onclick=()=>{$('#mech-add').classList.remove('nudge');mechList.open();garagePick='picker';garage();};
   // Calibrate → Mechanisms with none in Setup sends here: + Add mechanism glows until it is pressed (or a while passes).
-  function nudgeMechAdd(){setTimeout(()=>{const b=$('#mech-add');if(!b)return;b.classList.add('nudge');b.scrollIntoView({block:'center',behavior:'smooth'});b.focus({preventScroll:true});clearTimeout(nudgeMechAdd.t);nudgeMechAdd.t=setTimeout(()=>b.classList.remove('nudge'),10000);},350);}
+  function nudgeMechAdd(){setTimeout(()=>{const b=$('#mech-add');if(!b)return;b.classList.add('nudge');b.scrollIntoView({block:'center',behavior:window.DeckMotion?.scroll()||'smooth'});b.focus({preventScroll:true});clearTimeout(nudgeMechAdd.t);nudgeMechAdd.t=setTimeout(()=>b.classList.remove('nudge'),10000);},350);}
   // What Simulate's mechanisms say moves what, as Electronics' planned links: a motor with its encoder counts on it, and each
   // sensor a mechanism's motor or servo carries (Mechanisms → its card) changes when it moves. Names are the configuration's.
   function simLinks(){let st;try{st=window.DeckWiring.state(project);}catch{return [];}const out=[];

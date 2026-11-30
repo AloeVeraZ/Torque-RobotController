@@ -541,7 +541,7 @@
     let turning=0;
     function turnTo(to){const from=camera.position.clone().sub(controls.target),start=from.clone().normalize(),r0=from.length();
       const end=to.offset?new T.Vector3(...to.offset):new T.Vector3(...to.dir).normalize().multiplyScalar(r0),r1=end.length(),endDir=end.clone().normalize(),target0=controls.target.clone(),target1=to.target?new T.Vector3(...to.target):target0.clone();
-      cancelAnimationFrame(turning);const css=getComputedStyle(host),ms=matchMedia('(prefers-reduced-motion: reduce)').matches?0:(parseFloat(css.getPropertyValue('--dur-3'))||260);
+      cancelAnimationFrame(turning);const css=getComputedStyle(host),ms=(window.DeckMotion?window.DeckMotion.reduced():matchMedia('(prefers-reduced-motion: reduce)').matches)?0:(parseFloat(css.getPropertyValue('--dur-3'))||260);
       const q=new T.Quaternion().setFromUnitVectors(start,endDir),t0=performance.now(),ease=t=>1-Math.pow(1-t,3);
       const step=()=>{const t=ms?Math.min(1,(performance.now()-t0)/ms):1,k=ease(t),d=start.clone().applyQuaternion(new T.Quaternion().slerp(q,k)).multiplyScalar(r0+(r1-r0)*k);
         controls.target.lerpVectors(target0,target1,k);camera.position.copy(controls.target).add(d);controls.update();draw();if(t<1)turning=requestAnimationFrame(step);else turning=0;};step();}
@@ -682,7 +682,7 @@
     function flash(get){clearTimeout(flashing.timer);cancelAnimationFrame(flashing.raf);flashing.timer=flashing.raf=0;flashing.get=get||null;flashing.level=1;flashing.log=get?[1]:[];
       const drop=()=>{flashing.get=null;flashing.timer=flashing.raf=0;flashMarks();flashing.log.push(0);draw();};
       flashMarks();draw();if(!get)return;
-      const css=getComputedStyle(host),step=parseFloat(css.getPropertyValue('--dur-3'))||260,hold=4*step,fade=4*step,still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const css=getComputedStyle(host),step=parseFloat(css.getPropertyValue('--dur-3'))||260,hold=4*step,fade=4*step,still=(window.DeckMotion?window.DeckMotion.reduced():matchMedia('(prefers-reduced-motion: reduce)').matches);
       flashing.timer=setTimeout(()=>{flashing.timer=0;if(still||!flashing.marks.length)return drop();const t0=performance.now(),ease=t=>1-Math.pow(1-t,3);
         const tick=()=>{const t=Math.min(1,(performance.now()-t0)/fade);if(t>=1)return drop();flashLevel(1-ease(t));flashing.raf=requestAnimationFrame(tick);};flashing.raf=requestAnimationFrame(tick);},hold);}
     // The kit's parts in the body now: [{uuid, kind: 'wheel'|'part', key, set, name, lo, hi}], boxes in the robot frame.

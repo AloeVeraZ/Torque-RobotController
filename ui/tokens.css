@@ -228,8 +228,12 @@
 /* What every page needs before any look is drawn. Not in a layer: nothing may undo these. */
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
+/* Reduce motion (the three-dot menu, ui/motion.js) stops it all: nothing slides, spins, pulses or fades in, and each
+   change of state shows at once. ui/motion.js starts it from the computer's own setting; a page without that script
+   follows the computer's setting directly. */
+:root[data-reduce-motion] *, :root[data-reduce-motion] *::before, :root[data-reduce-motion] *::after, :root[data-reduce-motion] ::backdrop { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  :root:not([data-motion-known]) *, :root:not([data-motion-known]) *::before, :root:not([data-motion-known]) *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
 
 /* Motion the screens share (rule 5). Transform and opacity only, so it costs no layout. */
@@ -256,4 +260,8 @@
 /* Its own spaces are three times as wide as Inter's and its letters stand further apart: this brings the spaces to
    Inter's and the letters closer, over any tracking a screen sets, but never so close that a decimal point or a colon
    runs into the digits beside it. */
-:root[data-font=dyslexic] :is(body, body *:not(canvas.theme-ascii)) { letter-spacing: -.06em !important; word-spacing: -.36em !important; }
+:root[data-font=dyslexic] :is(body, body *:not(canvas)) { letter-spacing: -.06em !important; word-spacing: -.36em !important; }
+/* A canvas draws its words with its element's letter and word spacing. Every canvas sets its own face (the video, its
+   overlays, the field's labels, the moving ground), so none takes the page's spacing: OpenDyslexic's, above, crushed
+   Inter on the video's end card into "Editedwith". */
+canvas { letter-spacing: 0 !important; word-spacing: 0 !important; }

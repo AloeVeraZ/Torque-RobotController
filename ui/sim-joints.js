@@ -593,7 +593,7 @@
       pose(id,value){if(!finite(value))return;if(demo){cancelAnimationFrame(demo);demo=0;}values={...values,[id]:value};showPose();const r=host.querySelector(`[data-id="${CSS.escape(id)}"] [data-try]`);if(r)r.value=value;},
       // Opens a part here (from the Mechanisms list), choosing its parts on the model when asked.
       open(id,{choose=false}={}){if(!joints().some(j=>j.id===id))return;open=id;mode=choose?{kind:'parts',joint:id}:null;values={};lastKey='';render();showPose();api.refreshPicker();
-        if(choose)status('Click the parts that move together on the model (Shift-click takes a whole assembly), then pick its pivot.');host.querySelector(`[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({block:'nearest',behavior:'smooth'});},
+        if(choose)status('Click the parts that move together on the model (Shift-click takes a whole assembly), then pick its pivot.');host.querySelector(`[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({block:'nearest',behavior:window.DeckMotion?.scroll()||'smooth'});},
       // Called when the Mechanisms page opens: a CAD the finder has not looked at yet is looked at now, and a finding made
       // by an older finder is made again, keeping what the team set.
       shown(){const m=meta(),k=kin();if(m?.id&&(k.model!==m.id||k.discovered&&(k.finder||1)<FINDER)&&arrays())discover({quiet:true});else render();},

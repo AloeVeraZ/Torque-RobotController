@@ -171,6 +171,9 @@ const sendKeepAwake=()=>void api.keepAwake?.($('#keep-awake').checked).catch(()=
 $('#keep-awake').checked=prefs.get('deck-keep-awake','on')!=='off';$('#keep-awake').onchange=()=>{prefs.set('deck-keep-awake',$('#keep-awake').checked?'on':'off');sendKeepAwake();};sendKeepAwake();
 const syncKeyboardMenu=()=>{const on=$('#touch-keyboard-auto').checked;$('#menu-keyboard').setAttribute('aria-checked',String(on));$('#menu-keyboard-check').textContent=on?'☑':'☐';};
 $('#menu-keyboard').onclick=()=>{$('#touch-keyboard-auto').checked=!$('#touch-keyboard-auto').checked;$('#touch-keyboard-auto').onchange();};
+// Reduce motion (ui/motion.js): the menu's tick box and Simulate → Video editor's show the one switch.
+const syncMotionMenu=()=>{const on=window.DeckMotion.reduced();$('#menu-motion').setAttribute('aria-checked',String(on));$('#menu-motion-check').textContent=on?'☑':'☐';};
+$('#menu-motion').onclick=()=>window.DeckMotion.set(!window.DeckMotion.reduced());window.DeckMotion.watch(syncMotionMenu);syncMotionMenu();
 const sendTouchKeyboard=()=>void api.touchKeyboard?.($('#touch-keyboard-auto').checked).catch(()=>{});
 $('#touch-keyboard-auto').checked=prefs.get('deck-virtual-keyboard','off')==='on';$('#touch-keyboard-auto').onchange=()=>{prefs.set('deck-virtual-keyboard',$('#touch-keyboard-auto').checked?'on':'off');syncKeyboardMenu();if(!$('#touch-keyboard-auto').checked)touchscreen.hide();sendTouchKeyboard();};syncKeyboardMenu();sendTouchKeyboard();
 if(/Mac/i.test(navigator.platform)){for(const key of document.querySelectorAll('kbd.mod'))key.textContent='⌘';for(const k of document.querySelectorAll('.back-key'))k.replaceChildren(el('kbd','','⌘'),' ',el('kbd','','['));}
@@ -316,7 +319,7 @@ function removeFont(f){if(!confirm(`Remove ${f.name}? To use it again, add its f
 // in once it is whole (#rrggbb), and a short one (#e91) or one without # is filled out on leaving the field or Enter.
 const HEX6=/^#[0-9a-f]{6}$/,long=h=>h.length===4?'#'+[...h.slice(1)].map(c=>c+c).join(''):h.toLowerCase();
 const tidyHex=v=>{let h=String(v).trim().toLowerCase();if(h&&!h.startsWith('#'))h='#'+h;if(/^#[0-9a-f]{3}$/.test(h))h=long(h);return HEX6.test(h)?h:null;};
-const scrollMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth';
+const scrollMotion=()=>window.DeckMotion.scroll();
 function editorSpec(){return {name:$('#colour-name').value.trim(),accent:$('#colour-accent').value,tint:$('#colour-tint-same').checked?null:$('#colour-tint').value,for:editing.kind};}
 function openEditor(kind,c){if(editing)closeEditor(false,false);editing={kind,id:c?.id||null};const editor=$('#colour-editor'),start=colourOf(kind);
   $('#colour-editor-title').textContent=c?`Edit ${c.name}`:'New colour';$('#colour-import').hidden=!!c;

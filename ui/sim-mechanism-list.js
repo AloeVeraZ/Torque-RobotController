@@ -229,7 +229,7 @@
       if(on&&kin().joints.some(x=>x.id===on))change(next=>{const j=jointOf(next,jid);if(!j)return false;j.parent=on;});
       const j=kin().joints.find(x=>x.id===jid),host_=on&&kin().joints.find(x=>x.id===on);
       status(`${j?.name||'Mechanism'} added${host_?` on ${host_.name}`:''}. ${api.cad()?'Press Configure from CAD to find it in your CAD by its name, or choose its parts on the model.':'Import your robot’s CAD in Setup → Robot to see it move.'}`);
-      requestAnimationFrame(()=>host.querySelector(`[data-mech="${CSS.escape(jid)}"]`)?.scrollIntoView({block:'nearest',behavior:'smooth'}));}
+      requestAnimationFrame(()=>host.querySelector(`[data-mech="${CSS.escape(jid)}"]`)?.scrollIntoView({block:'nearest',behavior:window.DeckMotion?.scroll()||'smooth'}));}
     // Positions kept as the code sends them while a servo's center moves (the team found them on the robot); the part's
     // limits follow its servo's lowest and highest positions.
     function servoChange(next,j,a,patch){const before=Object.fromEntries(Object.entries(j.states||{}).map(([k,v])=>[k,A().position(a,v)]));

@@ -1,11 +1,18 @@
 /* Calibrate → Field camera (ui/sim-field-camera.js): the list, one pane, and the two pictures every entry shows: the field
-   from above, square and whole, with the camera's own picture under it. Neither covers the other. The tags, the camera and the robot's trail are the accent once seen; what is not seen yet is muted and dashed.
-   Sizes in the field picture are inches (its viewBox); in the camera's picture they are the camera's pixels. */
+   from above, square and whole, and the camera's own picture. Neither covers the other. fit() in the script chooses where
+   they go and how big, for the room the window leaves, and sets the grid's columns, rows and areas on the element itself
+   (they beat the shared .cal-elec2 grid) with the sizes as --fc-s (the field's side), --fc-cw and --fc-ch (the picture's).
+   Under 861 px wide everything is one column. The tags, the camera and the robot's trail are the accent once seen; what is
+   not seen yet is muted and dashed. Sizes in the field picture are inches (its viewBox); in the camera's picture they are
+   the camera's pixels. */
 @layer features {
 #cal-fieldcam { min-width: 0; }
-.fc.cal-elec2 { grid-template-columns: 248px minmax(280px, 360px) minmax(0, 1fr); }
-@media (max-width: 1180px) { .fc.cal-elec2 { grid-template-columns: 208px minmax(260px, 320px) minmax(0, 1fr); } }
-@media (max-width: 860px) { .fc.cal-elec2 { grid-template-columns: minmax(0, 1fr); } }
+.fc.cal-elec2 { grid-template-columns: 224px minmax(0, 1fr) minmax(0, 1fr); column-gap: 16px; row-gap: 12px; align-items: start; }
+.fc > .fc-rail { grid-area: rail; }
+.fc > .fc-pane { grid-area: pane; }
+.fc > .fc-field { grid-area: field; }
+.fc > .fc-cam { grid-area: cam; }
+@media (max-width: 860px) { .fc.cal-elec2 { grid-template-columns: minmax(0, 1fr); grid-template-areas: "rail" "pane" "field" "cam"; } }
 
 /* The pane: one box of rows. ui/workspace.css (the system layer) draws .cal-card flat, so this wins over it with !important. */
 .fc-pane { box-sizing: border-box !important; display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 0 !important; padding: 14px 16px !important; border: 1px solid var(--line) !important; border-radius: var(--r-box) !important; background: var(--surface) !important; }
@@ -23,10 +30,6 @@
 .fc-unit { color: var(--quiet); font-size: var(--text-sm); white-space: nowrap; }
 .fc-sizefield { display: flex; align-items: center; gap: 8px; }
 .fc-sizefield > input { width: 96px; }
-.fc-make { display: flex; flex-direction: column; gap: 4px; }
-.fc-make > b { font-size: var(--text-sm); }
-.fc-make > p, .fc-make > .button-row { margin: 0; }
-.fc-make > .button-row { margin-top: 4px; }
 .fc-red { flex-wrap: wrap; }
 .fc-robot-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .fc-readings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin: 0; }
@@ -40,12 +43,46 @@
 .fc-legend i { display: inline-block; width: 18px; border-top: 2px dashed var(--muted); }
 .fc-legend i.fc-key-run { margin-left: 10px; border-top: 2px solid var(--accent); }
 
-/* The pictures: the field from above, then the camera's picture under it, each as wide as the column. Where the column
-   has a height of its own (the media query), both shrink together until they fit in it, the field staying square. */
-.fc-stage { display: flex; flex-direction: column; align-items: center; gap: 12px; align-self: stretch; min-width: 0; min-height: 0; }
-.fc-view { position: relative; width: 100%; margin: 0; overflow: clip; }
-.fc-field { aspect-ratio: 1; }
-.fc-cam { aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: var(--r-box); background: var(--well); }
+/* Tag setup: the pieces as they will look printed in one colour, and the steps to tape the tags on. The tags are drawn as
+   printed, black on white whatever the theme; the block is the theme's. */
+.fc-arts { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px; }
+.fc-arts > figure { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 0; }
+.fc-arts figcaption { color: var(--muted); font-size: var(--text-sm); }
+.fc-art { width: 100%; max-width: 132px; height: auto; }
+.fc-art-block { fill: var(--raised); stroke: var(--line-strong); stroke-width: 1; }
+.fc-art-hole { fill: var(--bg); }
+.fc-art-paper { fill: #fff; stroke: #c8c8c8; stroke-width: .6; }
+.fc-art-ink { fill: #000; }
+.fc-art-tri { fill: #c8c8c8; }
+.fc-guide { display: flex; flex-direction: column; gap: 6px; margin: 0; padding-left: 20px; font-size: var(--text-sm); color: var(--text); }
+
+/* Tag calibration: the robot from above with the tag's offset, beside Left and Forward; the constants read-only until
+   Change. */
+.fc-rtagrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, 180px); gap: 14px; align-items: center; }
+.fc-rtagrow > .fc-robot-fields { grid-template-columns: minmax(0, 1fr); }
+.fc-rtag { position: relative; width: 100%; max-width: 260px; margin: 0; justify-self: center; }
+.fc-rtag > svg { position: relative; display: block; width: 100%; height: auto; }
+.fc-rtag > img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: contain; }
+.fc-rt-robot { fill: var(--raised); stroke: var(--line-strong); stroke-width: 2; }
+.fc-rt-front { fill: var(--muted); font-family: var(--font); font-weight: 600; text-anchor: middle; }
+.fc-rt-axes path { fill: none; stroke: var(--text); stroke-linecap: round; }
+.fc-rt-headfill { fill: var(--text); }
+.fc-rt-words text { fill: var(--text); stroke: var(--bg); paint-order: stroke; font-family: var(--font); font-weight: 600; }
+.fc-rt-zero { fill: var(--text); }
+.fc-rt-tag { fill: var(--accent); fill-opacity: .25; stroke: var(--accent); }
+.fc-fixed { display: flex; flex-direction: column; gap: 8px; }
+.fc-fixed > summary { cursor: pointer; color: var(--text); font-size: var(--text-sm); font-weight: 600; }
+.fc-fixed[open] > summary { margin-bottom: 8px; }
+.fc-fixed > * + * { margin-top: 8px; }
+.fc-consts { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: var(--text-sm); }
+.fc-consts > div { display: flex; gap: 10px; }
+.fc-consts dt { flex: none; width: 104px; color: var(--quiet); }
+.fc-consts dd { margin: 0; color: var(--text); }
+
+/* The pictures, at the sizes fit() chose; in one column, as wide as the column. */
+.fc-view { position: relative; margin: 0; overflow: clip; }
+.fc-field { width: var(--fc-s, 100%); height: var(--fc-s, auto); aspect-ratio: 1; }
+.fc-cam { width: var(--fc-cw, 100%); height: var(--fc-ch, auto); aspect-ratio: var(--fc-aspect, 16 / 9); border: 1px solid var(--line); border-radius: var(--r-box); background: var(--well); box-sizing: border-box; }
 .fc-view > svg, .fc-pic { display: block; width: 100%; height: 100%; }
 .fc-pic { object-fit: contain; }
 .fc-pic.fc-flip { transform: scaleX(-1); }
@@ -55,14 +92,13 @@
 .fc-fps:empty { display: none; }
 @media (min-width: 861px) and (min-height: 560px) {
   #cal-fieldcam { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .fc-pane { min-height: 0; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; }
-  /* The field's side s and the picture's height 9s/16 with the gap between fill the column's height at most. */
-  .fc-stage { container-type: size; }
-  .fc-view { flex: none; width: min(100cqw, (100cqh - 12px) * 16 / 25); }
+  .fc.cal-elec2 { align-items: start; }
+  .fc > .fc-rail { align-self: stretch; }
+  .fc-pane { align-self: stretch; min-height: 0; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; }
 }
 
 /* The field from above. */
-.fc-top { overflow: visible; font-family: var(--font); }
+.fc-top { overflow: hidden; font-family: var(--font); }
 .fc-tile { fill: var(--well); stroke: var(--line); stroke-width: .4; }
 .fc-wall { fill: none; stroke: var(--line-strong); stroke-width: .5; }
 /* A corner piece: its L outline, the tag's black square, and its number out past the corner. Before Find the field asks
@@ -97,7 +133,7 @@
 
 /* The camera's picture: each tag Torque reads is outlined, its id under it. */
 .fc-out polygon { fill: none; stroke: var(--accent); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
-.fc-out text { fill: var(--accent-text); stroke: var(--bg); stroke-width: 4px; paint-order: stroke; font: 600 22px var(--font); text-anchor: middle; }
+.fc-out text { fill: var(--accent-text); stroke: var(--bg); paint-order: stroke; font-family: var(--font); font-weight: 600; text-anchor: middle; }
 /* While Find the field asks which tag is at red's left, the corner tags in the picture can be pressed. */
 .fc-over.picking .fc-out.pick { pointer-events: auto; cursor: pointer; }
 .fc-over.picking .fc-out.pick polygon { fill: var(--accent); fill-opacity: .15; stroke-width: 4; }

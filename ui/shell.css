@@ -38,14 +38,14 @@
   .network-icon .bar-3 { transition-delay: 120ms; }
   .network-icon .bar-4 { transition-delay: 180ms; }
   .network-chip[data-joining] .network-icon .bar { transition: none; }
-  @media (prefers-reduced-motion: no-preference) {
+  :where(:root:not([data-reduce-motion])) {
     .network-chip[data-joining] .network-icon .bar { animation: wifi-seek calc(var(--dur-3) * 5) var(--ease) infinite; }
     .network-chip[data-joining] .network-icon .bar-2 { animation-delay: calc(var(--dur-3) * .5); }
     .network-chip[data-joining] .network-icon .bar-3 { animation-delay: var(--dur-3); }
     .network-chip[data-joining] .network-icon .bar-4 { animation-delay: calc(var(--dur-3) * 1.5); }
   }
   /* Reduced motion: a still "connecting" icon, the dot and the first arc lit. */
-  @media (prefers-reduced-motion: reduce) {
+  :where(:root[data-reduce-motion]) {
     .network-chip[data-joining] .network-icon :is(.bar-1, .bar-2) { color: var(--text); }
   }
   .network-chip:not(:has(.dot.live)) span { color: var(--muted); }
@@ -106,8 +106,8 @@
   .menu-version + button { margin-top: 4px; }
   header > .menu > button:last-child { margin-top: 4px; border-top: 1px solid var(--line); border-radius: 0 0 var(--r-ctl) var(--r-ctl); }
   .menu [aria-current=page] { font-weight: 600; }
-  .menu #menu-keyboard-check { flex: none; width: 16px; height: 16px; border: 1.5px solid var(--field); border-radius: var(--r-tag); background: center / 13px 13px no-repeat; font-size: 0; transition: background-color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease); }
-  .menu button[aria-checked=true] #menu-keyboard-check { border-color: var(--accent); background-color: var(--accent); background-image: var(--tick); }
+  .menu :is(#menu-keyboard-check, #menu-motion-check) { flex: none; width: 16px; height: 16px; border: 1.5px solid var(--field); border-radius: var(--r-tag); background: center / 13px 13px no-repeat; font-size: 0; transition: background-color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease); }
+  .menu button[aria-checked=true] :is(#menu-keyboard-check, #menu-motion-check) { border-color: var(--accent); background-color: var(--accent); background-image: var(--tick); }
   /* The list hangs from the menu's top edge, not the button's, so it has the window's height to show its groups in. */
   .menu-sub-wrap { position: static; }
   .menu-sub-wrap > button { width: 100%; }

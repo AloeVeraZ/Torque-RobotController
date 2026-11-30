@@ -489,7 +489,7 @@
   .inspect-note { margin: 0; color: var(--quiet); font-size: var(--text-sm); }
 
   /* ---- Motion: an opening is explained once, quickly. --------------------------------------------------------------- */
-  @media (prefers-reduced-motion: no-preference) {
+  :where(:root:not([data-reduce-motion])) {
     .bar > .menu:not([hidden]), .dev-menu { animation: fade-in var(--dur) linear; }
     .picker:not([hidden]) { animation: fade-in var(--dur-slow) linear; }
     .picker:not([hidden]) > .picker-card { animation: rise-in var(--dur-slow) var(--ease); }

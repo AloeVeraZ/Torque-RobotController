@@ -98,7 +98,7 @@
 .sim-pin.unclear circle{fill:var(--sim-unclear,#ffd60a);filter:drop-shadow(0 0 1.2px var(--sim-unclear,#ffd60a))}.sim-pin.unclear text{fill:#1d1d1f}
 .sim-diagnostics li.sim-issue.unclear{border-color:var(--sim-unclear,#ffd60a)!important;box-shadow:0 0 0 1px var(--sim-unclear,#ffd60a), var(--sim-unclear,#ffd60a) 40%,transparent)}
 @keyframes sim-unclear-glow{50%{filter:drop-shadow(0 0 .4px var(--sim-unclear,#ffd60a))}}
-@media (prefers-reduced-motion:reduce){.sim-path.unclear{animation:none}}
+:where(:root[data-reduce-motion]) {.sim-path.unclear{animation:none}}
 .sim-list{overflow-x:hidden}.sim-list .icon-button{min-width:0}
 /* Autonomous workspace: navigation belongs to the whole view; setup gets its own page. */
 .driver-station #simulation-view{max-width:1440px}
@@ -331,7 +331,7 @@
 .sim-minimap[hidden]{display:none}
 .sim-minimap.asleep{transition:opacity .35s ease}
 .sim-minimap.asleep{opacity:0;pointer-events:none}
-@media (prefers-reduced-motion:reduce){.sim-minimap.asleep{transition:none}}
+:where(:root[data-reduce-motion]) {.sim-minimap.asleep{transition:none}}
 .sim-minimap use{pointer-events:none}
 .sim-minimap-view{fill:var(--accent);fill-opacity:.12;stroke:var(--accent);stroke-width:1.5;vector-effect:non-scaling-stroke;pointer-events:none}
 
@@ -365,7 +365,7 @@
 .sim-run-row .sim-record[aria-pressed="true"]{border-color:var(--danger);color:var(--danger)}
 .sim-run-row .sim-record.recording::before{opacity:1;animation:sim-record-blink 1s steps(2,start) infinite}
 @keyframes sim-record-blink{to{visibility:hidden}}
-@media (prefers-reduced-motion:reduce){.sim-run-row .sim-record.recording::before{animation:none}}
+:where(:root[data-reduce-motion]) {.sim-run-row .sim-record.recording::before{animation:none}}
 #sim-video-section{margin-bottom:8px}
 #sim-video-view{margin-bottom:8px}
 .sim-run-row .sim-record.armed{background:color-mix(in srgb,var(--danger) 12%,transparent)}
@@ -695,7 +695,7 @@
 .cal-debug-steps{list-style:none;margin:0 0 12px;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;counter-reset:debug-step}.cal-debug-steps li{counter-increment:debug-step;display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 10px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-ctl)}
 .cal-debug-steps li::before{content:counter(debug-step);grid-row:1/3;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:var(--text-md);font-weight:600;border:1px solid var(--line);color:var(--muted)}.cal-debug-steps li b{font-size:var(--text-md)}.cal-debug-steps li span{font-size:var(--text-sm);color:var(--muted);min-height:1.3em}
 .cal-debug-steps li[data-state=done]{border-color:var(--success,#3fb950)}.cal-debug-steps li[data-state=done]::before{content:"✓";border-color:var(--success,#3fb950);color:var(--success,#3fb950)}.cal-debug-steps li[data-state=doing]{border-color:var(--warning)}.cal-debug-steps li[data-state=doing]::before{border-color:var(--warning);color:var(--warning);animation:cal-debug-pulse 1.1s ease-in-out infinite}
-@keyframes cal-debug-pulse{50%{opacity:.35}}@media (prefers-reduced-motion:reduce){.cal-debug-steps li[data-state=doing]::before{animation:none}}
+@keyframes cal-debug-pulse{50%{opacity:.35}}:where(:root[data-reduce-motion]) {.cal-debug-steps li[data-state=doing]::before{animation:none}}
 .cal-debug-fixed{margin:0 0 12px;padding:10px 12px;border:1px solid var(--success,#3fb950);border-radius:var(--r-ctl);font-size:var(--text-md)}.cal-debug-safe{margin:0 0 10px}
 @media (max-width:700px){.cal-debug-steps{grid-template-columns:1fr}.cal-debug-main{flex:1 1 100%}}#rs-configs-card .rs-new{margin:0 0 8px}
 /* Calibrate → Mechanisms, the Link step: each part Simulate lists beside the configured device it is. */
@@ -1030,7 +1030,7 @@
 /* + Add mechanism glows when Calibrate → Mechanisms sends someone here to add one (ui/simulation.js nudgeMechAdd). */
 @keyframes mech-add-nudge{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb, var(--accent) 55%,transparent)}50%{box-shadow:0 0 0 8px color-mix(in srgb, var(--accent) 0%,transparent)}}
 #mech-add.nudge{animation:mech-add-nudge 1.2s ease-out infinite;outline:2px solid var(--accent);outline-offset:2px}
-@media (prefers-reduced-motion:reduce){#mech-add.nudge{animation:none}}
+:where(:root[data-reduce-motion]) {#mech-add.nudge{animation:none}}
 .sim-sense-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.sim-sense-head .sim-mech-label{margin-bottom:0}.sim-sense-head .text-button{min-width:var(--h-lg);text-align:right}.sim-sense-board{display:grid;gap:8px;margin-top:4px}.sim-sense-board .hint{margin:0;font-size:var(--text-sm)}.sim-sense-board .cal-sense-note{font-size:var(--text-sm)}.sim-sense-faces select{min-width:150px}.ce-role{grid-column:2/-1;display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;font-size:var(--text-md);color:var(--muted)}.ce-role label{margin:0}.ce-role select{width:auto;max-width:100%;min-width:0;margin:0;min-height:36px}
 /* Configure: a port's problem under it, and what Setup has on no port yet under a hub's list. */
 .ce-port-note{grid-column:2/-1;margin:0}.ce-unplaced{margin:12px 0 0}
@@ -1047,7 +1047,7 @@
    the state's colour on its ground (.notice.warn / .notice.bad). The panes it locks are dimmed. */
 .cal-debug-banner{align-items:center;flex-wrap:wrap;margin:0 0 var(--space-3);padding:14px 16px}.cal-debug-banner[hidden]{display:none}
 .cal-debug-banner>p{flex:1 1 320px;margin:0;color:inherit;font-size:var(--text-xl);font-weight:700;line-height:1.25}.cal-debug-banner>button{flex:none}
-[data-debug-locked]{opacity:.45;transition:opacity var(--dur-slow) ease-out}@media (prefers-reduced-motion:reduce){[data-debug-locked]{transition:none}}
+[data-debug-locked]{opacity:.45;transition:opacity var(--dur-slow) ease-out}:where(:root[data-reduce-motion]) {[data-debug-locked]{transition:none}}
 /* Calibrate → Camera's two sub-tabs (ui/sim-camera.js), Export → Autonomous' and TeleOp's drawn the same way (ui/simulation.js), and Export → Autonomous' route picker (ui/sim-auto-tab.js). */
 #export-view [data-export-pane][hidden]{display:none}.cal-cam-tabs{margin:0 0 var(--space-3)}.cal-cam-tabs>button{white-space:nowrap}.cal-cam[hidden],.cal-cam-lens[hidden]{display:none}.cal-cam-lens{max-width:720px}
 .at-pick{max-width:360px;margin:0 0 var(--space-3)}.at-pick select{width:100%}

@@ -2,7 +2,9 @@
 // Calibrate → Field camera geometry (ui/field-camera-solve.js): the camera found from the four corner tags, and the robot
 // found from its tag, on synthetic pictures made with the same camera model plus 0.3 px noise. The first half keeps the
 // older checks on 6 in tags laid on the floor (ids 30–33, robot 34); the second half is the team's real set-up: 64 mm tags in
-// corner pieces on the wall tops, ids not known until the team says which tag is at red's left.
+// corner pieces on the wall tops, ids not known until the team says which tag is at red's left. The last part finds the roles
+// with none known (any of tags 0 to 4 on the robot, the corners in any order, game tags, the robot out of view), recovers the
+// robot's centre from its tag's Left and Forward, and tells red's side from blue's by the picture's colour.
 const test=require('node:test'),assert=require('node:assert/strict');
 const S=require('../ui/field-camera-solve.js');
 
@@ -330,4 +332,95 @@ test('the first find needs all four corner tags; once known, three are enough',(
   assert.equal(r.ok,false);assert.ok(r.problems.some(p=>/all four corner tags/.test(p)),r.problems.join(' '));
   const known=S.calibrate(three,truth,{width:3840,height:2160});assert.ok(known.ok,known.problems.join(' '));
   assert.ok(known.problems.some(p=>/top-right corner \(tag 4\)/.test(p)),'the missing one is named');
+});
+
+// ---------------------------------------------------------------- which tag is where, found
+// Any of the five tags may be the robot's, the others on the corners in any order: Find the field starts knowing none of it.
+const UNKNOWN=over=>S.layout({...over,robot:{...ROBOT,id:null,...(over?.robot||{})}});
+const PERMS=(a=>{const out=[];const go=(rest,acc)=>{if(!rest.length)return out.push(acc);rest.forEach((x,i)=>go([...rest.slice(0,i),...rest.slice(i+1)],[...acc,x]));};go(a,[]);return out;});
+test('roles: whichever of tags 0 to 4 is on the robot, in any corner order, the robot and the corners are found',()=>{
+  const g=rng(101),cam=camAt(PLACES.side,1920);let n=0;
+  for(let robot=0;robot<5;robot++){
+    const corners=[0,1,2,3,4].filter(i=>i!==robot),orders=PERMS(corners);
+    for(const order of [orders[0],orders[7],orders[13],orders[23]]){
+      const truth=S.layout({corners:order,turns:[(robot+1)%4,2,0,3],robot:{...ROBOT,id:robot}}),fr=frames(cam,truth,{x:30+robot*20,y:40+robot*15,heading:robot*50},g,3);
+      const c=S.calibrate(fr,UNKNOWN(),{width:1920,height:1080});
+      assert.ok(c.ok,`robot ${robot}, corners ${order}: ${c.problems.join(' ')}`);
+      assert.equal(c.roles.robot,robot);assert.deepEqual([...c.roles.corners].sort(),[...corners].sort());
+      // The order round the field is the true one, turned: the right red's left puts every id in place.
+      const lab=S.relabel(c.corners,order[0]);assert.deepEqual(lab.ids,order,`corners ${order}`);n++;
+    }
+  }
+  assert.equal(n,20);
+});
+
+test('roles: findRoles alone takes the outermost four as the corners and the one inside as the robot’s',()=>{
+  const cam=camAt(PLACES.high,1920),truth=teamLayout(),g=rng(102);
+  const one=frames(cam,truth,{x:120,y:20,heading:45},g,1)[0];
+  const r=S.findRoles(one);assert.equal(r.robot,0);assert.deepEqual([...r.corners].sort(),[1,2,3,4]);assert.deepEqual(r.inside,[0]);
+  const four=S.findRoles(one.filter(d=>d.id!==0));assert.equal(four.robot,null);assert.deepEqual(four.inside,[]);assert.equal(four.corners.length,4);
+  assert.equal(S.findRoles(one.slice(0,3)).corners,null,'three tags are not enough');
+});
+
+test('roles: more than five tags, game tags on the floor inside the field are told from the robot’s by its height',()=>{
+  const g=rng(103),cam=camAt(PLACES.side,3840),truth=teamLayout(),size=51.2*MM;
+  const game=[{id:20,x:72,y:30,z:0,yaw:15,size},{id:24,x:40,y:100,z:0,yaw:-70,size}];
+  const fr=frames(cam,truth,{x:100,y:90,heading:-30},g,6).map(f=>[...f,...game.map(t=>detect(cam,t,t.id,g))]);
+  const c=S.calibrate(fr,UNKNOWN(),{width:3840,height:2160});
+  assert.ok(c.ok,c.problems.join(' '));assert.equal(c.roles.robot,0);assert.deepEqual([...c.roles.corners].sort(),[1,2,3,4]);
+  const lab=S.relabel(c.corners,3),R=S.relabel({ids:c.corners.ids,turns:c.corners.turns},3);assert.deepEqual(lab.ids,TRUTH.ids);
+  const found=S.calibrate(fr,S.layout({corners:R.ids,turns:R.turns,robot:ROBOT}),{width:3840,height:2160});
+  assert.ok(Math.hypot(found.camera.robot.x-100,found.camera.robot.y-90)<1,`the robot is where its tag says: ${JSON.stringify(found.camera.robot)}`);
+});
+
+test('roles: with the robot out of view, the four tags are the corners and the robot is said to be missing',()=>{
+  const g=rng(104),cam=camAt(PLACES.side,3840),truth=teamLayout();
+  const c=S.calibrate(frames(cam,truth,null,g,6),UNKNOWN(),{width:3840,height:2160});
+  assert.ok(c.ok,c.problems.join(' '));assert.equal(c.roles.robot,null);assert.deepEqual([...c.roles.corners].sort(),[1,2,3,4]);
+  // Only a floor tag inside: it is not taken for the robot's, and that is said.
+  const size=51.2*MM,floor={id:9,x:60,y:60,z:0,yaw:0,size},fr=frames(cam,truth,null,g,6).map(f=>[...f,detect(cam,floor,9,g)]);
+  const d=S.calibrate(fr,UNKNOWN(),{width:3840,height:2160});
+  assert.equal(d.roles.robot,null);assert.ok(d.problems.some(p=>/tag 9 inside the field, but not at the robot’s height/.test(p)),d.problems.join(' '));
+});
+
+test('robot tag Left and Forward: the robot’s centre comes back within 1 in with roles found',()=>{
+  const g=rng(105),cam=camAt(PLACES.side,3840);
+  for(const [left,forward] of [[0,0],[3,0],[0,-4],[-5,6]]){
+    const R={...ROBOT,yaw:0,dy:left,dx:forward},truth=S.layout({corners:TRUTH.ids,turns:TRUTH.turns,robot:R});
+    const c=S.calibrate(frames(cam,truth,{x:60,y:70,heading:10},g,6),S.layout({robot:{...R,id:null}}),{width:3840,height:2160});
+    assert.ok(c.ok,c.problems.join(' '));assert.equal(c.roles.robot,0);
+    const lab=S.relabel(c.corners,3),lay=S.layout({corners:lab.ids,turns:lab.turns,robot:R}),found=S.calibrate(frames(cam,truth,null,g,6),lay,{width:3840,height:2160});
+    for(const pose of [{x:30,y:40,heading:0},{x:100,y:110,heading:120},{x:72,y:72,heading:-90}]){
+      assert.ok(found.ok,found.problems.join(" "));const got=S.robotPose(detect(cam,S.tagFromRobot(pose,truth.robot),0,g),found.camera,lay);
+      assert.ok(Math.hypot(got.x-pose.x,got.y-pose.y)<1,`left ${left}, forward ${forward}: ${JSON.stringify(got)} vs ${JSON.stringify(pose)}`);
+    }
+  }
+  // Left is the robot's left as seen from behind: a robot heading +Y (up the field) has its left towards −X.
+  const tag=S.tagFromRobot({x:50,y:50,heading:90},{...ROBOT,dx:0,dy:3});assert.ok(near(tag.x,47,1e-9)&&near(tag.y,50,1e-9));
+});
+
+// Red against blue: a picture made from the camera's own rays, the floor grey with a light red strip along red's side and a
+// light blue one along blue's, as the page tints the simulated picture and as alliance tape and parts show on a real field.
+function picture(cam,{red=true,blue=true,tint=1}={}){const w=cam.width,h=cam.height,data=new Uint8ClampedArray(w*h*4);
+  for(let v=0;v<h;v++)for(let u=0;u<w;u++){const k=(v*w+u)*4,p=S.onPlane(cam,[u,v],0);let c=[130,130,130];
+    if(p&&p[0]>=0&&p[0]<=144){if(red&&p[1]>=0&&p[1]<=14)c=[130,130-50*tint,130-55*tint];else if(blue&&p[1]>=130&&p[1]<=144)c=[130-40*tint,130-25*tint,130];}
+    data[k]=c[0];data[k+1]=c[1];data[k+2]=c[2];data[k+3]=255;}
+  return {data,width:w,height:h};}
+test('red’s left by colour: the red side is found in every corner order, and unsure without clear colour',()=>{
+  const g=rng(106),cam=camAt(PLACES.side,1280),pic=picture(cam);
+  for(const order of [[3,1,4,2],[1,4,2,3],[4,2,3,1],[2,3,1,4]]){
+    const truth=S.layout({corners:order,turns:TRUTH.turns,robot:ROBOT}),c=S.calibrate(frames(cam,truth,{x:72,y:72,heading:0},g,4),UNKNOWN(),{width:1280,height:720});
+    assert.ok(c.ok,c.problems.join(' '));const a=S.allianceSide(c.camera,pic);
+    assert.ok(a.sure,JSON.stringify(a));assert.deepEqual(S.relabel(c.corners,c.corners.ids[a.side]).ids,order,`order ${order}: scores ${a.scores.map(x=>x.toFixed(2))}`);
+  }
+  const truth=teamLayout(),c=S.calibrate(frames(cam,truth,{x:72,y:72,heading:0},g,4),UNKNOWN(),{width:1280,height:720});
+  assert.equal(S.allianceSide(c.camera,picture(cam,{red:false,blue:false})).side,null,'grey: the press is asked for');
+  assert.equal(S.allianceSide(c.camera,picture(cam,{blue:false})).side,null,'red with no blue opposite: unsure');
+  assert.equal(S.allianceSide(c.camera,picture(cam,{tint:.05})).side,null,'too faint: unsure');
+  assert.equal(S.allianceSide(c.camera,null).side,null,'no picture: unsure');
+  // A mirrored camera's picture, read turned back.
+  const m=S.calibrate(frames(cam,truth,{x:72,y:72,heading:0},g,4).map(f=>S.mirror([f],1280)[0]),UNKNOWN(),{width:1280,height:720});
+  assert.ok(m.ok&&m.camera.mirrored);const flip={...pic,data:new Uint8ClampedArray(pic.data.length)};
+  for(let v=0;v<720;v++)for(let u=0;u<1280;u++){const a=(v*1280+u)*4,b=(v*1280+1279-u)*4;for(let j=0;j<4;j++)flip.data[b+j]=pic.data[a+j];}
+  const am=S.allianceSide(m.camera,flip);assert.ok(am.sure);assert.deepEqual(S.relabel(m.corners,m.corners.ids[am.side]).ids,TRUTH.ids);
 });

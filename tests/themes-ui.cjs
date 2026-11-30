@@ -383,6 +383,13 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     assert.match(dys.font,/^OpenDyslexic,/);assert.match(dys.display,/^OpenDyslexic,/);assert.match(dys.body,/^OpenDyslexic/);
     assert.ok(dys.faces.includes('OpenDyslexic'),'it loads from the app: '+dys.faces.join(', '));
     const ratio=(await line())/interLine;assert.ok(ratio>.9&&ratio<1.12,`a line in OpenDyslexic is as long as in Inter (${ratio.toFixed(2)} times)`);
+    // A canvas on the page draws its words with its own face and spacing, never the page's: OpenDyslexic's tighter
+    // letters and spaces once crushed the video's end card into "Editedwith". The same words drawn on a canvas in the
+    // page and on one outside it cover the same width, measured from the pixels.
+    const inked=await page.evaluate(()=>{const ink=attached=>{const c=Object.assign(document.createElement('canvas'),{width:600,height:60});if(attached)document.querySelector('main, #app, body').append(c);const x=c.getContext('2d',{willReadFrequently:true});
+      x.fillStyle='#fff';x.fillRect(0,0,600,60);x.fillStyle='#000';x.font='500 30px Inter, system-ui, sans-serif';x.textBaseline='middle';x.fillText('Edited with Starter Mecanum demo',10,30);
+      const d=x.getImageData(0,0,600,60).data;let lo=600,hi=0;for(let i=0;i<d.length;i+=4)if(d[i]<128){const px=(i/4)%600;lo=Math.min(lo,px);hi=Math.max(hi,px);}c.remove();return hi-lo;};return {page:ink(true),alone:ink(false)};});
+    assert.ok(Math.abs(inked.page-inked.alone)<=2,`canvas words keep their own spacing under OpenDyslexic: ${inked.page}px on the page, ${inked.alone}px alone`);
     await page.screenshot({timeout:60000,path:path.join(out,'settings-dyslexic.png')}).catch(e=>console.log('Screenshot not taken (it is only kept to look at): '+String(e.message).split('\n')[0]));
     await page.reload();await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);
     assert.equal(await page.evaluate(()=>document.documentElement.dataset.font),'dyslexic','it is still on after the page loads again');

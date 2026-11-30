@@ -13,8 +13,13 @@
   // wall tops at a corner and P sits over the field's inner corner, so the tag hangs over the corner just outside the field,
   // its face at 12 in + 6 mm. "Flat on the floor": the piece lies in the corner with its tag touching both walls, 6 mm up.
   // Either way a corner's piece is turned 90°·(corner + 1) so its playing area faces in, and how the tag sits in its piece is
-  // found from the picture (90° steps). Which tag is on which corner is found too: the four rotations of the field fit the
-  // picture equally well, so the team presses the tag at red's left once and relabel() turns the answer to match.
+  // found from the picture (90° steps).
+  //
+  // Which tag is where is found too, with no ids fixed to a role: the four outermost tags in the picture are the corners and
+  // the one inside them is the robot's (calibrate() with robot id null, checked after solving by how well that tag sits at
+  // the robot's height). Which corner is red's left cannot come from the tags, since the four rotations of the field fit
+  // the picture equally well: allianceSide() looks for red and blue along the field's sides in the camera's colour picture,
+  // and only when that is unsure does the team press the tag at red's left. relabel() turns the answer to match.
   //
   // Detections are {id, corners:[[u,v]×4], center:[u,v]} in pixels, u right, v down, from ui/field-camera-tags.js.
   // Integer (u,v) is the centre of a pixel (OpenCV style), so the default principal point is ((W−1)/2, (H−1)/2).
@@ -152,7 +157,8 @@
   // Where the tags are. `over`: {field, fit: 'walls' (default) | 'floor', tagMm (the white border's outside, 64), corners,
   // turns, robot}. corners: ids for bottom-left, bottom-right, top-right, top-left (null: not known yet), or objects that
   // replace any of {id, x, y, z, yaw, size} (inches; size is the black square). turns: each corner tag's quarter turns in
-  // its piece (null: found from the picture). robot: merged into {id: 0, size (black, 51.2 mm), height, dx, dy, yaw}.
+  // its piece (null: found from the picture). robot: merged into {id: 0, size (black, 51.2 mm), height, dx (forward of the
+  // robot's centre), dy (left of it), yaw}; id null: not known yet, calibrate() finds it.
   function layout(over={}){
     const field={w:FIELD,h:FIELD,...(over.field||{})},fit=over.fit==='floor'?'floor':'walls';
     const tagMm=finite(over.tagMm)&&over.tagMm>0?over.tagMm:TAG_MM,size=tagMm*BLACK*MM;
@@ -365,14 +371,34 @@
   }
 
   // Find the camera. frames: detections from a few still frames; lay: layout(); image: {width, height}; opts: {cameraHeight}.
-  // → {ok, camera, rmsPx, fieldErrIn, seen, problems, notes, mirrored, corners: {ids, turns, known} | null}. With corner ids
-  // not known yet, any four tags that are not the robot's are taken in the order the picture shows them (known: false):
-  // the team then says which is at red's left and relabel() fixes the ids.
+  // → {ok, camera, rmsPx, robotRmsPx, fieldErrIn, seen, problems, notes, mirrored, corners: {ids, turns, known} | null,
+  // roles: {robot: id | null, corners: [ids]} | null}. With corner ids not known yet, the four corner tags are taken in the
+  // order the picture shows them (known: false): allianceSide() or the team then says which is at red's left and relabel()
+  // fixes the ids. With the robot's id null too, the roles are found (findRoles), the robot's tag checked after solving.
   function calibrate(frames,lay,image,opts={}){
     lay=lay&&lay.robot&&lay.corners?lay:layout(lay);
-    const width=image?.width||1280,height=image?.height||720,problems=[];
+    const frames0=frames,width=image?.width||1280,height=image?.height||720,problems=[];
     const mirrored=looksMirrored(frames);if(mirrored)frames=mirror(frames,width);
-    const avg=average(frames),robotId=lay.robot.id,seen={};
+    const avg=average(frames),seen={};let robotId=lay.robot.id;
+    const known0=lay.corners.every(c=>c.id!==null);
+    // The robot's tag not known: the four outermost tags are the corners and any tag inside them may be the robot's. One
+    // inside is taken and checked once solved; several are each tried, and the one that sits best at the robot's height kept.
+    if((robotId===null||robotId===undefined)&&!known0){
+      const r=findRoles(avg);
+      if(r.unsure||!r.corners)return calibrate(frames0,{...lay,robot:{...lay.robot,id:-1}},image,opts);// -1: no tag is the robot's; the corner checks say what is wrong
+      if(!r.inside.length)return named(calibrate(frames0,{...lay,robot:{...lay.robot,id:-1}},image,opts),null);
+      const tries=r.inside.slice(0,6).map(id=>({id,c:calibrate(frames0,{...lay,robot:{...lay.robot,id}},image,opts)}));
+      const fits=tries.filter(t=>robotFits(t.c,lay)).sort((a,b)=>a.c.robotRmsPx-b.c.robotRmsPx);
+      if(fits.length>1&&fits[1].c.robotRmsPx<1.5*fits[0].c.robotRmsPx+.3){
+        const out=calibrate(frames0,{...lay,robot:{...lay.robot,id:-1}},image,opts);
+        return named({...out,ok:false,camera:null,problems:[`Torque sees ${listWords(r.inside.map(String))} inside the field and cannot tell which is on the robot. Take the others off the field, then press Find the field again.`]},null);}
+      if(fits.length)return named(fits[0].c,fits[0].id);
+      // Nothing inside the field sits like the robot's tag: found without it, and said.
+      const out=named(calibrate(frames0,{...lay,robot:{...lay.robot,id:-1}},image,opts),null);
+      out.problems=[...out.problems,`Torque sees ${r.inside.length===1?`tag ${r.inside[0]}`:`tags ${listWords(r.inside.map(String))}`} inside the field, but not at the robot’s height, so it left ${r.inside.length===1?'it':'them'} out. If ${r.inside.length===1?'it is':'one is'} on the robot, check the robot’s height in Setup → Robot.`];
+      return out;
+    }
+    if(robotId===null||robotId===undefined)robotId=-1;
     // Tags read but smaller than the reader needs to read them every time, smallest first, and the size that would read.
     const need=minPx(width,height),small=[...avg].map(([id,o])=>({id,px:tagPx(o.corners)})).filter(t=>t.px<need).sort((a,b)=>a.px-b.px);
     const tooSmall=small.length?{tags:small,needPx:need,sizeMm:sizeFor(small[0].px,lay.tagMm||TAG_MM,need)}:null;
@@ -399,11 +425,11 @@
       const f=orderFit(pick.order,avg,corners);
       corners=corners.map((c,i)=>({...c,id:pick.order[i],turn:f.turns[i],yaw:90*(i+1)+90*f.turns[i]}));
     }
-    seen[robotId]=avg.has(robotId);
+    if(robotId>=0)seen[robotId]=avg.has(robotId);
     const floor=corners.map(c=>({...c,obs:avg.get(c.id)})).filter(c=>c.obs);
     let rob=avg.get(robotId)||null;
     const assignment={ids:corners.map(c=>c.id),turns:corners.map(c=>c.turn),known};
-    const done=r=>({...r,mirrored,corners:assignment,tooSmall});
+    const done=r=>({...r,mirrored,corners:assignment,tooSmall,roles:{robot:rob?robotId:null,corners:assignment.ids}});
     if(floor.length<3)return fail('Torque needs at least three of the four corner tags in view to find the field. Move or tilt the camera until it sees them.');
     if(rob&&rob.n>1&&rob.spread>2){problems.push('The robot moved while the camera was measuring, so Torque left its tag out. Keep the robot still and measure again if the camera needs it.');rob=null;}
 
@@ -503,7 +529,11 @@
     let se=0,n=0,fe=0,fn=0;
     floor.forEach(c=>tagCorners(c).forEach((X,i)=>{const q=project(cam,X);if(q){se+=(q[0]-c.obs.corners[i][0])**2+(q[1]-c.obs.corners[i][1])**2;n++;}const p=onPlane(cam,c.obs.corners[i],X[2]);if(p){fe+=(p[0]-X[0])**2+(p[1]-X[1])**2;fn++;}}));
     if(rob)tagCorners({...s.robot,z:rb.height,size:rb.size}).forEach((X,i)=>{const q=project(cam,X);if(q){se+=(q[0]-rob.corners[i][0])**2+(q[1]-rob.corners[i][1])**2;n++;}});
-    const rmsPx=Math.sqrt(se/Math.max(1,n)),fieldErrIn=Math.sqrt(fe/Math.max(1,fn));
+    let rse=0;if(rob)tagCorners({...s.robot,z:rb.height,size:rb.size}).forEach((X,i)=>{const q=project(cam,X);rse+=q?(q[0]-rob.corners[i][0])**2+(q[1]-rob.corners[i][1])**2:1e6;});
+    const rmsPx=Math.sqrt(se/Math.max(1,n)),fieldErrIn=Math.sqrt(fe/Math.max(1,fn)),robotRmsPx=rob?Math.sqrt(rse/4):null;
+    // How well the robot's tag would fit lying on the floor instead, with this camera: a tag on the floor fits there better
+    // than at the robot's height, the robot's own the other way round.
+    const robotFloorPx=rob&&rb.height>2?fitFlat(cam,rob.corners,rb.size,0):null;
     cam.sigma={heightIn:sigmaHeight,focal:sigmaF,poseIn:sigmaPose};
     cam.usedRobotTag=!!rob;cam.usedHeight=!!H0;cam.lensFit=fit.lens;cam.mirrored=mirrored;
     if(rob)cam.robot=robotFromTag(s.robot,rb);
@@ -515,10 +545,74 @@
         ?'The camera is looking almost straight down, so Torque cannot tell from the corner tags alone how high it is. Stand the robot on the field with its tag in view and measure again, or type the camera\'s height above the floor.'
         :'Torque cannot tell from the corner tags alone how high the camera is or how wide its lens is. Stand the robot on the field with its tag in view and measure again, or type the camera\'s height above the floor.';
       else text='Torque still cannot tell how high the camera is. Measure the camera\'s height above the floor and type it in, or tilt the camera so it looks at the field from the side.';
-      return {...fail(text),camera:null,rmsPx,fieldErrIn,conditioning:cam.sigma,notes,corners:assignment};
+      return {...fail(text),camera:null,rmsPx,robotRmsPx,robotFloorPx,fieldErrIn,conditioning:cam.sigma,notes,corners:assignment,roles:{robot:rob?robotId:null,corners:assignment.ids},unsolved:cam};
     }
     if(rmsPx>3)problems.push(`The tags do not line up with the camera's picture as well as they should (off by ${rmsPx.toFixed(1)} pixels). Check that the corner pieces sit as Tags says, flat and square on their corners, and that the camera did not move.`);
-    return done({ok:rmsPx<=3,camera:cam,rmsPx,fieldErrIn,seen,problems,notes});
+    return done({ok:rmsPx<=3,camera:cam,rmsPx,robotRmsPx,robotFloorPx,fieldErrIn,seen,problems,notes});
+  }
+  // A result's roles said plainly: robot the tag found on the robot (null: none).
+  function named(c,robot){return {...c,roles:c.corners?{robot,corners:c.corners.ids}:null};}
+  // Whether the tag tried as the robot's sits like it once solved: its corners land within 2 px (or 3 times the corners'
+  // error) at the robot's height, closer than they would lying on the floor, and the robot's middle is on the field.
+  function robotFits(c,lay){const p=(c.camera||c.unsolved)?.robot;if(!p||!finite(c.robotRmsPx))return false;
+    const m=8,W=lay.field.w,H=lay.field.h,floor=finite(c.robotFloorPx)?c.robotRmsPx<c.robotFloorPx:true;
+    return floor&&c.robotRmsPx<=Math.max(2,3*c.rmsPx)&&p.x>-m&&p.x<W+m&&p.y>-m&&p.y<H+m;}
+  // The pixel error of a flat tag of this size at height z that best fits four corners, the camera held still.
+  function fitFlat(cam,corners,size,z){
+    const pts=corners.map(uv=>onPlane(cam,uv,z));if(pts.some(p=>!p))return Infinity;
+    const fn=s=>{const out=[];tagCorners({...s,z,size}).forEach((X,i)=>{const q=project(cam,X);if(!q){out.push(1e6,1e6);return;}out.push(q[0]-corners[i][0],q[1]-corners[i][1]);});return out;};
+    const fit=lm(procrustes(pts,size),3,fn,(s,d)=>({x:s.x+d[0],y:s.y+d[1],yaw:s.yaw+d[2]*R2D}),{iterations:30,h:1e-5});
+    return Math.sqrt(fit.cost/4);}
+
+  // Which tag is which, from the picture alone: the corners are the four outermost tags (the corners of the tags' convex
+  // hull, or the four spanning the biggest area that fit corner pieces where the hull has more), the rest inside them may be
+  // the robot's. dets: one frame's detections, or average()'s Map. → {corners: [ids] in order round the picture | null,
+  // inside: [ids], outside: [ids], robot: the only id inside | null, unsure}
+  function findRoles(dets){
+    const obs=dets instanceof Map?dets:new Map((dets||[]).filter(d=>d&&Array.isArray(d.corners)&&d.corners.length===4).map(d=>[d.id,{corners:d.corners}]));
+    const ids=[...obs.keys()].sort((a,b)=>a-b),none={corners:null,inside:[],outside:[],robot:null,unsure:false};
+    if(ids.length<4)return none;
+    const mid=id=>middle(obs.get(id).corners);
+    let order=null,unsure=false;
+    if(ids.length===4)order=ringOrder(ids,obs);
+    else{const hull=convexHull(ids.map(id=>({id,p:mid(id)})));
+      if(hull.length===4)order=ringOrder(hull.map(h=>h.id),obs);
+      else{const pick=pickCorners(ids,obs,layout().corners);order=pick?.order||null;unsure=!!pick?.unsure;}}
+    if(!order)return none;
+    const quad=order.map(mid),rest=ids.filter(id=>!order.includes(id)),inside=rest.filter(id=>insidePolygon(mid(id),quad)),outside=rest.filter(id=>!inside.includes(id));
+    return {corners:order,inside,outside,robot:inside.length===1?inside[0]:null,unsure};
+  }
+  // Convex hull of [{id, p:[u,v]}] (Andrew's monotone chain), the points on it in order.
+  function convexHull(pts){
+    const p=[...pts].sort((a,b)=>a.p[0]-b.p[0]||a.p[1]-b.p[1]);if(p.length<3)return p;
+    const x=(o,a,b)=>(a.p[0]-o.p[0])*(b.p[1]-o.p[1])-(a.p[1]-o.p[1])*(b.p[0]-o.p[0]),lo=[],hi=[];
+    for(const q of p){while(lo.length>=2&&x(lo.at(-2),lo.at(-1),q)<=0)lo.pop();lo.push(q);}
+    for(const q of [...p].reverse()){while(hi.length>=2&&x(hi.at(-2),hi.at(-1),q)<=0)hi.pop();hi.push(q);}
+    return [...lo.slice(0,-1),...hi.slice(0,-1)];
+  }
+  function insidePolygon([x,y],poly){let inside=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const [xi,yi]=poly[i],[xj,yj]=poly[j];if((yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi)inside=!inside;}return inside;}
+
+  // Red against blue along the field's sides. cam: a camera found with the corners in a provisional order (its field frame
+  // one of the four rotations of the real one); picture: {data (RGBA), width, height} as the camera sees it, in the same
+  // pixels as the tags were read in (turned back when the camera mirrors, as cam.mirrored says). Each side's strip just
+  // inside the wall (1 to 12 in in, the middle 70% of its length) is sampled for how much redder than blue it is. The
+  // reddest side is red's alliance when the side opposite is the bluest and both stand clear of the other two.
+  // → {side: 0 bottom, 1 right, 2 top, 3 left (red's, in cam's frame) | null, sure, scores: [4]}. Red's left is then
+  // provisional corner `side` (corners run bottom-left, bottom-right, top-right, top-left).
+  function allianceSide(cam,picture,{field={w:FIELD,h:FIELD},margin=.06}={}){
+    const {data,width:w,height:h}=picture||{},out={side:null,sure:false,scores:[0,0,0,0]};
+    if(!cam||!data||!(w>0&&h>0))return out;
+    const W=field.w,H=field.h,mir=!!cam.mirrored;
+    const at=(side,a,d)=>side===0?[a*W,d]:side===1?[W-d,a*H]:side===2?[W-a*W,H-d]:[d,H-a*H];
+    const scores=[0,1,2,3].map(side=>{let rb=0,lum=0,n=0;
+      for(let i=0;i<=20;i++)for(const d of [1.5,3,4.5,6,7.5,9,10.5,12]){const [x,y]=at(side,.15+.7*i/20,d),q=project(cam,[x,y,0]);if(!q)continue;
+        let u=Math.round(mir?w-1-q[0]:q[0]),v=Math.round(q[1]);if(u<0||v<0||u>=w||v>=h)continue;const k=(v*w+u)*4;
+        rb+=data[k]-data[k+2];lum+=data[k]+data[k+1]+data[k+2];n++;}
+      return n>=20?rb/Math.max(1,lum/3):NaN;});
+    out.scores=scores;if(scores.some(x=>!finite(x)))return out;
+    const red=scores.indexOf(Math.max(...scores)),blue=(red+2)%4,others=[0,1,2,3].filter(i=>i!==red&&i!==blue);
+    const sure=scores[blue]===Math.min(...scores)&&scores[red]-Math.max(...others.map(i=>scores[i]))>margin&&Math.min(...others.map(i=>scores[i]))-scores[blue]>margin;
+    return {side:sure?red:null,sure,scores};
   }
 
   // The team said which tag is at red's left: the same answer turned so that tag is on the bottom-left corner. How each tag
@@ -545,6 +639,6 @@
     return {corners:lay.corners.map(c=>({index:c.index,id:c.id,px:px(c)})),robot};
   }
 
-  return {layout,cornerPiece,cornerZ,tagCorners,project,ray,onPlane,undistort,describe,lookAt,calibrate,relabel,mirror,looksMirrored,robotPose,precision,homography,robotFromTag,tagFromRobot,
+  return {layout,cornerPiece,cornerZ,tagCorners,project,ray,onPlane,undistort,describe,lookAt,calibrate,relabel,findRoles,allianceSide,mirror,looksMirrored,robotPose,precision,homography,robotFromTag,tagFromRobot,
     tagPx,minPx,sizeFor,sizeForPicture,tagSizes,FIELD,MM,WALL_H,WALL_T,TAG_MM,BLACK,MIN_PX,CORNER_NAMES};
 });

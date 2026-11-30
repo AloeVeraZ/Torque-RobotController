@@ -30,7 +30,7 @@
   // robot faces up the picture, its back (where you stand) at the bottom, and a person turns it a quarter turn to its left. It
   // loops by itself. Under reduced motion it never plays: its poster, a still from partway through, stands with an arrow the
   // way it turns (counter-clockwise, seen from above), and a change of that setting pauses or plays every one on screen.
-  const still=()=>!!root.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const motion=()=>root.DeckMotion?.query||root.matchMedia?.('(prefers-reduced-motion: reduce)'),still=()=>!!motion()?.matches;
   function turnVideo(){const t=-100,e=-172,R=300,C=360,at=a=>[C+R*Math.cos(a*Math.PI/180),C+R*Math.sin(a*Math.PI/180)],pts=[];for(let a=t;a>=e;a-=4)pts.push(at(a));
     const [x,y]=at(e),tan=[R*Math.sin(e*Math.PI/180),-R*Math.cos(e*Math.PI/180)];
     return `<video src="assets/calibrate/imu-turn-left.webm" poster="assets/calibrate/imu-turn-left.avif" muted${still()?'':' autoplay'} loop playsinline preload="auto" disablepictureinpicture aria-hidden="true" tabindex="-1"></video><span class="robot-photo-back" aria-hidden="true">Back</span><svg class="robot-photo-still" viewBox="0 0 720 720" aria-hidden="true"><path class="robot-photo-way" d="M${pts.map(p=>p.map(f1).join(' ')).join('L')}"/><path class="robot-photo-way" d="${head(x,y,tan[0],tan[1],40)}"/></svg>`;}
@@ -51,7 +51,7 @@
   function follow(){frame=0;let any=false;for(const v of films()){placeBack(v);if(!v.paused)any=true;}if(any)frame=root.requestAnimationFrame(follow);}
   const wake=e=>{if(!e.target?.matches?.('.robot-photo[data-turn] video'))return;placeBack(e.target);if(!frame&&!e.target.paused)frame=root.requestAnimationFrame(follow);};
   try{for(const ev of ['play','playing','pause','seeked','loadeddata'])root.document?.addEventListener(ev,wake,true);}catch{}
-  try{root.matchMedia?.('(prefers-reduced-motion: reduce)').addEventListener('change',e=>{for(const v of root.document?.querySelectorAll('.robot-photo[data-turn] video')||[]){if(e.matches)v.pause();else{v.muted=true;v.play().catch(()=>{});}}});}catch{}
+  try{motion()?.addEventListener('change',e=>{for(const v of root.document?.querySelectorAll('.robot-photo[data-turn] video')||[]){if(e.matches)v.pause();else{v.muted=true;v.play().catch(()=>{});}}});}catch{}
   // The robot seen from behind: its left is your left, and the word Back under its near side. wheel: one wheel ringed, with the
   // way it rolls forward. turn:'left': the film of the turn (turnVideo), with Back on the robot's back as it turns.
   function photo({wheel='',turn=''}={}){const w=WHEELS[wheel]?wheel:'',t=turn==='left'?'left':'';
