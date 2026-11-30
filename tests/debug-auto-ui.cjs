@@ -46,7 +46,7 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
     const event=x=>app.evaluate(({BrowserWindow},x)=>{for(const w of BrowserWindow.getAllWindows())w.webContents.send('robot-link-debug',x);},x);
     const to=p=>page.evaluate(p=>window.deck.page(p),p).then(()=>page.waitForFunction(p=>state.page===p,p));
     // Calibrate's one Torque Debug banner: same sentence, same place, on all six tabs; the panes locked while it is put on.
-    const TABS=[['Electronics','#cal-tab-electronics'],['Mechanisms','#cal-tab-mechanisms'],['Camera','#cal-tab-camera'],['TeleOp','#cal-tab-teleop'],['Autonomous','#cal-tab-auto'],['Debug','#cal-tab-debug']];
+    const TABS=[['Electronics','#cal-tab-electronics'],['Mechanisms','#cal-tab-mechanisms'],['Camera','#cal-tab-camera'],['Autonomous','#cal-tab-auto'],['TeleOp','#cal-tab-teleop'],['Debug','#cal-tab-debug']];
     const SHOTS=path.join(process.env.DECK_SHOTS||os.tmpdir(),'shots-c1');fs.mkdirSync(SHOTS,{recursive:true});
     const banner=()=>page.evaluate(()=>{const b=document.querySelector('#cal-debug-banner'),r=b.getBoundingClientRect();return {shown:!b.hidden&&r.height>0,text:b.querySelector('[data-banner-text]').textContent,top:Math.round(r.top),left:Math.round(r.left),height:Math.round(r.height),kind:b.classList.contains('bad')?'bad':b.classList.contains('warn')?'warn':'',retry:!b.querySelector('[data-banner-retry]').hidden};});
     const locked=()=>page.evaluate(()=>['#cal-panel-calibrate','#cal-panel-camera'].map(id=>document.querySelector(id).inert));
