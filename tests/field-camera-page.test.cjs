@@ -10,7 +10,7 @@ test('settings: defaults, older saves, and what cannot be used is put right',()=
   const d=F.settings(null);
   assert.equal(d.source.kind,'sim');assert.equal(d.source.placement,'middle');assert.equal(d.source.quality,'good');assert.equal(d.source.mirrored,false);
   assert.equal(d.tags.sizeMm,64);assert.equal(d.tags.fit,'walls');assert.deepEqual(d.tags.corners,{ids:null,turns:null,how:null});assert.equal(d.tags.robot.id,null,'the robot’s tag is found, not set');
-  assert.deepEqual(d.make,{robot:0,corners:[1,2,3,4]});assert.equal(d.camera,null);assert.deepEqual(d.setup,{printed:null,kind:'two'});
+  assert.deepEqual(d.make,{robot:0,corners:[1,2,3,4]});assert.equal(d.camera,null);assert.deepEqual(d.setup,{printed:null,kind:'two',fieldOk:false,robotSet:false});
   const odd=F.settings({source:{kind:'usb',placement:'up',quality:'8k'},tags:{sizeMm:5000,fit:'ceiling',corners:{ids:[1,1,2,3],turns:[0,0,0,0]},robot:{id:'7',dx:99,yaw:270}},make:{corners:[600,'2',2,'x']},cameraHeight:-4});
   assert.equal(odd.source.kind,'sim');assert.equal(odd.source.placement,'middle');assert.equal(odd.source.quality,'good');
   assert.deepEqual([odd.tags.sizeMm,odd.tags.fit,odd.tags.corners.ids],[300,'walls',null],'repeated corner ids are dropped');
@@ -22,6 +22,11 @@ test('settings: defaults, older saves, and what cannot be used is put right',()=
   const was=F.settings({tags:{corners:{ids:[3,1,4,2],turns:[1,3,0,2]},robot:{id:0,dx:1}},camera:{cam:{R:[[1,0,0],[0,1,0],[0,0,1]],t:[0,0,0],f:600}}});
   assert.deepEqual([was.tags.robot.id,was.tags.corners.ids,was.tags.corners.how,was.setup.printed],[0,[3,1,4,2],null,true]);
   assert.equal(F.settings({setup:{printed:false,kind:'one'}}).setup.kind,'one');
+  // Saves from before Field setup and Robot setup that found the field count as checked and measured; a new one waits for the
+  // team, and a check with no corners found does not stand.
+  assert.deepEqual([was.setup.fieldOk,was.setup.robotSet],[true,true]);
+  assert.deepEqual(F.settings({setup:{fieldOk:true,robotSet:true}}).setup,{printed:null,kind:'two',fieldOk:false,robotSet:true});
+  assert.deepEqual((({fieldOk,robotSet})=>[fieldOk,robotSet])(F.settings({setup:{fieldOk:false,robotSet:false},tags:{corners:{ids:[3,1,4,2],turns:[1,3,0,2]},robot:{id:0}},camera:{cam:{R:[[1,0,0],[0,1,0],[0,0,1]],t:[0,0,0],f:600}}}).setup),[false,false]);
   // The older layout (tags 30–33 in inches) starts again, its camera with it.
   const older=F.settings({tags:{corners:[{id:30,size:6},{id:31,size:6},{id:32,size:6},{id:33,size:6}],robot:{id:34,size:6}},camera:{cam:{R:[[1,0,0],[0,1,0],[0,0,1]],t:[0,0,0],f:600}}});
   assert.equal(older.tags.robot.id,null);assert.equal(older.camera,null);assert.equal(older.setup.printed,null);
@@ -48,6 +53,11 @@ test('where the pictures go: the arrangement with the biggest pictures, all insi
   assert.equal(F.fit(1000,1400,{rail:200}).mode,'stack');
   // A 4:3 camera keeps its shape.
   const four=F.fit(1232,519,{rail:224,aspect:4/3});assert.ok(Math.abs(four.camW/four.camH-4/3)<.02);
+  // Field setup: the camera's picture over the field to the pane's right, both as wide as the column and together as tall as
+  // the box, the pane keeping its room.
+  for(const [W,H] of [[1232,519],[1872,799],[976,301]]){const c=F.fit(W,H,{rail:F.railFor(W),camTop:true});
+    assert.equal(c.mode,'camtop');assert.equal(c.camW,c.field);assert.ok(c.camH+16+c.field<=H+1,`fits down: ${JSON.stringify(c)}`);
+    assert.ok(c.rail+c.paneW+c.field+32<=W+1&&c.paneW>=280,`fits across: ${JSON.stringify(c)}`);}
 });
 
 test('the words: corners as the drivers see them, the roles, and tags too small',()=>{

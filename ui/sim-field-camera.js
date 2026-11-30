@@ -1,21 +1,40 @@
 (function(root,factory){const value=factory();if(typeof module==='object'&&module.exports)module.exports=value;else root.DeckFieldCamera=value;})(typeof globalThis==='object'?globalThis:this,()=>{
   'use strict';
   // Calibrate → Field camera: a camera high over the field finds the field from four tags near its corners and tracks the
-  // robot from a fifth tag on top of it. A list on the left (Camera, Tag setup, Tag calibration, Find the field, Watch) with
-  // one pane showing, and the two pictures every entry shows: the field from above with the tags, the robot and the camera,
-  // and the camera's own picture. fit() places them to use all the room the window leaves: the pane over the camera's
-  // picture with the field beside them, or the pane, the field and the picture in a row, or the field over the picture.
-  // Neither covers the other, and they never swap.
+  // robot from a fifth tag on top of it. A list on the left in two groups, with one pane showing:
+  //   Setup: Camera, Tag setup (are the tags printed, the print files, the tags' size and how they sit), Field setup (Find
+  //     the field, then the team checks which tag Torque put on each corner: Yes, that's right, or No, fix it, which asks
+  //     for red's left), Robot setup (where the robot's tag is: X left of the robot's centre, Y forward of it, as seen from
+  //     behind the robot);
+  //   Calibrate: Automatic calibration (locked until Field setup and Robot setup are done), Watch.
+  // Every entry shows the two pictures: the field from above with the tags, the robot and the camera, and the camera's own
+  // picture. fit() places them to use all the room the window leaves: the pane over the camera's picture with the field
+  // beside them, or the pane, the field and the picture in a row, or the field over the picture; on Field setup always the
+  // camera's picture on top at the right with the field under it, so the real field and Torque's sit one over the other.
+  // Neither covers the other.
   //
   // No tag id is fixed to a role: Find the field takes the four outermost tags as the corners and the one inside them as the
   // robot's (DeckFieldSolve.calibrate, findRoles), and tells red from blue by the colours along the field's sides
-  // (allianceSide) in the camera's colour picture. Only when that is unsure does it ask the team to press the tag at red's
-  // left. The simulated camera's picture is grey, so the page tints its red and blue sides lightly (tintSim) before showing
-  // it, and the colour is read from what is shown.
+  // (allianceSide) in the camera's colour picture. Only when that is unsure, or the team says it is wrong, does it ask the
+  // team to press the tag at red's left. The simulated camera's picture is grey, so the page tints its red and blue sides
+  // lightly (tintSim) before showing it, and the colour is read from what is shown.
   //
   // The geometry is ui/field-camera-solve.js (DeckFieldSolve), the tags ui/field-camera-tags.js (DeckFieldTags), the runs
   // ui/field-camera-track.js (DeckFieldTrack). Pictures are read in ui/field-camera-worker.js, one frame at a time, so the
   // page never waits on them; frames that arrive while one is being read are dropped.
+  //
+  // Automatic calibration's pane is drawn by window.DeckFieldAuto (ui/field-camera-auto.js) when it is loaded, looked up
+  // each time the entry opens: DeckFieldAuto.create({box, field}) is called once, box an element of its own that stays in
+  // the pane while the entry shows. It may return {shown(on), refresh()}: shown(true) as the entry opens, shown(false) as
+  // another entry opens or Calibrate is left. field is this page's tracking, read only:
+  //   pose() -> the latest tracked robot pose {x, y, heading, t (seconds, performance.now()/1000), seen (read in the last
+  //     0.6 s)} | null
+  //   onPose(fn) -> unsubscribe(): fn(pose) for every frame the robot's tag is read in (only while Calibrate shows)
+  //   fieldReady() -> Field setup done (the field found with this camera and its corners checked by the team)
+  //   robotReady() -> Robot setup done (the robot's tag found and its place measured)
+  //   layout() -> the DeckFieldSolve layout in use (corners, robot tag and its offset)
+  //   fieldSize: 144 (inches)
+  // Without DeckFieldAuto the pane says Automatic calibration is coming.
   //
   // Field frame: Simulate's (ui/sim-export.js): inches, origin at the field's bottom-left, +X right, +Y up, heading in
   // degrees counter-clockwise from +X. Nothing here talks to the robot.
@@ -24,7 +43,7 @@
   //       robot() -> {length, width, heightIn}, plan() -> {id, name, ticked, active, start: {x, y, heading}|null,
   //       samples: [{t, x, y, heading}]|null}, fieldArt() -> {url, pad}|null, toRun() (Simulate → Run & review),
   //       toAuto() (Export → Autonomous)}
-  //   → {shown(on), refresh()}
+  //   → {shown(on), refresh(), field (the object above), state()}
   const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const finite=Number.isFinite,S=()=>globalThis.DeckFieldSolve,TG=()=>globalThis.DeckFieldTags,TR=()=>globalThis.DeckFieldTrack;
   const FIELD=144,W=1280,H=720,ID_MAX=586,MM=1/25.4,CORNERS=['Bottom-left','Bottom-right','Top-right','Top-left'];
@@ -49,7 +68,8 @@
   // ---------------------------------------------------------------- what is saved (project.calibration.fieldCamera)
   // {source: {kind: 'sim'|'local'|'pi', deviceId, label, pi, placement: 'middle'|'side', quality: 'good'|'ordinary'|'poor',
   //   mirrored},
-  //  setup: {printed: true|false|null (Tag setup's question), kind: 'two'|'one'},
+  //  setup: {printed: true|false|null (Tag setup's question), kind: 'two'|'one', fieldOk (Field setup: the team said each
+  //   tag is on the corner shown), robotSet (Robot setup: the team measured where the robot's tag is)},
   //  tags: {sizeMm (the white border's outside), fit: 'walls'|'floor', corners: {ids: [bottom-left, bottom-right, top-right,
   //   top-left] | null, turns: [quarter turns ×4] | null, how: 'colour'|'press'|null (how red's left was told)},
   //   robot: {id (found; null until Find the field), dx (forward of the robot's centre, in), dy (left of it, in), yaw}},
@@ -58,7 +78,8 @@
   //  camera: {cam: {width, height, f, cx, cy, k1, k2, R, t, mirrored}, source, at, fieldErrIn, rmsPx, within} | null,
   //  cameraHeight, recording: {at, route, seconds, samples: [[[t, x, y, heading]…≤64]…]} | null}
   // Older saves (corner tags 30–33 laid 6 in from the walls, sizes in inches) start the tags again, and their camera with them.
-  // Saves from before Tag setup count as printed once they have found the field.
+  // Saves from before Tag setup count as printed once they have found the field; saves from before Field setup and Robot
+  // setup that found the field count as checked, and as measured once the robot's tag was found.
   function settings(raw){
     const r=raw&&typeof raw==='object'?raw:{},src=r.source||{},old=Array.isArray(r.tags?.corners),tg=old?{}:r.tags||{},rb=tg.robot||{},cn=tg.corners||{};
     const four=(a,f)=>Array.isArray(a)&&a.length===4&&a.every(x=>f(x)!==null)?a.map(f):null;
@@ -70,7 +91,8 @@
     const su=r.setup||{},hadCamera=!old&&!!r.camera?.cam;
     const out={source:{kind:['sim','local','pi'].includes(src.kind)?src.kind:'sim',deviceId:typeof src.deviceId==='string'?src.deviceId.slice(0,200):'',label:typeof src.label==='string'?src.label.slice(0,120):'',pi:typeof src.pi==='string'?src.pi.slice(0,120):'',
         placement:src.placement==='side'?'side':'middle',quality:QUALITY[src.quality]?src.quality:'good',mirrored:src.mirrored===true},
-      setup:{printed:typeof su.printed==='boolean'?su.printed:hadCamera?true:null,kind:su.kind==='one'?'one':'two'},
+      setup:{printed:typeof su.printed==='boolean'?su.printed:hadCamera?true:null,kind:su.kind==='one'?'one':'two',
+        fieldOk:typeof su.fieldOk==='boolean'?su.fieldOk&&!!ids:hadCamera&&!!ids,robotSet:typeof su.robotSet==='boolean'?su.robotSet:hadCamera&&!!ids&&robotId!==null},
       tags:{sizeMm:clamp(num(tg.sizeMm,64),20,300),fit:tg.fit==='floor'?'floor':'walls',corners:{ids,turns:ids?turns:null,how:ids&&['colour','press'].includes(cn.how)?cn.how:null},robot:{id:robotId,dx:clamp(num(rb.dx,0),-30,30),dy:clamp(num(rb.dy,0),-30,30),yaw:wrap(num(rb.yaw,0))}},
       robotSize:{length:size(rs.length),width:size(rs.width),height:size(rs.height)},make:{robot:makeRobot,corners:makeIds.length>=4?makeIds:[1,2,3,4].map(i=>i===makeRobot?5:i)},
       camera:null,cameraHeight:finite(r.cameraHeight)&&r.cameraHeight>0?clamp(r.cameraHeight,1,600):null,recording:null};
@@ -172,9 +194,12 @@
   //   beside: the pane over the camera's picture, the field to their right, as tall as the box allows;
   //   row: the pane, the field and the camera's picture side by side;
   //   stack: the field over the camera's picture, to the pane's right.
+  // camTop (Field setup): only one way, camtop, the camera's picture over the field to the pane's right.
   // → {mode, rail, field (side), camW, camH, paneW}, in whole pixels.
-  function fit(W,H,{rail=224,gap=16,aspect=16/9,paneMinW=280,paneMinH=260}={}){
+  function fit(W,H,{rail=224,gap=16,aspect=16/9,paneMinW=280,paneMinH=260,camTop=false}={}){
     const Wp=W-rail-2*gap,out=[];
+    if(camTop){const rem=W-rail-paneMinW-2*gap,s=Math.max(0,Math.min(rem,(H-gap)/(1+1/aspect)));
+      return {mode:'camtop',rail,field:Math.floor(s),camW:Math.floor(s),camH:Math.floor(Math.floor(s)/aspect),paneW:Math.floor(W-rail-2*gap-s)};}
     {const camMax=Math.max(0,H-paneMinH-gap)*aspect,s=Math.min(H,Math.max(Wp/2,Wp-camMax)),mid=Wp-s;
       if(mid>=paneMinW&&camMax>=160){const cw=Math.min(mid,camMax);out.push({mode:'beside',field:s,camW:cw,camH:cw/aspect,paneW:mid});}}
     {const rem=W-rail-paneMinW-3*gap;let s=Math.min(H,rem/2);const cw=Math.min(H*aspect,rem-s);s=Math.min(H,rem-cw);
@@ -218,6 +243,8 @@
     let unlocked=false,tagPic=null,tagPicOk=null;
     // The frames the last Find the field used, so red's left can be chosen by hand afterwards without measuring again.
     let lastFind=null;
+    // Automatic calibration (DeckFieldAuto): who listens for poses, its own element in the pane, and what it returned.
+    const poseFns=new Set();let autoBox=null,autoInst=null,autoShown=false;
     // A mirrored camera: frames with no tags try the picture turned back, and whichever reads tags is kept.
     let flipTry=false,blank=0;const flips=new Map();
     const dims=()=>robotSize(st,o.robot?.());
@@ -226,6 +253,10 @@
     const rid=()=>st.tags.robot.id;
     const cameraNow=()=>st.camera&&st.camera.source===sourceKey(st)?Object.assign({...st.camera.cam},S().describe(st.camera.cam)):null;
     const save=()=>{o.store.set(JSON.parse(JSON.stringify(st)));};
+    // Field setup and Robot setup done, which Automatic calibration waits for.
+    const fieldReady=()=>!!cameraNow()&&known()&&st.setup.fieldOk===true;
+    const robotReady=()=>rid()!==null&&st.setup.robotSet===true;
+    const posed=()=>track.pose?{...track.pose,t:track.seenAt,seen:time()-track.seenAt<.6}:null;
     const time=()=>performance.now()/1000;
 
     // The skeleton: rail, pane, the field from above and the camera's picture, four places in one grid that fit() arranges.
@@ -241,14 +272,15 @@
     let laid='';
     function relayout(){
       const wide=typeof matchMedia!=='function'||matchMedia('(min-width: 861px)').matches,held=typeof matchMedia!=='function'||matchMedia('(min-width: 861px) and (min-height: 560px)').matches;
-      const aspect=size.w&&size.h?size.w/size.h:16/9,el=stage.style;
+      const aspect=size.w&&size.h?size.w/size.h:16/9,el=stage.style,camTop=view==='field';
+      if(stage.dataset.fcOrder!==(camTop?'cam':'field'))stage.dataset.fcOrder=camTop?'cam':'field';
       if(!wide){if(laid==='single')return;laid='single';stage.dataset.fcLayout='single';for(const k of ['gridTemplateColumns','gridTemplateRows','gridTemplateAreas'])el[k]='';for(const k of ['--fc-s','--fc-cw','--fc-ch'])el.removeProperty(k);el.setProperty('--fc-aspect',String(aspect));return;}
       const Wb=stage.clientWidth,Hb=held?stage.clientHeight:Math.max(320,(typeof innerHeight==='number'?innerHeight:800)-160);if(!(Wb>0&&Hb>0))return;
-      const f=fit(Wb,Hb,{rail:railFor(Wb),aspect}),key=JSON.stringify(f)+aspect;if(key===laid)return;laid=key;
+      const f=fit(Wb,Hb,{rail:railFor(Wb),aspect,camTop}),key=JSON.stringify(f)+aspect;if(key===laid)return;laid=key;
       stage.dataset.fcLayout=f.mode;el.setProperty('--fc-s',f.field+'px');el.setProperty('--fc-cw',f.camW+'px');el.setProperty('--fc-ch',f.camH+'px');el.setProperty('--fc-aspect',String(aspect));
       el.gridTemplateColumns=f.mode==='row'?`${f.rail}px minmax(0,1fr) ${f.field}px ${f.camW}px`:`${f.rail}px minmax(0,1fr) ${f.field}px`;
       el.gridTemplateRows=f.mode==='beside'?'minmax(0,1fr) auto':f.mode==='row'?'minmax(0,1fr)':'auto auto minmax(0,1fr)';
-      el.gridTemplateAreas=f.mode==='beside'?'"rail pane field" "rail cam field"':f.mode==='row'?'"rail pane field cam"':'"rail pane field" "rail pane cam" "rail pane ."';}
+      el.gridTemplateAreas=f.mode==='beside'?'"rail pane field" "rail cam field"':f.mode==='row'?'"rail pane field cam"':f.mode==='camtop'?'"rail pane cam" "rail pane field" "rail pane ."':'"rail pane field" "rail pane cam" "rail pane ."';}
     if(typeof ResizeObserver==='function')new ResizeObserver(()=>relayout()).observe(stage);
     if(typeof addEventListener==='function')addEventListener('resize',()=>{laid='';relayout();});
 
@@ -266,6 +298,10 @@
       const corner=i=>{const p=S().cornerPiece(L.field,L.fit,L.tagMm,i),id=ids[i],out=L.fit==='floor'?-1:1,d=[[-1,-1],[1,-1],[1,1],[-1,1]][i],C=[[0,0],[FIELD,0],[FIELD,FIELD],[0,FIELD]][i];
         const lx=C[0]+d[0]*(out>0?6.5:-8),ly=C[1]+d[1]*(out>0?6.5:-8);
         return `<g class="fc-piece${asking?' pick':''}"${id!==null?` data-fc-tag="${id}"${asking?` role="button" tabindex="0" aria-label="Tag ${id}"`:''}`:''}><polygon class="fc-arms" points="${p.outline.map(P).join(' ')}"/><polygon class="fc-mark" points="${p.black.map(P).join(' ')}"/><text x="${lx.toFixed(2)}" y="${(Y(ly)+1.8).toFixed(2)}">${id===null?'?':id}</text></g>`;};
+      // On Field setup, once the corners are numbered: each corner's place as the drivers see it, inside the field by it, in
+      // its alliance's colour, so the team can check it against the real field.
+      const seats=view==='field'&&!asking&&known()?[0,1,2,3].map(i=>{const right=i===1||i===2,blue=i>=2;
+        return `<text class="fc-seat ${blue?'blue':'red'}" x="${right?FIELD-8:8}" y="${blue?11:FIELD-7}" text-anchor="${right?'end':'start'}">${esc(SEATS[i][0].toUpperCase()+SEATS[i].slice(1))}</text>`;}).join(''):'';
       let camera='';
       if(cam){const fp=cam.footprint.every(Boolean)?`<polygon class="fc-foot" points="${cam.footprint.map(p=>P([clamp(p[0],-400,544),clamp(p[1],-400,544)])).join(' ')}"/>`:'';
         const cx=clamp(cam.position[0],-E+3.5,FIELD+E-3.5),cy=clamp(cam.position[1],-E+3.5,FIELD+E-3.5),aim=cam.aim,low=cy<12;
@@ -273,12 +309,12 @@
       const len=rb.length,wid=rb.width,t=L.robot;
       const robot=`<g class="fc-robot" data-fc-robot hidden><rect x="${-len/2}" y="${-wid/2}" width="${len}" height="${wid}" rx="1.5"/><path class="fc-front" d="M${len/2-4} -3 L${len/2-.8} 0 L${len/2-4} 3"/>
         <g transform="translate(${t.dx} ${-t.dy}) rotate(${-t.yaw})" class="fc-tag"${t.id===null?'':` data-fc-tag="${t.id}"`}><rect x="${-t.size/2}" y="${-t.size/2}" width="${t.size}" height="${t.size}"/><path class="fc-tagup" d="M0 ${t.size/2} V${-t.size/2-1.2}"/></g></g>`;
-      top.innerHTML=`<g class="fc-ground">${tiles}${walls}</g>${camera}${[0,1,2,3].map(corner).join('')}
+      top.innerHTML=`<g class="fc-ground">${tiles}${walls}</g>${camera}${[0,1,2,3].map(corner).join('')}${seats}
         <polyline class="fc-plan" data-fc-plan points=""/><polyline class="fc-trail" data-fc-trail points=""/>${robot}`;
       paintSeen();paintTrack();paintCompare();}
     function paintSeen(){const now=time(),seen=new Set(now-lastAt<.6?lastDets.map(d=>d.id):[]);for(const g of top.querySelectorAll('[data-fc-tag]'))g.classList.toggle('seen',seen.has(Number(g.dataset.fcTag)));}
-    // The robot where the camera sees it; on Tag calibration, with nothing tracked, standing in the middle so its tag's place shows.
-    function paintTrack(){const g=top.querySelector('[data-fc-robot]'),preview=!track.pose&&view==='calib',p=track.pose||(preview?{x:72,y:72,heading:90}:null);if(!g)return;g.toggleAttribute('hidden',!p);
+    // The robot where the camera sees it; on Robot setup, with nothing tracked, standing in the middle so its tag's place shows.
+    function paintTrack(){const g=top.querySelector('[data-fc-robot]'),preview=!track.pose&&view==='robot',p=track.pose||(preview?{x:72,y:72,heading:90}:null);if(!g)return;g.toggleAttribute('hidden',!p);
       if(p){g.setAttribute('transform',`translate(${p.x.toFixed(2)} ${(FIELD-p.y).toFixed(2)}) rotate(${(-p.heading).toFixed(1)})`);g.classList.toggle('lost',!preview&&time()-track.seenAt>.6);g.classList.toggle('preview',preview);}
       const tr=top.querySelector('[data-fc-trail]');if(tr)tr.setAttribute('points',(compare?compare.actual:track.trail).map(s=>`${s.x.toFixed(1)},${(FIELD-s.y).toFixed(1)}`).join(' '));}
     function paintCompare(){const pl=top.querySelector('[data-fc-plan]');if(pl)pl.setAttribute('points',compare?compare.planned.map(s=>`${s.x.toFixed(1)},${(FIELD-s.y).toFixed(1)}`).join(' '):'');}
@@ -352,6 +388,7 @@
       const p=S().robotPose(d,cam,L);if(!p)return;const pose={x:p.x,y:p.y,heading:wrap(p.heading)};
       track.pose=pose;track.seenAt=at;track.trail.push({t:at,...pose});while(track.trail.length>600)track.trail.shift();
       stage.dataset.pose=JSON.stringify({x:+pose.x.toFixed(3),y:+pose.y.toFixed(3),heading:+pose.heading.toFixed(2),truth:r.truth||null});
+      if(poseFns.size){const out=posed();for(const fn of [...poseFns])try{fn({...out});}catch{}}
       const ev=rec.push({t:at,...pose});if(ev==='started'){compare=null;recSaid='';paintCompare();renderSoon();}if(ev==='stopped')recorded();
       if(view==='watch')readings();}
     // With the corners found but no robot's tag yet: the first other tag that lands on the field at the robot's height is the
@@ -403,22 +440,28 @@
       paintFps();if(track.pose)paintTrack();}
 
     // ---- Find the field
-    function startFind(){if(finding)return;finding={until:performance.now()+FIND_MS,frames:[],size:null};found=null;asking=null;render();drawField();kick();}
+    // ask: the team said a corner is wrong (No, fix it) and there are no frames from this session to ask with, so this find
+    // goes straight to asking for red's left.
+    function startFind(ask=false){if(finding)return;finding={until:performance.now()+FIND_MS,frames:[],size:null,ask};found=null;asking=null;render();drawField();kick();}
+    // Which tag is on which corner, kept; Field setup is to be checked again whenever that changes.
+    function setCorners(c){const was=st.tags.corners;if(JSON.stringify([was.ids,was.turns])!==JSON.stringify([c.ids,c.turns]))st.setup.fieldOk=false;st.tags.corners=c;}
     // Every role is found again whenever five or more tags are in view, or none is known yet; with fewer in view, the roles
     // found before are used, so a corner tag out of view does not stop it.
     function finishFind(){const f=finding;finding=null;const img=f.size||{width:W,height:H},seen=new Set(f.frames.flat().map(d=>d.id));
       const fresh=!known()||rid()===null||seen.size>=5,L=fresh?layoutOf(st,dims().height,true):lay(),c=solve(f.frames,L,img);
       if(fresh&&c.roles){const keep=rid(),was=st.tags.corners.ids;st.tags.robot.id=c.roles.robot??(keep!==null&&!c.roles.corners.includes(keep)?keep:null);
-        if(was&&[...was].sort().join()!==[...c.roles.corners].sort().join())st.tags.corners={ids:null,turns:null,how:null};save();}
+        if(keep!==null&&st.tags.robot.id!==null&&st.tags.robot.id!==keep)st.setup.robotSet=false;
+        if(was&&[...was].sort().join()!==[...c.roles.corners].sort().join())setCorners({ids:null,turns:null,how:null});save();}
       lastFind={frames:f.frames,img};
+      if(f.ask&&c.ok&&c.camera&&c.corners){asking={frames:f.frames,img,corners:{ids:[...c.corners.ids],turns:[...c.corners.turns],known:false},why:'fix'};found={...c,asking:true};drawField();return render();}
       if(c.ok&&c.camera&&c.corners&&!c.corners.known){
         // The same pieces in the same places as last time: red's left is where it was, however it was told.
         const saved=st.tags.corners.ids,same=saved&&S().relabel(c.corners,saved[0]);
-        if(same&&same.ids.join()===saved.join()){st.tags.corners={ids:same.ids,turns:same.turns,how:st.tags.corners.how};save();return settle(solve(f.frames,lay(),img),f.frames,lay());}
+        if(same&&same.ids.join()===saved.join()){setCorners({ids:same.ids,turns:same.turns,how:st.tags.corners.how});save();return settle(solve(f.frames,lay(),img),f.frames,lay());}
         // Red from blue by the colours along the field's sides; the press only when that is unsure.
         const a=S().allianceSide(c.camera,grabPicture());
-        if(a.sure){const lab=S().relabel(c.corners,c.corners.ids[a.side]);st.tags.corners={ids:lab.ids,turns:lab.turns,how:'colour'};save();return settle(solve(f.frames,lay(),img),f.frames,lay());}
-        asking={frames:f.frames,img,corners:c.corners};found={...c,asking:true};drawField();return render();}
+        if(a.sure){const lab=S().relabel(c.corners,c.corners.ids[a.side]);setCorners({ids:lab.ids,turns:lab.turns,how:'colour'});save();return settle(solve(f.frames,lay(),img),f.frames,lay());}
+        asking={frames:f.frames,img,corners:c.corners,why:'unsure'};found={...c,asking:true};drawField();return render();}
       settle(c,f.frames,L);}
     // The camera's picture now, in the pixels its tags were read in (a mirrored camera's turned back): {data, width, height}.
     function grabPicture(){try{
@@ -430,7 +473,7 @@
     function settle(c,frames,L){
       found={...c,small:[]};
       if(c.ok&&c.camera){const cam=c.camera,q=quality(cam,L,c.fieldErrIn);
-        if(c.corners)st.tags.corners={ids:c.corners.ids,turns:c.corners.turns,how:st.tags.corners.how||null};
+        if(c.corners)setCorners({ids:c.corners.ids,turns:c.corners.turns,how:st.tags.corners.how||null});
         st.camera={cam:{width:cam.width,height:cam.height,f:cam.f,cx:cam.cx,cy:cam.cy,k1:cam.k1,k2:cam.k2,R:cam.R,t:cam.t,mirrored:!!cam.mirrored},source:sourceKey(st),at:new Date().toISOString(),fieldErrIn:c.fieldErrIn,rmsPx:c.rmsPx,within:q.within};
         found.quality=q.text;found.small=sizesAfterFind(cam,lay());found.need=S().minPx(cam.width,cam.height);save();track={pose:null,seenAt:0,trail:[]};}
       else if(c.tooSmall){found.small=c.tooSmall.tags.map(t=>({...t,robot:t.id===rid()}));found.need=c.tooSmall.needPx;}
@@ -439,7 +482,7 @@
       drawField();render();}
     // The team pressed the tag at red's left: number the corners from it and find the field again with that.
     function redLeft(id){if(!asking)return;const lab=S().relabel(asking.corners,id);if(!lab)return;const a=asking;asking=null;
-      st.tags.corners={ids:lab.ids,turns:lab.turns,how:'press'};save();settle(solve(a.frames,lay(),a.img),a.frames,lay());}
+      setCorners({ids:lab.ids,turns:lab.turns,how:'press'});save();settle(solve(a.frames,lay(),a.img),a.frames,lay());}
 
     // ---- a finished recording, and the plan it is compared with
     function recorded(){const samples=rec.take();if(samples.length<5){recSaid='';return render();}
@@ -451,12 +494,16 @@
       paintCompare();paintTrack();}
 
     // ---- the list and the pane
-    const tile=(key,badge,title,sub,done)=>`<button type="button" class="sim-tile cal-elec-tile${done?' done':''}" data-fc-view="${key}" aria-pressed="${view===key}"><span class="cal-elec-badge" aria-hidden="true">${badge}</span><span class="sim-tile-text"><b>${done?'<i class="cal-elec-tick" aria-label="done">✓</i> ':''}${esc(title)}</b><small>${esc(sub)}</small></span></button>`;
+    const tile=(key,badge,title,sub,done,locked=false)=>`<button type="button" class="sim-tile cal-elec-tile${done?' done':''}${locked?' locked':''}" data-fc-view="${key}" aria-pressed="${view===key}"><span class="cal-elec-badge" aria-hidden="true">${badge}</span><span class="sim-tile-text"><b>${done?'<i class="cal-elec-tick" aria-label="done">✓</i> ':''}${esc(title)}</b><small>${esc(sub)}</small></span></button>`;
     const sourceName=()=>st.source.kind==='sim'?`Simulated camera, ${QUALITY[st.source.quality].name.split(' ')[0].toLowerCase()}`:st.source.kind==='pi'?(st.source.pi?`Raspberry Pi at ${st.source.pi}`:'Raspberry Pi'):(st.source.label||'This computer');
-    function railHtml(){const cam=cameraNow(),L=lay(),p=st.setup.printed,r=rid();
+    // Two groups, as Calibrate → Mechanisms draws its own: Setup, in order, then Calibrate.
+    function railHtml(){const cam=cameraNow(),p=st.setup.printed,r=rid(),t=st.tags.robot;
       const setupSub=p===true?'Printed':p===false?(st.setup.kind==='one'?'Printing in one colour':'Printing in two colours'):'Are your tags printed?';
-      const calSub=known()?`Robot ${r===null?'not found yet':`tag ${r}`} · corners ${L.corners.map(c=>c.id).join(', ')}`:'Found with the field';
-      return `<div class="cal-elec-listhead"><b>Field camera</b></div><div class="sim-garage-rail">${tile('camera','CAM','Camera',sourceName())}${tile('setup','SET','Tag setup',setupSub,p===true)}${tile('calib','TAG','Tag calibration',calSub,known()&&r!==null)}${tile('find','FIND','Find the field',asking?'Which tag is at red’s left?':cam?'Found':'Not found yet',!!cam&&!asking)}${tile('watch','LIVE','Watch',!cam?'Find the field first':rec.on?'Recording':'Tracks the robot')}</div>`;}
+      const fieldSub=finding?'Looking…':asking?'Which tag is at red’s left?':fieldReady()?'Checked':cam&&known()?'Check the corners':'Not found yet';
+      const robotSub=r===null?'Find the field first':robotReady()?`Tag ${r} at X ${r1(t.dy)}, Y ${r1(t.dx)} in`:'Measure where the tag is';
+      const ready=fieldReady()&&robotReady();
+      return `<div class="cal-elec-listhead"><b>Field camera</b></div><h3>Setup</h3><div class="sim-garage-rail">${tile('camera','CAM','Camera',sourceName())}${tile('setup','TAG','Tag setup',setupSub,p===true)}${tile('field','FLD','Field setup',fieldSub,fieldReady()&&!asking)}${tile('robot','ROB','Robot setup',robotSub,robotReady())}</div>
+        <h3>Calibrate</h3><div class="sim-garage-rail">${tile('auto','AUTO','Automatic calibration',ready?'Ready':'Finish setup first',false,!ready)}${tile('watch','LIVE','Watch',!cam?'Do Field setup first':rec.on?'Recording':'Tracks the robot')}</div>`;}
     const seg=(attr,list,cur,label,dis='')=>`<div class="segmented" role="group" aria-label="${esc(label)}">${Object.entries(list).map(([k,v])=>`<button type="button" data-${attr}="${k}" aria-pressed="${k===cur}"${dis}>${esc(v)}</button>`).join('')}</div>`;
     const field=(id,label,input)=>`<div class="cal-field"><label for="${id}">${label}</label>${input}</div>`;
     const numIn=(id,attr,v,{min,max,step=.25,ph=''}={})=>`<input id="${id}" type="number" ${attr} value="${v??''}"${min!==undefined?` min="${min}"`:''}${max!==undefined?` max="${max}"`:''} step="${step}"${ph?` placeholder="${esc(ph)}"`:''}>`;
@@ -488,7 +535,7 @@
     function setupPane(){const p=st.setup.printed,one=st.setup.kind==='one',can=!!o.native?.makeFiles,black=r1(st.tags.sizeMm*S().BLACK).replace(/\.0$/,'');
       const ans=p===true?'yes':p===false?'no':'';
       let body='';
-      if(p===true)body=`<p class="hint">Next, put them on the field and the robot, then open Tag calibration.</p><div class="button-row"><button type="button" class="primary" data-fc-go="calib">Open Tag calibration</button></div>`;
+      if(p===true)body=`<p class="hint">Next, put them on the field and the robot, then open Field setup.</p><div class="button-row"><button type="button" class="primary" data-fc-go="field">Open Field setup</button></div>`;
       else if(p===false){
         body=`${field('fc-kind','Print them in',seg('fc-kind',{two:'Two colours (recommended)',one:'One colour'},st.setup.kind,'Print them in'))}
           <p class="hint">${one?'One colour is not recommended: paper curls and shines under the field lights, so Torque reads it less reliably.':'Each piece prints in white and black, with the tag in the plastic. Torque saves STEP files for any CAD program and a Bambu Studio project with both colours set.'}</p>
@@ -500,28 +547,9 @@
             <li>Check with a ruler that each black square is ${esc(black)} mm across. If it is not, print it again at actual size.</li><li>Cut each tag out on the thin grey line around it.</li>
             <li>Tape each tag flat on its piece with the small grey triangle at the tag’s top. On a corner piece, lay it with one arm pointing right and the other towards you, and put the triangle along the square’s back edge, as drawn above. On the robot’s piece, put the triangle towards the front of the robot.</li>
             <li>Tape all the way to the edges so nothing lifts.</li></ol>`;}}
-      return `<h2>Tag setup</h2>${field('fc-printed','Do you have your tags printed?',seg('fc-printed',{yes:'Yes',no:'No'},ans,'Do you have your tags printed?'))}${body}`;}
-
-    // ---- Tag calibration: which tag is where (found), the robot's tag's place, and the constants
-    // The example picture: the team's robot from above, forward up, its centre (0, 0) marked, Left and Forward drawn from it,
-    // and the tag where Left and Forward put it. Without the picture, a plain robot drawn to Setup's size.
-    function tagPicHtml(){const rb=dims(),m=tagPic||{},ok=tagPicOk===true&&m.size;
-      const [w,h]=ok?m.size:[400,400],[cx,cy]=ok&&m.center?m.center:[w/2,h/2];
-      const ppi=ok&&m.robotPx?Math.min(m.robotPx[0]/rb.width,m.robotPx[1]/rb.length):Math.min(300/rb.width,300/rb.length);
-      const t=st.tags.robot,tag=ok&&m.tagPx?m.tagPx:st.tags.sizeMm*S().BLACK*MM*ppi,tx=cx-t.dy*ppi,ty=cy-t.dx*ppi,k=w/400,arm=Math.min(w,h)*.3;
-      const robot=ok?'':`<rect class="fc-rt-robot" x="${cx-rb.width*ppi/2}" y="${cy-rb.length*ppi/2}" width="${rb.width*ppi}" height="${rb.length*ppi}" rx="${8*k}"/>`;
-      return `<figure class="fc-rtag" data-fc-rtag>${ok?`<img src="assets/calibrate/robot-tag-top.avif" alt="">`:''}<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="The robot from above, its front up, with the tag ${r1(Math.abs(t.dy))} in ${t.dy<0?'right':'left'} and ${r1(Math.abs(t.dx))} in ${t.dx<0?'back':'forward'} of its centre">${robot}
-        <g class="fc-rt-axes" stroke-width="${2.5*k}"><path d="M${cx} ${cy} H${cx-arm}" marker-end="url(#fc-rt-head)"/><path d="M${cx} ${cy} V${cy-arm}" marker-end="url(#fc-rt-head)"/></g>
-        <defs><marker id="fc-rt-head" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path class="fc-rt-headfill" d="M0 0 L10 5 L0 10z"/></marker></defs>
-        <g class="fc-rt-words" font-size="${16*k}" stroke-width="${4*k}"><text x="${cx-arm-6*k}" y="${cy+5*k}" text-anchor="end">Left</text><text x="${cx}" y="${cy-arm-10*k}" text-anchor="middle">Forward</text><text x="${cx+8*k}" y="${cy+20*k}">0, 0</text></g>
-        <circle class="fc-rt-zero" cx="${cx}" cy="${cy}" r="${4*k}"/>
-        <rect class="fc-rt-tag" data-fc-rtmark x="${tx-tag/2}" y="${ty-tag/2}" width="${tag}" height="${tag}" stroke-width="${3*k}"/></svg></figure>`;}
-    function calibPane(){const L=lay(),t=st.tags.robot,rb=dims(),fit=st.tags.fit,ids=st.tags.corners.ids,black=st.tags.sizeMm*S().BLACK,how=st.tags.corners.how;
-      const open=unlocked||st.tags.sizeMm!==64||fit!=='walls'||Math.abs(t.yaw)>.01;
-      const place=ids?`<p class="hint">${esc(numberWords(ids))} ${esc(robotWords(rid()))}${how==='colour'?' Torque told red from blue by the colours along the field’s sides.':how==='press'?' You pressed the tag at red’s left.':''}</p>
-        <div class="button-row"><button type="button" class="text-button" data-fc="renumber">Find them again</button></div>`
-        :`<p class="hint">Torque works out which tag is on which corner, and which is on the robot, when you press Find the field. Any tag can go anywhere.</p><div class="button-row"><button type="button" class="secondary" data-fc-go="find">Open Find the field</button></div>`;
-      const size=rb.missing.length?`<p class="notice warn">Setup has no ${listWords(rb.missing)} for the robot yet, so Torque guesses ${listWords(rb.missing.map(k=>`${r0(rb[k])} in`))}. Set ${rb.missing.length>1?'them':'it'} in Setup → Robot.</p>`:'';
+      return `<h2>Tag setup</h2>${field('fc-printed','Do you have your tags printed?',seg('fc-printed',{yes:'Yes',no:'No'},ans,'Do you have your tags printed?'))}${body}${constants()}`;}
+    // The tags' size and how they sit: Torque's own, shown locked until Change (open by themselves when a save changed them).
+    function constants(){const t=st.tags.robot,fit=st.tags.fit,black=st.tags.sizeMm*S().BLACK,open=unlocked||st.tags.sizeMm!==64||fit!=='walls'||Math.abs(t.yaw)>.01;
       const fixed=open?`${field('fc-size','Tag size (mm)',`<div class="fc-sizefield">${numIn('fc-size','data-fc-size data-slider="off"',st.tags.sizeMm,{min:20,max:300,step:1})}<span class="fc-unit">${esc(`black square ${mmIn(black)}`)}</span></div>`)}
           ${field('fc-fit','Corner pieces',seg('fc-fit',{walls:'On top of the walls',floor:'Flat on the floor'},fit,'Where the corner pieces sit'))}
           ${field('fc-r-yaw','Robot’s tag turned (degrees)',numIn('fc-r-yaw','data-fc-r="yaw"',t.yaw||0,{min:-180,max:180,step:1}))}
@@ -529,26 +557,65 @@
           <div class="button-row"><button type="button" class="text-button" data-fc="lock">Use Torque’s tags</button></div>`
         :`<dl class="fc-consts"><div><dt>Tag size</dt><dd>${esc(mmIn(st.tags.sizeMm))}</dd></div><div><dt>Corner pieces</dt><dd>On top of the walls</dd></div><div><dt>Robot’s tag</dt><dd>Flat on top, its top towards the front</dd></div></dl>
           <div class="button-row"><button type="button" class="text-button" data-fc="unlock">Change</button></div>`;
-      return `<h2>Tag calibration</h2><h3 class="cal-group-title">Field tags</h3><p class="hint" role="status" data-fc-roles hidden></p>${place}
-        <h3 class="cal-group-title">Robot tag</h3><div class="fc-rtagrow">${tagPicHtml()}<div class="cal-fields fc-robot-fields">${field('fc-r-dy','Left of the centre (in)',numIn('fc-r-dy','data-fc-r="dy"',t.dy||0,{min:-30,max:30}))}${field('fc-r-dx','Forward of the centre (in)',numIn('fc-r-dx','data-fc-r="dx"',t.dx||0,{min:-30,max:30}))}</div></div>
-        <p class="hint">Measure from the robot’s centre, as seen from behind the robot. A tag in the middle of the robot’s top is 0, 0. A negative Left is to the right, a negative Forward is behind.</p>${size}
-        <details class="fc-fixed"${open?' open':''}><summary>Tag size and how the tags sit</summary>${fixed}</details>`;}
-    function findPane(){const cam=cameraNow(),old=st.camera&&!cam,f=found,straight=(f?.problems||[]).some(p=>/straight down/.test(p))||!!st.cameraHeight;
-      const ask=asking?`<h3 class="cal-group-title">Which tag is at red’s left?</h3><p class="hint">Torque could not tell red from blue by the colours along the field’s sides. Red’s left is the bottom-left corner of Torque’s field, as red’s drivers see it. Press that tag on the camera’s picture or on the field, or press its number here.</p>
+      return `<details class="fc-fixed"${open?' open':''}><summary>Tag size and how the tags sit</summary>${fixed}</details>`;}
+
+    // ---- Robot setup: where the robot's tag is on the robot
+    // The example picture: a robot from above, forward up, its centre (0, 0) marked, X (left) and Y (forward) drawn from it,
+    // and the tag where X and Y put it. Without the picture, a plain robot drawn to Setup's size.
+    function tagPicHtml(){const rb=dims(),m=tagPic||{},ok=tagPicOk===true&&m.size;
+      const [w,h]=ok?m.size:[400,400],[cx,cy]=ok&&m.center?m.center:[w/2,h/2];
+      const ppi=ok&&m.robotPx?Math.min(m.robotPx[0]/rb.width,m.robotPx[1]/rb.length):Math.min(300/rb.width,300/rb.length);
+      const t=st.tags.robot,tag=ok&&m.tagPx?m.tagPx:st.tags.sizeMm*S().BLACK*MM*ppi,tx=cx-t.dy*ppi,ty=cy-t.dx*ppi,k=w/400,arm=Math.min(w,h)*.3;
+      const robot=ok?'':`<rect class="fc-rt-robot" x="${cx-rb.width*ppi/2}" y="${cy-rb.length*ppi/2}" width="${rb.width*ppi}" height="${rb.length*ppi}" rx="${8*k}"/>`;
+      return `<figure class="fc-rtag" data-fc-rtag><div class="fc-rtag-pic">${ok?`<img src="assets/calibrate/robot-tag-top.avif" alt="">`:''}<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="A robot from above, its front up, with the tag ${r1(Math.abs(t.dy))} in ${t.dy<0?'right':'left'} and ${r1(Math.abs(t.dx))} in ${t.dx<0?'back':'forward'} of its centre">${robot}
+        <g class="fc-rt-axes" stroke-width="${2.5*k}"><path d="M${cx} ${cy} H${cx-arm}" marker-end="url(#fc-rt-head)"/><path d="M${cx} ${cy} V${cy-arm}" marker-end="url(#fc-rt-head)"/></g>
+        <defs><marker id="fc-rt-head" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path class="fc-rt-headfill" d="M0 0 L10 5 L0 10z"/></marker></defs>
+        <g class="fc-rt-words" font-size="${16*k}" stroke-width="${4*k}"><text x="${cx-arm-6*k}" y="${cy+5*k}" text-anchor="end">X</text><text x="${cx}" y="${cy-arm-10*k}" text-anchor="middle">Y</text><text x="${cx+8*k}" y="${cy+20*k}">0, 0</text></g>
+        <circle class="fc-rt-zero" cx="${cx}" cy="${cy}" r="${4*k}"/>
+        <rect class="fc-rt-tag" data-fc-rtmark x="${tx-tag/2}" y="${ty-tag/2}" width="${tag}" height="${tag}" stroke-width="${3*k}"/></svg></div>${ok?'<figcaption>This is an example robot. Measure your own.</figcaption>':''}</figure>`;}
+    function robotPane(){const t=st.tags.robot,rb=dims(),r=rid();
+      const found=r===null?`<p class="notice warn">Torque finds the robot’s tag when you press Find the field in Field setup. You can measure it now and find it after.</p>`:`<p class="hint">Tag ${r} is on the robot.</p>`;
+      const size=rb.missing.length?`<p class="notice warn">Setup has no ${listWords(rb.missing)} for the robot yet, so Torque guesses ${listWords(rb.missing.map(k=>`${r0(rb[k])} in`))}. Set ${rb.missing.length>1?'them':'it'} in Setup → Robot.</p>`:'';
+      const done=robotReady()?'':`<div class="button-row"><button type="button" class="primary" data-fc="robot-done"${r===null?' disabled':''}>Done</button></div>`;
+      return `<h2>Robot setup</h2>${found}
+        <ol class="fc-guide fc-measure"><li>Find your robot’s centre: the point midway between its wheels, front to back and side to side. Torque measures everything on the robot from there.</li>
+        <li>Stand behind the robot. Measure from that point to the middle of the tag: how far to the left (X) and how far forward (Y).</li>
+        <li>Type the two numbers in inches. Use a minus sign for a tag right of the centre or behind it.</li></ol>
+        <div class="fc-rtagrow">${tagPicHtml()}<div class="cal-fields fc-robot-fields">${field('fc-r-dy','X (left of the centre, in)',numIn('fc-r-dy','data-fc-r="dy"',t.dy||0,{min:-30,max:30}))}${field('fc-r-dx','Y (forward of the centre, in)',numIn('fc-r-dx','data-fc-r="dx"',t.dx||0,{min:-30,max:30}))}</div></div>
+        <p class="hint">A tag in the middle of the robot is 0, 0. The robot on the field picture shows where the tag sits on it.</p>${size}${done}`;}
+    // ---- Field setup: Find the field, then the team checks which tag Torque put on each corner
+    function fieldPane(){const cam=cameraNow(),old=st.camera&&!cam,f=found,straight=(f?.problems||[]).some(p=>/straight down/.test(p))||!!st.cameraHeight,how=st.tags.corners.how;
+      const ask=asking?`<h3 class="cal-group-title">Which tag is at red’s left?</h3><p class="hint">${asking.why==='unsure'?'Torque could not tell red from blue by the colours along the field’s sides. ':''}Red’s left is the corner on red’s side, on the left as red’s drivers see it. Press that tag on the camera’s picture or on the field, or press its number here.</p>
         <div class="button-row fc-red">${[...asking.corners.ids].sort((a,b)=>a-b).map(id=>`<button type="button" class="secondary" data-fc-red="${id}">Tag ${id}</button>`).join('')}</div>`:'';
       const res=finding||asking?'':f?(f.ok?`<p class="fc-quality">${esc(f.quality||'')}</p>`:'')+(f.problems||[]).map(p=>`<p class="notice ${f.ok?'warn':'bad'}">${esc(p)}</p>`).join('')
         :cam?`<p class="fc-quality">${esc(quality(cam,lay(),st.camera.fieldErrIn).text)}</p>`:'';
       const sizes=finding||asking?'':f?.small?.length?`<p class="notice warn">${esc(sizeWords(f.small,st.tags.sizeMm,f.need))}</p>`:f?.none&&size.w?`<p class="notice warn">${esc(noTagWords(size.w,size.h))}</p>`:'';
-      const said=!finding&&!asking&&f?.missing?`<p class="hint">${esc(f.missing)}</p>`:!finding&&!asking&&f?.ok&&f.corners?`<p class="hint">${esc(numberWords(f.corners.ids))} ${esc(robotWords(rid()))}${st.tags.corners.how==='colour'?' Torque told red from blue by the colours along the field’s sides.':st.tags.corners.how==='press'?' You pressed the tag at red’s left.':''}</p>${lastFind?'<div class="button-row"><button type="button" class="text-button" data-fc="choose-red">Choose red’s left myself</button></div>':''}`:'';
+      const said=!finding&&!asking&&f?.missing?`<p class="hint">${esc(f.missing)}</p>`:'';
       const mirrored=!finding&&(f?.mirrored||st.camera?.cam?.mirrored)?'<p class="hint">The camera’s picture is mirrored, as a mirror shows it, so Torque turned it back.</p>':'';
       const notes=!finding&&f?.ok?(f.notes||[]).map(n=>`<p class="hint">${esc(n)}</p>`).join(''):'';
-      return `<h2>Find the field</h2><p class="hint">Put the robot on the field with its tag in view, keep everything still, then press Find the field. It takes about 2 seconds, and Torque works out which tag is where.</p>
-        <div class="button-row"><button type="button" class="${asking?'secondary':'primary'}" data-fc="find"${finding?' disabled':''}>${finding?'Looking…':cam?'Find the field again':'Find the field'}</button></div>
+      const ids=st.tags.corners.ids,check=!finding&&!asking&&cam&&ids?`<h3 class="cal-group-title">Check the corners</h3><p class="hint" data-fc-where>${esc(numberWords(ids))} ${esc(robotWords(rid()))}${how==='colour'?' Torque told red from blue by the colours along the field’s sides.':how==='press'?' You pressed the tag at red’s left.':''}</p>
+        ${st.setup.fieldOk?`<p class="hint" role="status" data-fc-checked>You checked that each tag is on the corner shown. Next, open Robot setup.</p><div class="button-row"><button type="button" class="primary" data-fc-go="robot">Open Robot setup</button><button type="button" class="text-button" data-fc="field-no">Fix the corners</button></div>`
+          :`<p class="fc-ask">Is each tag on the corner shown? Compare the field picture with your real field.</p><div class="button-row"><button type="button" class="primary" data-fc="field-yes">Yes, that’s right</button><button type="button" class="secondary" data-fc="field-no">No, fix it</button></div>`}`:'';
+      return `<h2>Field setup</h2><p class="hint">Put the robot on the field with its tag in view, keep everything still, then press Find the field. It takes about 2 seconds, and Torque works out which tag is on which corner and which is on the robot.</p>
+        <div class="button-row"><button type="button" class="${asking||(cam&&ids)?'secondary':'primary'}" data-fc="find"${finding?' disabled':''}>${finding?'Looking…':cam?'Find the field again':'Find the field'}</button></div>
         ${straight?field('fc-height','Camera height above the floor (in)',numIn('fc-height','data-fc-height data-slider="off"',st.cameraHeight,{min:1,max:600,step:1})):''}
-        ${old&&!f?'<p class="notice warn">Torque found the field with another camera. Press Find the field for this one.</p>':''}${ask}
-        <div class="fc-result" data-fc-result>${res}${said}${sizes}${mirrored}${notes}${cam&&!finding&&!asking?`<p class="hint">${esc(cameraWords(cam))}</p>`:''}</div>${live()}`;}
+        ${old&&!f?'<p class="notice warn">Torque found the field with another camera. Press Find the field for this one.</p>':''}${ask}<p class="hint" role="status" data-fc-roles hidden></p>
+        <div class="fc-result" data-fc-result>${res}</div>${check}<div class="fc-result">${said}${sizes}${mirrored}${notes}${cam&&!finding&&!asking?`<p class="hint">${esc(cameraWords(cam))}</p>`:''}</div>${live()}`;}
+    // ---- Automatic calibration: drawn by DeckFieldAuto, once Field setup and Robot setup are done
+    function autoPane(){const fr=fieldReady(),rr=robotReady();
+      if(!fr||!rr){const left=[!fr&&'Field setup',!rr&&'Robot setup'].filter(Boolean);
+        return `<h2>Automatic calibration</h2><p class="hint" data-fc-autolock>Automatic calibration opens once Field setup and Robot setup are done. Finish ${listWords(left)} first.</p>
+          <div class="button-row">${left.map((n,i)=>`<button type="button" class="${i?'secondary':'primary'}" data-fc-go="${n==='Field setup'?'field':'robot'}">Open ${n}</button>`).join('')}</div>`;}
+      if(!globalThis.DeckFieldAuto?.create)return `<h2>Automatic calibration</h2><p class="hint" data-fc-autosoon>Automatic calibration is coming.</p>`;
+      return null;}
+    // The element DeckFieldAuto draws in, made and handed over once, and put back in the pane each time the entry opens.
+    function showAuto(){if(!autoBox){autoBox=document.createElement('div');autoBox.className='fc-auto';autoBox.dataset.fcAuto='';
+        try{autoInst=globalThis.DeckFieldAuto.create({box:autoBox,field:api})||null;}catch(e){autoBox.innerHTML=`<p class="notice bad">Automatic calibration did not start: ${esc(e?.message||e)}</p>`;}}
+      if(autoBox.parentNode!==pane||pane.childNodes.length!==1){pane.replaceChildren(autoBox);}
+      if(!autoShown){autoShown=true;try{autoInst?.shown?.(true);}catch{}}else try{autoInst?.refresh?.();}catch{}}
+    function hideAuto(){if(autoShown){autoShown=false;try{autoInst?.shown?.(false);}catch{}}}
     function watchPane(){const cam=cameraNow(),plan=o.plan?.()||{};
-      if(!cam)return `<h2>Watch</h2><p class="hint">Find the field first, so Torque knows where the field is.</p><div class="button-row"><button type="button" class="primary" data-fc-go="find">Open Find the field</button></div>`;
+      if(!cam)return `<h2>Watch</h2><p class="hint">Do Field setup first, so Torque knows where the field is.</p><div class="button-row"><button type="button" class="primary" data-fc-go="field">Open Field setup</button></div>`;
       const r=(k,label,unit)=>`<div class="fc-reading"><dt>${label}</dt><dd><span class="reading" data-fc-read="${k}">–</span> <small>${unit}</small></dd></div>`;
       const what=plan.samples?`The run is compared with “${esc(plan.name||'the route')}” from Simulate.`:plan.ticked&&!plan.active?`“${esc(plan.name)}” is the Field camera run. Open it in Simulate → Run &amp; review and run it there, so Torque has its plan to compare with.`
         :`Run “${esc(plan.name||'the route')}” in Simulate → Run &amp; review first, so Torque has its plan to compare with.`;
@@ -561,10 +628,12 @@
         ${list}${compare?'<p class="hint fc-legend"><i class="fc-key-plan"></i> Planned <i class="fc-key-run"></i> Driven</p>':''}`;}
     let renderQueued=false,paneHtml='';const renderSoon=()=>{if(renderQueued)return;renderQueued=true;queueMicrotask(()=>{renderQueued=false;render();});};
     function render(){if(!shown)return;rail.innerHTML=railHtml();
-      const html=view==='camera'?cameraPane():view==='setup'?setupPane():view==='calib'?calibPane():view==='find'?findPane():watchPane();
-      // Typing is not interrupted: while a box in the pane has focus it is left as it is, and drawn again once focus leaves it.
-      const typing=pane.contains(document.activeElement)&&document.activeElement.matches?.('input');
-      if(paneHtml!==html&&!typing){paneHtml=html;pane.innerHTML=html;}
+      const html=view==='camera'?cameraPane():view==='setup'?setupPane():view==='field'?fieldPane():view==='robot'?robotPane():view==='auto'?autoPane():watchPane();
+      if(html===null){paneHtml='';showAuto();}
+      else{hideAuto();
+        // Typing is not interrupted: while a box in the pane has focus it is left as it is, and drawn again once focus leaves it.
+        const typing=pane.contains(document.activeElement)&&document.activeElement.matches?.('input');
+        if((paneHtml!==html||autoBox?.parentNode===pane)&&!typing){paneHtml=html;pane.innerHTML=html;}}
       // A mirrored camera's own picture is shown turned back, as its tags are read.
       video.classList.toggle('fc-flip',st.source.kind==='local'&&st.source.mirrored);
       if(view==='watch')readings();paintFps();paintTrack();relayout();}
@@ -574,20 +643,24 @@
       const tags=[{id:st.make.robot,role:'robot'},...st.make.corners.slice(0,4).map(id=>({id,role:'corner'}))];
       void Promise.resolve(o.native?.makeFiles?.({kind,sizeMm:st.tags.sizeMm,tags})).then(r=>{makeSaid=r?.folder?`Saved ${r.files?.length||'the'} files to ${r.folder}.`:'';render();},x=>{makeSaid=`They were not saved: ${x?.message||x}`;render();});}
     box.addEventListener('click',e=>{const t=e.target.closest?.('[data-fc-view],[data-fc-src],[data-fc-place],[data-fc-quality],[data-fc-fit],[data-fc-pires],[data-fc-printed],[data-fc-kind],[data-fc-red],[data-fc-pick],.fc-piece.pick[data-fc-tag],[data-fc],[data-fc-go]');if(!t)return;
-      if(t.dataset.fcView||t.dataset.fcGo){const v=t.dataset.fcView||t.dataset.fcGo;if(v==='run')return void o.toRun?.();view=v;return render();}
+      if(t.dataset.fcView||t.dataset.fcGo){const v=t.dataset.fcView||t.dataset.fcGo;if(v==='run')return void o.toRun?.();const was=view;view=v;if(was==='field'||v==='field'||was==='robot'||v==='robot')drawField();return render();}
       if(t.dataset.fcSrc){if(t.dataset.fcSrc===st.source.kind)return;switchSource(t.dataset.fcSrc);return;}
       if(t.dataset.fcPlace){if(t.dataset.fcPlace===st.source.placement)return;st.source.placement=t.dataset.fcPlace;save();resetPicture();drawField();return render();}
       if(t.dataset.fcQuality){if(t.dataset.fcQuality===st.source.quality)return;st.source.quality=t.dataset.fcQuality;save();resetPicture();drawField();return render();}
       if(t.dataset.fcFit){if(t.dataset.fcFit===st.tags.fit)return;st.tags.fit=t.dataset.fcFit;return tagsChanged();}
       if(t.dataset.fcPires)return void piResolution(t.dataset.fcPires);
-      if(t.dataset.fcPrinted){const yes=t.dataset.fcPrinted==='yes';st.setup.printed=yes;makeSaid='';save();if(yes)view='calib';return render();}
+      if(t.dataset.fcPrinted){const yes=t.dataset.fcPrinted==='yes';st.setup.printed=yes;makeSaid='';save();if(yes){view='field';drawField();}return render();}
       if(t.dataset.fcKind){st.setup.kind=t.dataset.fcKind==='one'?'one':'two';makeSaid='';save();return render();}
       const red=t.dataset.fcRed??t.dataset.fcPick??(t.matches('.fc-piece.pick')?t.dataset.fcTag:undefined);if(red!==undefined)return redLeft(Number(red));
       const a=t.dataset.fc;
       if(a==='find')return startFind();
-      if(a==='renumber'){st.tags.corners={ids:null,turns:null,how:null};st.tags.robot.id=null;return tagsChanged();}
+      if(a==='field-yes'){if(!cameraNow()||!known())return;st.setup.fieldOk=true;save();drawField();return render();}
+      // No, fix it: the team presses red's left, on the frames of the last find, or on a new find's after a restart.
+      if(a==='field-no'){if(!known())return;st.setup.fieldOk=false;save();
+        if(!lastFind)return startFind(true);
+        asking={frames:lastFind.frames,img:lastFind.img,corners:{ids:[...st.tags.corners.ids],turns:[...st.tags.corners.turns],known:false},why:'fix'};found={...found,asking:true};drawField();return render();}
+      if(a==='robot-done'){if(rid()===null)return;st.setup.robotSet=true;save();return render();}
       if(a==='unlock'){unlocked=true;return render();}
-      if(a==='choose-red'){if(!lastFind||!known())return;asking={frames:lastFind.frames,img:lastFind.img,corners:{ids:[...st.tags.corners.ids],turns:[...st.tags.corners.turns],known:false}};found={...found,asking:true};drawField();return render();}
       if(a==='lock'){unlocked=false;st.tags.sizeMm=64;st.tags.fit='walls';st.tags.robot.yaw=0;return tagsChanged();}
       if(a==='make')return makeFiles(st.setup.kind==='one'?'one-colour':'two-colour');
       if(a==='retry'){camErr='';stopLocal();void startLocal();return render();}
@@ -610,6 +683,8 @@
     pane.addEventListener('focusout',()=>setTimeout(()=>{if(shown&&!pane.contains(document.activeElement))render();},0));
     box.addEventListener('submit',e=>{if(!e.target.matches('[data-fc-piform]'))return;e.preventDefault();const v=box.querySelector('[data-fc-pi]')?.value||'';st.source.pi=v.trim();save();piStop();resetPicture();void piConnect();});
     function tagsChanged(){save();asking=null;drawField();render();}
+    // What Automatic calibration reads (see the header).
+    const api=Object.freeze({fieldSize:FIELD,pose:posed,onPose(fn){if(typeof fn!=='function')return ()=>{};poseFns.add(fn);return ()=>{poseFns.delete(fn);};},fieldReady,robotReady,layout:()=>lay()});
     // The example picture's facts. Read once; until they and the picture arrive (or if they never do) a plain robot stands in.
     function loadTagPic(){if(tagPicOk!==null||typeof XMLHttpRequest!=='function')return;tagPicOk=false;
       try{const x=new XMLHttpRequest();x.open('GET','assets/calibrate/robot-tag-top.json');x.onload=()=>{try{const m=JSON.parse(x.responseText);
@@ -625,8 +700,8 @@
     function sync(){if(!active()){if(timer){clearTimeout(timer);timer=0;}stopSources();simLast=0;if(finding){finding=null;}if(rec.on&&rec.stop())recorded();busy=false;return;}
       if(st.source.kind==='local')void startLocal();if(st.source.kind==='pi'&&st.source.pi&&!piState.on&&!piState.busy&&!piState.error)void piConnect();kick();}
     if(typeof document!=='undefined')document.addEventListener('visibilitychange',()=>{if(!shown)return;sync();render();});
-    function shownFn(on){on=!!on;if(on===shown)return;shown=on;if(on){loadTagPic();laid='';st=settings(o.store.get());if(st.recording&&!compare){const run=unpack(st.recording.samples);if(run.length)compareNow(run);}piState={on:false,busy:false,said:'',error:''};drawField();render();}sync();}
-    return {shown:shownFn,refresh(){if(!shown)return;drawField();render();},state:()=>({st,view,found,asking,track,compare,recording:rec.on})};}
+    function shownFn(on){on=!!on;if(on===shown)return;shown=on;if(!on)hideAuto();if(on){loadTagPic();laid='';st=settings(o.store.get());if(st.recording&&!compare){const run=unpack(st.recording.samples);if(run.length)compareNow(run);}piState={on:false,busy:false,said:'',error:''};drawField();render();}sync();}
+    return {shown:shownFn,refresh(){if(!shown)return;drawField();render();},field:api,state:()=>({st,view,found,asking,track,compare,recording:rec.on})};}
 
   return {create,settings,robotSize,layoutOf,simLayout,simShapes,tagPx,smallTags,sizeWords,noTagWords,sizesAfterFind,numberWords,robotWords,rolesWords,fit,railFor,quality,cameraWords,decimate,pack,unpack,simPose,recorder,sourceKey,SIM,QUALITY,SIM_ORDER,SIM_TURNS};
 });

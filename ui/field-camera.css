@@ -2,7 +2,8 @@
    from above, square and whole, and the camera's own picture. Neither covers the other. fit() in the script chooses where
    they go and how big, for the room the window leaves, and sets the grid's columns, rows and areas on the element itself
    (they beat the shared .cal-elec2 grid) with the sizes as --fc-s (the field's side), --fc-cw and --fc-ch (the picture's).
-   Under 861 px wide everything is one column. The tags, the camera and the robot's trail are the accent once seen; what is
+   Field setup puts the camera's picture over the field (data-fc-order=cam), so the real field and Torque's read one over
+   the other. Under 861 px wide everything is one column. The tags, the camera and the robot's trail are the accent once seen; what is
    not seen yet is muted and dashed. Sizes in the field picture are inches (its viewBox); in the camera's picture they are
    the camera's pixels. */
 @layer features {
@@ -12,7 +13,10 @@
 .fc > .fc-pane { grid-area: pane; }
 .fc > .fc-field { grid-area: field; }
 .fc > .fc-cam { grid-area: cam; }
-@media (max-width: 860px) { .fc.cal-elec2 { grid-template-columns: minmax(0, 1fr); grid-template-areas: "rail" "pane" "field" "cam"; } }
+@media (max-width: 860px) {
+  .fc.cal-elec2 { grid-template-columns: minmax(0, 1fr); grid-template-areas: "rail" "pane" "field" "cam"; }
+  .fc.cal-elec2[data-fc-order=cam] { grid-template-areas: "rail" "pane" "cam" "field"; }
+}
 
 /* The pane: one box of rows. ui/workspace.css (the system layer) draws .cal-card flat, so this wins over it with !important. */
 .fc-pane { box-sizing: border-box !important; display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 0 !important; padding: 14px 16px !important; border: 1px solid var(--line) !important; border-radius: var(--r-box) !important; background: var(--surface) !important; }
@@ -56,13 +60,17 @@
 .fc-art-tri { fill: #c8c8c8; }
 .fc-guide { display: flex; flex-direction: column; gap: 6px; margin: 0; padding-left: 20px; font-size: var(--text-sm); color: var(--text); }
 
-/* Tag calibration: the robot from above with the tag's offset, beside Left and Forward; the constants read-only until
-   Change. */
+/* Robot setup: the robot from above with the tag's offset, beside X and Y, the example photo captioned under it. Tag setup:
+   the constants read-only until Change. */
 .fc-rtagrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, 180px); gap: 14px; align-items: center; }
 .fc-rtagrow > .fc-robot-fields { grid-template-columns: minmax(0, 1fr); }
 .fc-rtag { position: relative; width: 100%; max-width: 260px; margin: 0; justify-self: center; }
-.fc-rtag > svg { position: relative; display: block; width: 100%; height: auto; }
-.fc-rtag > img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: contain; }
+.fc-rtag-pic { position: relative; }
+.fc-rtag-pic > svg { position: relative; display: block; width: 100%; height: auto; }
+.fc-rtag-pic > img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: contain; }
+.fc-rtag > figcaption { margin-top: 6px; color: var(--muted); font-size: var(--text-sm); text-align: center; }
+.fc-ask { color: var(--text); font-weight: 600; }
+.fc-auto { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .fc-rt-robot { fill: var(--raised); stroke: var(--line-strong); stroke-width: 2; }
 .fc-rt-axes path { fill: none; stroke: var(--text); stroke-linecap: round; }
 .fc-rt-headfill { fill: var(--text); }
@@ -112,6 +120,10 @@
 .fc-piece.pick .fc-arms { stroke: var(--accent); stroke-width: .6; }
 .fc-piece.pick:is(:hover, :focus-visible) .fc-arms { fill: var(--accent); fill-opacity: .3; }
 .fc-piece:focus-visible { outline: none; }
+/* Field setup: each corner's place as the drivers see it, in its alliance's colour. */
+.fc-seat { font-size: 5px; font-weight: 600; stroke: var(--bg); stroke-width: .8px; paint-order: stroke; }
+.fc-seat.red { fill: var(--red); }
+.fc-seat.blue { fill: var(--blue-text); }
 .fc-tag :is(polygon, rect) { fill: none; stroke: var(--muted); stroke-width: .7; stroke-dasharray: 1.4 1; }
 .fc-tag text { fill: var(--muted); font-size: 5px; font-weight: 600; text-anchor: middle; dominant-baseline: middle; }
 .fc-tag.seen :is(polygon, rect) { fill: var(--accent); fill-opacity: .3; stroke: var(--accent); stroke-dasharray: none; }
