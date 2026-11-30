@@ -84,7 +84,7 @@
       if(!samples.length)return say('No reading from the robot yet. Wait a moment, then turn it.');
       if(r.unread)return say(o.kind==='pinpoint'?`Torque Debug gets no reading from ${o.name}. Check that it is in the active configuration and plugged into an I2C port.`:`Torque Debug gets no reading from ${o.name}. Check that it is in the robot’s active configuration.`);
       // Turned about two of the hub's axes almost equally, or a rate and a yaw that disagree: nothing is kept, and the next turn is measured from where it is now.
-      if(r.unclear){samples.length=0;return say('Torque couldn’t tell which way up the hub was while the robot turned. Turn it to its left again, keeping it as level as you can.');}
+      if(r.unclear){samples.length=0;return say('Torque couldn’t tell which way the robot turned. Turn it to its left again, keeping it as level as you can.');}
       if(r.disagree){samples.length=0;return say('The IMU’s turn rate and its heading disagreed about which way the robot turned, so Torque did not keep it. Turn it to your left again.');}
       if(r.turned<3)return say(`It has hardly changed (${r.turned.toFixed(1)}°). Keep turning the robot to your left, about a quarter turn in all.`);
       if(!r.ok)return say(`It has turned ${r.turned.toFixed(1)}° so far. Keep turning it to your left, about a quarter turn in all, then press Done.`);
