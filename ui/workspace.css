@@ -96,7 +96,8 @@
   :is(.sim-mech-label, .cal-group-title, .cal-port-group > h4, .cal-measures li.cal-group, .axon-group, .axon-side-title, .ce-heading, .ce-menu h4, .sim-run-timing h3, .sim-pop-label, .cal-elec-slots thead th, .sim-stats dt, .cal-elec-list > h3, .sim-garage > h3) { color: var(--quiet); font: 500 var(--text-sm)/1.35 var(--font); letter-spacing: 0; text-transform: none; }
   :is(.sim-mech-label, .cal-group-title, .cal-port-group > h4) { margin: var(--space-4) 0 var(--space-2); }
   .sim-run-timing h3 { margin: var(--space-3) 0 var(--space-2); }
-  :is(#sim-panel-setup, #setup-view, #calibrate-view) :is(.hint, small) { color: var(--quiet); }
+  /* Text inside a button keeps the button's own colour: STOP's red, a primary's ink. */
+  :is(#sim-panel-setup, #setup-view, #calibrate-view) :is(.hint, small):not(button *, [role=button] *) { color: var(--quiet); }
   :is(.cal-card, .cal-gate, .cal-mech) .button-row > :is(.primary, .secondary) { min-height: var(--h-lg); }
   .cal-mech-sim .button-row { justify-content: flex-start; }
   .cal-mech-sim .button-row > .primary { flex: none; min-width: 160px; min-height: var(--h-lg); padding: 0 20px; }
