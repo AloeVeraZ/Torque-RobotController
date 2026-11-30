@@ -11,8 +11,9 @@
 //          TorqueTurnTune, from 48666a9; then a TeleOp, class TorqueImuTune, from f74f6fe) and "Torque IMU tuning (aggressive)"
 //          (class TorqueImuTuneHard, f74f6fe to 9c22311).
 (function(root,factory){const value=factory();if(typeof module==='object'&&module.exports)module.exports=value;else root.DeckTorqueOwn=value;})(typeof globalThis==='object'?globalThis:this,()=>{
-  const DEBUG=/^TorqueDebug(-\d\d\.\d\d-\d\d-\d\d-\d\d)?$/;
-  const NAMES={'Deck Debug':'debug',TorqueServoTest:'servo','Torque IMU turn test':'turn','Torque IMU tuning':'tune','Torque IMU tuning (aggressive)':'tune'};
+  // Torque Debug, visible or hidden ($Torque$Debug$<when>$, a system op mode the Robot Controller still names to Torque).
+  const DEBUG=/^TorqueDebug(-\d\d\.\d\d-\d\d-\d\d-\d\d)?$|^\$Torque\$Debug\$(\d\d\.\d\d-\d\d-\d\d-\d\d\$)?$/;
+  const NAMES={'Deck Debug':'debug',TorqueServoTest:'servo','$Torque$ServoTest$':'servo','Torque IMU turn test':'turn','Torque IMU tuning':'tune','Torque IMU tuning (aggressive)':'tune'};
   // Which of Torque's own a name is ('debug', 'servo', 'turn', 'tune'), or '' for anything else.
   function kind(name){const n=typeof name==='string'?name:'';if(DEBUG.test(n))return 'debug';return Object.hasOwn(NAMES,n)?NAMES[n]:'';}
   // The op modes a Driver Station may list: all but Torque's own.

@@ -154,7 +154,9 @@ class SimController {
     // Self Inspect: the Robot Controller's InspectionState, under the short keys FIRST's app sends (Inspection 12.0.0).
     else if(name==='CMD_REQUEST_INSPECTION_REPORT')this.command('CMD_REQUEST_INSPECTION_REPORT_RESP',JSON.stringify({mfr:'REV Robotics',mdl:'Control Hub v1.0',dev:'rk3328_box',os:'7.1.2',sdk:25,chOs:'1.1.6',chOsNum:8,dhOs:'',dhOsNum:0,fw:'[Control Hub] 1.8.2',am:false,bt:false,wfEn:true,wfConn:true,wfDirEn:false,wfDirConn:false,loc:false,name:'9999-C-RC',bat:1,rcIn:true,dsIn:false,aVmj:12,aVmn:0,aVpt:0,bldTs:'2026-09-07T09:45:36.180-0700',pw:false}));
     else if(name==='CMD_ACTIVATE_CONFIGURATION'){let config=null;try{config=JSON.parse(extra);}catch{}if(this.configurations.some(c=>c.name===config?.name))this.activate(config.name);}
-    else if(name==='CMD_INIT_OP_MODE')this.setOpMode(extra,extra===R.STOP_OP_MODE?'stopped':'init');
+    // A system op mode (registered with OpModeMeta.Flavor.SYSTEM) goes from INIT straight to running. systemRuns=false stands for a
+    // Robot Controller that will not run one an OnBot Java class registered: its INIT does nothing.
+    else if(name==='CMD_INIT_OP_MODE'){const system=this.opModes.find(m=>m.name===extra)?.flavor==='SYSTEM';if(system&&this.systemRuns===false)return;this.setOpMode(extra,extra===R.STOP_OP_MODE?'stopped':system?'running':'init');}
     else if(name==='CMD_RUN_OP_MODE'){if(this.opMode!==extra)this.setOpMode(extra,'init');this.setOpMode(extra,'running');}
     else if(name==='CMD_RESTART_ROBOT'){this.restarts++;this.setOpMode(R.STOP_OP_MODE,'stopped');this.command('CMD_SHOW_TOAST',JSON.stringify({message:'Restarting Robot',duration:1}));this.downUntil=Date.now()+this.restartMs;}
     else if(name==='CMD_REQUEST_FRAME'){const jpeg=Buffer.from(SAMPLE_JPEG,'base64');this.command('CMD_RECEIVE_FRAME_BEGIN',JSON.stringify({frameNum:1,length:jpeg.length}));this.command('CMD_RECEIVE_FRAME_CHUNK',JSON.stringify({frameNum:1,chunkNum:0,encodedData:jpeg.toString('base64')}));}
@@ -181,8 +183,12 @@ async function startUsbRelay({robot='127.0.0.2',station='127.0.0.3'}={}){
 }
 // The op modes in OnBot Java sources, as the robot lists them after a build: each @Autonomous or @TeleOp class not
 // marked @Disabled, by its annotation's name and group.
+// A class registered by an @OpModeRegistrar method with OpModeMeta.Flavor.SYSTEM is listed too, with that flavor, as the Robot
+// Controller sends it (a Driver Station shows none of them).
 function opModesIn(files){
   const out=[];for(const text of Object.values(files)){if(/^\s*@Disabled\b/m.test(text))continue;
+    const reg=/@OpModeRegistrar[\s\S]*?setName\("((?:\\.|[^"\\])*)"\)\.setFlavor\(OpModeMeta\.Flavor\.(\w+)\)(?:\.setGroup\("((?:\\.|[^"\\])*)"\))?/.exec(text);
+    if(reg)out.push({flavor:reg[2],group:reg[3]||'$$$$$$$',name:reg[1],source:'ONBOTJAVA'});
     const m=/@(Autonomous|TeleOp)\s*\(((?:"(?:\\.|[^"\\])*"|[^)"])*)\)/.exec(text),attr=key=>(new RegExp(`\\b${key}\\s*=\\s*"((?:\\\\.|[^"\\\\])*)"`).exec(m?.[2]||'')||[])[1];
     if(m&&attr('name'))out.push({flavor:m[1]==='Autonomous'?'AUTONOMOUS':'TELEOP',group:attr('group')||'$$$$$$$',name:attr('name').replace(/\\(.)/g,'$1'),source:'ONBOTJAVA'});}
   return out;

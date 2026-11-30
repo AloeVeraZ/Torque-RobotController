@@ -6,11 +6,11 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 const Own=require('../ui/ftc/torque-own.js'),L=require('../src/robot-link.cjs');
 
 test('Drive hides exactly the tool op modes Torque ever put on a robot',()=>{
-  for(const name of ['TorqueDebug','TorqueDebug-14.05-11-29-26','Deck Debug','TorqueServoTest','Torque IMU turn test','Torque IMU tuning','Torque IMU tuning (aggressive)'])
+  for(const name of ['TorqueDebug','TorqueDebug-14.05-11-29-26','$Torque$Debug$14.05-11-29-26$','$Torque$Debug$','$Torque$ServoTest$','Deck Debug','TorqueServoTest','Torque IMU turn test','Torque IMU tuning','Torque IMU tuning (aggressive)'])
     assert.ok(Own.kind(name),`${name} is hidden`);
   assert.equal(Own.kind('TorqueDebug-14.05-11-29-26'),'debug');assert.equal(Own.kind('Torque IMU tuning (aggressive)'),'tune');assert.equal(Own.kind('Torque IMU turn test'),'turn');
   // The team's own exports, many in group "Torque" and named after Torque, always show; so do look-alikes of the tools.
-  for(const name of ['Torque TeleOp','Torque Chassis','Planned route (Torque)','Planned route check (Torque)','BIOBUZZ red auto (Pedro)','TorqueDebugHelper','TorqueDebug copy','TorqueDebug-old','My TorqueDebug','Torque IMU tuning 2','torque imu turn test','TorqueServoTest2','',undefined,null,42])
+  for(const name of ['Torque TeleOp','Torque Chassis','Planned route (Torque)','Planned route check (Torque)','BIOBUZZ red auto (Pedro)','TorqueDebugHelper','TorqueDebug copy','TorqueDebug-old','My TorqueDebug','Torque IMU tuning 2','torque imu turn test','TorqueServoTest2','$Torque$Other$','$Torque$Debug$x$','$Stop$Robot$','',undefined,null,42])
     assert.equal(Own.kind(name),'',`${String(name)} shows`);
   const list=[{name:'TorqueDebug-01.02-03-04-05',flavor:'TELEOP'},{name:'Torque TeleOp',flavor:'TELEOP'},{name:'Torque IMU tuning',flavor:'AUTONOMOUS'},{name:'Red auto (Torque)',flavor:'AUTONOMOUS'},null];
   assert.deepEqual(Own.listed(list).map(m=>m.name),['Torque TeleOp','Red auto (Torque)']);assert.deepEqual(Own.listed(undefined),[]);
@@ -58,7 +58,7 @@ test('putting Torque Debug on clears Torque\'s old tool files and keeps the team
 
 test('a robot that still has an old tool file needs Torque Debug put on again',async()=>{
   const name='TorqueDebug-01.02-03-04-05',mine={[L.DEBUG_FILE]:L.debugSource(name)};
-  assert.deepEqual(await L.debugCurrent('h',{client:robot(mine).client}),{current:true,opMode:name});
+  assert.deepEqual(await L.debugCurrent('h',{client:robot(mine).client}),{current:true,opMode:L.hiddenName(name),hidden:true});
   assert.equal((await L.debugCurrent('h',{client:robot({...mine,'TorqueImuTune.java':OLD['TorqueImuTune.java']}).client})).current,false);
   assert.equal((await L.debugCurrent('h',{client:robot({...mine,...THEIRS}).client})).current,true,'the team\'s look-alikes do not count');
 });

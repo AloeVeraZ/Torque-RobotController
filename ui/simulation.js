@@ -2708,7 +2708,10 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const debugWanted=()=>!!liveDebug&&!!debugPage()&&!!setupConn&&!!pipeline().config&&!window.deckHoldAuto;
   const DEBUG_WAITS=/Competition mode is on|Press Try again|is running on the robot\. Stop it first|could not build|did not build/i;
   function debugSay(text){calAutoText=text;liveDebug?.problem?.(text);linksCal?.refresh();}
-  function debugFailed(why,hold){debugAuto.fails++;debugAuto.retryAt=Date.now()+Math.min(60000,5000*2**(debugAuto.fails-1));if(hold)debugAuto.hold=why;
+  function debugFailed(why,hold){
+    // The hidden copy would not run: main has picked the visible one, which goes on at once.
+    if(!hold&&/couldn't run Torque Debug hidden/.test(why)){debugAuto.retryAt=Date.now()+300;debugSay(why);return;}
+    debugAuto.fails++;debugAuto.retryAt=Date.now()+Math.min(60000,5000*2**(debugAuto.fails-1));if(hold)debugAuto.hold=why;
     debugSay(`Torque Debug did not start: ${why}${!hold?' Torque tries again by itself.':/Try again/.test(why)?'':' Press Try again in Calibrate → Debug once that is sorted.'}`);}
   async function debugAutoTick(){if(!liveDebug)return;const page=debugPage();
     // A new visit (another of these pages, or back from Drive) starts afresh.

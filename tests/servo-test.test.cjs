@@ -6,10 +6,12 @@ const L=require('../src/robot-link.cjs'),{onBotCompile}=require('../tools/ftc-si
 test('the Servo Test op mode compiles on SDK 12.0, has no package and shares nothing with Torque Debug',t=>{
   const src=L.servoTestSource();
   assert.doesNotMatch(src,/^\s*package\s/m,'no package: Sinister crashes on OnBot classes in one');
-  assert.match(src,/@TeleOp\(name = "TorqueServoTest"/);assert.doesNotMatch(src,/TorqueDebug|ServerSocket|Socket\b/,'no network port, nothing of Torque Debug');
+  assert.ok(src.includes('setName("$Torque$ServoTest$").setFlavor(OpModeMeta.Flavor.SYSTEM)'),'hidden: a system op mode');assert.doesNotMatch(src,/@TeleOp\(/);
+  assert.match(L.servoTestSource({hidden:false}),/@TeleOp\(name = "TorqueServoTest", group = "Torque"\)/,'visible: the TeleOp');assert.doesNotMatch(src,/TorqueDebug|ServerSocket|Socket\b/,'no network port, nothing of Torque Debug');
   assert.doesNotMatch(L.debugSource(),/LynxGetServo|"H"/,'Torque Debug has no servo-test command');
   const compile=onBotCompile();if(!compile){t.skip('the simulator’s Java is not built');return;}
-  assert.deepEqual(compile({'/src/TorqueServoTest.java':src}),[]);
+  assert.deepEqual(compile({'/src/TorqueServoTest.java':src}),[]);assert.deepEqual(compile({'/src/TorqueServoTest.java':L.servoTestSource({hidden:false})}),[],'the visible copy too');
+  assert.deepEqual(compile({'/src/TorqueServoTest.java':L.servoTestSource({hidden:false}),'/src/TorqueDebug.java':L.debugSource(undefined,{hidden:false})}),[],'both visible copies build together');
   assert.deepEqual(compile({'/src/TorqueServoTest.java':src,'/src/TorqueDebug.java':L.debugSource()}),[],'both build together');
 });
 test('the plan is numbers only, checked before it goes to the robot',()=>{
