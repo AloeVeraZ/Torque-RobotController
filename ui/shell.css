@@ -27,11 +27,27 @@
   .network-chip:hover:not(:where([data-touch] *)):not(:disabled), :is(button.controller, .more):hover:not(:where([data-touch] *)):not(:disabled), .network-chip[aria-expanded=true] { background: var(--control); }
   .network-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .network-chip .dot { display: none; }
-  /* Its bars show signal: lit ones in the robot-state green, the rest faint. Not on a network, it is all grey. */
-  .network-icon { width: 16px; height: 16px; color: var(--quiet); }
+  /* Like the macOS menu bar's icon: the parts up to the signal level are in the text colour, the rest stay as a faint
+     outline of the whole, so a weak signal reads as a nearly empty icon and no network as an empty one. Joining lights
+     the parts in turn, outward from the dot; once joined they fill to the real level, dot first. */
+  .network-icon { --wifi-off: color-mix(in srgb, var(--text) 24%, transparent); width: 16px; height: 16px; color: var(--text); }
   .network-icon .bar-1 { fill: currentColor; stroke: none; }
-  .network-chip[data-bars]:not([data-bars="0"]) .network-icon .bar { color: var(--ok); }
-  .network-chip[data-bars="1"] .network-icon :is(.bar-2, .bar-3, .bar-4), .network-chip[data-bars="2"] .network-icon :is(.bar-3, .bar-4), .network-chip[data-bars="3"] .network-icon .bar-4 { color: var(--quiet); opacity: .45; }
+  .network-icon .bar { color: var(--wifi-off); transition: color var(--dur-3) var(--ease-out); }
+  .network-icon .bar[data-on] { color: var(--text); }
+  .network-icon .bar-2 { transition-delay: 60ms; }
+  .network-icon .bar-3 { transition-delay: 120ms; }
+  .network-icon .bar-4 { transition-delay: 180ms; }
+  .network-chip[data-joining] .network-icon .bar { transition: none; }
+  @media (prefers-reduced-motion: no-preference) {
+    .network-chip[data-joining] .network-icon .bar { animation: wifi-seek calc(var(--dur-3) * 5) var(--ease) infinite; }
+    .network-chip[data-joining] .network-icon .bar-2 { animation-delay: calc(var(--dur-3) * .5); }
+    .network-chip[data-joining] .network-icon .bar-3 { animation-delay: var(--dur-3); }
+    .network-chip[data-joining] .network-icon .bar-4 { animation-delay: calc(var(--dur-3) * 1.5); }
+  }
+  /* Reduced motion: a still "connecting" icon, the dot and the first arc lit. */
+  @media (prefers-reduced-motion: reduce) {
+    .network-chip[data-joining] .network-icon :is(.bar-1, .bar-2) { color: var(--text); }
+  }
   .network-chip:not(:has(.dot.live)) span { color: var(--muted); }
   .wifi-popover { position: absolute; top: calc(100% + 6px); right: 0; z-index: var(--z-popover); width: 340px; max-width: calc(100vw - 16px); padding: 6px; border: 1px solid var(--line-strong); border-radius: var(--r-float); background: var(--surface); box-shadow: var(--shadow); transform-origin: top right; animation: pop-in var(--dur-2) var(--ease-out); }
   .wifi-head { display: flex; align-items: flex-start; gap: 8px; padding: 8px 6px 10px 10px; }
