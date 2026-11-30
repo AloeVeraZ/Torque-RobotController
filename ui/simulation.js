@@ -2717,7 +2717,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function debugSay(text){calAutoText=text;liveDebug?.problem?.(text);linksCal?.refresh();}
   function debugFailed(why,hold){why=sentence(why);
     // The hidden copy would not run: main has picked the visible one, which goes on at once.
-    if(!hold&&/couldn't run Torque Debug hidden/.test(why)){debugAuto.retryAt=Date.now()+300;debugSay(why);return;}
+    if(!hold&&/couldn't run Torque Debug hidden|crashed when it loaded Torque Debug hidden/.test(why)){debugAuto.retryAt=Date.now()+300;debugSay(why);return;}
     // A Robot Controller app that stays down after the one wake of this visit: left alone until Try again.
     if(!hold&&DEBUG_DOWN.test(why)&&debugAuto.woke){hold=true;why='The Robot Controller app on the Control Hub is not running. It may be updating, or stopped on purpose. Start it on the robot, or press Try again in Calibrate → Debug and Torque starts it.';debugAuto.fails++;debugAuto.hold=why;debugSay(why);return;}
     debugAuto.fails++;debugAuto.retryAt=Date.now()+Math.min(60000,5000*2**(debugAuto.fails-1));if(hold)debugAuto.hold=why;

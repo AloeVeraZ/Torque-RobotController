@@ -534,6 +534,31 @@ async function send(host,files,{keep=[],remove=[],retired=[],backupDir,onProgres
   for(let round=0;round<3&&fix&&!result.built&&still();round++){const did=await fixBuild(client,result.log,{backupDir,own:entries.map(([file])=>file)}).catch(()=>[]);if(!did.length)break;fixed.push(...did);onProgress('fixing',did.map(x=>x.file).join(', '));result=await client.build({onProgress});}
   return {...result,written,kept,backups,fixed,...(cleared.length?{cleared}:{}),...(uncleared.length?{uncleared}:{})};
 }
+// One of Torque's own op modes put on hidden, falling back to its visible copy when the hidden one will not build: the
+// errors are in Torque's file, or the build failed with none in the team's files (Torque's was the only change). Then the
+// visible copy goes on at once and is built, so the robot is never left with a file that stops every OnBot Java build.
+// file: its path; hidden/visible: the two sources (hidden null: only the visible one is wanted). Answers send's result with
+// visible: whether the visible copy is what is on now, and fellBack: it had to fall back.
+async function sendOwn(host,{file,hidden,visible},options={}){
+  if(hidden){const r=await send(host,{[file]:hidden},options);if(r.built)return {...r,visible:false};
+    const name=path.basename(file),errors=r.errors||[],ours=errors.some(e=>e.file===name),theirs=errors.some(e=>e.file!==name);
+    if(!ours&&theirs)return {...r,visible:false};
+    const v=await send(host,{[file]:visible},{...options,retired:[]});return {...v,visible:true,fellBack:true,backups:[...(r.backups||[]),...(v.backups||[])],...(r.cleared?{cleared:r.cleared}:{}),...(r.uncleared?{uncleared:r.uncleared}:{})};}
+  return {...await send(host,{[file]:visible},options),visible:true};}
+// After the crash guard took a hidden Torque Debug off a robot it crashed (usbDebugGuard), the visible copy in its place, built
+// with the team's programs. Answers send's result, or {built:false, error} when the robot could not be reached for long enough.
+async function replaceCrashed(host,stamp,options={}){try{return await send(host,{[DEBUG_FILE]:debugSource(stamp,{hidden:false})},options);}catch(e){return {built:false,error:e.message};}}
+// A hidden copy put on over Wi-Fi, where no crash guard watches: if the robot then stops answering before that copy has once
+// run, the next time it answers it is taken as the hidden copy having brought the Robot Controller down, and the visible one
+// goes on. keys: 'kind key' strings. installed: a hidden copy went on; unanswered: the robot did not answer; ran: the hidden
+// copy ran (all is well); answered: the robot answers again, true when the visible copy is wanted from now on.
+class HiddenWatch{constructor(){this.pending=new Map();}
+  installed(key){this.pending.set(key,{down:false});}
+  unanswered(key){const p=this.pending.get(key);if(p)p.down=true;}
+  ran(key){this.pending.delete(key);}
+  answered(key){const p=this.pending.get(key);if(!p?.down)return false;this.pending.delete(key);return true;}}
+// What says the robot is not answering over Wi-Fi at all (as against a refusal it gives).
+const NOT_ANSWERING=/ECONNREFUSED|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ECONNRESET|did not answer|not answering|did not list its op modes|timed out/i;
 // ---- a Control Hub on this computer's USB cable (ADB) -------------------------------------------------------------
 // The Robot Controller keeps each configuration as /sdcard/FIRST/<name>.xml. Over USB Deck lists and reads them with ADB
 // (the copy the REV Hardware Client installs, Android's platform-tools, or one on PATH). The Robot Controller's own web
@@ -693,4 +718,4 @@ async function usbRobotName(options){try{const {port}=await usbForward(options);
 async function usbUpdateController({run,expect,...options}={}){const {serial}=await usbForward({run});
   if(expect&&expect!==serial)throw Error('A different Control Hub is plugged in now. Nothing was changed on it: press Update again for this one.');
   return require('./rc-update.cjs').update({serial,adb:(args,o)=>adb(args,{run,...o}),controller:s=>usbController(s,{run,wait:90000}),...options});}
-module.exports={RETIRED_FILES,retiredOwn,retiredSeen,HIDDEN_FAILED,VISIBLE_NOTE,hiddenName,isHiddenName,opModeSource,opModeNameIn,SERVO_TEST_HIDDEN,relayStations,usbRelayCrowded,usbRestartRelay,usbCrowdCheck,readFile,robotNetOf,adbCandidates,SERVO_TEST_FILE,SERVO_TEST_OP,SERVO_PLAN,servoTestSource,servoTestCurrent,servoPlanText,servoPlan,runServoTest,inspectDriverHub,javaTypes,splitPublicTypes,fixBuild,fixNote,usbPriority,usbTakeOver,usbWifiClients,usbRobotName,usbUpdateController,adb,runDebug,debugCurrent,debugIdle,connectRetry,DEBUG_FILE,OLD_DEBUG_FILE,debugName,isDebugOpMode,controllerListening,usbController,usbControllerUp,usbDebugGuard,usbCrashes,crashLines,notesThrough,notesOf:RobotConfig.notesOf,debugSource,rcHubs,openHubs:RobotConfig.openHubs,usbForward,usbLink,usbRelay,stopUsbRelay,usbForget,usbStatus,usbRecover,usbCheck,connectionCheck,deleteConfiguration,scanRobot,scanDevices,readConfigurations,activateConfiguration,readUsb,adbPath,blocksHardware,readRobot,writeConfiguration,runCheck,session,OnBotJava,send,buildErrors,buildProblem,formEncode,checkHost};
+module.exports={replaceCrashed,sendOwn,HiddenWatch,NOT_ANSWERING,RETIRED_FILES,retiredOwn,retiredSeen,HIDDEN_FAILED,VISIBLE_NOTE,hiddenName,isHiddenName,opModeSource,opModeNameIn,SERVO_TEST_HIDDEN,relayStations,usbRelayCrowded,usbRestartRelay,usbCrowdCheck,readFile,robotNetOf,adbCandidates,SERVO_TEST_FILE,SERVO_TEST_OP,SERVO_PLAN,servoTestSource,servoTestCurrent,servoPlanText,servoPlan,runServoTest,inspectDriverHub,javaTypes,splitPublicTypes,fixBuild,fixNote,usbPriority,usbTakeOver,usbWifiClients,usbRobotName,usbUpdateController,adb,runDebug,debugCurrent,debugIdle,connectRetry,DEBUG_FILE,OLD_DEBUG_FILE,debugName,isDebugOpMode,controllerListening,usbController,usbControllerUp,usbDebugGuard,usbCrashes,crashLines,notesThrough,notesOf:RobotConfig.notesOf,debugSource,rcHubs,openHubs:RobotConfig.openHubs,usbForward,usbLink,usbRelay,stopUsbRelay,usbForget,usbStatus,usbRecover,usbCheck,connectionCheck,deleteConfiguration,scanRobot,scanDevices,readConfigurations,activateConfiguration,readUsb,adbPath,blocksHardware,readRobot,writeConfiguration,runCheck,session,OnBotJava,send,buildErrors,buildProblem,formEncode,checkHost};

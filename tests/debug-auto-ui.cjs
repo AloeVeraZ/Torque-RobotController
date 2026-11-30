@@ -96,6 +96,13 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
     // Over the robot's Wi-Fi it starts by itself only in Calibrate: elsewhere it would hold the robot's one Driver Station place.
     await to('drive');await soon('stopped for the Wi-Fi test',async()=>await run()!=='running');await set({wifi:true});await to('setup');await wait(4000);if(await run()==='running')await event({ended:'lost'});/* the cable's run ends as an unplug ends it */await wait(500);const s1=await G('__starts');await wait(6000);assert.equal(await G('__starts'),s1,'not in Setup over Wi-Fi');
     await to('simulation');await wait(3000);assert.equal(await G('__starts'),s1,'nor in Simulate');await to('calibrate');await soon('in Calibrate over Wi-Fi',async()=>await G('__starts')>s1&&await run()==='running',15000);
+    // The Robot Controller app crashed on the hidden copy: main has put the visible one on, so it starts again at once and says why it shows.
+    {await soon('running before the crash',async()=>await run()==='running');const n=await G('__starts');await set({visible:true,current:true});
+      await event({error:"The Robot Controller app crashed when it loaded Torque Debug hidden, so Torque put on the copy that shows in the Driver Station's TeleOp list instead and built your OnBot Java programs again."});
+      await soon('it starts again with the visible copy',async()=>await G('__starts')===n+1&&await run()==='running',4000);assert.match(await page.textContent('#cal-debug [data-debug-fixed]'),/couldn't run Torque Debug hidden/);
+      // When the visible copy could not be put on, nothing is tried again until Try again.
+      await event({error:"The Robot Controller app on this robot crashed when it loaded Torque Debug, so Torque took that program off and restarted the app. Torque could not put on its other copy of Torque Debug, so it is off the robot. Press Try again to put it on once more."});
+      await soon('it waits for Try again',async()=>await page.locator('[data-debug-retry]').isVisible());await wait(6000);assert.equal(await G('__starts'),n+1,'not started again by itself');}
     assert.deepEqual(errors,[]);console.log('Debug auto-start: all passed');
   }finally{await app.close();fs.rmSync(data,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exit(1);});
