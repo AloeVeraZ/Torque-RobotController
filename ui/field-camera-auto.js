@@ -1,0 +1,535 @@
+(function(root,factory){const value=factory();if(typeof module==='object'&&module.exports)module.exports=value;else root.DeckFieldAuto=value;})(typeof globalThis==='object'?globalThis:this,()=>{
+  'use strict';
+  // Calibrate → Field camera → Automatic calibration, for a mecanum robot: the chassis checks of Calibrate → Electronics and
+  // Calibrate → Mechanisms, with the overhead camera answering instead of a person.
+  //
+  // It runs live through Torque Debug (the op mode Calibrate already runs), with the same `M name power` and `X` lines that
+  // Electronics' Move it and Mechanisms' together moves send. Nothing is pushed to the robot. In order:
+  //   1. Home: where the camera sees the robot when Start is pressed.
+  //   2. Each drive motor alone, a short slow burst on positive power, then the same burst on negative power to bring it
+  //      back. A mecanum wheel by itself pushes the robot diagonally and turns it, a different way at each corner, so the
+  //      camera's change in forward, left and heading says which corner that motor drives and which way it turns
+  //      (fitAssignment). The configuration's names are only the first guess; where they disagree, the motion wins.
+  //   3. Together: forward, backward, slide left, slide right and turn left, each driven back home under the camera
+  //      (goHome). A move that goes the wrong way is added to what was seen, everything is fitted again and the moves run
+  //      again, up to LIMITS.attempts times.
+  //   4. The IMU: a turn left and a turn right; the camera's heading change against the IMU's yaw change gives which way
+  //      the IMU counts and how far off its scale is.
+  //   5. The results are written into the records Electronics, Mechanisms, Simulate and the exports already read
+  //      (host.records.write, in ui/simulation.js), with Undo.
+  //
+  // The only functions that send anything to the robot are sendPowers and sendStop in createRun, both through link.send.
+  // Every power goes through clampPower (never above LIMITS.maxPower) and only while a burst's stop checks are armed.
+  //
+  // Robot frame: x forward, y left, inches; heading degrees counter-clockwise. Field frame: Field camera's (ui/sim-field-camera.js):
+  // inches from the field's bottom-left corner, +X right, +Y up, heading counter-clockwise from +X.
+  //
+  // With no Control Hub (Calibrate's simulated robot) the commands go to createSimRobot, a mecanum robot with motors that can
+  // be swapped or reversed on purpose and an IMU that reads short, and the simulated camera draws the robot where it is.
+  // A simulated camera never drives a real robot, and a real robot is only driven with a real camera (linkChoice).
+
+  const finite=Number.isFinite,rad=d=>d*Math.PI/180,deg=r=>r*180/Math.PI;
+  const wrap=d=>((d+180)%360+360)%360-180;
+  const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+  // ---------------------------------------------------------------- limits
+  const LIMITS={
+    maxPower:.35,      // no power above this is ever sent
+    testPower:.25,     // each test burst
+    homePower:.2,      // the most driving home uses
+    homeLeast:.09,     // the least driving home uses while it is still off (less does not move a robot)
+    burstS:.6,         // a test burst
+    turnDeg:75,        // an IMU turn: until the camera sees this much,
+    turnS:2.5,         // or this long at most
+    settleS:.5,        // still after every burst before the camera's pose is read
+    capS:.5,           // a burst runs at most its time plus this
+    lostS:.25,         // the robot's tag unseen this long stops it
+    simLostS:1,        // the same on the simulated robot, whose drawn camera reads only a few frames a second
+    wallIn:18,         // the robot's centre predicted this close to a wall stops it
+    startWallIn:24,    // the robot must start at least this far from every wall
+    aheadS:.3,         // how far ahead the wall check looks
+    farIn:24,          // more than this from home stops it
+    homeIn:1,homeDeg:3,homeCapS:8, // home is within 1 in and 3°, tried for at most 8 s
+    readyIn:3,readyDeg:6, // before a burst the robot has to be this close to home
+    tickMs:100,        // powers are sent again this often (Torque Debug's watchdog lets go after 300 ms)
+    stallS:.5,stallInS:1,stallDegS:4, // powered this long, moving slower than this: stalled
+    homeStall:{s:1.5,inS:.25,degS:1}, // the same while driving home, which creeps
+    frameGapS:.15,     // with a real robot, the camera has to read the robot's tag at least this often (typical gap)
+    movedIn:.6,movedDeg:2.5, // a single wheel that moved less than both made no motion
+    match:.8,          // how close a together move's direction must be to the one expected (cosine)
+    attempts:3,        // fits tried for the together moves before it gives up
+    imuMinDeg:20,      // a turn smaller than this says nothing about the IMU
+    imuAgree:.025,     // the two turns' scales agree within this (the camera's heading is good to a few tenths of a degree)
+    imuLo:.95,imuHi:1.05 // the scale Setup keeps (ui/sim-config.js): outside it Torque does not write it
+  };
+
+  // ---------------------------------------------------------------- the wheels
+  // A mecanum's four wheels, Setup's keys (DeckHardware.DRIVE_SLOTS), and `a`: how its rollers turn a slide into its roll.
+  // Rolling forward, a wheel pushes the robot forward and sideways: the front left and back right to the right (a = -1),
+  // the front right and back left to the left (a = +1), as DeckChassisTeleop.wheelPowers drives them.
+  const SLOTS=[{key:'frontLeft',label:'Front left',a:-1},{key:'frontRight',label:'Front right',a:1},{key:'backLeft',label:'Back left',a:1},{key:'backRight',label:'Back right',a:-1}];
+  const slotOf=key=>SLOTS.find(s=>s.key===key);
+  const DEFAULT_AT={frontLeft:[7,7],frontRight:[7,-7],backLeft:[-7,7],backRight:[-7,-7]};
+  // The wheels with where they are: at [{key, x, y}] from Setup (DeckSimConfig.moduleLayout), else 7 in from the middle.
+  function wheelsOf(at){const by=Object.fromEntries((at||[]).filter(w=>w&&finite(w.x)&&finite(w.y)).map(w=>[w.key,w]));
+    return SLOTS.map(s=>({...s,x:by[s.key]?.x??DEFAULT_AT[s.key][0],y:by[s.key]?.y??DEFAULT_AT[s.key][1]}));}
+  // How far a turn's heading counts against a slide when directions are compared: the wheels' mean distance from the middle.
+  const reachOf=wheels=>wheels.reduce((t,w)=>t+Math.abs(w.x)+Math.abs(w.y),0)/wheels.length||14;
+
+  // ---------------------------------------------------------------- kinematics
+  // A wheel's roll for a robot moving {vx, vy, w (radians a second)}: vx + a·vy + (a·x − y)·w.
+  const rowOf=w=>[1,w.a,w.a*w.x-w.y];
+  function solve3(A,b){const m=A.map((r,i)=>[...r,b[i]]);for(let c=0;c<3;c++){let p=c;for(let r=c+1;r<3;r++)if(Math.abs(m[r][c])>Math.abs(m[p][c]))p=r;[m[c],m[p]]=[m[p],m[c]];
+      if(Math.abs(m[c][c])<1e-12)return [0,0,0];for(let r=0;r<3;r++){if(r===c)continue;const k=m[r][c]/m[c][c];for(let j=c;j<4;j++)m[r][j]-=k*m[c][j];}}
+    return [m[0][3]/m[0][0],m[1][3]/m[1][1],m[2][3]/m[2][2]];}
+  // The robot's motion from each wheel's roll {slotKey: roll} (any unit a second): {vx, vy, w}, the least-squares fit.
+  function twistOf(wheels,rolls){const J=wheels.map(rowOf),s=wheels.map(w=>rolls[w.key]||0),JtJ=[0,1,2].map(i=>[0,1,2].map(j=>J.reduce((t,r)=>t+r[i]*r[j],0))),Jts=[0,1,2].map(i=>J.reduce((t,r,k)=>t+r[i]*s[k],0));
+    const [vx,vy,w]=solve3(JtJ,Jts);return {vx,vy,w};}
+  // Each wheel's power for a move {forward, left, turn} (each -1..1, left turn positive), the largest 1: the same law as
+  // DeckChassisTeleop.wheelPowers for 'mecanum' (tests/field-camera-auto.test.cjs checks they agree).
+  function slotPowers(cmd){const f=cmd.forward||0,l=cmd.left||0,t=cmd.turn||0;
+    const p={frontLeft:f-l-t,frontRight:f+l+t,backLeft:f+l-t,backRight:f-l+t},top=Math.max(1,...Object.values(p).map(Math.abs));
+    for(const k of Object.keys(p))p[k]/=top;return p;}
+  // The together moves, as Calibrate → Mechanisms names them (DeckChassisCal.togetherMoves ids), and the turn.
+  const MOVES=[{id:'forward',label:'Drive forward',cmd:{forward:1}},{id:'back',label:'Drive backward',cmd:{forward:-1}},{id:'left',label:'Slide left',cmd:{left:1}},{id:'right',label:'Slide right',cmd:{left:-1}},{id:'turn',label:'Turn left',cmd:{turn:1}}];
+
+  // ---------------------------------------------------------------- which motor is which
+  // assign: {roles: {slotKey: motor name}, signs: {name: 1 | -1}}. A sign of 1: positive power rolls that wheel forward;
+  // -1: it is reversed (Electronics' "reversed", Setup's robot.devices[key].reversed).
+  // The power each motor gets for a move at `power`, by what is known: {name: power}.
+  function rawPowers(assign,cmd,power){const p=slotPowers(cmd),out={};for(const s of SLOTS){const n=assign.roles[s.key];if(n)out[n]=clampPower(p[s.key]*power*(assign.signs[n]===-1?-1:1));}return out;}
+  // What the robot should do with these powers {name: power} if assign is the truth.
+  function predict(wheels,assign,raw){const rolls={};for(const s of SLOTS){const n=assign.roles[s.key];if(n&&finite(raw[n]))rolls[s.key]=raw[n]*(assign.signs[n]===-1?-1:1);}return twistOf(wheels,rolls);}
+  // A motion as a direction to compare: forward, left, and the heading as the distance it rolls a wheel.
+  const vecOf=(d,reach)=>'vx' in d?[d.vx,d.vy,d.w*reach]:[d.dx,d.dy,rad(d.dth)*reach];
+  function cosine(a,b){const n=Math.hypot(...a)*Math.hypot(...b);return n>1e-9?(a[0]*b[0]+a[1]*b[1]+a[2]*b[2])/n:0;}
+  const PERMS=(()=>{const out=[],go=(left,acc)=>{if(!left.length)return out.push(acc);left.forEach((x,i)=>go([...left.slice(0,i),...left.slice(i+1)],[...acc,x]));};go([0,1,2,3],[]);return out;})();
+  // The motors' places and ways round that best explain everything seen: obs [{raw: {name: power}, delta: {dx, dy, dth}}].
+  // Every way four motors can sit on four wheels, each either way round (24 × 16), scored by how well what each predicts
+  // points the way the robot really went. guess (the names' guess) wins a tie.
+  // -> {roles, signs, score, next (the best other fit's score), seen (how many observations it rests on)}
+  function fitAssignment(wheels,names,obs,guess){const reach=reachOf(wheels),list=(obs||[]).filter(o=>o&&o.delta&&moved(o.delta));
+    const motors=[...names];while(motors.length<4)motors.push(null);
+    let best=null,second=-Infinity;
+    for(const perm of PERMS){const roles={};SLOTS.forEach((s,i)=>{const n=motors[perm[i]];if(n)roles[s.key]=n;});
+      for(let bits=0;bits<16;bits++){const signs={};SLOTS.forEach((s,i)=>{if(roles[s.key])signs[roles[s.key]]=bits>>i&1?-1:1;});
+        const a={roles,signs};let score=0;for(const o of list)score+=cosine(vecOf(predict(wheels,a,o.raw),reach),vecOf(o.delta,reach));
+        const tie=guess&&SLOTS.every(s=>(guess[s.key]||null)===(roles[s.key]||null))?1e-6:0;score+=tie;
+        if(!best||score>best.score){if(best)second=Math.max(second,best.score);best={roles:{...roles},signs,score};}else second=Math.max(second,score);}}
+    return {...best,next:second,seen:list.length};}
+  // A change seen in a frame turned `deg` degrees (a robot tag turned on the robot turns everything the camera sees).
+  function rotateDelta(d,deg){const r=rad(deg),c=Math.cos(r),s=Math.sin(r);return {dx:c*d.dx-s*d.dy,dy:s*d.dx+c*d.dy,dth:d.dth};}
+  const sameRoles=(a,b)=>SLOTS.every(s=>(a?.[s.key]||null)===(b?.[s.key]||null));
+  // A mecanum looks like itself turned a quarter or half turn, with its motors moved round: a robot tag that faces the wrong
+  // way on the robot would make Torque move motors to other wheels when only its idea of the front is wrong. When the fit
+  // moves motors away from the names' guess but a turned frame fits the guess about as well, it cannot tell which:
+  // -> the turn (90, 180, 270) that fits the guess, or null.
+  function turnedTag(wheels,names,obs,guess,fit){if(!guess||!fit||sameRoles(fit.roles,guess))return null;
+    for(const turn of [90,180,270]){const f=fitAssignment(wheels,names,obs.map(o=>({...o,delta:rotateDelta(o.delta,turn)})),guess);if(sameRoles(f.roles,guess)&&f.score>=fit.score*.95)return turn;}
+    return null;}
+  // Whether a burst moved the robot enough to say anything.
+  const moved=d=>!!d&&(Math.hypot(d.dx,d.dy)>=LIMITS.movedIn||Math.abs(d.dth)>=LIMITS.movedDeg);
+  // Whether a together move went the way it should: its direction close to what slotPowers asks for.
+  function moveMatches(wheels,cmd,delta){if(!moved(delta))return false;const want=twistOf(wheels,slotPowers(cmd)),reach=reachOf(wheels);return cosine(vecOf(want,reach),vecOf(delta,reach))>=LIMITS.match;}
+
+  // ---------------------------------------------------------------- poses
+  // pose b as seen from pose a, in a's robot frame: {dx forward, dy left, dth}.
+  function relative(a,b){const h=rad(a.heading),x=b.x-a.x,y=b.y-a.y;return {dx:Math.cos(h)*x+Math.sin(h)*y,dy:-Math.sin(h)*x+Math.cos(h)*y,dth:wrap(b.heading-a.heading)};}
+  const distance=(a,b)=>Math.hypot(b.x-a.x,b.y-a.y);
+  const nearHome=(home,pose,inches,degs)=>!!home&&!!pose&&distance(home,pose)<=inches&&Math.abs(wrap(pose.heading-home.heading))<=degs;
+
+  // ---------------------------------------------------------------- the IMU
+  // A turn the camera saw (camDeg, left positive) against the IMU's raw yaw change over the same turn (yawDeg, as Torque
+  // Debug reads it). sign: which way the raw yaw counts a left turn (Electronics' left turn record's sign); scale: what the
+  // yaw is multiplied by to read true (robot.odometry.imu.scale).
+  // -> {ok, sign, scale, inRange, problem?}
+  function imuResult(camDeg,yawDeg){
+    if(!finite(camDeg)||Math.abs(camDeg)<LIMITS.imuMinDeg)return {ok:false,problem:'The robot turned too little for the camera to judge the IMU.'};
+    if(!finite(yawDeg)||Math.abs(yawDeg)<LIMITS.imuMinDeg/4)return {ok:false,problem:'The IMU did not see the turn. Check its name in Setup → Configure, or that the hub lies flat.'};
+    const sign=Math.sign(camDeg)===Math.sign(yawDeg)?1:-1,scale=Math.abs(camDeg)/Math.abs(yawDeg);
+    return {ok:true,sign,scale:+scale.toFixed(5),inRange:scale>=LIMITS.imuLo&&scale<=LIMITS.imuHi};}
+  // Two turns (left, then right) agree when they count the same way round and their scales are within LIMITS.imuAgree.
+  function imuAgree(a,b){if(!a?.ok||!b?.ok)return {ok:false};const scale=(a.scale+b.scale)/2;
+    return {ok:a.sign===b.sign&&Math.abs(a.scale-b.scale)/scale<=LIMITS.imuAgree,sign:a.sign,scale:+scale.toFixed(5),inRange:scale>=LIMITS.imuLo&&scale<=LIMITS.imuHi};}
+  // The change in a reading that wraps at ±180, summed sample to sample.
+  function unwrapped(values){let total=0,last=null;for(const v of values){if(!finite(v))continue;if(last!==null)total+=wrap(v-last);last=v;}return total;}
+
+  // ---------------------------------------------------------------- safety
+  // Each check is its own small function; stopReason asks them all, the first that fires wins.
+  const clampPower=p=>finite(p)?Math.max(-LIMITS.maxPower,Math.min(LIMITS.maxPower,p)):0;
+  // The robot's tag not read for more than LIMITS.lostS (pose.t and now in seconds).
+  const tagLost=(pose,now,limit=LIMITS.lostS)=>!pose||!finite(pose.t)||now-pose.t>limit;
+  // How far the robot's centre is from the nearest wall.
+  const wallDistance=(p,size=144)=>Math.min(p.x,size-p.x,p.y,size-p.y);
+  // Where it will be LIMITS.aheadS from now at its speed {vx, vy} (field inches a second).
+  const ahead=(p,v)=>({x:p.x+(v?.vx||0)*LIMITS.aheadS,y:p.y+(v?.vy||0)*LIMITS.aheadS});
+  // A burst that starts inside the margin (undoing a stop at a wall) may move away from the wall but never closer: its
+  // limit is where it started, less half an inch (from: the robot's distance from the wall as the burst began).
+  const wallLimit=from=>finite(from)?Math.min(LIMITS.wallIn,from-.5):LIMITS.wallIn;
+  const nearWall=(p,v,size=144,from)=>wallDistance(ahead(p,v),size)<wallLimit(from);
+  const tooFar=(home,p)=>distance(home,p)>LIMITS.farIn;
+  const overTime=(start,now,seconds)=>now-start>seconds+LIMITS.capS;
+  // Powered, and for LIMITS.stallS slower than LIMITS.stallInS and LIMITS.stallDegS: it is pushing on something.
+  // trail: [{t, x, y, heading}] newest last.
+  // lim: {s, inS, degS}, LIMITS.stall* unless given (driving home uses LIMITS.homeStall).
+  function stalled(trail,poweredFor,lim={s:LIMITS.stallS,inS:LIMITS.stallInS,degS:LIMITS.stallDegS}){if(poweredFor<lim.s||!trail?.length)return false;const last=trail.at(-1),first=trail.find(s=>s.t>=last.t-lim.s)||trail[0],dt=last.t-first.t;
+    if(dt<lim.s*.6)return false;return distance(first,last)/dt<lim.inS&&Math.abs(wrap(last.heading-first.heading))/dt<lim.degS;}
+  // s: {stopPressed, away, linkUp, pose, now, home, velocity, start, seconds, trail, poweredFor, stallCheck, size, wallFrom, lostS}
+  // -> {why, text} | null
+  function stopReason(s){
+    if(s.stopPressed)return {why:'stop',text:'Stopped.'};
+    if(s.away)return {why:'away',text:'Stopped: Torque was hidden or Calibrate was left.'};
+    if(!s.linkUp)return {why:'link',text:'Stopped: the link to Torque Debug dropped.'};
+    if(tagLost(s.pose,s.now,s.lostS))return {why:'lost',text:'Stopped: the camera lost the robot’s tag.'};
+    if(nearWall(s.pose,s.velocity,s.size,s.wallFrom))return {why:'wall',text:'Stopped: the robot was about to get too close to a wall.'};
+    if(s.home&&tooFar(s.home,s.pose))return {why:'far',text:`Stopped: the robot went more than ${LIMITS.farIn} in from where it started.`};
+    if(finite(s.start)&&overTime(s.start,s.now,s.seconds))return {why:'time',text:'Stopped: a move ran past its time.'};
+    if(s.stallCheck&&stalled(s.trail,s.poweredFor,s.stallCheck===true?undefined:s.stallCheck))return {why:'stall',text:'Stopped: the robot stopped moving while it was powered. It may be touching something.'};
+    return null;}
+  // Which robot the commands go to. A simulated camera only ever drives the simulated robot (no Control Hub connected);
+  // a real camera only a real robot over Torque Debug.
+  // -> {kind: 'sim' | 'robot'} | {refuse: sentence}
+  function linkChoice({camera,robotConnected}){
+    if(camera==='sim')return robotConnected?{refuse:'The simulated camera cannot watch a real robot. Pick a real camera in Setup → Camera, or unplug the robot to try this on the simulated robot.'}:{kind:'sim'};
+    if(!camera)return {refuse:'Pick a camera in Setup → Camera first.'};
+    return robotConnected?{kind:'robot'}:{refuse:'Connect the robot first. Automatic calibration drives it through Torque Debug.'};}
+  // What has to be right before anything moves, as sentences ([] when it may start).
+  // o: {drivetrain, fieldReady, robotReady, pose, now, size, lostS, real (a real robot), frameGap (typical seconds between
+  //     reads of the robot's tag)}
+  function startProblems(o){
+    if(o.drivetrain!=='mecanum')return [`Automatic calibration works only for mecanum robots for now. This robot is set up as ${o.drivetrain?`a ${o.drivetrain}`:'another drivetrain'} in Setup. Use Calibrate → Electronics and Calibrate → Mechanisms instead.`];
+    const out=[];if(!o.fieldReady)out.push('Finish Field setup first.');if(!o.robotReady)out.push('Finish Robot setup first.');
+    if(o.fieldReady&&o.robotReady){if(!o.pose||tagLost(o.pose,o.now,o.lostS))out.push('The camera cannot see the robot’s tag. Put the robot on the field where the camera sees it.');
+      else if(wallDistance(o.pose,o.size)<LIMITS.startWallIn)out.push(`Move the robot further from the walls: its middle has to be at least ${LIMITS.startWallIn} in from every wall.`);
+      if(o.real&&!(o.frameGap<=LIMITS.frameGapS))out.push(`The camera reads the robot’s tag ${finite(o.frameGap)&&o.frameGap>0?`about ${Math.max(1,Math.round(1/o.frameGap))} times a second`:'too seldom'}. To drive the robot safely Torque needs at least ${Math.ceil(1/LIMITS.frameGapS)}: use a smaller picture size or a faster camera.`);}
+    return out;}
+
+  // ---------------------------------------------------------------- the run
+  // o: {link: {send(line), running(), values() -> {key: value}}, field: {pose()}, clock: {now() s, wait(ms)}, wheels,
+  //     names (the four drive motors' names), guess ({slotKey: name}, the names' guess), baseline ({name: reversed} as kept now),
+  //     imu (the name of what the robot turns by, or '' for nothing), imuKind ('hub': a hub's IMU, read by its yaw;
+  //     'pinpoint': a goBILDA Pinpoint, read by its heading h), size (field inches), away() -> bool,
+  //     lostS (the tag-lost limit: LIMITS.lostS on a real robot),
+  //     say(text) progress, pause(text) -> Promise<'continue'|'stop'>, ask(question) -> Promise<'yes'|'no'|'stop'>}
+  // -> {go() -> Promise<result>, stop(), state()}
+  function createRun(o){
+    const {link,field,clock,wheels}=o,size=o.size||144,names=o.names.slice(0,4),log=[];
+    let home=null,armed=false,stopPressed=false,assign=null,trail=[],phase='',latest=null;
+    const now=()=>clock.now(),pose=()=>{const p=field.pose();return p&&p.seen!==false&&finite(p.x)?p:null;};
+    const say=t=>{phase=t;o.say?.(t);};
+
+    // ---- the only two functions that send to the robot
+    // Each motor's power, clamped; only inside a burst whose stop checks are armed.
+    function sendPowers(raw){if(!armed||stopPressed)return false;for(const [name,p] of Object.entries(raw))link.send(`M\t${name}\t${clampPower(p).toFixed(3)}`);return true;}
+    // Everything stops (Torque Debug's X: every output off).
+    function sendStop(){armed=false;link.send('X');}
+
+    // Stop pressed: everything stops now, before anything else happens.
+    function stop(){stopPressed=true;sendStop();}
+    // Where it is going, in the field frame, from the last two poses.
+    // Only two fresh poses close together say how it moves: anything older (the pause after a burst) counts as still.
+    function velocity(){const a=trail.at(-2),b=trail.at(-1);if(!a||!b||b.t<=a.t||b.t-a.t>.3||now()-b.t>.3)return {vx:0,vy:0};return {vx:(b.x-a.x)/(b.t-a.t),vy:(b.y-a.y)/(b.t-a.t)};}
+    function look(){const p=pose();if(p&&(!trail.length||p.t>trail.at(-1).t)){trail.push({t:p.t,x:p.x,y:p.y,heading:p.heading});if(trail.length>60)trail.shift();}latest=p;return p;}
+    function check(start,seconds,stallCheck,wallFrom){const p=look();return stopReason({stopPressed,away:!!o.away?.(),linkUp:!!link.running(),pose:p,now:now(),home,velocity:velocity(),start,seconds,trail,poweredFor:now()-start,stallCheck,size,wallFrom,lostS:o.lostS});}
+
+    // One burst: the powers sent every tick for `seconds`, every stop check asked before each send, then everything off
+    // and LIMITS.settleS still. While it runs, `step` may change the powers (driving home): step(pose) -> raw | null (done).
+    // -> {delta (robot frame, from where it began), ran (seconds), stopped?: {why, text}, enc: {name: change}}
+    async function burst(raw,seconds,{stallCheck=false,step=null}={}){
+      const from=look(),start=now(),enc0=link.values?.()||{},wallFrom=from?wallDistance(from,size):undefined;let stopped=null,sent=raw;
+      if(!from)return {stopped:{why:'lost',text:'Stopped: the camera lost the robot’s tag.'},delta:null,ran:0,enc:{}};
+      if(stopPressed)return {stopped:{why:'stop',text:'Stopped.'},delta:null,ran:0,enc:{}};
+      armed=true;
+      try{
+        while(now()-start<seconds){
+          stopped=check(start,seconds,stallCheck,wallFrom);if(stopped)break;
+          if(step){sent=step(latest);if(!sent)break;}
+          if(!sendPowers(sent)){stopped={why:'stop',text:'Stopped.'};break;}
+          await clock.wait(LIMITS.tickMs);}
+      }finally{sendStop();}
+      const ran=now()-start;
+      const to=await settled(now()),enc1=link.values?.()||{},enc={};
+      for(const n of names){const k=`m:${n}:pos`;if(finite(enc0[k])&&finite(enc1[k]))enc[n]=enc1[k]-enc0[k];}
+      return {delta:to?relative(from,to):null,ran,stopped,enc};}
+
+    // Still after a burst: LIMITS.settleS, then two poses read from frames taken after that, a frame apart, that agree (a
+    // slow camera's pose can be from a frame taken while it still moved). At most 2 s more; the last pose either way.
+    async function settled(stoppedAt){await clock.wait(LIMITS.settleS*1000);let prev=null;const end=now()+2;
+      while(now()<end){const p=look();if(p&&p.t>=stoppedAt+LIMITS.settleS){if(prev&&p.t>prev.t){if(distance(prev,p)<.1&&Math.abs(wrap(p.heading-prev.heading))<.3)return p;}if(!prev||p.t>prev.t)prev=p;}
+        await clock.wait(50);}
+      return look();}
+    // Back to home under the camera, by the motors as they are known now (assign). Small powers, within LIMITS.homeIn and
+    // LIMITS.homeDeg, for at most LIMITS.homeCapS.
+    async function goHome(){if(!assign||nearHome(home,look(),LIMITS.homeIn,LIMITS.homeDeg))return {ok:true};
+      // Each tick: the way home in the robot's frame, as one move whose largest wheel power is 1, at a power that eases
+      // from LIMITS.homePower far out to LIMITS.homeLeast close in.
+      const step=p=>{if(!p||nearHome(home,p,LIMITS.homeIn,LIMITS.homeDeg))return null;const e=relative(p,home);
+        const cmd={forward:e.dx/6,left:e.dy/6,turn:e.dth/30},most=Math.max(...Object.values(slotPowers(cmd)).map(Math.abs),Math.abs(cmd.forward)+Math.abs(cmd.left)+Math.abs(cmd.turn));
+        if(!(most>1e-6))return null;const unit={forward:cmd.forward/most,left:cmd.left/most,turn:cmd.turn/most};
+        return rawPowers(assign,unit,Math.min(LIMITS.homePower,Math.max(LIMITS.homeLeast,most*LIMITS.homePower)));};
+      const r=await burst({},LIMITS.homeCapS,{step,stallCheck:LIMITS.homeStall});return {ok:!r.stopped&&nearHome(home,look(),LIMITS.homeIn*1.5,LIMITS.homeDeg*1.5),stopped:r.stopped};}
+    // Undo after a stop: the reverse of what was sent, for as long as it ran, only if it is safe to move at all.
+    async function undo(raw,ran){if(stopPressed||o.away?.()||!link.running()||!look()||ran<=.05)return false;
+      const back=Object.fromEntries(Object.entries(raw).map(([n,p])=>[n,-p]));const r=await burst(back,Math.min(ran,LIMITS.burstS+LIMITS.capS));return !r.stopped;}
+
+    // A stop in the middle of a step: Stop, a hidden page or a dropped link end the run. Anything else is undone where it
+    // can be, then the team is asked to put the robot back and press Continue.
+    async function handle(stopped,raw,ran){log.push({step:'stop',why:stopped.why});
+      if(['stop','away','link'].includes(stopped.why))throw Object.assign(Error(stopped.text),{end:true});
+      if(stopped.why!=='lost')await undo(raw,ran);
+      if(assign&&!stopPressed)await goHome();
+      if(nearHome(home,look(),LIMITS.readyIn,LIMITS.readyDeg))return;
+      const a=await o.pause?.(`${stopped.text} Put the robot back where it started, clear the way, and press Continue.`);
+      if(a!=='continue'||stopPressed)throw Object.assign(Error('Stopped.'),{end:true});
+      const p=look();if(!p)throw Object.assign(Error('The camera cannot see the robot’s tag.'),{end:true});
+      home={...p};say('Going on from where the robot is now.');}
+    // Before each burst: the robot where it should be.
+    async function ready(){if(nearHome(home,look(),LIMITS.readyIn,LIMITS.readyDeg))return;if(assign)await goHome();
+      if(!nearHome(home,look(),LIMITS.readyIn,LIMITS.readyDeg))await handle({why:'moved',text:'The robot is not where it started.'},{},0);}
+
+    // ---- the steps
+    async function singles(){const obs=[],quiet=[],enc={};
+      for(const name of names){say(`Moving the motor named ${name} by itself.`);await ready();
+        // A stop (a wall, the tag lost) is undone or the team puts the robot back, and the burst is tried once more.
+        let r=await burst({[name]:LIMITS.testPower},LIMITS.burstS);
+        if(r.stopped){await handle(r.stopped,{[name]:LIMITS.testPower},r.ran);r=await burst({[name]:LIMITS.testPower},LIMITS.burstS);if(r.stopped)await handle(r.stopped,{[name]:LIMITS.testPower},r.ran);}
+        if(r.delta&&moved(r.delta))obs.push({raw:{[name]:LIMITS.testPower},delta:r.delta,single:name});else quiet.push(name);
+        if(finite(r.enc[name]))enc[name]=r.enc[name];
+        log.push({step:'single',name,delta:r.delta,enc:r.enc[name]});
+        // Back: the same burst on negative power (the motors are not known yet).
+        if(!r.stopped){const b=await burst({[name]:-LIMITS.testPower},r.ran||LIMITS.burstS);if(b.stopped)await handle(b.stopped,{[name]:-LIMITS.testPower},b.ran);else if(b.delta&&moved(b.delta))obs.push({raw:{[name]:-LIMITS.testPower},delta:b.delta,single:name});}}
+      return {obs,quiet,enc};}
+    // turned: turnedTag's answer. Then after the first Drive forward the team is asked whether the robot drove toward its front.
+    async function together(obs,turned){const results={};let tries=0,asked=false;
+      for(;;){tries++;let wrong=null;
+        for(const m of MOVES.filter(x=>x.id!=='turn')){say(`${m.label}.`);await ready();const raw=rawPowers(assign,m.cmd,LIMITS.testPower);
+          const r=await burst(raw,LIMITS.burstS,{stallCheck:true});if(r.stopped)await handle(r.stopped,raw,r.ran);
+          const ok=!!r.delta&&moveMatches(wheels,m.cmd,r.delta);results[m.id]=ok;if(r.delta)obs.push({raw,delta:r.delta,move:m.id});log.push({step:'move',id:m.id,ok,delta:r.delta});
+          if(ok&&m.id==='forward'&&turned!==null&&!asked){asked=true;const a=await o.ask?.('Did the robot just drive toward its front?');
+            if(a==='no')throw Object.assign(Error('The robot’s tag looks turned on the robot, so Torque’s forward is not the robot’s front. Check which way the tag faces in Robot setup, then start again.'),{end:true});
+            if(a!=='yes')throw Object.assign(Error('Stopped.'),{end:true});}
+          await goHome();if(!ok){wrong=m;break;}}
+        if(!wrong)return {ok:true,results,tries};
+        const next=fitAssignment(wheels,names,obs,o.guess);
+        if(tries>=LIMITS.attempts||same(next,assign))return {ok:false,results,tries,wrong};
+        assign={roles:next.roles,signs:next.signs};say('That move went the wrong way. Trying the motors another way.');}}
+    async function imuTurns(){const turns=[];
+      for(const [id,dir] of [['left',1],['right',-1]]){say(dir>0?'Turning left to check the IMU.':'Turning right to check the IMU.');await ready();
+        const raw=rawPowers(assign,{turn:dir},LIMITS.testPower),yaw=[],key=`i:${o.imu}:${o.imuKind==='pinpoint'?'h':'yaw'}`,samples=[],from=look();
+        const off=o.listen?.((f,v)=>{yaw.push(v?.[key]);samples.push({t:f?.t,v});});yaw.push(link.values?.()[key]);
+        // Turning until the camera sees LIMITS.turnDeg (the power stops there; the coast after it is measured too).
+        const r=await burst(raw,LIMITS.turnS,{stallCheck:true,step:p=>p&&from&&Math.abs(wrap(p.heading-from.heading))>=LIMITS.turnDeg?null:raw});yaw.push(link.values?.()[key]);off?.();
+        if(r.stopped){await handle(r.stopped,raw,r.ran);turns.push(null);continue;}
+        const to=look(),cam=from&&to?wrap(to.heading-from.heading):NaN,y=unwrapped(yaw);
+        turns.push({id,cam,yaw:y,samples,result:imuResult(cam,y)});log.push({step:'imu',id,cam,yaw:y});
+        await goHome();}
+      return turns;}
+
+    async function go(){
+      const p=look();if(!p)return {ok:false,text:'The camera cannot see the robot’s tag.'};
+      home={x:p.x,y:p.y,heading:p.heading};
+      try{
+        const s=await singles();
+        if(s.quiet.length)return {ok:false,text:`${s.quiet.map(n=>`The motor named ${n} made no motion.`).join(' ')} It may be unplugged, or on another port than Setup → Configure says. Fix it and start again. Nothing was changed.`,log};
+        const fit=fitAssignment(wheels,names,s.obs,o.guess);assign={roles:fit.roles,signs:fit.signs};
+        say('Driving back to where it started.');await goHome();
+        const t=await together(s.obs,turnedTag(wheels,names,s.obs,o.guess,fit));
+        if(!t.ok)return {ok:false,text:`${t.wrong.label} still went the wrong way after ${t.tries} tries, so Torque stopped. Check each wheel in Calibrate → Electronics. Nothing was changed.`,log};
+        const turns=o.imu?await imuTurns():[];
+        const imu=o.imu?imuAgree(turns[0]?.result,turns[1]?.result):null;
+        const leftTurn=turns.find(x=>x?.id==='left');
+        await goHome();say('');
+        return {ok:true,assign:{roles:{...assign.roles},signs:{...assign.signs}},moves:t.results,enc:s.enc,imu,imuKind:o.imuKind||'hub',imuTurn:leftTurn||null,imuProblem:o.imu&&!imu?.ok?(turns.find(x=>x&&!x.result.ok)?.result.problem||'The two turns did not agree about the IMU, so Torque left it as it was.'):'',log};
+      }catch(e){sendStop();if(e?.end)return {ok:false,stopped:true,text:`${e.message} Nothing was changed.`,log};throw e;}
+      finally{sendStop();}}
+    const same=(a,b)=>!!a&&!!b&&SLOTS.every(s=>a.roles[s.key]===b.roles[s.key])&&Object.keys(a.signs).every(k=>a.signs[k]===b.signs[k]);
+    return {go,stop,state:()=>({phase,home,assign,armed,log})};}
+
+  // ---------------------------------------------------------------- what changed, in words
+  // run: go()'s result; before: {roles (the guess), reversed: {name: bool}}; imu: {scaleNow}.
+  // -> {lines: [{text, changed}], wheels: [{key, label, name, reversed, enc}]}
+  function summary(run,before){const lines=[],wheels=[],what=run.imuKind==='pinpoint'?'Pinpoint':'IMU';
+    for(const s of SLOTS){const name=run.assign.roles[s.key],reversed=run.assign.signs[name]===-1,was=before.reversed?.[name];
+      const enc=finite(run.enc?.[name])&&run.enc[name]!==0?(run.enc[name]<0?-1:1):1;
+      wheels.push({key:s.key,label:s.label,name,reversed,enc});
+      if(before.roles?.[s.key]!==name)lines.push({changed:true,text:`The motor named ${name} drives the ${s.label.toLowerCase()} wheel. Torque put it there.`});
+      if(was===undefined)lines.push({changed:true,text:`${s.label} motor (${name}) ${reversed?'runs reversed':'runs forward'}. Torque set it.`});
+      else if(was!==reversed)lines.push({changed:true,text:`${s.label} motor (${name}) was ${was?'reversed when it should not be':'not reversed when it should be'}. Torque flipped it.`});
+      else lines.push({changed:false,text:`${s.label} motor (${name}) already turned the right way.`});}
+    lines.push({changed:false,text:'Forward, backward, slide left and slide right all went the right way.'});
+    if(run.imu?.ok){const off=Math.round((run.imu.scale-1)*1000)/10;
+      lines.push(run.imu.sign<0?{changed:true,text:`The ${what} counts turns the opposite way. Torque turned it round.`}:{changed:false,text:`The ${what} counts turns the right way round.`});
+      if(run.imuKind==='pinpoint')lines.push({changed:false,text:Math.abs(off)>=.5?`The Pinpoint reads turns ${Math.abs(off)} % ${off>0?'short':'long'}. Torque does not change a Pinpoint’s own scale: check its pods and how it is mounted.`:'The Pinpoint reads turns the right size.'});
+      else if(!run.imu.inRange)lines.push({changed:false,text:`The IMU reads turns ${Math.abs(off)} % ${off>0?'short':'long'}, more than Torque will correct. Check that the hub is screwed down flat. The scale was left as it was.`});
+      else if(Math.abs(off)>=.5)lines.push({changed:true,text:`The IMU reads turns ${Math.abs(off)} % ${off>0?'short':'long'}. Torque corrected it.`});
+      else lines.push({changed:false,text:'The IMU reads turns the right size.'});}
+    else if(run.imuProblem)lines.push({changed:false,text:run.imuProblem});
+    return {lines,wheels};}
+
+  // ---------------------------------------------------------------- keeping what it found
+  // Where a person's answers in Calibrate → Electronics and Mechanisms are kept, written as if the camera were that person.
+  // project: the setup Electronics reads (with no robot, the simulated robot's: then sim is true and only its calibration is
+  // written, never Setup's robot). r: go()'s result with wheels [{key, name, reversed, enc}], moves, imu, imuTurn, imuName,
+  // imuKind. use: {C (DeckSimConfig), L (DeckLinks), K (DeckChassisCal), sim, at,
+  //   setNames(devices) (Setup's names from Electronics' wheel picks, simulation.js chassisToSimulate),
+  //   setWheel(key, {reversed, enc}) (Electronics' own: Setup's reversed, Mechanisms' wheel checked; it clears the together moves),
+  //   setImuReversed(on) (Mechanisms' own: Setup's copy of the IMU's way round)}.
+  function keepFound(project,r,use){const {C,L,K,sim}=use,at=use.at||new Date().toISOString(),by='field camera';
+    const calOf=()=>project.calibration||(project.calibration={}),elOf=()=>calOf().electronics||(calOf().electronics={});
+    // Which motor drives each wheel: Electronics' wheel picks, and Setup's names from them.
+    const was=elOf().chassis;elOf().chassis={type:'mecanum',slots:Object.fromEntries(r.wheels.map(w=>[w.key,{...(was?.type==='mecanum'?was.slots?.[w.key]:{}),motor:w.name}]))};
+    if(!sim)use.setNames?.(L.simDevices(elOf().chassis,{clear:true}));
+    // Each wheel's way round, as Electronics' Yes or No keeps it; Setup's reversed and Mechanisms' wheel checked through
+    // Electronics' own setWheel (with no robot, Electronics keeps no Setup copy: Mechanisms' wheel is written here).
+    elOf().dir={...elOf().dir};for(const w of r.wheels)elOf().dir[w.name]={reversed:!!w.reversed,enc:w.enc<0?-1:1,at,by};
+    for(const w of r.wheels){if(!sim)use.setWheel(w.key,{reversed:!!w.reversed,enc:w.enc});else{const ch=calOf().chassis||(calOf().chassis={});ch.pods={...ch.pods,[w.key]:{...ch.pods?.[w.key],drive:true,enc:w.enc<0?-1:1}};}}
+    // Mechanisms' together moves (after setWheel, which clears them), as its "Yes, all of them" keeps them.
+    const ch=calOf().chassis||(calOf().chassis={});ch.moves={...ch.moves};for(const [id,ok] of Object.entries(r.moves||{}))if(ok)ch.moves[id]=true;ch.byCamera={at};
+    // The heading: Electronics' left turn (which way it counts), then for the hub's IMU the scale Setup keeps and Setup's copy of
+    // its way round. A Pinpoint's own scale is never changed here.
+    if(r.imu?.ok&&r.imuName){const mount=C.hubMounting(project.robot||{}),cal=calOf();
+      const rec=r.imuKind==='pinpoint'?{name:r.imuName,kind:'pinpoint',axis:'heading',sign:r.imu.sign,scale:r.imu.scale,turned:+Math.abs(r.imuTurn?.cam||0).toFixed(1),at,by}
+        :(()=>{const d=(cal.hub?.readout||[]).find(x=>x?.name===r.imuName),where=L.hubWords(d);return {name:r.imuName,kind:'hub',axis:'Z',sign:r.imu.sign,scale:r.imu.scale,turned:+Math.abs(r.imuTurn?.cam||0).toFixed(1),where,...(where==='Control Hub'?{mount:L.mountOf(mount)}:{}),at,by};})();
+      if(L.leftFlips(cal,rec,mount))L.leftChanged(cal);L.keepLeft(cal,rec);
+      if(!sim&&r.imuKind!=='pinpoint'){if(r.imu.inRange){const o={...project.robot.odometry};o.imu={...o.imu,scale:r.imu.scale};project.robot=C.robot({...project.robot,odometry:o},project.controller);}
+        const left=K.leftSync(project,C);if(left&&left.reversed!==undefined)use.setImuReversed(left.reversed);}}}
+  // Everything keepFound may change, exactly as it is (a part that is not there stays not there).
+  const clone=v=>v===undefined||v===null?null:JSON.parse(JSON.stringify(v));
+  function recordsOf(project,sim){const c=project.calibration||{};return {sim:!!sim,electronics:clone(c.electronics),chassis:clone(c.chassis),
+    robot:sim?null:{devices:clone(project.robot?.devices),odometry:clone(project.robot?.odometry),wiring:clone(project.robot?.wiring)}};}
+  // Puts them back. C: DeckSimConfig, to make Setup's robot whole again (left out in tests of the calibration alone).
+  function recordsBack(project,snap,C){if(!snap)return;const cal=project.calibration||(project.calibration={});
+    for(const k of ['electronics','chassis'])if(snap[k]===null)delete cal[k];else cal[k]=clone(snap[k]);
+    if(!snap.sim&&snap.robot){const r={...project.robot};for(const k of ['devices','odometry','wiring'])if(snap.robot[k]===null)delete r[k];else r[k]=clone(snap.robot[k]);project.robot=C?C.robot(r,project.controller):r;}}
+
+  // ---------------------------------------------------------------- the simulated robot
+  // A mecanum robot on the field, for Calibrate with no Control Hub. truth: {slots: {name: slotKey} (where each motor really
+  // is), signs: {name: 1|-1} (1: positive power rolls it forward)}; imu: {sign (its raw yaw on a left turn), reads (how much
+  // of a turn it reads: 0.96 reads 4 % short)}. Takes the lines Torque Debug takes (M, X; others ignored), keeps each power
+  // only 300 ms as its watchdog does, stops at the walls.
+  function createSimRobot({start,wheels,truth,imu={sign:1,reads:1},imuName='imu',top=60,size=144,half=9}){
+    const p={x:start.x,y:start.y,heading:start.heading},power={},at={},roll={},enc={};let t=0,yaw=0;
+    for(const n of Object.keys(truth.slots)){power[n]=0;enc[n]=0;}
+    const send=line=>{const [c,name,v]=String(line).split('\t');if(c==='X'){for(const n of Object.keys(power))power[n]=0;return true;}
+      if(c==='M'&&name in power){power[name]=Math.max(-1,Math.min(1,Number(v)||0));at[name]=t;}return true;};
+    function step(dt){t+=dt;const rolls={};
+      for(const n of Object.keys(power)){if(t-(at[n]??-1)>.3)power[n]=0;const slot=truth.slots[n],want=power[n]*top*(truth.signs[n]===-1?-1:1);
+        roll[slot]=(roll[slot]||0)+(want-(roll[slot]||0))*Math.min(1,dt/.08);rolls[slot]=roll[slot];enc[n]+=roll[slot]*(truth.signs[n]===-1?-1:1)*dt*30;}
+      const v=twistOf(wheels,rolls),h=rad(p.heading),before={...p};
+      p.x+=(Math.cos(h)*v.vx-Math.sin(h)*v.vy)*dt;p.y+=(Math.sin(h)*v.vx+Math.cos(h)*v.vy)*dt;p.heading=wrap(p.heading+deg(v.w)*dt);
+      if(p.x<half||p.x>size-half||p.y<half||p.y>size-half){p.x=Math.max(half,Math.min(size-half,p.x));p.y=Math.max(half,Math.min(size-half,p.y));}
+      yaw=wrap(yaw+wrap(p.heading-before.heading)*imu.reads*(imu.sign===-1?-1:1));}
+    // The heading sensor reads its turn both ways Torque Debug sends one: a hub IMU's yaw and a Pinpoint's heading h.
+    const values=()=>({...Object.fromEntries(Object.keys(enc).map(n=>[`m:${n}:pos`,Math.round(enc[n])])),[`i:${imuName}:yaw`]:yaw,[`i:${imuName}:h`]:yaw});
+    return {send,step,values,pose:()=>({...p}),time:()=>t};}
+  // The simulated robot's mistakes, on top of what Calibrate keeps: reverse (slot keys whose motor is really the other way
+  // round), swap ([slotKey, slotKey], or a list of such pairs: those motors really drive each other's wheel), imuReads, imuSign.
+  const SIM_DEFAULT={reverse:['backRight'],swap:null,imuReads:.97,imuSign:1};
+  let simFaults={...SIM_DEFAULT},sim=null;
+  function simTruth(guess,reversed,faults){const slots={},signs={};
+    for(const s of SLOTS){const n=guess[s.key];if(!n)continue;slots[n]=s.key;signs[n]=(reversed[n]?-1:1)*((faults.reverse||[]).includes(s.key)?-1:1);}
+    const pairs=Array.isArray(faults.swap?.[0])?faults.swap:faults.swap?[faults.swap]:[];
+    for(const [a,b] of pairs){const na=guess[a],nb=guess[b];if(na&&nb){slots[na]=b;slots[nb]=a;}}
+    return {slots,signs};}
+
+  // ---------------------------------------------------------------- the page
+  // Set once by ui/simulation.js (host), before or after the pane is made. Everything from Calibrate is read through it:
+  //   drivetrain() -> Setup's drivetrain; wheels() -> [{key, x, y}] (DeckSimConfig.moduleLayout);
+  //   robotConnected() -> a Control Hub is connected (else Calibrate's simulated robot);
+  //   camera() -> the Field camera's source kind ('sim', 'local', 'pi') or '';
+  //   debug: {running(), send(line), values(), listen(fn) -> off} (Torque Debug, the real link); needDebug(on);
+  //   chassis() -> {names: [the four], guess: {slotKey: name}, reversed: {name: bool}, imu: name|''};
+  //   records: {snapshot() -> token, restore(token), write(result)}; away() -> bool; robotHalf() -> inches
+  let host=null;const panes=new Set();
+  function useHost(h){host=h;for(const p of panes)p.refresh();}
+  // The simulated robot's pose for the simulated camera to draw while it is in use, else null.
+  const simPose=()=>sim?.robot?.pose()||null;
+  function setSimFaults(f){simFaults={...SIM_DEFAULT,...(f||{})};sim=null;}
+
+  function create({box,field}){
+    let shown=false,running=null,paused=null,said='',result=null,undoToken=null,undone=false,problem='',pane={refresh};
+    const H=()=>host||{};
+    const nowS=()=>performance.now()/1000;
+    const drivetrain=()=>H().drivetrain?.()||'mecanum';
+    // How often the camera reads the robot's tag: the middle of the last 20 gaps between reads (field.onPose), while the pane shows.
+    let gaps=[],lastRead=null,offPose=null;const frameGap=()=>{if(gaps.length<5)return NaN;const g=[...gaps].sort((a,b)=>a-b);return g[g.length>>1];};
+    function checks(){const p=field.pose?.(),k=choice().kind;return startProblems({drivetrain:drivetrain(),fieldReady:!!field.fieldReady?.(),robotReady:!!field.robotReady?.(),pose:p&&p.seen!==false?p:null,now:nowS(),size:field.fieldSize||144,lostS:k==='sim'?LIMITS.simLostS:LIMITS.lostS,real:k==='robot',frameGap:frameGap()});}
+    function choice(){return linkChoice({camera:H().camera?.()||'',robotConnected:!!H().robotConnected?.()});}
+
+    function paint(){if(!shown)return;
+      const mec=drivetrain()==='mecanum',problems=checks(),pick=choice();
+      const intro=`<p>Torque drives the robot in short, slow moves and watches it with the camera. It finds which motor drives each wheel and which way each one turns, checks the robot drives forward, backward and slides both ways, and checks the IMU’s direction and scale. What it finds goes into Calibrate → Electronics and Mechanisms.</p>
+        <p>This works only for a mecanum robot. Keep everyone clear of the field, and start with the robot at least ${LIMITS.startWallIn} in from every wall. Stop is on screen the whole time.</p>${pick.kind==='sim'?'<p class="hint" data-fca-sim>No robot is connected, so this runs on the simulated robot in the middle of the field. Some of its motors are wired the wrong way on purpose, to show what Torque finds.</p>':''}`;
+      let body='';
+      // paused: {text, choices: [[answer, label]], resolve}: Continue after a stop, or Yes and No for a question. Stop is always there.
+      if(running)body=`<p role="status" data-fca-status>${esc(said||'Starting…')}</p>${paused?`<p class="notice warn" data-fca-paused>${esc(paused.text)}</p>`:''}
+        <div class="button-row">${paused?paused.choices.map(([a,l],i)=>`<button type="button" class="${i?'secondary':'primary'}" data-fca-answer="${a}">${esc(l)}</button>`).join(''):''}<button type="button" class="${paused?'secondary':'primary'}" data-fca="stop">Stop</button></div>`;
+      else if(result?.ok&&!undone)body=`<h3>What Torque found</h3><ul class="fca-results" data-fca-results>${result.summary.lines.map(l=>`<li${l.changed?' data-changed':''}>${esc(l.text)}</li>`).join('')}</ul>
+        <p class="hint">${result.sim?'This was the simulated robot, so only the simulated robot’s checks changed.':'Calibrate → Electronics and Mechanisms show these checks as done by the field camera.'}</p>
+        <div class="button-row"><button type="button" class="secondary" data-fca="undo">Undo these changes</button><button type="button" class="secondary" data-fca="start">Run it again</button></div>`;
+      else{const why=!mec?problems:[...problems,...(pick.refuse?[pick.refuse]:[])];
+        body=`${result&&!result.ok?`<p class="notice ${result.stopped?'warn':'bad'}" data-fca-said>${esc(result.text)}</p>`:''}${undone?'<p class="hint" data-fca-said>The changes were undone.</p>':''}
+          ${problem?`<p class="notice bad">${esc(problem)}</p>`:''}${why.map(t=>`<p class="notice warn" data-fca-problem>${esc(t)}</p>`).join('')}
+          ${mec?`<div class="button-row"><button type="button" class="primary" data-fca="start"${why.length?' disabled':''}>Start automatic calibration</button></div>`:''}`;}
+      box.innerHTML=`<h2>Automatic calibration</h2>${running||result?.ok&&!undone?'':intro}${body}`;}
+
+    async function start(){if(running)return;problem='';result=null;undone=false;
+      const problems=checks(),pick=choice();if(problems.length||pick.refuse){paint();return;}
+      const ch=H().chassis?.();if(!ch||ch.names.filter(Boolean).length!==4){problem='Torque needs four drive motors named in Setup → Configure.';paint();return;}
+      const wheels=wheelsOf(H().wheels?.());let link,clockWait=ms=>new Promise(r=>setTimeout(r,ms)),listen=null;
+      if(pick.kind==='sim'){
+        if(!ensureSim()){problem='The simulated robot could not be set up: Setup needs four drive motors.';paint();return;}
+        const listeners=new Set();let last=performance.now();
+        sim.timer=setInterval(()=>{const n=performance.now(),dt=Math.min(.1,(n-last)/1000);last=n;if(!sim?.robot)return;sim.robot.step(dt);const v=sim.robot.values();for(const fn of listeners)fn({t:n},v);},20);
+        link={running:()=>!!sim?.robot,send:l=>sim?.robot?.send(l),values:()=>sim?.robot?.values()||{}};listen=fn=>{listeners.add(fn);return ()=>listeners.delete(fn);};
+      }else{const d=H().debug;H().needDebug?.(true);
+        if(!d?.running?.()){problem='Torque Debug is not running on the robot yet. Wait for live readings, then press Start again.';paint();return;}
+        link={running:()=>!!d.running(),send:l=>d.send(l),values:()=>d.values?.()||{}};listen=fn=>d.listen?.(fn)||(()=>{});}
+      const run=createRun({link,field,clock:{now:nowS,wait:clockWait},lostS:pick.kind==='sim'?LIMITS.simLostS:LIMITS.lostS,wheels,names:ch.names,guess:ch.guess,imu:ch.imu,imuKind:ch.imuKind,size:field.fieldSize||144,listen,
+        away:()=>!shown||!!H().away?.(),say:t=>{said=t;const s=box.querySelector('[data-fca-status]');if(s)s.textContent=t;else paint();},
+        pause:text=>new Promise(resolve=>{paused={text,choices:[['continue','Continue']],resolve};paint();}),
+        ask:text=>new Promise(resolve=>{paused={text,choices:[['yes','Yes'],['no','No']],resolve};paint();})});
+      running=run;paint();
+      let out;try{out=await run.go();}catch(e){out={ok:false,text:`Automatic calibration stopped: ${e?.message||e}. Nothing was changed.`};}
+      finally{running=null;paused=null;if(sim?.timer){clearInterval(sim.timer);sim.timer=0;}}
+      if(out.ok){const before={roles:ch.guess,reversed:ch.reversed};out.summary=summary(out,before);out.sim=pick.kind==='sim';
+        // A write that fails part way is put back as it was, so nothing is half changed.
+        undoToken=H().records?.snapshot?.()??null;
+        try{H().records?.write?.({...out,wheels:out.summary.wheels,sim:out.sim,imuName:ch.imu,imuKind:ch.imuKind});}catch(e){try{H().records?.restore?.(undoToken);}catch{}undoToken=null;out={ok:false,text:`Torque could not keep what it found (${e?.message||e}), so nothing was changed.`};}}
+      result=out;paint();}
+    function stopNow(){running?.stop();if(paused){const p=paused;paused=null;p.resolve('stop');}}
+    box.addEventListener('click',e=>{const ans=e.target.closest('[data-fca-answer]');if(ans&&paused){const p=paused;paused=null;paint();return p.resolve(ans.dataset.fcaAnswer);}
+      const b=e.target.closest('[data-fca]');if(!b)return;const a=b.dataset.fca;
+      if(a==='stop')return stopNow();
+      if(a==='start')return void start();
+      if(a==='undo'&&undoToken!==null){H().records?.restore?.(undoToken);undoToken=null;undone=true;result=null;paint();}});
+    const away=()=>{if(document.visibilityState==='hidden')stopNow();};
+    if(typeof document==='object')document.addEventListener('visibilitychange',away);
+    function refresh(){if(!running)paint();}
+    pane={refresh};panes.add(pane);
+    // The simulated robot waits in the middle of the field, facing the way the camera saw it, while the pane shows; the
+    // simulated camera draws it there (ui/simulation.js fieldPlan reads simPose). Its mistakes are made once
+    // (setSimFaults makes them again), against what Calibrate keeps when it is first made.
+    function ensureSim(){const ch=H().chassis?.();if(!ch||ch.names.filter(Boolean).length!==4)return false;
+      if(!sim)sim={truth:simTruth(ch.guess,ch.reversed,simFaults)};
+      if(!sim.robot){const seen=field.pose?.(),half=(field.fieldSize||144)/2;
+        sim.robot=createSimRobot({start:{x:half,y:half,heading:finite(seen?.heading)?seen.heading:90},wheels:wheelsOf(H().wheels?.()),truth:sim.truth,imu:{sign:simFaults.imuSign,reads:simFaults.imuReads},imuName:ch.imu||'imu',half:H().robotHalf?.()||9,size:field.fieldSize||144});}
+      return true;}
+    // Torque Debug is asked for while the pane shows with a real robot, so its live readings are up by the time Start is pressed.
+    // While it waits, the pane is drawn again when what stops Start changes (the robot seen, Torque Debug up).
+    let watch=0,watched='';const rewatch=()=>{const k=JSON.stringify([checks(),choice()]);if(k!==watched){watched=k;if(!running&&!result?.ok)paint();}};
+    function shownFn(on){shown=!!on;clearInterval(watch);watch=0;offPose?.();offPose=null;if(!shown){stopNow();H().needDebug?.(false);if(!running&&sim)sim.robot=null;return;}
+      watch=setInterval(rewatch,500);gaps=[];lastRead=null;
+      offPose=field.onPose?.(p=>{if(!finite(p?.t))return;if(lastRead!==null&&p.t>lastRead){gaps.push(p.t-lastRead);if(gaps.length>20)gaps.shift();}lastRead=p.t;})||null;
+      const k=choice().kind;if(k==='robot')H().needDebug?.(true);if(k==='sim')ensureSim();paint();}
+    return {shown:shownFn,refresh,stop:stopNow,state:()=>({running:!!running,paused:!!paused,result,said})};}
+
+  // What Calibrate keeps now, as Undo would keep it (for tests: the records Electronics reads).
+  const records=()=>host?.records?.snapshot?.()||null;
+  const chassisNow=()=>host?.chassis?.()||null;
+  return {create,host:useHost,simPose,simFaults:setSimFaults,records,chassisNow,
+    // the parts, for tests
+    LIMITS,SLOTS,MOVES,wheelsOf,twistOf,slotPowers,rawPowers,predict,fitAssignment,moveMatches,relative,imuResult,imuAgree,unwrapped,
+    clampPower,tagLost,wallDistance,nearWall,tooFar,overTime,stalled,stopReason,linkChoice,startProblems,createRun,summary,createSimRobot,simTruth,
+    rotateDelta,turnedTag,keepFound,recordsOf,recordsBack};
+});

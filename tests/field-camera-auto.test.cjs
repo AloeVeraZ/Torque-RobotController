@@ -1,0 +1,207 @@
+'use strict';
+// Calibrate → Field camera → Automatic calibration (ui/field-camera-auto.js): which motor is which and which way it turns
+// from what a camera sees, the IMU's sign and scale, every safety stop, the mecanum-only refusal, and whole runs against
+// the simulated mecanum robot on a fake clock (swapped and reversed motors, an IMU reading short, a wall, Stop).
+const test=require('node:test'),assert=require('node:assert/strict');
+const A=require('../ui/field-camera-auto.js'),T=require('../ui/sim-chassis-teleop.js');
+const W=A.wheelsOf([{key:'frontLeft',x:6.8,y:6.9},{key:'frontRight',x:6.8,y:-6.9},{key:'backLeft',x:-6.8,y:6.9},{key:'backRight',x:-6.8,y:-6.9}]);
+const NAMES=['leftFront','rightFront','leftBack','rightBack'],GUESS={frontLeft:'leftFront',frontRight:'rightFront',backLeft:'leftBack',backRight:'rightBack'};
+const KEYS=A.SLOTS.map(s=>s.key);
+
+// What the camera would see for powers {name: power} on a robot whose truth is `truth`: the robot-frame change over 0.6 s.
+function seen(truth,raw){const rolls={};for(const [n,p] of Object.entries(raw))rolls[truth.slots[n]]=(rolls[truth.slots[n]]||0)+p*60*truth.signs[n];
+  const v=A.twistOf(W,rolls);return {dx:v.vx*.6,dy:v.vy*.6,dth:v.w*.6*180/Math.PI};}
+function truthOf(reversed=[],swap=null){const slots={},signs={};KEYS.forEach(k=>{slots[GUESS[k]]=k;signs[GUESS[k]]=reversed.includes(k)?-1:1;});
+  if(swap){const [a,b]=swap;slots[GUESS[a]]=b;slots[GUESS[b]]=a;}return {slots,signs};}
+function singlesOf(truth){const obs=[];for(const n of NAMES)for(const p of [.25,-.25])obs.push({raw:{[n]:p},delta:seen(truth,{[n]:p})});return obs;}
+const roleOfName=(fit,name)=>KEYS.find(k=>fit.roles[k]===name);
+
+test('slotPowers is the chassis TeleOp law for mecanum',()=>{
+  const motors=KEYS.map(key=>({key}));
+  for(const cmd of [{forward:1},{left:1},{turn:1},{forward:.3,left:-.6,turn:.2},{forward:-1,left:1,turn:1}]){
+    const want=T.wheelPowers(motors,{forward:0,left:0,turn:0,...cmd},'mecanum'),got=A.slotPowers(cmd);
+    KEYS.forEach((k,i)=>assert.ok(Math.abs(got[k]-want[i])<1e-9,`${k} for ${JSON.stringify(cmd)}`));}});
+
+test('a single wheel pushes a different way at each corner and each way round',()=>{
+  const dirs=new Set();for(const s of A.SLOTS)for(const sign of [1,-1]){const v=A.twistOf(W,{[s.key]:sign});dirs.add([v.vx,v.vy,v.w].map(Math.sign).join());}
+  assert.equal(dirs.size,8);
+  const fl=A.twistOf(W,{frontLeft:1});assert.ok(fl.vx>0&&fl.vy<0&&fl.w<0,'the front left wheel alone goes forward, to the right, turning right');});
+
+test('fitAssignment finds every single and double reversal',()=>{
+  const sets=[[],...KEYS.map(k=>[k])];for(let i=0;i<4;i++)for(let j=i+1;j<4;j++)sets.push([KEYS[i],KEYS[j]]);
+  assert.equal(sets.length,11);
+  for(const rev of sets){const truth=truthOf(rev),fit=A.fitAssignment(W,NAMES,singlesOf(truth),GUESS);
+    for(const k of KEYS){assert.equal(fit.roles[k],GUESS[k],`${k} with ${rev}`);assert.equal(fit.signs[GUESS[k]],rev.includes(k)?-1:1,`${k} sign with ${rev}`);}
+    assert.ok(fit.score>fit.next,'one fit is clearly best');}});
+
+test('fitAssignment finds motors on the wrong wheels, names notwithstanding',()=>{
+  for(const swap of [['frontLeft','backRight'],['frontLeft','frontRight'],['backLeft','backRight']])for(const rev of [[],['frontRight'],['backLeft','backRight']]){
+    const truth=truthOf(rev,swap),fit=A.fitAssignment(W,NAMES,singlesOf(truth),GUESS);
+    for(const n of NAMES){assert.equal(roleOfName(fit,n),truth.slots[n],`${n} place, swap ${swap} reversed ${rev}`);assert.equal(fit.signs[n],truth.signs[n],`${n} sign`);}}});
+
+test('the together moves alone also settle a reversal, and a wrong one is caught',()=>{
+  const truth=truthOf(['backRight']),known={roles:{...GUESS},signs:Object.fromEntries(NAMES.map(n=>[n,1]))},obs=[];
+  let wrong=0;for(const m of A.MOVES.filter(x=>x.id!=='turn')){const raw=A.rawPowers(known,m.cmd,.25),d=seen(truth,raw);if(!A.moveMatches(W,m.cmd,d))wrong++;obs.push({raw,delta:d});}
+  assert.ok(wrong>0,'a reversed back right shows in the together moves');
+  const fit=A.fitAssignment(W,NAMES,obs,GUESS);assert.equal(fit.signs.rightBack,-1);for(const n of ['leftFront','rightFront','leftBack'])assert.equal(fit.signs[n],1);
+  const right={roles:fit.roles,signs:fit.signs};for(const m of A.MOVES){const raw=A.rawPowers(right,m.cmd,.25);assert.ok(A.moveMatches(W,m.cmd,seen(truth,raw)),m.id);}});
+
+test('powers are never above 35 %',()=>{
+  assert.equal(A.clampPower(.9),.35);assert.equal(A.clampPower(-2),-.35);assert.equal(A.clampPower(NaN),0);assert.equal(A.clampPower(.2),.2);
+  const a={roles:GUESS,signs:Object.fromEntries(NAMES.map(n=>[n,-1]))};for(const v of Object.values(A.rawPowers(a,{forward:1,left:1,turn:1},5)))assert.ok(Math.abs(v)<=.35);});
+
+test('the IMU: its sign and scale from the camera, wrapped yaw, too small, out of range, two turns agreeing',()=>{
+  let r=A.imuResult(60,57.6);assert.ok(r.ok);assert.equal(r.sign,1);assert.ok(Math.abs(r.scale-60/57.6)<1e-4);assert.equal(r.inRange,true);
+  r=A.imuResult(60,-60);assert.equal(r.sign,-1);assert.ok(Math.abs(r.scale-1)<1e-9);
+  r=A.imuResult(-45,45);assert.equal(r.sign,-1,'a right turn that the yaw counts as left');
+  assert.equal(A.imuResult(10,10).ok,false,'too small a turn');assert.equal(A.imuResult(60,1).ok,false,'the IMU saw nothing');
+  r=A.imuResult(60,50);assert.ok(r.ok);assert.equal(r.inRange,false,'20 % off is not written');
+  assert.ok(Math.abs(A.unwrapped([170,178,-176,-170])-20)<1e-9,'yaw unwrapped across ±180');
+  assert.equal(A.imuAgree(A.imuResult(60,58),A.imuResult(-60,-58.1)).ok,true);
+  assert.equal(A.imuAgree(A.imuResult(60,58),A.imuResult(-60,-55)).ok,false,'scales 5 % apart do not agree');
+  assert.equal(A.imuAgree(A.imuResult(60,58),A.imuResult(-60,58)).ok,false,'signs apart do not agree');});
+
+test('every safety stop',()=>{
+  const home={x:72,y:72,heading:0},pose={x:72,y:72,heading:0,t:10},base={stopPressed:false,away:false,linkUp:true,pose,now:10.05,home,velocity:{vx:0,vy:0},start:9.8,seconds:.6,trail:[],poweredFor:.25,stallCheck:false};
+  assert.equal(A.stopReason(base),null,'nothing wrong');
+  assert.equal(A.stopReason({...base,stopPressed:true}).why,'stop');
+  assert.equal(A.stopReason({...base,away:true}).why,'away','page hidden or Calibrate left');
+  assert.equal(A.stopReason({...base,linkUp:false}).why,'link','Torque Debug dropped');
+  assert.equal(A.stopReason({...base,now:10.26}).why,'lost','tag unseen over 250 ms');assert.equal(A.stopReason({...base,now:10.24}),null,'under 250 ms is fine');
+  assert.equal(A.stopReason({...base,pose:null}).why,'lost');
+  assert.equal(A.stopReason({...base,pose:{...pose,x:17.9}}).why,'wall','inside 18 in of a wall');
+  assert.equal(A.stopReason({...base,home:{x:20,y:72,heading:0},pose:{...pose,x:20},velocity:{vx:-10,vy:0}}).why,'wall','predicted inside 18 in');
+  assert.equal(A.stopReason({...base,home:{x:20,y:72,heading:0},pose:{...pose,x:20},velocity:{vx:10,vy:0}}),null,'heading away from it');
+  assert.equal(A.stopReason({...base,pose:{...pose,x:96.5}}).why,'far','more than 24 in from the start');
+  assert.equal(A.stopReason({...base,now:10.05,start:8.9}).why,'time','past its time cap');
+  const still=[0,.1,.2,.3,.4,.5,.6].map(t=>({t:10+t,x:72,y:72,heading:0}));
+  assert.equal(A.stopReason({...base,pose:{...pose,t:10.6},now:10.62,start:10,seconds:2,trail:still,poweredFor:.62,stallCheck:true}).why,'stall','powered and not moving');
+  const going=still.map(s=>({...s,x:72+(s.t-10)*8}));
+  assert.equal(A.stopReason({...base,pose:{...pose,t:10.6},now:10.62,start:10,seconds:2,trail:going,poweredFor:.62,stallCheck:true}),null,'moving is no stall');});
+
+test('a simulated camera never drives a real robot, a real one only a real robot',()=>{
+  assert.deepEqual(A.linkChoice({camera:'sim',robotConnected:false}),{kind:'sim'});
+  assert.ok(A.linkChoice({camera:'sim',robotConnected:true}).refuse);
+  assert.deepEqual(A.linkChoice({camera:'local',robotConnected:true}),{kind:'robot'});
+  assert.ok(A.linkChoice({camera:'pi',robotConnected:false}).refuse);assert.ok(A.linkChoice({camera:'',robotConnected:true}).refuse);});
+
+test('only mecanum, and only once Field and Robot setup are done, the robot seen and clear of the walls',()=>{
+  const ok={drivetrain:'mecanum',fieldReady:true,robotReady:true,pose:{x:72,y:72,heading:0,t:5},now:5.1};
+  assert.deepEqual(A.startProblems(ok),[]);
+  for(const d of ['tank','kiwi','swerve','xdrive']){const p=A.startProblems({...ok,drivetrain:d});assert.equal(p.length,1);assert.match(p[0],/only for mecanum robots/);assert.match(p[0],/Calibrate → Electronics and Calibrate → Mechanisms/);}
+  assert.match(A.startProblems({...ok,fieldReady:false}).join(' '),/Field setup/);assert.match(A.startProblems({...ok,robotReady:false}).join(' '),/Robot setup/);
+  assert.match(A.startProblems({...ok,pose:null}).join(' '),/cannot see/);assert.match(A.startProblems({...ok,pose:{...ok.pose,y:20}}).join(' '),/24 in/);});
+
+// ---- whole runs on the simulated robot, with a camera that sees it 15 times a second, 80 ms late, and a fake clock
+function bench({reverse=[],swap=null,imuReads=1,imuSign=1,start={x:72,y:72,heading:30},onTick=null,away=()=>false,pause=null,ask=null,asked=[]}={}){
+  const truth=A.simTruth(GUESS,{},{reverse,swap}),robot=A.createSimRobot({start,wheels:W,truth,imu:{sign:imuSign,reads:imuReads}});
+  let t=0,lastSeen=null,nextFrame=0;const sent=[],history=[];
+  const field={pose:()=>lastSeen};
+  const clock={now:()=>t,wait:async ms=>{const end=t+ms/1000;while(t<end-1e-9){const dt=Math.min(.01,end-t);robot.step(dt);t+=dt;history.push({t,...robot.pose()});
+    if(t>=nextFrame){nextFrame=t+1/15;const late=history.find(h=>h.t>=t-.08)||history[0];lastSeen={x:late.x,y:late.y,heading:late.heading,t,seen:true};}onTick?.(t,run);}}};
+  const link={running:()=>true,send:l=>{sent.push(l);return robot.send(l);},values:()=>robot.values()};
+  const run=A.createRun({link,field,clock,wheels:W,names:NAMES,guess:GUESS,imu:'imu',away,pause:pause||(async()=>'stop'),ask:async q=>{asked.push(q);return ask?ask(q):'yes';},listen:null});
+  return {run,robot,sent,clock,asked,prime:async()=>{await clock.wait(200);}};}
+
+test('a whole run finds two reversed motors and an IMU reading short, then goes home',async()=>{
+  const b=bench({reverse:['frontRight','backLeft'],imuReads:.96});await b.prime();
+  const out=await b.run.go();assert.ok(out.ok,out.text);if(process.env.SHOW)console.log('run took',b.clock.now().toFixed(1),'s',out.log.map(l=>l.step+':'+(l.id||l.name||'')+':'+(l.ok??'')).join(' '));
+  for(const k of KEYS)assert.equal(out.assign.roles[k],GUESS[k]);
+  assert.deepEqual(NAMES.map(n=>out.assign.signs[n]),[1,-1,-1,1]);
+  assert.ok(Object.values(out.moves).every(Boolean));
+  assert.ok(out.imu.ok);assert.equal(out.imu.sign,1);assert.ok(Math.abs(out.imu.scale-1/.96)<.01,`scale ${out.imu.scale}`);
+  const p=b.robot.pose();assert.ok(Math.hypot(p.x-72,p.y-72)<2&&Math.abs(((p.heading-30+540)%360)-180)<4,`back home: ${JSON.stringify(p)}`);
+  for(const l of b.sent.filter(x=>x.startsWith('M\t')))assert.ok(Math.abs(Number(l.split('\t')[2]))<=.35,l);
+  const s=A.summary(out,{roles:GUESS,reversed:{}});assert.ok(s.lines.some(l=>/IMU reads turns 4(\.\d)? % short/.test(l.text)),s.lines.map(l=>l.text).join('\n'));});
+
+test('a whole run finds two motors on each other’s wheels, one reversed, and a backwards IMU',async()=>{
+  const b=bench({swap:['frontLeft','backRight'],reverse:['frontLeft'],imuSign:-1});await b.prime();
+  const out=await b.run.go();assert.ok(out.ok,out.text);
+  assert.equal(out.assign.roles.frontLeft,'rightBack');assert.equal(out.assign.roles.backRight,'leftFront');
+  assert.equal(out.assign.signs.leftFront,-1,'leftFront, really at the back right, is the reversed one');assert.equal(out.assign.signs.rightBack,1);
+  assert.equal(out.imu.sign,-1);
+  const s=A.summary(out,{roles:GUESS,reversed:{}});assert.ok(s.lines.some(l=>/The motor named rightBack drives the front left wheel/.test(l.text)));});
+
+test('Stop in the middle sends X at once and nothing more',async()=>{
+  let pressed=false;const b=bench({onTick:(t,run)=>{if(!pressed&&t>3){pressed=true;run.stop();}}});await b.prime();
+  const out=await b.run.go();assert.equal(out.ok,false);assert.ok(out.stopped);assert.match(out.text,/Nothing was changed/);
+  const i=b.sent.lastIndexOf('X');assert.ok(i>=0);assert.ok(!b.sent.slice(i).some(l=>l.startsWith('M\t')),'no power after the stop');});
+
+test('leaving Calibrate stops it',async()=>{
+  let gone=false;const b=bench({away:()=>gone,onTick:t=>{if(t>2)gone=true;}});await b.prime();
+  const out=await b.run.go();assert.equal(out.ok,false);assert.match(out.text,/hidden or Calibrate was left/);});
+
+test('too near a wall: stopped, undone, and the run goes on',async()=>{
+  // Started 25 in from the left wall facing it, with the motors right: the first burst goes towards the wall.
+  const asked=[];const b=bench({start:{x:21,y:72,heading:180},pause:async text=>{asked.push(text);return 'stop';}});await b.prime();
+  const out=await b.run.go();if(process.env.SHOW)console.log(out.ok,out.text,asked,b.clock.now(),b.run.state().log.length);
+  assert.ok(b.run.state().log.some(l=>l.step==='stop'&&l.why==='wall'),'stopped for the wall');
+  assert.ok(out.ok||asked.length,'either it finished, or it asked the team to put the robot back');
+  assert.ok(b.robot.pose().x>=17,'never into the wall margin by much');});
+
+test('a robot tag turned on the robot is caught, not written as moved motors',()=>{
+  // The truth is the names' guess; the camera sees everything turned a quarter or half turn.
+  for(const turn of [90,180,270]){const truth=truthOf([]),obs=singlesOf(truth).map(o=>({...o,delta:A.rotateDelta(o.delta,turn)}));
+    const fit=A.fitAssignment(W,NAMES,obs,GUESS);
+    assert.ok(KEYS.some(k=>fit.roles[k]!==GUESS[k])||NAMES.some(n=>fit.signs[n]!==truth.signs[n]),`turned ${turn}°, the fit is wrong`);
+    if(KEYS.some(k=>fit.roles[k]!==GUESS[k]))assert.notEqual(A.turnedTag(W,NAMES,obs,GUESS,fit),null,`turned ${turn}°: Torque knows it cannot tell`);}
+  // Seen straight, the names' guess is not doubted.
+  const straight=singlesOf(truthOf(['backLeft']));assert.equal(A.turnedTag(W,NAMES,straight,GUESS,A.fitAssignment(W,NAMES,straight,GUESS)),null);});
+
+test('a turned tag: the team is asked once, and No changes nothing',async()=>{
+  // Every motor on the wheel opposite and reversed looks exactly like a robot turned half round.
+  const b=bench({swap:[['frontLeft','backRight'],['frontRight','backLeft']],reverse:KEYS,ask:()=>'no'});await b.prime();
+  const out=await b.run.go();assert.equal(out.ok,false);assert.match(out.text,/tag looks turned.*Robot setup.*Nothing was changed/s);
+  assert.deepEqual(b.asked,['Did the robot just drive toward its front?']);
+  assert.ok(!b.sent.slice(b.sent.lastIndexOf('X')).some(l=>l.startsWith('M\t')),'stopped');});
+
+test('with a real robot, a camera that reads the tag too seldom is refused',()=>{
+  const ok={drivetrain:'mecanum',fieldReady:true,robotReady:true,pose:{x:72,y:72,heading:0,t:5},now:5.1};
+  assert.deepEqual(A.startProblems({...ok,real:true,frameGap:.1}),[]);
+  assert.match(A.startProblems({...ok,real:true,frameGap:.2}).join(' '),/about 5 times a second.*at least 7/);
+  assert.match(A.startProblems({...ok,real:true}).join(' '),/too seldom/,'not measured yet');
+  assert.deepEqual(A.startProblems({...ok,frameGap:.5}),[],'the simulated robot does not need it');});
+
+test('driving home that makes no progress is a stall',()=>{
+  const still=[0,.3,.6,.9,1.2,1.5,1.8].map(t=>({t:10+t,x:72+t*.05,y:72,heading:0}));
+  assert.equal(A.stalled(still,1.8,A.LIMITS.homeStall),true);assert.equal(A.stalled(still,1.2,A.LIMITS.homeStall),false,'not yet');
+  assert.equal(A.stalled(still.map(s=>({...s,x:72+(s.t-10)*1})),1.8,A.LIMITS.homeStall),false,'creeping home at 1 in/s is fine');});
+
+// ---- keeping what was found, through the real records (DeckSimConfig, DeckLinks, DeckChassisCal) and setters like simulation.js's
+globalThis.DeckHardware=require('../ui/sim-hardware.js');globalThis.DeckLinks=require('../ui/sim-links.js');globalThis.DeckChassisTeleop=T;
+const C=require('../ui/sim-config.js'),L=require('../ui/sim-links.js'),K=require('../ui/sim-chassis-cal.js');
+function setup({odometry}={}){const names={frontLeft:'leftFront',frontRight:'rightFront',backLeft:'leftBack',backRight:'rightBack'};
+  const robot=C.robot({drivetrain:'mecanum',devices:Object.fromEntries(Object.entries(names).map(([k,n])=>[k,{name:n}])),...(odometry?{odometry}:{})},'ftc');
+  const project={controller:'ftc',robot,sensors:{localization:'encoders'},calibration:{chassis:{moves:{forward:true}},electronics:{dir:{leftFront:{reversed:true,enc:1,at:'x'}}}}};
+  const use={C,L,K,sim:false,at:'2026-11-30T00:00:00.000Z',
+    setNames:devices=>{for(const [k,n] of Object.entries(devices))if(n)project.robot.devices={...project.robot.devices,[k]:{...project.robot.devices[k],name:n}};},
+    setWheel:(key,{reversed,enc})=>{project.robot.devices={...project.robot.devices,[key]:{...project.robot.devices?.[key],reversed:!!reversed}};const ch=(project.calibration.chassis??={});ch.pods={...ch.pods,[key]:{...ch.pods?.[key],drive:true,enc:enc<0?-1:1}};delete ch.moves;},
+    setImuReversed:on=>{const o={...project.robot.odometry},im={...o.imu};if(on)im.reversed=true;else delete im.reversed;if(Object.keys(im).length)o.imu=im;else delete o.imu;project.robot=C.robot({...project.robot,odometry:o},project.controller);}};
+  return {project,use};}
+const found=(imu)=>({wheels:[{key:'frontLeft',name:'rightBack',reversed:false,enc:1},{key:'frontRight',name:'rightFront',reversed:true,enc:-1},{key:'backLeft',name:'leftBack',reversed:true,enc:1},{key:'backRight',name:'leftFront',reversed:false,enc:1}],
+  moves:{forward:true,back:true,left:true,right:true},imu,imuTurn:{cam:61.2},imuName:'imu',imuKind:'hub'});
+
+test('keepFound writes where Electronics, Mechanisms and Setup keep them, and Undo puts every bit back',()=>{
+  const {project,use}=setup(),before=JSON.parse(JSON.stringify(project)),snap=A.recordsOf(project,false);
+  A.keepFound(project,found({ok:true,sign:-1,scale:1.0312,inRange:true}),use);
+  const el=project.calibration.electronics,ch=project.calibration.chassis;
+  assert.deepEqual(Object.fromEntries(Object.entries(el.chassis.slots).map(([k,v])=>[k,v.motor])),{frontLeft:'rightBack',frontRight:'rightFront',backLeft:'leftBack',backRight:'leftFront'});
+  assert.equal(project.robot.devices.frontLeft.name,'rightBack','Setup’s names follow');assert.equal(project.robot.devices.backRight.name,'leftFront');
+  assert.deepEqual(el.dir.rightFront,{reversed:true,enc:-1,at:use.at,by:'field camera'});assert.equal(el.dir.leftFront.reversed,false,'the old answer replaced');
+  for(const k of KEYS)assert.equal(project.robot.devices[k].reversed,['frontRight','backLeft'].includes(k),`Setup’s reversed for ${k}`);
+  assert.equal(ch.pods.frontRight.drive,true);assert.equal(ch.pods.frontRight.enc,-1);
+  assert.deepEqual(ch.moves,{forward:true,back:true,left:true,right:true});assert.equal(ch.byCamera.at,use.at);
+  const left=L.leftOf(project.calibration,'imu');assert.equal(left.sign,-1);assert.equal(left.axis,'Z');assert.equal(left.by,'field camera');
+  assert.equal(project.robot.odometry.imu.scale,1.0312,'the scale Setup keeps');assert.equal(project.robot.odometry.imu.reversed,true,'Setup’s copy of the way round');
+  const c=K.chassisOf(project,C);assert.equal(c.imuSign,-1,'Mechanisms reads it the same way');
+  assert.deepEqual(c.motors.map(m=>[m.key,m.name,m.reversed]),[['frontLeft','rightBack',false],['frontRight','rightFront',true],['backLeft','leftBack',true],['backRight','leftFront',false]]);
+  A.recordsBack(project,snap,C);
+  assert.deepEqual(project.calibration,before.calibration);assert.deepEqual(project.robot,before.robot,'odometry.imu was not there before and is not now');});
+
+test('an IMU scale out of range is not written; the simulated robot never touches Setup',()=>{
+  let {project,use}=setup();A.keepFound(project,found({ok:true,sign:1,scale:1.2,inRange:false}),use);
+  assert.equal(project.robot.odometry?.imu?.scale,undefined);assert.equal(L.leftOf(project.calibration,'imu').sign,1);
+  ({project,use}=setup());const robot=JSON.stringify(project.robot);let called=0;
+  A.keepFound(project,found({ok:true,sign:1,scale:1.03,inRange:true}),{...use,sim:true,setNames:()=>called++,setWheel:()=>called++,setImuReversed:()=>called++});
+  assert.equal(JSON.stringify(project.robot),robot,'Setup’s robot unchanged');assert.equal(called,0);
+  assert.equal(project.calibration.chassis.pods.backLeft.drive,true);assert.equal(project.calibration.electronics.dir.leftBack.by,'field camera');});

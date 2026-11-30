@@ -2624,7 +2624,9 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const calHost=()=>setupConn?.host||'usb';
   let calAutoText='';
   const debugAuto={page:'',going:false,fails:0,retryAt:0,hold:'',pressed:false,woke:false,upAt:0};
-  const debugPage=()=>setupShown?(SETUP_TOOLS.includes(flowStep)?'':'setup'):calibrating?(calTop==='fieldcam'?'':'calibrate'):active?'simulate':'';
+  // Field camera needs Torque Debug only while its Automatic calibration shows with a real robot (fieldAutoDebug, set by ui/field-camera-auto.js).
+  let fieldAutoDebug=false;
+  const debugPage=()=>setupShown?(SETUP_TOOLS.includes(flowStep)?'':'setup'):calibrating?(calTop==='fieldcam'&&!fieldAutoDebug?'':'calibrate'):active?'simulate':'';
   const debugBusy=()=>!!robotSending||!!checking?.running||!!hubTest||setupBusy||autoBusy||!!setupScanning;
   const debugAway=()=>document.visibilityState==='hidden';
   const debugWanted=()=>{const page=debugPage();return !!liveDebug&&!!page&&!!setupConn&&!!pipeline().config&&!window.deckHoldAuto&&(page==='calibrate'||calHost()==='usb');};
@@ -5336,6 +5338,11 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // "If this, then this": which motors and servos move each sensor, for any robot, from what the hub and Torque Debug report (ui/sim-links.js).
   // The hubs' IMUs the configuration does not name, worked out again only when the configuration or the scan changes.
   let hubImusWas={};
+  // A wheel's motor checked (Electronics' Yes or No, or Field camera's Automatic calibration): which way it is mounted goes to
+  // Setup, and Mechanisms takes the wheel as checked, so its together moves are checked again.
+  function wheelChecked(key,{reversed,enc}){if(sampleOn())return;project.robot.devices={...project.robot.devices,[key]:{...project.robot.devices?.[key],reversed:!!reversed}};const ch=(project.calibration.chassis??={});ch.pods={...ch.pods,[key]:{...ch.pods?.[key],drive:true,enc:enc<0?-1:1}};delete ch.moves;calKeepRead(()=>applyWiring(structuredClone(project.robot.wiring)));}
+  // Setup's copy of the Control Hub IMU's way round (robot.odometry.imu.reversed), which Simulate and every export read.
+  function imuReversedSet(on){const o={...project.robot.odometry},im={...o.imu};if(on)im.reversed=true;else delete im.reversed;if(Object.keys(im).length)o.imu=im;else delete o.imu;project.robot=C.robot({...project.robot,odometry:o},project.controller);save();}
   linksCal=window.DeckLinks&&calRoot?window.DeckLinks.create({box:$('#cal-links'),debug:{running:()=>!!liveDebug?.running(),start:()=>liveDebug?.begin?liveDebug.begin():liveDebug?.start(),state:()=>liveDebug?.state?.()||{},send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),listen:fn=>liveDebug?liveDebug.listen(fn):()=>{},latest:()=>liveDebug?.latest()||{},found:()=>liveDebug?.found?.()||[],state:()=>({...(liveDebug?.state?.()||{}),problem:calAutoText})},
     encoder:name=>encoderNote(name),setCable:(name,on)=>sampleOn()?'':setCable(name,on),simLinks:()=>simLinks(),
     // Each hub's IMU the scan found that the robot's configuration does not name ([{hub}], Setup's hub ids), so Electronics can list it.
@@ -5345,7 +5352,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
         return hubImusWas.out=portals.flatMap(p=>(p.modules||[]).filter(m=>RobotConfig.IMU_TAGS[m.imu]&&!config.devices.some(d=>own.includes(d.tag)&&d.module?.portal===p.serial&&d.module?.address===m.address)).map(m=>hubs.ids.find(([,h])=>h.tag==='LynxModule'&&h.address===m.address&&(h.portal||'')===(p.serial||''))?.[0]).filter(Boolean).map(hub=>({hub})));}catch{return [];}},drives:Object.fromEntries(Object.entries(C.drives).map(([k,v])=>[k,v.name])),toConfigure,toCamera:()=>calSelect('camera'),camera:()=>({done:Object.keys(project.calibration?.lens||{}).length>0,here:camHere()}),
     // The chassis picked here is Simulate's: its drivetrain, and the names of its drive motors.
     // A wheel's motor, checked by itself in Electronics: which way it is mounted goes to Setup, and Mechanisms takes the wheel as checked. The wheels together are checked again there.
-    setWheel:(key,{reversed,enc})=>{if(sampleOn())return;project.robot.devices={...project.robot.devices,[key]:{...project.robot.devices?.[key],reversed:!!reversed}};const ch=(project.calibration.chassis??={});ch.pods={...ch.pods,[key]:{...ch.pods?.[key],drive:true,enc:enc<0?-1:1}};delete ch.moves;calKeepRead(()=>applyWiring(structuredClone(project.robot.wiring)));},
+    setWheel:(key,answer)=>wheelChecked(key,answer),
     setChassis:({type,devices})=>{if(sampleOn())return;if(type&&type!==project.robot.drivetrain){const sel=$('#sim-drivetrain');sel.value=type;sel.dispatchEvent(new Event('change'));}if(devices)chassisToSimulate(devices);},project:()=>sampleOn()?sampleProject():project,readout:()=>sampleOn()?sampleRobot().readout:project.controller==='ftc'?configReadout():[],config:()=>sampleOn()?sampleRobot().name:project.calibration?.hub?.name||setupRead?.active?.name||'',save:()=>sampleOn()?linksCal?.refresh():calSave()}):null;
   // Mechanisms starts with the chassis Simulate describes, checked on the real robot with Electronics' links (ui/sim-chassis-cal.js).
   // A Java file goes to the robot the way Send to robot's code does: saved in OnBot Java and built there.
@@ -5378,7 +5385,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       // Electronics keeps which motor is at each wheel too, and gives Setup the names from it: swapped there as well.
       const ec=project.calibration?.electronics?.chassis;if(ec?.slots){const sl={...ec.slots};for(const [a,b] of pairs)[sl[a],sl[b]]=[ec.slots[b],ec.slots[a]];for(const k of Object.keys(sl))if(sl[k]===undefined)delete sl[k];ec.slots=sl;}
       if(ch)ch.pods=pods;project.robot.devices=devs;calKeepRead(()=>applyWiring(wiring));linksCal?.refresh();return pairs.map(([a,b])=>`${names[b]} and ${names[a]}`).join(', ');},
-    setImuReversed:on=>{const o={...project.robot.odometry},im={...o.imu};if(on)im.reversed=true;else delete im.reversed;if(Object.keys(im).length)o.imu=im;else delete o.imu;project.robot=C.robot({...project.robot,odometry:o},project.controller);save();},
+    setImuReversed:on=>imuReversedSet(on),
     setReversed:(key,on)=>{project.robot.devices={...project.robot.devices,[key]:{...project.robot.devices?.[key],reversed:!!on}};calKeepRead(()=>applyWiring(structuredClone(project.robot.wiring)));},
     setSteerZero:zero=>{const st=window.DeckWiring.state(project),w=structuredClone(project.robot.wiring);for(const x of w.sensors||[]){const row=st.rows.find(q=>q.key==='sensor.'+x.id);if(row&&Number.isFinite(zero[row.name]))x.zeroVolts=zero[row.name];}calKeepRead(()=>applyWiring(w));}}):null;
   // Export → TeleOp (ui/sim-teleop-tab.js): the controller live, the chassis on its sticks, each mechanism Setup has on
@@ -5440,12 +5447,50 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   const fieldPlan=()=>{const ticked=project.layouts.find(l=>l.fieldCamera&&l.id===L().id)||project.layouts.find(l=>l.fieldCamera),l=ticked||L(),active=l.id===L().id;let frames=null;
     if(active&&project.practice.mode!=='teleop'){const F=runData?.frames()||[];frames=F.length>1?F:bgRunCache?.route&&bgRunCache.route===l.route?bgRunCache.frames:null;}
     const samples=frames?frames.filter(f=>f?.truth&&[f.time,f.truth.x,f.truth.y,f.truth.heading].every(finite)).map(f=>({t:f.time,x:f.truth.x,y:f.truth.y,heading:f.truth.heading})):null;
+    // While Automatic calibration drives the simulated robot (ui/field-camera-auto.js), the simulated camera draws it where
+    // that robot is: a plan with no run stands still at its start.
+    const simAt=window.DeckFieldAuto?.simPose?.();if(simAt)return {id:l.id,name:l.name,ticked:!!ticked,active,start:simAt,samples:null};
     return {id:l.id,name:l.name,ticked:!!ticked,active,start:l.start||null,samples:samples&&samples.length>2&&samples.at(-1).t-samples[0].t>.5?samples:null};};
   fieldCam=window.DeckFieldCamera&&$('#cal-fieldcam')?window.DeckFieldCamera.create({box:$('#cal-fieldcam'),native:native?api.fieldCamera||null:null,
     store:{get:()=>project.calibration?.fieldCamera||null,set:v=>{(project.calibration||(project.calibration={})).fieldCamera=v;save();}},
     robot:()=>({length:project.robot.length,width:project.robot.width,heightIn:project.robot.heightIn}),plan:fieldPlan,
     fieldArt:()=>{try{return window.DeckFieldArt?.picture?.(L().field)||null;}catch{return null;}},
     toRun:async()=>{await api.page?.('simulation');selectTab('run');}}):null;
+  // Calibrate → Field camera → Automatic calibration (ui/field-camera-auto.js): the chassis checks of Electronics and Mechanisms,
+  // answered by the camera. It drives the robot over Torque Debug (liveDebug) with a robot connected, else Calibrate's
+  // simulated robot, and writes what it found where Electronics and Mechanisms keep a person's answers: with no robot,
+  // only the simulated robot's records (sampleCal, as Electronics does), never this setup's own.
+  if(window.DeckFieldAuto){
+    const autoSim=()=>!(setupConn||setupRobot),autoTarget=()=>autoSim()?sampleProject():project;
+    const autoReadout=()=>project.controller!=='ftc'?[]:autoSim()?(sampleRobot()?.readout||[]):configReadout();
+    // What it found goes through ui/field-camera-auto.js keepFound, with Electronics' and Mechanisms' own setters; Undo keeps
+    // and puts back everything that may touch (recordsOf, recordsBack).
+    const autoRecords={
+      snapshot:()=>window.DeckFieldAuto.recordsOf(autoTarget(),autoSim()),
+      restore:snap=>{if(!snap)return;const p=snap.sim?sampleProject():project;window.DeckFieldAuto.recordsBack(p,snap,C);
+        if(!snap.sim)calKeepRead(()=>applyWiring(structuredClone(project.robot.wiring)));autoSaved(snap.sim);},
+      write:r=>{const sim=autoSim();window.DeckFieldAuto.keepFound(autoTarget(),r,{C,L:window.DeckLinks,K:window.DeckChassisCal,sim,
+          setNames:devices=>chassisToSimulate(devices),setWheel:wheelChecked,setImuReversed:imuReversedSet});
+        if(!sim)calKeepRead(()=>applyWiring(structuredClone(project.robot.wiring)));
+        autoSaved(sim);}};
+    function autoSaved(sim){if(!sim)calSave();linksCal?.refresh();chassisCal?.refresh?.();calRender();}
+    window.DeckFieldAuto.host({
+      drivetrain:()=>project.robot?.drivetrain||'mecanum',
+      wheels:()=>C.moduleLayout(project.robot),
+      robotHalf:()=>Math.max(6,Math.min(project.robot.length||18,project.robot.width||18)/2),
+      robotConnected:()=>!!(setupConn||setupRobot),
+      camera:()=>fieldCam?.state?.()?.st?.source?.kind||'',
+      debug:{running:()=>!!liveDebug?.running(),send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),values:()=>liveDebug?.values()||{},listen:fn=>liveDebug?liveDebug.listen(fn):()=>{}},
+      needDebug:on=>{if(fieldAutoDebug===!!on)return;fieldAutoDebug=!!on;void debugAutoTick();},
+      // The four drive motors: Electronics' wheel picks, else its guess from the configuration's names; which way each is kept now.
+      chassis:()=>{const p=autoTarget(),L=window.DeckLinks,K=window.DeckChassisCal,devs=L.devices(autoReadout(),liveDebug?.latest()?.manifest||null);
+        const kept=p.calibration?.electronics?.chassis,c=kept?.type==='mecanum'&&kept.slots&&Object.values(kept.slots).some(x=>x?.motor)?kept:L.guessChassis('mecanum',devs);
+        const guess=Object.fromEntries(Object.entries(c.slots||{}).map(([k,v])=>[k,v?.motor||''])),ch=K.chassisOf(p,C),reversed={};
+        for(const m of ch.motors){const n=guess[m.key];if(n)reversed[n]=p.calibration?.electronics?.dir?.[n]?.reversed??!!m.reversed;}
+        // What it turns by: the Control Hub's IMU, or a goBILDA Pinpoint (with its pods, or alone).
+        return {names:Object.values(guess).filter(Boolean),guess,reversed,imu:K.hubHeading(ch)?ch.imu:K.pinHeading(ch)?ch.pinpoint:'',imuKind:K.pinHeading(ch)?'pinpoint':'hub'};},
+      records:autoRecords,
+      away:()=>document.visibilityState==='hidden'||!(calibrating&&calTop==='fieldcam')});}
   // Calibrate → Mechanisms → IMU turn test (ui/sim-turn-test.js), the step after IMU tuning: run in Torque Debug by Mechanisms'
   // chassis (ui/sim-chassis-cal.js turnTest), the U line's test job, by the turning numbers IMU tuning found.
   function turnTestOf(){const T=chassisCal?.turnTest,input=chassisCal?.teleopInput?.();if(project.controller!=='ftc'||!T)return null;
