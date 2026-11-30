@@ -19,14 +19,15 @@ const root=path.resolve(__dirname,'..');
     const sim=fn=>app.evaluate(fn),banner=()=>page.locator('#swyft-banner').textContent(),until=re=>page.waitForFunction(s=>new RegExp(s).test(document.querySelector('#swyft-banner').textContent),re.source);
     const rowKeys=()=>page.$$eval('[data-swyft-field]',r=>r.map(x=>x.dataset.swyftField));
 
-    await page.click('#calibrate-tab');await page.waitForSelector('#calibrate-view:not([hidden])');
-    // A tool of Calibrate's, after the Axon Programmer, at the far right with Servo Test.
-    {const tabs=await page.$$eval('#calibrate-view .flow-steps [data-flow]',b=>b.map(x=>x.dataset.flow));assert.deepEqual(tabs.slice(-3),['axon','swyft','servotest']);
-      const geo=await page.evaluate(()=>{const rail=document.querySelector('#calibrate-view .flow-steps'),t=rail.querySelector('[data-flow=swyft]');return {number:t.querySelector('.flow-num')?.textContent??null,text:t.textContent,tagged:!!t.querySelector('.flow-new'),axonTagged:!!rail.querySelector('[data-flow=axon] .flow-new'),gap:t.getBoundingClientRect().left-rail.querySelector('[data-flow=axon]').getBoundingClientRect().right,fits:rail.scrollWidth<=rail.clientWidth};});
+    await page.click('#robot-setup-tab');await page.waitForSelector('#setup-view:not([hidden])');
+    // A tool of Setup's, after the Axon Programmer, at the right of Setup's steps with Servo Test.
+    {const tabs=await page.$$eval('#setup-view .flow-steps [data-flow]',b=>b.map(x=>x.dataset.flow));assert.deepEqual(tabs.slice(-3),['axon','swyft','servotest']);
+      assert.equal(await page.locator('#calibrate-view [data-flow=swyft],#calibrate-view [data-flow=servotest]').count(),0,'nothing of them in Calibrate');
+      const geo=await page.evaluate(()=>{const rail=document.querySelector('#setup-view .flow-steps'),t=rail.querySelector('[data-flow=swyft]');return {number:t.querySelector('.flow-num')?.textContent??null,text:t.textContent,tagged:!!t.querySelector('.flow-new'),axonTagged:!!rail.querySelector('[data-flow=axon] .flow-new'),gap:t.getBoundingClientRect().left-rail.querySelector('[data-flow=axon]').getBoundingClientRect().right,fits:rail.scrollWidth<=rail.clientWidth};});
       assert.equal(geo.number,null,'no number: an optional tool');assert.match(geo.text,/SWYFT Programmer/);assert.equal(geo.fits,true,'the rail still fits');
       assert.equal(geo.tagged,false,'one New tag for the pair, on Axon');assert.equal(geo.axonTagged,true);assert.ok(geo.gap<=20,`close beside Axon: ${geo.gap}px`);}
     assert.equal(await sim(()=>global.__swyft.transport.opened),0,'nothing touches the port before the tab opens');
-    await page.click('#calibrate-view [data-flow=swyft]');await page.waitForSelector('#cal-panel-swyft:not([hidden]) #rs-step-swyft');
+    await page.click('#setup-view [data-flow=swyft]');await page.waitForSelector('#setup-view:not([hidden]) #rs-step-swyft:not([hidden])');
     assert.equal(await page.isHidden('#rs-step-axon'),true);
     // SWYFT's own app holds the programmer: Torque says so and offers to close it.
     await until(/SWYFT's own programmer app is open/);await page.click('#swyft-close-rivals');
@@ -85,12 +86,12 @@ const root=path.resolve(__dirname,'..');
     // The servo pulled out, then the programmer.
     await sim(()=>{global.__swyft.link.servo=false;});await until(/Plug a SWYFT servo/);
     await sim(()=>{global.__swyft.transport.plugged=false;global.__swyft.link.lost=true;});await until(/Plug in the SWYFT programmer/);assert.deepEqual((await page.$$eval('#rs-step-swyft .swyft-picks, #rs-step-swyft .axon-main',e=>e.map(x=>x.inert))),[true,true]);
-    // Leaving the tab (for Setup's Hubs) closes the port.
+    // Leaving the tab (for Setup → Hubs) closes the port.
     await sim(()=>{global.__swyft.transport.plugged=true;global.__swyft.link.servo=true;});await until(/is ready/);
-    await page.click('#robot-setup-tab');await page.click('#setup-view [data-flow=setup]');await page.waitForSelector('#rs-step-swyft',{state:'hidden'});
+    await page.click('#setup-view [data-flow=setup]');await page.waitForSelector('#rs-step-swyft',{state:'hidden'});
     await page.waitForFunction(()=>true);await new Promise(r=>setTimeout(r,500));assert.equal(await sim(()=>global.__swyft.link.closed),true,'the port closes with the tab');
-    // Servo Test: one page beside the programmers, in Calibrate. With no Control Hub on USB it waits for one and cannot start.
-    {await page.click('#calibrate-tab');await page.click('#calibrate-view [data-flow=servotest]');await page.waitForSelector('#cal-panel-servotest:not([hidden]) #rs-step-servotest');
+    // Servo Test: one page beside the programmers, in Setup. With no Control Hub on USB it waits for one and cannot start.
+    {await page.click('#setup-view [data-flow=servotest]');await page.waitForSelector('#setup-view:not([hidden]) #rs-step-servotest:not([hidden])');
       assert.match(await page.locator('#servo-test-banner').textContent(),/Plug in a Control Hub/);assert.match(await page.locator('#servo-test-banner').textContent(),/never goes over Wi-Fi/);
       assert.equal(await page.isHidden('#servo-test-go'),true,'no hub, nothing to start');
       // No hub: the page says so where the hub would be picked.

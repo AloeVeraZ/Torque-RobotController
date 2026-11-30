@@ -199,7 +199,7 @@ function runCheck(host,opMode,{onUpdate=()=>{},limit=20*60e3,timeout=8000,socket
 }
 const PAD=[[0,'a'],[1,'b'],[2,'x'],[3,'y'],[12,'dpad_up'],[13,'dpad_down'],[14,'dpad_left'],[15,'dpad_right']];
 
-// ---- Servo Test (Calibrate → Servo Test): its own op mode, not Torque Debug ----------------------------------------
+// ---- Servo Test (Setup → Servo Test): its own op mode, not Torque Debug ----------------------------------------
 // src/onbot/TorqueServoTest.java drives one Control Hub servo port with the hub's own pulse generator, from a plan Torque writes
 // over USB (SERVO_PLAN), and says where it is in ordinary telemetry. It opens no port and streams nothing.
 // ---- Torque's own op modes, hidden from the Driver Station ----------------------------------------------------------

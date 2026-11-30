@@ -35,19 +35,20 @@
   .flow-arrow { display: none; }
   /* A rail is words set in a line, from the left. Where a row of places is too long for its window the places take
      another line, and the lines come out even (text-wrap: balance), so no place is left on a line of its own and none
-     is cut off or hidden past the edge, at any window size and in any font. Calibrate's rail is two such lines of words,
-     the five steps and then the tools. While both fit one row the tools stand well apart from the steps, a gap of up to
-     200px, and the rail is no wider than that (calc-size: its words plus 160px, never more than the window), so the tools
-     are never pushed to the far edge. As the window narrows the rail is the window and the gap closes up with it,
-     smoothly, until it is 40px; only then, once the tools no longer fit beside the steps, do they move down whole to the
-     start of the next row, and below that the rail only closes up, a line at a time. Spacing is each place's own end
+     is cut off or hidden past the edge, at any window size and in any font. Setup's and Calibrate's rails are two such
+     groups of words, the numbered steps on the left and the tools at the far right (.flow-groups). On Calibrate the right
+     holds Field camera and then, set apart by a hairline in the corner, Debug (.flow-right). As the window narrows the gap
+     between the two closes up, smoothly, until it is 40px; only then, once the tools no longer fit beside the steps, do
+     they move down whole to the start of the next row, and below that the rail only closes up, a line at a time. Spacing is each place's own end
      margin (--rail-gap), never a negative margin, so a place that starts a line starts at the rail's edge. The mark
      under where you are sits inside the place's own box, so it is never clipped. A page that runs longer than its window
      scrolls; it never squashes the rail above it (its clipped overflow would otherwise let a page's column shrink it to
      nothing, under the page's title). */
   .flow-steps { display: block; }
   .flow-groups { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0 40px; width: 100%; max-width: 100%; }
-  @supports (width: calc-size(max-content, size + 1px)) { .flow-groups { width: calc-size(max-content, size + 160px); } }
+  .flow-right { display: flex; flex-wrap: wrap; align-items: flex-start; min-width: 0; max-width: 100%; }
+  /* Debug is an extra, not one of the steps: it stands alone in the corner, a hairline away from Field camera. */
+  .flow-extra { margin-inline-start: var(--space-4); padding-inline-start: var(--space-4); border-inline-start: 1px solid var(--line); }
   :is(.flow-steps, .sim-tabs) { flex-shrink: 0; min-width: 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; border-bottom: 1px solid var(--line); box-shadow: none; }
   :is(.flow-group, .sim-tabs) { display: block; flex: 0 1 auto; min-width: 0; max-width: 100%; text-wrap: balance; --rail-gap: 20px; }
   /* The tools sit nearer together. */

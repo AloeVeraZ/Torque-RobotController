@@ -80,13 +80,13 @@ function check(along){
       ['Setup → Mechanisms',()=>click('#sim-setup-step-mechanisms')],
       ['Setup → Hubs',()=>click('#setup-view .setup-flow [data-flow=setup]')],
       ['Setup → Configure',()=>click('#setup-view .setup-flow [data-flow=configure]')],
+      ['Setup → Axon Programmer',()=>click('#setup-view .setup-flow [data-flow=axon]')],
+      ['Setup → SWYFT Programmer',()=>click('#setup-view .setup-flow [data-flow=swyft]')],
+      ['Setup → Servo Test',()=>click('#setup-view .setup-flow [data-flow=servotest]')],
       ['Calibrate → Electronics',async()=>{await go('calibrate');await click('#cal-tab-electronics');}],
       ['Calibrate → Mechanisms',()=>click('#cal-tab-mechanisms')],
       ['Calibrate → Camera',()=>click('#cal-tab-camera')],
       ['Calibrate → Debug',()=>click('#cal-tab-debug')],
-      ['Calibrate → Axon Programmer',()=>click('#calibrate-view .cal-flow [data-flow=axon]')],
-      ['Calibrate → SWYFT Programmer',()=>click('#calibrate-view .cal-flow [data-flow=swyft]')],
-      ['Calibrate → Servo Test',()=>click('#calibrate-view .cal-flow [data-flow=servotest]')],
       // The first visit waits for Simulate to load its field and robot.
       ['Simulate → Field',async()=>{await go('simulation');if(!loaded){await page.waitForFunction(()=>document.querySelector('#sim-telemetry')?.children.length>0,null,{timeout:120000});loaded=true;}await simTab('field');}],
       ['Simulate → Path planning',()=>simTab('plan')],
@@ -109,19 +109,20 @@ function check(along){
       for(const [label,open] of screens){await open();await page.waitForTimeout(500);const r=await page.evaluate(check,along);
         if(r.across>2)problems.push(`${W}×${H} ${label}: the page scrolls ${r.across}px sideways`);for(const c of [...r.cut,...r.bar,...r.sideways,...r.rails])problems.push(`${W}×${H} ${label}: ${c}`);for(const c of r.stretched)problems.push(`${W}×${H} ${label}: ${c}`);}}
     assert.deepEqual(problems,[],'every screen works at every window size');
-    // Calibrate's tools (Debug to Servo Test) stand well apart from the five steps on a wide window, but never at the far edge:
-    // as the window narrows they come closer to Autonomous with it, smoothly, and once they no longer fit beside the steps
-    // they move down, once, to start at Electronics' left edge. Dragged from 1600 to 360 wide, every 20px.
+    // Calibrate's tools (Field camera, then Debug alone in the corner) stand at the far right of the rail, apart from the
+    // three manual steps: as the window narrows the gap closes up with it, smoothly, and once they no longer fit beside the
+    // steps they move down, once, to start at Electronics' left edge. Dragged from 1600 to 360 wide, every 20px.
     await go('calibrate');await click('#cal-tab-electronics');
     {const sweep=[];for(let W=1600;W>=360;W-=20){await page.setViewportSize({width:W,height:800});await page.waitForTimeout(60);
-        sweep.push([W,await page.evaluate(()=>{const rail=document.querySelector('#calibrate-view .cal-flow'),q=k=>rail.querySelector(`[data-flow=${k}]`).getBoundingClientRect(),a=q('autonomous'),d=q('debug'),e=q('electronics');return {same:Math.abs(a.top-d.top)<4,gap:d.left-a.right,lead:d.left-e.left};})]);}
+        sweep.push([W,await page.evaluate(()=>{const rail=document.querySelector('#calibrate-view .cal-flow'),q=k=>rail.querySelector(`[data-flow=${k}]`).getBoundingClientRect(),c=q('camera'),f=q('fieldcam'),d=q('debug'),e=q('electronics'),n=rail.getBoundingClientRect();return {same:Math.abs(c.top-f.top)<4,gap:f.left-c.right,lead:f.left-e.left,edge:Math.abs(d.top-f.top)<4?n.right-d.right:0};})]);}
       const rows=[];let last=null,dropped=null;
       for(const [W,r] of sweep){if(r.same){if(dropped)rows.push(`${W}: the tools are back beside the steps after moving down at ${dropped}`);
+          if(r.edge>2)rows.push(`${W}: Debug is ${Math.round(r.edge)}px in from the corner`);
           if(last!==null&&r.gap>last.gap+.5)rows.push(`${W}: the gap grew, ${Math.round(last.gap)} to ${Math.round(r.gap)}`);
           if(last!==null&&last.gap-r.gap>last.step+2)rows.push(`${W}: the gap jumped, ${Math.round(last.gap)} to ${Math.round(r.gap)} for ${last.step}px of window`);
           last={gap:r.gap,step:20};}
         else{if(!dropped)dropped=W;if(Math.abs(r.lead)>1)rows.push(`${W}: the tools start ${Math.round(r.lead)}px in, not at Electronics' left edge`);}}
-      assert.ok(sweep[0][1].same&&sweep[0][1].gap>=120&&sweep[0][1].gap<=200.5,`at 1600 the tools stand well apart from the steps, but not at the far edge: ${Math.round(sweep[0][1].gap)}px`);
+      assert.ok(sweep[0][1].same&&sweep[0][1].edge<=2,'at 1600 the tools stand beside the steps, Debug in the far corner');
       assert.ok(dropped,'the tools move down in the end');assert.ok(last.gap>=39.5&&last.gap<=60,`the gap closes to about 40px before they move down: ${Math.round(last.gap)}px`);
       assert.deepEqual(rows,[],'the gap changes smoothly with the window and the tools move down once');}
     // Drive at a laptop's size: Open robot shows without scrolling anything.

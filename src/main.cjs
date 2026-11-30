@@ -476,7 +476,7 @@ async function setPage(page){
   // Live debug drives the robot's outputs: it only runs while Setup, Calibrate or Simulate shows, and Drive (or Settings) stops it.
   // A test's claim on it (debug-claim) ends with the page it was on: on the next one it gives way to anything asked of the robot.
   // Awaited (5 s at most), so Drive's connect right after finds the robot's Driver Station place free. An install on its way stops at its next step (send's still).
-  if(!DEBUG_PAGES.has(page))await debugStop();else if(robotDebug&&page!==from)robotDebug.auto=true;if(page!=='calibrate')servoTest?.stop();
+  if(!DEBUG_PAGES.has(page))await debugStop();else if(robotDebug&&page!==from)robotDebug.auto=true;if(page!=='setup')servoTest?.stop();
   if(page==='drive'&&driveRobot)void driveAgain();
   return snapshot();
 }
@@ -558,14 +558,14 @@ handle('field-camera',async(action,data)=>{
   if(action==='pi-settings')return FieldCamera.piSettings(data);
   if(action==='make-files')return FieldCamera.makeFiles(data,{chooseFolder:async()=>{const r=await dialog.showOpenDialog(win,{title:'Save the tag print files',buttonLabel:'Save here',defaultPath:app.getPath('documents'),properties:['openDirectory','createDirectory']});return r.canceled?null:r.filePaths?.[0]||null;}});
   throw Error('Unknown field camera action.');});
-// Calibrate → Axon Programmer: Axon servos through Axon's V2 programmer. USB runs only between start and stop, while that tab shows.
+// Setup → Axon Programmer: Axon servos through Axon's V2 programmer. USB runs only between start and stop, while that tab shows.
 const axonSoftwareFolders=()=>{const home=app.getPath('home'),cloud=process.env.OneDrive;return [app.getPath('downloads'),app.getPath('desktop'),app.getPath('documents'),path.join(home,'Downloads'),path.join(home,'Desktop'),path.join(home,'Documents'),...(cloud?['Downloads','Desktop','Documents'].map(n=>path.join(cloud,n)):[])];};
 // One Axon service per programmer, so a V1 and a V2 programmer can both be plugged in and used side by side. A test that gives
 // its own transport gets the one service that takes either. Each state says which it is for.
 const axonWhich=()=>axonProgrammer.overrides.transport?['all']:['v1','v2'],axonAll=()=>axonWhich().map(w=>axonService(w));
 const axonService=(which=axonWhich()[0])=>axons[which]||=new axonProgrammer.AxonService({only:which==='all'?null:which,findSoftware:axonSoftware.finder({folders:axonSoftwareFolders()}),firmwareDir:path.join(app.getPath('userData'),'axon-firmware'),keyFile:path.join(app.getPath('userData'),'axon-keys.json'),sharedKeyFile:process.env.DECK_DATA_DIR?null:path.join(app.getPath('documents'),'Torque Axon keys.json'),logFile:path.join(app.getPath('userData'),'axon-usb.log'),onState:s=>emit('axon-state',{...s,which}),
   fetchFile:async url=>{const r=await net.fetch(url,{signal:AbortSignal.timeout(60000)});if(!r.ok)throw Error(`Axon's link answered ${r.status}.`);return Buffer.from(await r.arrayBuffer());},...axonProgrammer.overrides});
-// Calibrate → SWYFT Programmer: SWYFT servos through SWYFT's USB programmer (a COM port). The port is open only between
+// Setup → SWYFT Programmer: SWYFT servos through SWYFT's USB programmer (a COM port). The port is open only between
 // start and stop, while that tab shows. Tests give their own transport through swyftProgrammer.overrides.
 let swyft=null;
 const swyftService=()=>swyft||=new swyftProgrammer.SwyftService({logFile:path.join(app.getPath('userData'),'swyft-serial.log'),onState:s=>emit('swyft-state',s),...swyftProgrammer.overrides});
@@ -754,12 +754,12 @@ handle('robot-link',async(action,data)=>{
     const shared=driveLink(data?.host),check=robotLink.runCheck(data?.host,data?.opMode,{socket:shared,onUpdate:update=>emit('robot-link-check',update)});robotCheck=check;check.usb=data?.host==='usb';
     check.ended.then(why=>{if(!check.told)emit('robot-link-check',{ended:why});},e=>{if(!check.told)emit('robot-link-check',{error:e.message});}).finally(()=>{if(robotCheck===check)robotCheck=null;void shared?.close();});
     return true;}
-  // Calibrate → Servo Test: its own op mode (src/onbot/TorqueServoTest.java), over the USB cable only. The plan's pulses
+  // Setup → Servo Test: its own op mode (src/onbot/TorqueServoTest.java), over the USB cable only. The plan's pulses
   // are written to the robot, the op mode is built if the robot's copy is not this one (only its own file: no team file is touched
   // or fixed), then run as a Driver Station runs one. Progress goes to the page as robot-link-servo.
   if(action==='servo-test-start'){
     if(data?.host!=='usb')throw Error('The Servo Test runs over the USB cable only.');
-    if(state.page!=='calibrate')throw Error('Open Calibrate → Servo Test first.');
+    if(state.page!=='setup')throw Error('Open Setup → Servo Test first.');
     const shared=driveLink('usb');
     if(robotDebug)throw Error('Torque Debug is busy with a test in Calibrate. Wait for the test to finish, then try again.');if(robotCheck)throw Error('The guided check is running. Stop it first.');if(servoTest)throw Error('A Servo Test is already running.');
     robotLink.servoPlanText(data);const say=stage=>emit('robot-link-servo',{stage});

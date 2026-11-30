@@ -984,6 +984,8 @@
 #setup-view .sim-setup-bar,#calibrate-view .sim-setup-bar,#export-view .sim-setup-bar{margin:0 0 12px}
 /* Export's line about the robot (exportLink), between the steps and the pane: the shared notice, spaced like Calibrate's Simulated robot line. */
 #export-view .export-link{margin:0 0 12px}
+/* Calibrate's line under its steps: which of them are manual and which automatic. */
+#calibrate-view .cal-kinds{margin:0 0 12px}
 #sim-active-path{margin-top:-2px}.sim-path-facts{display:block;font-size:var(--text-xs)}
 
 /* Hubs with no Control Hub: this robot's own hubs, + and − on the counts. */
@@ -994,9 +996,10 @@
    puts the choice under its title instead of squeezing it. */
 #setup-view #rs-control-card{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:6px 6px 6px 16px}#setup-view #rs-control-card>h2{flex:none;margin:0}#setup-view #rs-control-card>.sim-big-toggle{flex:1 1 320px;min-width:0;margin:0}
 @media (max-width:860px){#setup-view #rs-control-card{padding:10px 12px}}
-/* Calibrate's servo programmers program a servo through their own USB programmer, not this robot (real or simulated): no
-   robot bar or Simulated robot banner over them. */
-#calibrate-view:has(:is(#cal-panel-axon,#cal-panel-swyft):not([hidden])) :is(.sim-setup-bar,.sample-banner){display:none}
+/* Setup's servo programmers program a servo through their own USB programmer, not this robot (real or simulated): no
+   robot bar or Simulated robot banner over them. Each is a page of Setup's own, shown only while its tool is picked. */
+#setup-view:has(:is(#rs-step-axon,#rs-step-swyft):not([hidden])) :is(.sim-setup-bar,.sample-banner){display:none}
+#setup-view :is(.rs-axon,.rs-swyft)[hidden]{display:none}
 /* Every Calibrate tab fits the window, as Setup and Simulate do (a laptop's maximized window is about 1280×718): the robot
    bar, the steps and the banner stay put, and what is long scrolls in its own place, never the page. A list scrolls beside
    its pane; Electronics keeps "Is everything at zero?" over the part that scrolls; Camera keeps its picture still, sized to

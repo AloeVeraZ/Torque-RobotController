@@ -1,5 +1,5 @@
 'use strict';
-// Calibrate → Servo Test: one page that sends a servo pulse, live, to one servo port of a hub on the robot, over USB.
+// Setup → Servo Test: one page that sends a servo pulse, live, to one servo port of a hub on the robot, over USB.
 // On the left: what it is connected to (the Control Hub on the USB-C cable by default; any Expansion Hub on its RS485 can be
 // picked instead), the port (0-5), the pulse range (within the hub's own 500-2500 µs), then the pulse: a big readout, a slider
 // across the range and three presets, Low 600, Mid 1500 and High 2400. On the right: what the hub itself reports for the port

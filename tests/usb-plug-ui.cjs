@@ -104,10 +104,10 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><Robot type="
     // A hub in update mode says so, is not read, and leaving it (a restart) is no drop.
     reads=(await u()).reads;await push(said(hub('update')));await soon('update mode',()=>says(/^Control Hub plugged in\. It is in update mode/));await wait(300);assert.equal((await u()).reads,reads,'nothing to read yet');await push(said(null,{drop:'restarting'}));await soon('the plug line',()=>says(/Plug the Control Hub in/));await wait(300);assert.equal(await dropped(),false,'a restart is no dropped hub');
 
-    // The Axon Programmer tab (a tool of Calibrate's): the watch rests, and no dialog.
-    await push(said(hub('device')));await soon('read',async()=>await page.locator('#rs-configs .rs-config:has([data-cfg=edit])').count()===1,8000);await page.click('#calibrate-tab');await page.locator('#calibrate-view [data-flow="axon"]').click();await soon('the watch rests',async()=>(await u()).watch.at(-1)===false);
+    // The Axon Programmer tab (a tool of Setup's): the watch rests, and no dialog.
+    await push(said(hub('device')));await soon('read',async()=>await page.locator('#rs-configs .rs-config:has([data-cfg=edit])').count()===1,8000);await page.locator('#setup-view [data-flow="axon"]').click();await soon('the watch rests',async()=>(await u()).watch.at(-1)===false);
     await push(said(null,{drop:'unplugged'}));await wait(300);assert.equal(await dropped(),false,'not on the Axon tab');
-    await page.click('#robot-setup-tab');await page.locator('#setup-view [data-flow="setup"]').click();await soon('the watch runs again',async()=>(await u()).watch.at(-1)===true);await wait(300);assert.equal(await dropped(),false,'it left while nobody was looking: no dialog, only the plain state');await soon('the plug line',()=>says(/Plug the Control Hub in/),5000);
+    await page.locator('#setup-view [data-flow="setup"]').click();await soon('the watch runs again',async()=>(await u()).watch.at(-1)===true);await wait(300);assert.equal(await dropped(),false,'it left while nobody was looking: no dialog, only the plain state');await soon('the plug line',()=>says(/Plug the Control Hub in/),5000);
 
     // ---- What is on the hub's own USB ports, read by main and carried on the same pushes (src/hub-usb.cjs).
     const INSIDE=`3-1|05e3|0608|09|8538|480|3|2||USB2.0 Hub||100mA|e0|4|09/00/00/hub,\n3-1.1|0bda|c820|ef|0200|480|3|3|Realtek|802.11ac NIC|123456|500mA|a0|0|e0/01/01/rtk_btusb,e0/01/01/rtk_btusb,ff/ff/ff/rtl8821cu/p2p0/wlan0,\nusb1|1d6b|0002|09|0310|480|1|1|Linux 3.10.245 xhci-hcd|xHCI Host Controller|xhci-hcd.0.auto|0mA|e0|1|`;

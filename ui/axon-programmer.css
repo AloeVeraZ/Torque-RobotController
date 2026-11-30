@@ -1,4 +1,4 @@
-/* Calibrate → Axon Programmer, and the parts the SWYFT Programmer and Servo Test tabs are drawn with (.axon-*).
+/* Setup → Axon Programmer, and the parts the SWYFT Programmer and Servo Test tabs are drawn with (.axon-*).
    One page in four bands: the tool's name with what is plugged in, the servo and its mode, its settings beside what it
    reports, and one strip that says what happens next beside the button that does it. A group is a quiet name over what
    it names, with a rule under the name where rows follow; the strip is the only thing with a ground. Colour is only

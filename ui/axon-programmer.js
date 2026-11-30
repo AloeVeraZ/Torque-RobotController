@@ -1,5 +1,5 @@
 'use strict';
-// Calibrate → Axon Programmer: programs Axon servos through Axon's own V2 programmer, laid out like the Axon Bridge app:
+// Setup → Axon Programmer: programs Axon servos through Axon's own V2 programmer, laid out like the Axon Bridge app:
 // status chips on top, then the servo and its mode, its settings beside what it reports, and one line saying what happens
 // next above the Apply button. USB and every decision about what reaches a servo live in the main process
 // (src/axon-programmer.cjs); this page draws what it reports and sends back what the student asked for.

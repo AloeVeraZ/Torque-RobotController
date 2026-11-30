@@ -17,6 +17,13 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');
     // Calibrate's steps: Electronics, Mechanisms and Camera. What goes to the robot is Export's: Autonomous and TeleOp, each with a Save to a file sub-tab.
     assert.deepEqual(await page.$$eval('#calibrate-view nav.cal-flow [data-flow]',l=>l.filter(b=>b.querySelector('.flow-num')).map(b=>b.textContent)),['1Electronics','2Mechanisms','3Camera']);
+    // Manual on the left, automatic (Field camera) on the right, Debug alone in the far corner; a line under them says which is which.
+    {const bar=await page.evaluate(()=>{const nav=document.querySelector('#calibrate-view nav.cal-flow'),r=k=>nav.querySelector(`[data-flow=${k}]`).getBoundingClientRect(),n=nav.getBoundingClientRect(),line=document.querySelector('#calibrate-view .cal-kinds');return {flows:[...nav.querySelectorAll('[data-flow]')].map(b=>b.dataset.flow),camera:r('camera').right,field:r('fieldcam'),debug:r('debug'),edge:n.right,line:line&&!line.hidden?line.textContent:'',lineBelow:line?line.getBoundingClientRect().top>=n.bottom-1:false};});
+      assert.deepEqual(bar.flows,['electronics','tune','camera','fieldcam','debug'],'nothing of Setup\'s servo tools left in Calibrate');
+      assert.ok(bar.field.left-bar.camera>=39.5,`Field camera stands apart from the manual steps: ${bar.field.left-bar.camera}px`);assert.ok(bar.debug.left-bar.field.right>=24,`Debug stands apart from Field camera: ${bar.debug.left-bar.field.right}px`);assert.ok(Math.abs(bar.edge-bar.debug.right)<=2,`Debug sits in the far corner: ${bar.edge-bar.debug.right}px in`);
+      assert.match(bar.line,/^Electronics, Mechanisms and Camera are manual.*Field camera is automatic/);assert.ok(bar.lineBelow,'the line sits under the steps');}
+    // The servo tools that moved to Setup open there.
+    assert.deepEqual(await page.evaluate(()=>['axon','swyft','servotest','fieldcam','debug'].map(k=>simulation.pageOf(k))),['setup','setup','setup','calibrate','calibrate']);
     assert.deepEqual(await page.$$eval('#export-view nav.export-flow [data-flow]',l=>l.map(b=>b.textContent)),['1Autonomous','2TeleOp']);
     // Camera: the camera and its settings first; Measure this lens is its own sub-tab.
     await page.evaluate(()=>document.querySelector('#cal-tab-camera').click());await page.waitForSelector('[data-cam-tabs]:not([hidden])');

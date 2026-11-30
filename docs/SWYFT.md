@@ -1,6 +1,6 @@
 # SWYFT Programmer
 
-Calibrate's SWYFT Programmer (a tool beside Debug) programs SWYFT servos through SWYFT's USB servo programmer. It offers everything SWYFT's own
+Setup → SWYFT Programmer (a tool at the right of Setup's steps, after the Axon Programmer) programs SWYFT servos through SWYFT's USB servo programmer. It offers everything SWYFT's own
 app (SWYFT Servo Programmer V2, 2.0.0) offers, laid out like the Axon Programmer tab (see [AXON.md](AXON.md)).
 
 ## The tab

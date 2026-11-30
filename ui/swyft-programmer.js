@@ -1,5 +1,5 @@
 'use strict';
-// Calibrate → SWYFT Programmer: programs SWYFT servos through SWYFT's USB programmer and offers what SWYFT's own app
+// Setup → SWYFT Programmer: programs SWYFT servos through SWYFT's USB programmer and offers what SWYFT's own app
 // offers, in the Axon Programmer tab's look. The port and every decision about what reaches a servo live in the main process
 // (src/swyft-programmer.cjs); this page draws what it reports and sends back what the student asked for.
 // The whole page always shows: with no programmer or servo it is a preview of SWYFT's defaults, greyed out, and the bar at

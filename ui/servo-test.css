@@ -1,4 +1,4 @@
-/* Calibrate → Servo Test: one page, drawn with the programmer tabs' parts (ui/axon-programmer.css). Its name and state on
+/* Setup → Servo Test: one page, drawn with the programmer tabs' parts (ui/axon-programmer.css). Its name and state on
    top; what it sends to and the pulse on the left, what the hub itself reports on the right; one strip at the foot
    beside the button that starts or stops. The pulse is the page's one big reading. */
 @layer features {
