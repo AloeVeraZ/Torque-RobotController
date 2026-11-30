@@ -16,6 +16,11 @@ const Export=require('../ui/sim-export.js');
 const Mech=require('../ui/sim-mechanisms.js'),Kin=require('../ui/sim-kinematics.js'),Act=require('../ui/sim-actuators.js');
 const MotionModule=require('../ui/sim-motionmodule.js');
 const OFFSET=72,DEG=180/Math.PI,ZERO={forward:0,strafe:0,turn:0};
+// Turning on the spot in a planned route, as Calibrate's IMU tuning measured it on the robot (DeckChassisCal.turnOf: top, least,
+// slowFrom, brake, done, lag), so a route turns in Simulate as the exported autonomous does on the robot. Only a measured tuning;
+// with none, the follower's own defaults, as before. null: none.
+function turnOf(t){if(!t||typeof t!=='object'||!t.measured)return null;const n=(k,lo,hi,d)=>finite(+t[k])?clamp(+t[k],lo,hi):d;
+  return {top:n('top',.15,1,.25),least:n('least',.03,.25,.07),slowFrom:n('slowFrom',20,150,60),brake:n('brake',0,.01,.002),done:n('done',.5,10,1.5),lag:n('lag',.005,.2,.02)};}
 // A ramp intake marked frameOnly takes pieces off the floor at the frame, where its rollers are, so the robot has to
 // drive into them: its box is shorter than its reach by the ramp blade the game physics adds beyond it (DSIM's
 // BB_RAMP_OUT). The box cannot follow the ramp up and down, because the 3D solids are built once. Known cost: pieces a
@@ -443,7 +448,7 @@ class SimEngine{
     // The parts and sensors as the program starts, so init() reads them and zeroes encoders there.
     if(hub&&(bridge.parts||bridge.sensed))hub.state={...(bridge.parts?{kin:this.partState(bridge.parts)}:{}),...(bridge.sensed?{sensors:this.hubReadings(bridge.sensed)}:{})};
     const init={type:'init',workDir:dir,program:kind==='source'?{kind,source:program.source}:kind==='opmode'?{kind,hub}:kind==='motionmodule'?{kind,source:program.source,actions:typeof program.actions==='string'?program.actions:'',motionModule:program.motionModule,deps:program.deps||'',...(this.config.mechanisms.enabled?{mechanisms:MotionModule.mechanismHardware(this.config.mechanisms)}:{})}:{kind},start:{x:t.x,y:t.y,heading:t.heading},route,
-      drive:{kind:config.drives[this.info.robot.drivetrain].engine,halfLength:this.info.robot.length/2,halfWidth:this.info.robot.width/2},tuning:this.info.tuning};
+      drive:{kind:config.drives[this.info.robot.drivetrain].engine,halfLength:this.info.robot.length/2,halfWidth:this.info.robot.width/2},tuning:this.info.tuning,...(turnOf(program.turn)?{turn:turnOf(program.turn)}:{})};
     this.mode='program';this.playing=false;this.result=null;this.emit({type:'run',state:'starting',kind});this.emitFrame(true);
     let ready;try{ready=await this.request(bridge,init,30000,'Compiling and starting the program');}catch(e){if(seq===this.runSeq)this.fail(e.message,seq);return {ok:false,error:e.message};}
     if(seq!==this.runSeq)return {ok:false,error:'Stopped.'};

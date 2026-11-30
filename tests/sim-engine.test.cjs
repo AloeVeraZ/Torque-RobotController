@@ -184,3 +184,17 @@ test('STEP assembly import merges every part into one rigid body, in inches',{sk
   assert.equal(again.cached,true);assert.equal(again.triangles,m.triangles);assert.deepEqual(box(again),box(m));
   await assert.rejects(convertStep(path.join(__dirname,'sim-engine.test.cjs'),runtime),/\.step or \.stp/);
 });
+
+test('a planned route turns on the spot at the power IMU tuning kept, as the exported autonomous does; with no tuning, as before',{skip},async()=>{
+  const turnAt=async turn=>{const e=engine();try{const start={x:40,y:40,heading:0};await e.load({field:'empty',start,robot:{drivetrain:'tank',driveRpm:400},sensors:{localization:'ideal'}});
+    const route=planner.plan({start,pins:[{x:80,y:40},{x:80,y:100}],zones:[],nonholonomic:true},e.info.footprint);assert.equal((await e.run({route,turn})).ok,true);let peak=0,turning=0;
+    for(let i=0;i<1500&&e.mode==='program';i++){await e.programTick();const c=e.command;if(c&&Math.abs(c.forward)<.05&&Math.abs(c.turn)>.02){peak=Math.max(peak,Math.abs(c.turn));turning++;}}
+    assert.ok(e.result,'the route finished');return {peak,turning};}finally{e.dispose();}};
+  const law=top=>({measured:true,top,least:.07,slowFrom:60,brake:.002,done:1.5,lag:.02});
+  const none=await turnAt(null),slow=await turnAt(law(.3)),fast=await turnAt(law(.85)),unmeasured=await turnAt({...law(.85),measured:false});
+  assert.ok(Math.abs(none.peak-.25)<.01,'no tuning: the follower’s own 25%, as before: '+none.peak);assert.ok(Math.abs(unmeasured.peak-.25)<.01,'a tuning not measured on the robot changes nothing');
+  assert.ok(Math.abs(slow.peak-.3)<.01,'top 30%: it turns at 30%: '+slow.peak);assert.ok(fast.peak>.45&&fast.peak<=.85+1e-9,'top 85%: faster, never past 85%: '+fast.peak);
+  assert.ok(fast.turning<slow.turning,'and the turn takes less time');
+  // The export's own turn law gives the same: from rest, far from its target, it asks for no more than top, and more with a higher top.
+  const T=require('../ui/sim-chassis-teleop.js'),first=top=>{const s=T.turnState();let p=0;for(let i=0;i<40;i++)p=Math.max(p,Math.abs(T.turnStep(s,90,i*.02*120,i*.02,{top,least:.07,slowFrom:60,brake:.002,done:1.5,lag:.02})));return p;};
+  assert.ok(first(.85)>first(.3)&&first(.85)<=.85+1e-9&&first(.3)<=.3+1e-9);});

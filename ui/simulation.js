@@ -1752,7 +1752,9 @@ public class MyAuto implements DeckAutonomous {
         // The run is the recording, so nothing comes from the simulator: Run output says what a run would.
         logLines=[];appendRunLog(STARTING.route);appendRunLog('Running.');replayLog=true;replayPlay(0);return;}}
       const exported=project.program.kind==='opmode'&&!teleop?teamCode(route,true):null;
-      const payload={kind:project.program.kind,preview:needsRoute,source:project.program.kind==='source'?project.program.source:undefined,files:exported?.files,opMode:exported?.opMode,route:route?{heading:route.heading,segments:route.segments,stops:route.stops,turns:!!route.turns,nonholonomic:!!route.nonholonomic,effects:!!route.effects}:null};
+      const payload={kind:project.program.kind,preview:needsRoute,source:project.program.kind==='source'?project.program.source:undefined,files:exported?.files,opMode:exported?.opMode,route:route?{heading:route.heading,segments:route.segments,stops:route.stops,turns:!!route.turns,nonholonomic:!!route.nonholonomic,effects:!!route.effects}:null,
+        // A planned route turns on the spot as IMU tuning measured it, like the exported autonomous (the engine takes only a measured one).
+        turn:project.program.kind==='route'&&!teleop?chassisCal?.turn?.()||null:null};
       // A run of its own: whatever a replay was still to say in Run output is not this run's. TeleOp runs no program, so nothing
       // from the simulator starts its log.
       replayStop();bgRunShown=false;replayLog=false;if(teleop){logLines=[];appendRunLog('Starting TeleOp practice…');}watchedRun=true;trail=[];lastReport=null;reportKey='';reviewLeg=null;runData?.reset();setTool('select');const r=await api.sim('practice',{mode:project.practice.mode,timing:project.practice,program:payload});if(attempt!==runAttempt)return;if(!r.ok){runState='idle';if(r.error!=='Stopped.')status('#sim-run-status',r.error);}else{runState='running';if(teleop)status('#sim-run-status','TeleOp practice started. Centre both sticks to start driving.');}
