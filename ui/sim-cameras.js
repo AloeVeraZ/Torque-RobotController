@@ -538,6 +538,22 @@
     frames.forEach((fr,i)=>{if(!fr.truth)return;const o=i*7,p=inView({p:[out[o],out[o+1],out[o+2]],l:[out[o+3],out[o+4],out[o+5]],fov:out[o+6]},...robotBall(fr.truth,R));out.set([...p.p,...p.l,p.fov],o);});
     out.modes=modes;return out;
   }
+  // Steady: a camera path (seven numbers a frame, as path() gives) as still shots that cut, for Reduce motion (ui/motion.js,
+  // the Video editor's preview only; docs/MOTION.md). The camera stands where the path has it at the start of a shot and
+  // only turns, its aim and zoom smoothed over STEADY.look seconds, to keep what it watches in view. When the aim has
+  // turned more than STEADY.turn from where the shot began, or the shot has held STEADY.hold seconds, the picture cuts to
+  // where the path is then. Sway, glides and orbits are what make people queasy; cuts and still shots are what games and
+  // the guidelines offer instead.
+  const STEADY={hold:3,turn:30*DEG,look:1.2};
+  function steady(src,frames,opts={}){
+    const o={...STEADY,...opts},n=frames.length,look=new Float32Array(src),out=new Float32Array(src.length);calm(look,frames,o.look);
+    const aim=i=>{const a=i*7,x=look[a+3]-out[a],y=look[a+4]-out[a+1],z=look[a+5]-out[a+2],l=Math.hypot(x,y,z)||1;return [x/l,y/l,z/l];};
+    let start=0,first=null;
+    for(let i=0;i<n;i++){const a=i*7,s=start*7;for(let c=0;c<3;c++)out[a+c]=src[s+c];for(let c=3;c<7;c++)out[a+c]=look[a+c];
+      const d=aim(i);if(!first)first=d;
+      if(i>start&&(frames[i].time-frames[start].time>=o.hold||Math.acos(clamp(dot(d,first),-1,1))>o.turn)){start=i;for(let c=0;c<3;c++)out[a+c]=src[a+c];first=aim(i);}}
+    return out;
+  }
   // The frame index at or before `time` (seconds of the recording), by halving.
   function indexAt(frames,time){let lo=0,hi=frames.length-1;if(hi<0)return -1;if(time<=frames[0].time)return 0;if(time>=frames[hi].time)return hi;
     while(hi-lo>1){const mid=(lo+hi)>>1;if(frames[mid].time<=time)lo=mid;else hi=mid;}return lo;}
@@ -546,5 +562,5 @@
     const i=indexAt(frames,time);if(i<0)return null;const j=Math.min(frames.length-1,i+1),span=frames[j].time-frames[i].time,k=span>0?clamp((time-frames[i].time)/span,0,1):0;
     const a=i*7,b=j*7,v=n=>track[a+n]+(track[b+n]-track[a+n])*k;return {p:[v(0),v(1),v(2)],l:[v(3),v(4),v(5)],fov:v(6)};
   }
-  return {CAMERAS,IDS,DEFAULTS,CALM,calm,settings,rig,field,aims,mainStep,mainLive,step,clear,path,paths,tripod,director,orbit,ACTION,ORBIT,indexAt,poseAt};
+  return {CAMERAS,IDS,DEFAULTS,CALM,STEADY,calm,steady,settings,rig,field,aims,mainStep,mainLive,step,clear,path,paths,tripod,director,orbit,ACTION,ORBIT,indexAt,poseAt};
 });

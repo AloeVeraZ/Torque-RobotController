@@ -84,21 +84,10 @@
     function track(id){if(id==='orbit'){if(!paths.orbit)paths.orbit=K.orbit(take.frames,take.ctx);return paths.orbit;}if(id==='auto'){if(!paths.auto)paths.auto=K.director(take.frames,take.ctx);return paths.auto;}if(id==='side'){if(!paths.side)paths.side=K.tripod(take.frames,take.ctx);return paths.side;}if(!K.IDS.includes(id))id='main';const cfg=K.settings(editor.doc.cameras)[id],key=JSON.stringify(cfg);
       if(pathKeys[id]!==key){pathKeys[id]=key;paths[id]=K.path(id,take.frames,take.ctx,cfg,{calm:true});}return paths[id];}
     // Reduce motion (ui/motion.js, also the tick box in the Cameras tab) steadies the preview, never the saved video: each
-    // moving camera stands still where it is and only turns to keep the robot in view, slowly, and when the robot has
-    // moved on (the camera would turn more than STEADY.turn, or a shot has held STEADY.hold seconds) the picture cuts to
-    // the camera's next spot. Cuts and still shots, not glides: what people prone to motion sickness ask games and
-    // editors for (docs/MOTION.md). Worked out once per camera path, apart from the path itself, so the export is untouched.
-    const STEADY={hold:3,turn:30*Math.PI/180,look:1.2},steadyPaths=new WeakMap();
-    const steadyOn=()=>!!window.DeckMotion?.reduced();
-    function steadyOf(src){
-      let out=steadyPaths.get(src);if(out)return out;const F=take.frames,n=F.length,look=new Float32Array(src);K.calm(look,F,STEADY.look);out=new Float32Array(src.length);
-      const aim=i=>{const a=i*7,x=look[a+3]-out[a],y=look[a+4]-out[a+1],z=look[a+5]-out[a+2],l=Math.hypot(x,y,z)||1;return [x/l,y/l,z/l];};
-      let start=0,first=null;
-      for(let i=0;i<n;i++){const a=i*7,s=start*7;for(let c=0;c<3;c++)out[a+c]=src[s+c];for(let c=3;c<7;c++)out[a+c]=look[a+c];
-        const d=aim(i);if(!first)first=d;
-        if(i>start&&(F[i].time-F[start].time>=STEADY.hold||Math.acos(clamp(d[0]*first[0]+d[1]*first[1]+d[2]*first[2],-1,1))>STEADY.turn)){start=i;for(let c=0;c<3;c++)out[a+c]=src[a+c];first=aim(i);}}
-      steadyPaths.set(src,out);return out;
-    }
+    // camera's path is turned into still shots that cut (K.steady), worked out once per path apart from it, so the export
+    // draws the camera moves the team picked.
+    const steadyPaths=new WeakMap(),steadyOn=()=>!!window.DeckMotion?.reduced();
+    function steadyOf(src){let out=steadyPaths.get(src);if(!out){out=K.steady(src,take.frames);steadyPaths.set(src,out);}return out;}
     function warmPaths(){const idle=f=>window.requestIdleCallback?requestIdleCallback(f,{timeout:400}):setTimeout(f,60),next=()=>{if(!editor)return;const id=K.IDS.find(x=>pathKeys[x]!==JSON.stringify(K.settings(editor.doc.cameras)[x]));if(id){track(id);idle(next);}};idle(next);}
 
     // ------------------------------------------------------------ drawing a picture

@@ -173,7 +173,7 @@ const syncKeyboardMenu=()=>{const on=$('#touch-keyboard-auto').checked;$('#menu-
 $('#menu-keyboard').onclick=()=>{$('#touch-keyboard-auto').checked=!$('#touch-keyboard-auto').checked;$('#touch-keyboard-auto').onchange();};
 // Reduce motion (ui/motion.js): the menu's tick box and Simulate → Video editor's show the one switch.
 const syncMotionMenu=()=>{const on=window.DeckMotion.reduced();$('#menu-motion').setAttribute('aria-checked',String(on));$('#menu-motion-check').textContent=on?'☑':'☐';};
-$('#menu-motion').onclick=()=>window.DeckMotion.set(!window.DeckMotion.reduced());window.DeckMotion.watch(syncMotionMenu);syncMotionMenu();
+$('#menu-motion').onclick=()=>window.DeckMotion.set(!window.DeckMotion.reduced());window.DeckMotion.watch(()=>{syncMotionMenu();sendStationLook();});syncMotionMenu();
 const sendTouchKeyboard=()=>void api.touchKeyboard?.($('#touch-keyboard-auto').checked).catch(()=>{});
 $('#touch-keyboard-auto').checked=prefs.get('deck-virtual-keyboard','off')==='on';$('#touch-keyboard-auto').onchange=()=>{prefs.set('deck-virtual-keyboard',$('#touch-keyboard-auto').checked?'on':'off');syncKeyboardMenu();if(!$('#touch-keyboard-auto').checked)touchscreen.hide();sendTouchKeyboard();};syncKeyboardMenu();sendTouchKeyboard();
 if(/Mac/i.test(navigator.platform)){for(const key of document.querySelectorAll('kbd.mod'))key.textContent='⌘';for(const k of document.querySelectorAll('.back-key'))k.replaceChildren(el('kbd','','⌘'),' ',el('kbd','','['));}
@@ -245,8 +245,9 @@ function sendStationLook(force=false){const theme=stationLook(),f=font(),current
   const themes=[{id:'same',name:'Same as the app'},...themeList('station').map(t=>({id:t.id,name:t.name}))];
   const entry=(c,id=c.id,name=c.name)=>({id,name,swatch:Themes.swatch(c),primary:primary(c)});
   const list=[entry(colourOf('app'),'same','Same as the app'),...(own?[entry(own)]:[]),...colourList('station').map(c=>entry(c))];
-  const key=JSON.stringify([theme.id,theme.look,theme.motion,Themes.swatch(theme),f.id,themes,list,current]);if(key===lastLook&&!force)return;lastLook=key;
-  api.stationLook?.({theme,font:f,themes,colours:list,current});}
+  const reduceMotion=window.DeckMotion.reduced(),key=JSON.stringify([theme.id,theme.look,theme.motion,Themes.swatch(theme),f.id,themes,list,current,reduceMotion]);if(key===lastLook&&!force)return;lastLook=key;
+  // Reduce motion goes with the look: the Driver Station keeps its own storage, so it is told rather than reading it.
+  api.stationLook?.({theme,font:f,themes,colours:list,current,reduceMotion});}
 // A theme's own colours go with it: once it is off (another theme picked, or it is removed), the colour from before is back.
 function settleColours(){for(const kind of KINDS){const key=`torque-${kind}-colour`;if(prefs.get(key,null)==='theme'&&!ownOf(themeOf(kind)))prefs.set(key,lastColour(kind));}}
 function applyLooks(){if(themesReady)settleColours();Themes.apply(document,appLook(),{font:font()});sendStationLook(true);renderThemes();}

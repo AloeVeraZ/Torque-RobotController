@@ -231,3 +231,17 @@ test('the orbit camera sweeps half way round the outside of the field without ju
   assert.ok(jump<120,`never jumps: at most ${jump.toFixed(0)} in/s`);
   assert.deepEqual([...K.orbit(frames,ctx)],[...track],'the same every time');
 });
+
+test('Reduce motion: a moving camera becomes still shots that cut, its aim turning little and slowly within each',()=>{
+  const dir=(t,i)=>{const p=at(t,i),d=[p.l[0]-p.p[0],p.l[1]-p.p[1],p.l[2]-p.p[2]],l=Math.hypot(...d);return d.map(v=>v/l);};
+  for(const [name,src] of [['orbit',K.orbit(frames,ctx)],['chase',K.path('chase',frames,ctx,null,{calm:true})],['action',K.director(frames,ctx)]]){
+    const s=K.steady(src,frames);assert.equal(s.length,src.length,name);assert.deepEqual(K.steady(src,frames),s,`${name}: the same twice`);
+    let cuts=0,start=0;
+    for(let i=1;i<frames.length;i++){const moved=dist(at(s,i).p,at(s,i-1).p);
+      if(moved>1e-4){cuts++;start=i;assert.deepEqual(at(s,i).p,at(src,i).p,`${name}: a cut lands where the camera is at that moment`);continue;}
+      assert.ok(frames[i].time-frames[start].time<K.STEADY.hold+.05,`${name}: a shot holds at most ${K.STEADY.hold} s`);
+      const a=dir(s,i),b=dir(s,start),turn=Math.acos(Math.min(1,a[0]*b[0]+a[1]*b[1]+a[2]*b[2]));assert.ok(turn<=K.STEADY.turn+.02,`${name}: the aim turns at most 30° in a shot (${(turn*180/Math.PI).toFixed(1)}°)`);}
+    const span=frames.at(-1).time-frames[0].time;assert.ok(cuts>=1&&cuts<=Math.ceil(span/.5),`${name}: some cuts, never a glide (${cuts} cuts in ${span.toFixed(1)} s)`);}
+  // The path the export draws is left as it was.
+  const src=K.orbit(frames,ctx),copy=Float32Array.from(src);K.steady(src,frames);assert.deepEqual(src,copy);
+});

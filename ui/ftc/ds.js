@@ -385,7 +385,7 @@ async function boot(){
   // The theme Torque picked for this robot (docs/THEMES.md): colours, and a theme's picture and logo if it has them.
   // DEV's moving ground rests while this station cannot be seen: the window minimised or hidden, or its view put away.
   let unseen=!!info.hidden;const rest=()=>{try{window.DeckAscii?.pause?.(document,unseen);}catch{}};host.onWindowState?.(s=>{unseen=!!s?.hidden;rest();});
-  const applyLook=l=>{look=l||null;try{window.DeckThemes?.apply(document,l?.theme||null,{font:l?.font});}catch{}rest();renderLooks();};applyLook(info.look);host.onLook?.(applyLook);showFullscreen(!!info.fullscreen);host.onFullscreen?.(showFullscreen);
+  const applyLook=l=>{look=l||null;if(typeof l?.reduceMotion==='boolean')window.DeckMotion?.set(l.reduceMotion);try{window.DeckThemes?.apply(document,l?.theme||null,{font:l?.font});}catch{}rest();renderLooks();};applyLook(info.look);host.onLook?.(applyLook);showFullscreen(!!info.fullscreen);host.onFullscreen?.(showFullscreen);
   window.deckControllerAssignments=()=>Array.from(navigator.getGamepads?.()||[]).slice(0,2).map(p=>p?{id:p.id,index:p.index,mapping:p.mapping,connected:true}:null);
   $('#pad-1').title='Click, then press a button to assign controller 1';
   $('#ds-name').textContent=dsName();document.title=`${info.name||'FTC Robot'} · ${dsName()}`;
