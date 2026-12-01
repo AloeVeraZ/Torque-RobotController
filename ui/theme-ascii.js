@@ -7,12 +7,12 @@
 // triangle, the ring and the square on its corner, each in its own ink (the theme's `inks`, red, white and blue; the
 // white is the logo's grey on a light ground), turning together as one body, each with the logo's grey depth behind it.
 // NYC FIRST's are the same with the Statue of Liberty's crown in the ring's place.
-// It sits behind every screen (fixed, under the page), faint enough that words over it stay easy to read. Reduced motion shows one still frame of the
+// It sits behind every screen (fixed, under the page), faint enough that words over it stay easy to read. Reduced motion keeps it turning at a fifth of its speed, showing the
 // field, the ring and the τ, without the scan line; a hidden window, or one paused (DeckAscii.pause: minimised, or covered
 // by the Driver Station), draws nothing.
 (function(root){
   const RAMP=' .:-=+*#%@',GLITCH='01<>/\\{}[]#$%&*+=?',MARK='M12 14H50V22H34V36A7 7 0 0 0 45.95 40.95L51.607 46.607A15 15 0 0 1 26 36V22H12Z';
-  const FPS=20,CELL_W=9,CELL_H=16,FONT_PX=13;
+  const FPS=20,SLOW=.2,CELL_W=9,CELL_H=16,FONT_PX=13;
   // A scene: its shapes in their own units, the box they fill together, and how big that box may be (of the window's
   // height and width). Each shape is the path `d` (filled, or stroked at `stroke` units wide; `shade`: in the depth's
   // grey rather than an ink), turns about its own
@@ -147,8 +147,10 @@
       ctx.fillStyle=colour;ctx.globalAlpha=Math.min(1,alpha*1.6);for(const [x,y,c] of hot)ctx.fillText(c,ox+x*CELL_W,oy+y*CELL_H);
       ctx.globalAlpha=1;}
     // Reduced motion turned on with its change missed (none is sent in some cases): the next frame notices and holds still.
-    function tick(now){if(still.matches)return motion();raf=W.requestAnimationFrame(tick);if(doc.hidden||now-last<1000/FPS-2)return;last=now;frame++;paint();}
-    function motion(){W.cancelAnimationFrame(raf);raf=0;if(paused)return;if(still.matches){frame=Math.round(FPS*2.2);paint();}else raf=W.requestAnimationFrame(tick);}
+    // Under reduced motion the scene keeps turning, at SLOW of its speed and without the scan line, instead of stopping (the user asked
+    // for slower, not still).
+    function tick(now){raf=W.requestAnimationFrame(tick);if(doc.hidden||now-last<1000/FPS-2)return;last=now;frame+=still.matches?SLOW:1;paint();}
+    function motion(){W.cancelAnimationFrame(raf);raf=0;if(paused)return;raf=W.requestAnimationFrame(tick);}
     // Light and Dark matching the device: the page's colours change with no attribute to watch, so the device's change
     // repaints (the still frame under reduced motion would otherwise keep the old colours).
     const onResize=()=>resize(),onTheme=new W.MutationObserver(()=>{look();type();paint();}),onScheme=()=>{look();paint();};

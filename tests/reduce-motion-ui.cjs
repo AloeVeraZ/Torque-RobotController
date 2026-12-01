@@ -2,7 +2,7 @@
 require('./no-robot.cjs');// no test copy of Torque reaches a real Control Hub
 // Reduce motion (ui/motion.js, docs/MOTION.md): the three-dot menu's tick box turns it on and off, Simulate → Video editor
 // shows the same state, and while it is on nothing moves: no CSS animation or transition longer than a press runs, DEV's
-// text-character background holds one still frame, and the robot model's view cube jumps instead of turning. Each check is
+// text-character background turns at a fifth of its speed, and the robot model's view cube jumps instead of turning. Each check is
 // first made with it off, so it cannot pass on a screen where nothing moves anyway.
 const path=require('node:path'),fs=require('node:fs'),os=require('node:os'),assert=require('node:assert/strict');
 const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright');
@@ -47,7 +47,7 @@ const root=path.join(__dirname,'..');
     assert.equal(await page.evaluate(()=>localStorage.getItem('deck-reduce-motion')),'on','the choice is kept');
     await page.evaluate(()=>{if(!document.querySelector('#menu').hidden)document.querySelector('#more').click();});
     const after=await stir();assert.deepEqual(after,[],'with Reduce motion on, nothing animates for longer than a press');
-    await go('settings');assert.equal(await background(),false,'DEV’s background holds one still frame');
+    await go('settings');assert.equal(await background(),true,'DEV’s background keeps turning, slowly, under Reduce motion');
     await go('setup');await page.click('#sim-setup-step-mechanisms');await page.waitForFunction(()=>!!document.querySelector('#mech-model-preview')?.deckPreview?.turnTo);
     assert.equal(await turning(),false,'the model’s view jumps to the new view');
 

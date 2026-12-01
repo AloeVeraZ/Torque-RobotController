@@ -61,8 +61,8 @@ computer, and it wins over the computer's setting in both directions.
   - a waiting ring stands still with its lit quarter;
   - a live dot stays green;
   - the IMU turn film shows its still with an arrow.
-- **Backgrounds stop.** DEV, FIRST and NYC FIRST show one still frame of their text-character background, with no scan
-  line.
+- **Backgrounds slow down.** DEV, FIRST and NYC FIRST keep turning their text-character background at a fifth of its
+  speed, with no scan line.
 
 ## What moves, and what Reduce motion does to it
 
@@ -70,7 +70,7 @@ computer, and it wins over the computer's setting in both directions.
 | --- | --- | --- | --- |
 | Video editor cameras: Orbit, Follow the action, Rear chase, Main and the rest | Simulate → Video editor | Yes: camera travel, turns, sway | Still shots that cut; the export is unchanged |
 | Contact replay zoom and pulsing ring | Simulate → Video editor | Yes: push-in zoom | Cuts to the close-up; the ring holds still |
-| Moving text background | Settings → App theme: DEV, FIRST, NYC FIRST; the Driver Station's theme | Yes: full-screen motion behind everything | One still frame |
+| Moving text background | Settings → App theme: DEV, FIRST, NYC FIRST; the Driver Station's theme | Yes: full-screen motion behind everything | Keeps turning at a fifth of its speed, with no scan line |
 | View cube turns on the robot's 3D model | Setup → Mechanisms | Yes: the whole view turns | Jumps to the new view |
 | IMU turn film | Calibrate → Electronics, IMU | Some: a looping turn | Still picture with an arrow |
 | Smooth scrolling to a row | Setup → Mechanisms, Joints, the menu's Saved robots | Mild | Jumps |
