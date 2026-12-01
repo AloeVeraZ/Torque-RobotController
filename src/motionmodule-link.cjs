@@ -22,7 +22,8 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 
 const MAX_POWER=0.85,TEST_POWER=0.5,OWN_NAME='Torque',OWN_ID='teleop/Torque';
 const DEFAULT_HOSTS=['motionmodule.local','10.42.0.1'];
-const delay=ms=>new Promise(r=>{const t=setTimeout(r,ms);t.unref?.();});
+// A real timer: it keeps Node running while Torque waits (an unref'd one let a script exit part way through a restart).
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
 const finite=v=>typeof v==='number'&&Number.isFinite(v);
 
 // ---- where requests may go
@@ -176,17 +177,21 @@ async function ownCurrent(c,record={}){const p=await programs(c);const deployed=
   if(p.active===OWN_ID){const stamp=await activeStamp(c).catch(()=>null);return {current:!!stamp&&stamp.split('-')[0]===hash(template),deployed,active:p.active,available:p.available};}
   const hardware=await c.get('/api/hardware-file',{text:true}).catch(()=>'');return {current:record.stamp===ownStamp(hardware,template),deployed,active:p.active,available:p.available};}
 // Waits for the service to come back after a deploy (a new token) or a program to finish loading.
+// was: the token before the restart; a new one means the service has restarted. /healthz first, then the token, then the
+// programs, every pause ms on a real timer, and a plain error once ms is over.
 async function untilBack(c,{was='',ms=60000,pause=500}={}){const end=Date.now()+ms;
-  while(Date.now()<end){await delay(pause);try{c.forget();const t=await c.token();if(!was||t!==was){const p=await programs(c);if(!p.loading)return p;}}catch{}}
-  throw Error('MotionModule did not come back after the restart. Check that it is switched on, then try again.');}
+  while(Date.now()<end){await delay(pause);
+    try{if((await c.get('/healthz',{ms:2000}))?.ok!==true)continue;c.forget();const t=await c.token();if(was&&t===was)continue;const p=await programs(c);if(!p.loading)return p;}catch{}}
+  throw Error(`MotionModule did not come back within ${Math.round(ms/1000)} s after the restart. Check that it is switched on, then try again.`);}
 // multipart form for /api/projects/deploy: files, paths, project_name.
 function deployForm(name,files){const form=new FormData();for(const [p,text] of Object.entries(files)){form.append('files',new Blob([text],{type:'text/plain'}),p.split('/').pop());form.append('paths',p);}form.append('project_name',name);return form;}
 // Puts teleop/Torque on the robot (MotionModule activates it and restarts its service), keeping what was selected before.
 // remember(previous): called first with the team's program, so it is never lost.
-async function deployOwn(c,{remember=()=>{}}={}){const p=await programs(c);if(!p.available)throw Error('This MotionModule cannot switch programs. Update MotionModule, then try again.');
+// remember runs before anything is sent, so the team's program is kept even if the wait after fails. wait: ms for the restart.
+async function deployOwn(c,{remember=()=>{},wait=60000}={}){const p=await programs(c);if(!p.available)throw Error('This MotionModule cannot switch programs. Update MotionModule, then try again.');
   if(p.active&&p.active!==OWN_ID)await remember({program:p.active,mode:modeOf(p.active)});
   const hardware=await c.get('/api/hardware-file',{text:true});const {files,stamp}=ownFiles(hardware);const was=await c.token();
-  await c.deploy(deployForm(OWN_NAME,files));const after=await untilBack(c,{was});
+  await c.deploy(deployForm(OWN_NAME,files));const after=await untilBack(c,{was,ms:wait});
   if(after.active!==OWN_ID)throw Error('MotionModule did not select Torque’s program after putting it on.');return {built:true,opMode:OWN_NAME,stamp,previous:p.active!==OWN_ID?p.active:''};}
 // Selects a program (no restart on the installed runtime) and waits until it has loaded.
 async function select(c,id,{ms=20000}={}){if(!id)return false;const p=await programs(c);if(p.active===id&&!p.loading)return false;
@@ -213,11 +218,11 @@ team's own, so every motor keeps its name and direction.
 PROGRAM_MODE = "autonomous"
 `;}
 // files: {'autonomous.py': text, 'robot_actions.py': text}. mine: names Torque put there before (it replaces only those).
-async function deployAutonomous(c,{route,files,mine=[]}={}){const name=autoName(route);const p=await programs(c);if(!p.available)throw Error('This MotionModule cannot take programs from Torque. Update MotionModule, then try again.');
+async function deployAutonomous(c,{route,files,mine=[],wait=60000}={}){const name=autoName(route);const p=await programs(c);if(!p.available)throw Error('This MotionModule cannot take programs from Torque. Update MotionModule, then try again.');
   const id=`autonomous/${name}`;if(p.list.includes(id)&&!mine.includes(name))throw Error(`MotionModule already has an autonomous called “${name}” that Torque did not put there. Rename this route in Simulate, then send it again.`);
   if(!files?.['autonomous.py'])throw Error('There is no autonomous.py to send.');
   const hardware=await c.get('/api/hardware-file',{text:true});const all={[`${name}/robot.py`]:autoWrapper(name),[`${name}/hardware.py`]:hardware};
   for(const [f,text] of Object.entries(files))if(/^[\w.-]+\.(py|md|txt)$/.test(f)&&typeof text==='string')all[`${name}/${f}`]=text;
-  const was=await c.token();await c.deploy(deployForm(name,all));const after=await untilBack(c,{was});return {name,id,active:after.active===id};}
+  const was=await c.token();await c.deploy(deployForm(name,all));const after=await untilBack(c,{was,ms:wait});return {name,id,active:after.active===id};}
 
 module.exports={MAX_POWER,TEST_POWER,OWN_NAME,OWN_ID,DEFAULT_HOSTS,checkHost,loopback,client,find,manifestOf,frameOf,parseLine,runDebug,ownStamp,ownFiles,ownCurrent,activeStamp,programs,deployOwn,select,selectOwn,selectBack,untilBack,deployForm,autoName,autoWrapper,deployAutonomous};

@@ -13,7 +13,7 @@ function fakeModule({programs={active:'teleop/Mecanum',list:['teleop/Mecanum','a
   const mm={token:'t1',requests:[],motors:{},stops:0,down:false,status:500,controls:[],programs,hardware:'HARDWARE = {}\n',deploys:[],selects:[],fail:null};
   mm.fetch=async(url,{method='GET',headers={},body}={})=>{const u=new URL(url),route=u.pathname+u.search;
     let json=null;if(typeof body==='string')json=JSON.parse(body);mm.requests.push({method,route,token:headers['X-MotionModule-Token'],json,form:body instanceof FormData?body:null,down:mm.down});
-    if(mm.down)throw Object.assign(Error('connect ECONNREFUSED'),{cause:{code:'ECONNREFUSED'}});
+    if(mm.down||Date.now()<(mm.downUntil||0))throw Object.assign(Error('connect ECONNREFUSED'),{cause:{code:'ECONNREFUSED'}});
     const out=(status,data)=>new Response(typeof data==='string'?data:JSON.stringify(data),{status});
     if(mm.fail&&mm.fail(route))return out(400,{ok:false,error:'refused'});
     if(route==='/')return out(200,`<script>const dashboardToken = "${mm.token}";</script>`);
@@ -30,7 +30,7 @@ function fakeModule({programs={active:'teleop/Mecanum',list:['teleop/Mecanum','a
     if(route==='/api/projects/deploy'){const paths=body.getAll('paths'),name=body.get('project_name'),robot=await body.getAll('files')[paths.indexOf(`${name}/robot.py`)].text();
       const id=`${/PROGRAM_MODE = "autonomous"/.test(robot)?'autonomous':'teleop'}/${name}`;mm.deploys.push({name,paths,robot});if(!mm.programs.list.includes(id))mm.programs.list.push(id);mm.programs.active=id;
       // The service restarts with a new token.
-      mm.token='t'+(mm.deploys.length+1);if(id==='teleop/Torque')mm.controls=[{name:'m1',detail:'torque:'+/TORQUE_STAMP = "([^"]+)"/.exec(robot)[1]}];return out(202,{ok:true,restarting:true});}
+      mm.token='t'+(mm.deploys.length+1);if(mm.restartMs)mm.downUntil=Date.now()+mm.restartMs;if(id==='teleop/Torque')mm.controls=[{name:'m1',detail:'torque:'+/TORQUE_STAMP = "([^"]+)"/.exec(robot)[1]}];return out(202,{ok:true,restarting:true});}
     return out(404,{ok:false,error:'not found'});};
   return mm;}
 
@@ -115,3 +115,18 @@ test('Export’s autonomous goes on as its own folder, never over one Torque did
 test('a .local name is looked up once and its address used', async()=>{const mm=fakeModule();let looks=0;const urls=[];
   const c=MM.client('motionmodule.local',{fetch:(u,o)=>{urls.push(u);return mm.fetch(u,o);},lookup:async()=>{looks++;return '10.0.0.7';}});
   await c.get('/healthz');await c.get('/api/status');assert.equal(looks,1);assert.ok(urls.every(u=>u.startsWith('http://10.0.0.7/')),urls.join());});
+
+// The live robot: the service was down for a while after the deploy, and Node exited in the middle of the wait (the wait's
+// timers kept nothing alive). Each runs in a child process, so an exit part way shows as the child ending without its line.
+const {execFileSync}=require('node:child_process');
+const child=code=>execFileSync(process.execPath,['-e',code],{cwd:require('node:path').join(__dirname,'..'),encoding:'utf8',timeout:30000});
+const FAKE=`const MM=require('./src/motionmodule-link.cjs');${fakeModule.toString()};const delay=ms=>new Promise(r=>setTimeout(r,ms));const STATUS=require('./tests/fixtures/motionmodule-status.json');`;
+test('a slow restart after the deploy is waited out, and the team’s program is kept before it', ()=>{
+  const out=child(FAKE+`(async()=>{const mm=fakeModule();mm.restartMs=2500;const c=MM.client('127.0.0.9',{fetch:mm.fetch});const seen=[];
+    const r=await MM.deployOwn(c,{remember:p=>{seen.push(p.program+' before deploy '+mm.deploys.length);}});console.log(seen.join()+'|'+r.opMode+'|'+mm.programs.active);})();`);
+  assert.equal(out.trim(),'teleop/Mecanum before deploy 0|Torque|teleop/Torque');});
+test('a MotionModule that never comes back gives a plain error, after the team’s program was kept', ()=>{
+  const out=child(FAKE+`(async()=>{const mm=fakeModule();mm.restartMs=1e9;const c=MM.client('127.0.0.9',{fetch:mm.fetch});let kept='';
+    try{await MM.untilBack(c,{was:'t1',ms:1500,pause:200});}catch(e){console.log('wait: '+e.message);}
+    try{await MM.deployOwn(c,{remember:p=>kept=p.program,wait:1500});}catch(e){console.log(kept+': '+e.message);}})();`);
+  assert.match(out,/^wait: MotionModule did not come back/m);assert.match(out,/^teleop\/Mecanum: MotionModule did not come back/m);});
