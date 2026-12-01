@@ -33,9 +33,9 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     assert.deepEqual(await page.$$eval('.fc-rail .sim-garage-rail',l=>l.map(g=>[...g.querySelectorAll('[data-fc-view] b')].map(b=>b.textContent.replace('✓','').trim()))),[['Camera','Tag setup','Field setup','Robot setup'],['Automatic calibration','Watch']]);
     assert.equal(await page.getAttribute('[data-fc-src=sim]','aria-pressed'),'true','the simulated camera is the default');
     // Automatic calibration is locked until Field setup and Robot setup are done, and says so.
-    await page.click('[data-fc-view=auto]');assert.equal(await page.locator('[data-fc-view=auto].locked').count(),1);
-    assert.equal(await page.textContent('[data-fc-autolock]'),'Automatic calibration opens once Field setup and Robot setup are done. Finish Field setup and Robot setup first.');
-    await shoot('auto-locked');
+    // Before setup, Automatic calibration still opens: it runs IMU only, which needs no camera.
+    await page.click('[data-fc-view=auto]');assert.equal(await page.locator('[data-fc-view=auto].locked').count(),0);
+    await page.waitForSelector('[data-fc-auto]');await shoot('auto-imu-only');
     // Tag setup: the question first; No offers the two ways and the print files; One colour shows the five pieces with their
     // tags and the steps; Yes goes on to Field setup and is remembered. The tags' size and how they sit are here, locked.
     await page.click('[data-fc-view=setup]');
@@ -110,8 +110,8 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
       await page.waitForSelector('[data-fc-checked]');assert.match(await page.textContent('[data-fc-view=field]'),/Checked/);
       assert.equal(await page.locator('[data-fc-view=field].done').count(),1);
       if(first){await shoot('field-checked');
-        // Still locked: Robot setup is not done.
-        await page.click('[data-fc-view=auto]');assert.match(await page.textContent('[data-fc-autolock]'),/Finish Robot setup first\.$/);
+        // Automatic calibration opens (IMU only) while Robot setup is not done.
+        await page.click('[data-fc-view=auto]');await page.waitForSelector('[data-fc-auto]');
         // Robot setup: X (left) and Y (forward) from the robot's centre, the tag's mark following, the example photo captioned,
         // the three steps; Done unlocks Automatic calibration.
         await page.click('[data-fc-view=robot]');
@@ -189,7 +189,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     // No, fix it after a restart, with no frames kept: a new find that asks for red's left at once.
     await page.click('[data-fc-view=field]');await page.click('[data-fc=field-no]');await page.waitForSelector('[data-fc-red]',{timeout:30000});
     await page.click('[data-fc-red="3"]');await page.waitForSelector('[data-fc=field-yes]',{timeout:30000});assert.match(await page.textContent('[data-fc-where]'),/^Tag 3 is at red’s left/);
-    assert.equal(await page.locator('[data-fc-view=auto].locked').count(),1,'locked again until the corners are checked');await page.click('[data-fc=field-yes]');
+    assert.match(await page.textContent('[data-fc-view=auto]'),/IMU only until setup is done/,'IMU only again until the corners are checked');await page.click('[data-fc=field-yes]');
     await page.click('[data-fc-view=watch]');await page.waitForFunction(()=>!!document.querySelector('[data-fc-stage]')?.dataset.pose,null,{timeout:20000});
     {const p=JSON.parse(await page.getAttribute('[data-fc-stage]','data-pose'));assert.ok(Math.hypot(p.x-p.truth.x,p.y-p.truth.y)<1,'tracks after a restart');}
     // Leaving Calibrate stops it: no more frames are read.

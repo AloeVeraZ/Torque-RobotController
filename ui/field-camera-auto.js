@@ -26,7 +26,7 @@
   //
   // With no Control Hub (Calibrate's simulated robot) the commands go to createSimRobot, a mecanum robot with motors that can
   // be swapped or reversed on purpose and an IMU that reads short, and the simulated camera draws the robot where it is.
-  // A simulated camera never drives a real robot, and a real robot is only driven with a real camera (linkChoice).
+  // A simulated camera never drives a real robot, and with the camera a real robot is only driven with a real camera (linkChoice).
   //
   // IMU only (no camera, or the team picks it): the IMU method of ui/imu-drive-cal.js (DeckImuDriveCal) instead, through the
   // same Torque Debug link: the IMU at rest, 16 short pulses, the clockwise pattern, forward from it, the checks, and one
@@ -347,12 +347,15 @@
       while(now()<until){const v=link.values?.()[key];if(finite(v)){if(last!==null)total+=wrap(v-last);last=v;samples.push({t:now(),yaw:total});}await clock.wait(50);}
       return IMU().stillOf(samples);}
     async function go(){
-      const p=look();if(!p)return {ok:false,text:'The camera cannot see the robot’s tag.'};
-      home={x:p.x,y:p.y,heading:p.heading};
+      if(!look())return {ok:false,text:'The camera cannot see the robot’s tag.'};
       try{
+        // Every drive motor draws current first. Its pulses can nudge the robot, so home is where it is once it is still again.
         say('Checking that every drive motor is on.');
         const on=await IMU().motorsOn(names,Object.fromEntries(SLOTS.map(s=>[o.guess?.[s.key],s.label]).filter(([n])=>n)),o.host);
         if(!on.ok)return {ok:false,text:`${on.text} Nothing was changed.`,log};
+        if(stopPressed)throw Object.assign(Error('Stopped.'),{end:true});
+        const p=on.skipped?look():await settled(now());if(!p)return {ok:false,text:'The camera cannot see the robot’s tag.'};
+        home={x:p.x,y:p.y,heading:p.heading};
         const still=o.imu?await imuStill():null;
         const s=await singles();
         if(s.quiet.length)return {ok:false,text:`${s.quiet.map(n=>`The motor named ${n} made no motion.`).join(' ')} It may be unplugged, or on another port than Setup → Configure says. Fix it and start again. Nothing was changed.`,log};
@@ -367,7 +370,7 @@
         let imuCheck=null;if(imu?.ok&&still&&turns[0]&&turns[1]){const v=IMU().validate({cw:[turns[1].yaw*imu.sign],ccw:[turns[0].yaw*imu.sign],straight:[]},still,null);
           imuCheck={ok:v.ok,text:v.ok?'The IMU saw the left and right turns clearly, about the same size each way.':v.problems.join(' ')};
           // And Setup's facing of the hub against what the camera saw: upside down means the IMU-only method would start backward.
-          if(o.up?.axis==='Z'&&o.imuKind!=='pinpoint'&&imu.sign!==o.up.sign)imuCheck.facing='The IMU counts turns the other way from the hub’s facing in Setup → Mechanisms. Check that the hub’s logo faces the way Setup says.';}
+          if(o.up?.axis==='Z'&&o.imuKind!=='pinpoint'&&imu.sign!==o.up.sign)imuCheck.facing=o.up.from==='left'?'The IMU counts turns the other way from the left turn kept in Calibrate → Electronics. Torque kept what the camera saw.':'The IMU counts turns the other way from the hub’s facing in Setup → Mechanisms. Check that the hub’s logo faces the way Setup says.';}
         await goHome();say('');
         return {ok:true,assign:{roles:{...assign.roles},signs:{...assign.signs}},moves:t.results,enc:s.enc,imu,imuCheck,imuKind:o.imuKind||'hub',imuTurn:leftTurn||null,imuProblem:o.imu&&!imu?.ok?(turns.find(x=>x&&!x.result.ok)?.result.problem||'The two turns did not agree about the IMU, so Torque left it as it was.'):'',log};
       }catch(e){sendStop();if(e?.end)return {ok:false,stopped:true,text:`${e.message} Nothing was changed.`,log};throw e;}
@@ -391,7 +394,7 @@
       lines.push({changed:false,text:'You saw it drive toward its front. Drive backward runs the same motors the other way. Neither move turned it.'});
       lines.push({changed:false,text:'Slide left and slide right are worked out from the mecanum layout. The IMU cannot see a slide, so check them in Calibrate → Mechanisms → All wheels together.'});
       lines.push({changed:false,text:'The IMU cannot tell which motor is on which wheel, so Torque kept the names in Setup → Configure.'});
-      lines.push(run.imuFlipped?{changed:true,text:`The ${what} counts turns the other way from the hub’s facing in Setup → Mechanisms. Torque turned it round.`}:{changed:false,text:`The ${what} counts turns the right way round.`});
+      lines.push(run.imuFlipped?{changed:true,text:`The ${what} counts turns the other way from ${run.upFrom==='left'?'the left turn kept in Calibrate → Electronics':run.imuKind==='pinpoint'?'what Torque had for it':'the hub’s facing in Setup → Mechanisms'}. Torque turned it round.`}:{changed:false,text:`The ${what} counts turns the right way round.`});
       lines.push({changed:false,text:`Torque is ${run.level==='high'?'sure':'fairly sure'} of this (confidence ${Math.round((run.confidence||0)*100)} %). ${(run.reasons||[]).join(' ')}`.trim()});
       return {lines,wheels};}
     lines.push({changed:false,text:'Forward, backward, slide left and slide right all went the right way.'});
@@ -558,7 +561,7 @@
     // the names' wheels kept, each motor's way round from forward, the IMU's way round on a left turn (its facing's sign,
     // turned over when the robot drove backward on the first forward), Drive forward and backward checked by the person.
     function imuFound(r,ch){const up=ch.up||{axis:'Z',sign:1},sign=(up.sign===-1?-1:1)*(r.imuFlipped?-1:1),turned=Math.abs((r.log||[]).find(x=>x.pattern===IMU().keyOf(r.R.map(v=>-v)))?.dYaw||0);
-      return {...r,mode:'imu',by:'IMU',assign:{roles:{...ch.guess},signs:{...r.signs}},moves:r.front?{forward:true,back:true}:{},
+      return {...r,mode:'imu',by:'IMU',upFrom:up.from||'setup',assign:{roles:{...ch.guess},signs:{...r.signs}},moves:r.front?{forward:true,back:true}:{},
         imu:{ok:true,sign,inRange:false},imuAxis:ch.imuKind==='pinpoint'?'heading':up.axis||'Z',imuKind:ch.imuKind||'hub',imuTurn:{cam:turned}};}
     function stopNow(){running?.stop();if(paused){const p=paused;paused=null;p.resolve('stop');}}
     box.addEventListener('click',e=>{const m=e.target.closest('[data-fca-mode]');if(m&&!running){picked=m.dataset.fcaMode;result=null;problem='';return paint();}

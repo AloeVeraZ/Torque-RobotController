@@ -158,7 +158,7 @@
   //     motorsOn(names) (optional), host}
   // -> {go() -> Promise<result>, stop(), state()}
   function createRun(o){const {link,clock}=o,names=o.names.slice(0,4),kind=o.kind||'mecanum',P=Math.min(LIMITS.maxPower,o.power||LIMITS.power),log=[];
-    let armed=false,stopPressed=false,trace=[],yawNow=null,start=null,startT=0,t0=null,phase='',fastest=0;
+    let armed=false,stopPressed=false,trace=[],yawNow=null,start=null,startT=0,t0=null,phase='';
     const now=()=>clock.now(),say=t=>{phase=t;o.say?.(t);};
     const end=text=>Object.assign(Error(text),{end:true});
 
@@ -169,9 +169,9 @@
     function sendStop(){armed=false;link.send('X');}
     function stop(){stopPressed=true;sendStop();}
 
-    function look(){const t=now(),y=o.yaw(link.values?.()||{},t);if(finite(y)){if(trace.length&&finite(trace.at(-1).yaw)&&t>trace.at(-1).t){const r=Math.abs((y-trace.at(-1).yaw)/(t-trace.at(-1).t));if(t-trace.at(-1).t>=.04)fastest=Math.max(fastest,r);}trace.push({t,yaw:y});if(trace.length>400)trace.shift();yawNow=y;}return finite(y)?y:null;}
-    // The robot's turn rate over the last two readings at least 40 ms apart.
-    function rate(){const b=trace.at(-1);if(!b)return 0;const a=[...trace].reverse().find(x=>b.t-x.t>=.04);return a?(b.yaw-a.yaw)/(b.t-a.t):0;}
+    function look(){const t=now(),y=o.yaw(link.values?.()||{},t);if(finite(y)){trace.push({t,yaw:y});if(trace.length>400)trace.shift();yawNow=y;}return finite(y)?y:null;}
+    // The robot's turn rate over at least the last quarter second (a reading repeated, then a jump, would read fast over less).
+    function rate(){const b=trace.at(-1);if(!b)return 0;const a=[...trace].reverse().find(x=>b.t-x.t>=.25);return a?(b.yaw-a.yaw)/(b.t-a.t):0;}
     // Every stop, the first that fires: -> sentence | null
     function why(pulseStart,seconds){
       if(stopPressed)return 'Stopped.';
@@ -207,6 +207,8 @@
         // Every drive motor draws current before anything moves.
         say('Checking that every drive motor is on.');const on=await (o.motorsOn?o.motorsOn(names):motorsOn(names,labels,o.host));
         if(!on.ok)return {ok:false,text:`${on.text} Nothing was changed.`,log};
+        // The check pulses each motor: still again before the IMU is read at rest.
+        if(!on.skipped)await clock.wait(LIMITS.settleS*2000);
         // 1. still
         say('Reading the IMU with the robot still.');const samples=[];const until=now()+LIMITS.stillS;
         while(now()<until){const y=look();if(y!==null)samples.push({t:now(),yaw:y});const w=why(null,0);if(w&&!/IMU/.test(w))throw end(w);await clock.wait(50);}
@@ -241,7 +243,7 @@
           slidesAssumed:kind==='mecanum'};
       }catch(e){sendStop();if(e?.end)return {ok:false,stopped:/^Stopped/.test(e.message),text:`${e.message} Nothing was changed.`,log};throw e;}
       finally{sendStop();}}
-    return {go,stop,state:()=>({phase,armed,log,yaw:yawNow,start,fastest})};}
+    return {go,stop,state:()=>({phase,armed,log,yaw:yawNow,start})};}
 
   // ---------------------------------------------------------------- the automatic left turn (Calibrate → Mechanisms)
   // The robot turns itself to its left, with each motor's direction as Electronics checked it, while Torque Debug's readings

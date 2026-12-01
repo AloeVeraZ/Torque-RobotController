@@ -112,7 +112,13 @@ test('the motor current check runs first: a motor with no current stops it befor
   const sim=mecanum([1,1,1,1]),sent=[];const link={...sim.link,send:l=>{sent.push(l);}};
   const r=await I.createRun({link,clock:sim.clock,names:NAMES,yaw:I.yawReader('hub','imu'),kind:'mecanum',host:{motorsOn:async()=>({ok:false,off:['rb']})}}).go();
   assert.equal(r.ok,false);assert.match(r.text,/^The back right motor draws no current: check its cable and port\. Nothing was changed\./);assert.equal(sent.filter(l=>l.startsWith('M')).length,0);
-  assert.deepEqual(await I.motorsOn(['a'],{},{}),{ok:true,skipped:true},'with no check built yet it is skipped');});
+  assert.deepEqual(await I.motorsOn(['a'],{},{}),{ok:true,skipped:true},'with no check given (the simulated robot) it is skipped');
+  // ui/motor-check.js's answer: one row a motor.
+  const labels={rb:'Back right',lf:'Front left'},check=rows=>I.motorsOn(['lf','rb'],labels,{motorsOn:async()=>rows});
+  assert.match((await check([{name:'lf',result:'on'},{name:'rb',result:'off'}])).text,/^The back right motor draws no current: check its cable and port\.$/);
+  assert.deepEqual(await check([{name:'lf',result:'on'},{name:'rb',result:'unknown'}]),{ok:true},'a motor Torque could not tell about does not stop it');
+  assert.deepEqual(await check([{name:'lf',result:'unknown',stopped:true}]),{ok:false,text:'Stopped.'});
+  assert.deepEqual(await check(null),{ok:true},'nothing to check');});
 
 test('the automatic left turn: the robot turns itself left and the IMU’s way round is measured as the turn by hand measures it',async()=>{
   for(const sign of [1,-1]){const sim=mecanum([1,1,1,1],{sign,drift:0});const listeners=new Set();let last=0;

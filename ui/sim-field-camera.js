@@ -499,7 +499,7 @@
       const robotSub=r===null?'Find the field first':robotReady()?`Tag ${r} at X ${r1(t.dy)}, Y ${r1(t.dx)} in`:'Measure where the tag is';
       const ready=fieldReady()&&robotReady();
       return `<div class="cal-elec-listhead"><b>Field camera</b></div><h3>Setup</h3><div class="sim-garage-rail">${tile('camera','CAM','Camera',sourceName())}${tile('setup','TAG','Tag setup',setupSub,p===true)}${tile('field','FLD','Field setup',fieldSub,fieldReady()&&!asking)}${tile('robot','ROB','Robot setup',robotSub,robotReady())}</div>
-        <h3>Calibrate</h3><div class="sim-garage-rail">${tile('auto','AUTO','Automatic calibration',ready?'Ready':'Finish setup first',false,!ready)}${tile('watch','LIVE','Watch',!cam?'Do Field setup first':rec.on?'Recording':'Tracks the robot')}</div>`;}
+        <h3>Calibrate</h3><div class="sim-garage-rail">${tile('auto','AUTO','Automatic calibration',ready?'Ready':'IMU only until setup is done')}${tile('watch','LIVE','Watch',!cam?'Do Field setup first':rec.on?'Recording':'Tracks the robot')}</div>`;}
     const seg=(attr,list,cur,label,dis='')=>`<div class="segmented" role="group" aria-label="${esc(label)}">${Object.entries(list).map(([k,v])=>`<button type="button" data-${attr}="${k}" aria-pressed="${k===cur}"${dis}>${esc(v)}</button>`).join('')}</div>`;
     const field=(id,label,input)=>`<div class="cal-field"><label for="${id}">${label}</label>${input}</div>`;
     const numIn=(id,attr,v,{min,max,step=.25,ph=''}={})=>`<input id="${id}" type="number" ${attr} value="${v??''}"${min!==undefined?` min="${min}"`:''}${max!==undefined?` max="${max}"`:''} step="${step}"${ph?` placeholder="${esc(ph)}"`:''}>`;
@@ -598,10 +598,9 @@
         ${old&&!f?'<p class="notice warn">Torque found the field with another camera. Press Find the field for this one.</p>':''}${ask}<p class="hint" role="status" data-fc-roles hidden></p>
         <div class="fc-result" data-fc-result>${res}</div>${check}<div class="fc-result">${said}${sizes}${mirrored}${notes}${cam&&!finding&&!asking?`<p class="hint">${esc(cameraWords(cam))}</p>`:''}</div>${live()}`;}
     // ---- Automatic calibration: drawn by DeckFieldAuto, once Field setup and Robot setup are done
-    function autoPane(){const fr=fieldReady(),rr=robotReady();
-      if(!fr||!rr){const left=[!fr&&'Field setup',!rr&&'Robot setup'].filter(Boolean);
-        return `<h2>Automatic calibration</h2><p class="hint" data-fc-autolock>Automatic calibration opens once Field setup and Robot setup are done. Finish ${listWords(left)} first.</p>
-          <div class="button-row">${left.map((n,i)=>`<button type="button" class="${i?'secondary':'primary'}" data-fc-go="${n==='Field setup'?'field':'robot'}">Open ${n}</button>`).join('')}</div>`;}
+    // Always open: with Field setup and Robot setup done the camera checks the moves; before that, Automatic calibration runs
+    // IMU only (ui/imu-drive-cal.js), which needs no camera.
+    function autoPane(){
       if(!globalThis.DeckFieldAuto?.create)return `<h2>Automatic calibration</h2><p class="hint" data-fc-autosoon>Automatic calibration is coming.</p>`;
       return null;}
     // The element DeckFieldAuto draws in, made and handed over once, and put back in the pane each time the entry opens.
