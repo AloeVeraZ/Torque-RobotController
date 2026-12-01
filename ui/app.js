@@ -74,7 +74,7 @@ function renderNetworks(){
     let b=wifiRows.get(n.ssid);if(!b){b=el('button','wifi-row');b.setAttribute('role','option');const name=el('div');name.append(el('strong','',n.ssid),el('small'));b.append(name);b.onclick=()=>selectNetwork(n.ssid);wifiRows.set(n.ssid,b);}
     const connected=n.ssid===wifi.ssid||!!n.active&&!wifi.ssid,selected=selectedNetwork?.ssid===n.ssid;
     b.classList.toggle('active',connected);b.classList.toggle('selected',selected);b.setAttribute('aria-selected',String(selected));
-    putIf(b.querySelector('small'),'textContent',connected?'Connected':n.security&&n.security!=='--'?'Secured':'Open network');return b;});
+    putIf(b.querySelector('small'),'textContent',connected?'Connected':n.saved?'Saved':n.security&&n.security!=='--'?'Secured':'Open network');return b;});
   for(const [ssid,b] of wifiRows)if(!rows.includes(b)){b.remove();wifiRows.delete(ssid);}
   const list=$('#wifi-list');rows.forEach((b,i)=>{if(list.children[i]!==b)list.insertBefore(b,list.children[i]||null);});
 }

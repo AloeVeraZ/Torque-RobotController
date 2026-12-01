@@ -819,9 +819,11 @@ handle('save',async input=>{const wifi=await refreshNetwork();const robot=librar
 handle('network',refreshNetwork);
 // The bar's Wi-Fi list. Torque keeps the list it last showed and puts each new scan in that order (mergeNetworks), so rows stay put.
 // {cached:true} is the system's last scan, at once; otherwise a fresh scan, whose readings so far are sent on 'wifi-scan' as they come.
-let nearbyWifi=[];const keepNearby=(list,partial=false)=>nearbyWifi=mergeNetworks(nearbyWifi,list,{connected:currentNetwork?.ssid||'',partial});
+let nearbyWifi=[],savedWifi=new Set();const keepNearby=(list,partial=false)=>nearbyWifi=mergeNetworks(nearbyWifi,list,{connected:currentNetwork?.ssid||'',partial}).map(n=>({...n,saved:savedWifi.has(n.ssid)}));
+// The names of networks saved on this computer (never their passwords), so the list can say which ones join without asking.
+const refreshSaved=()=>network.saved().then(names=>{savedWifi=new Set(names);},()=>{});
 // No scan while a Wi-Fi join is under way (a scan takes the radio off its channel): the list as it is comes back instead.
-handle('scan',async options=>network.busy?nearbyWifi:keepNearby(await network.scan({cached:options?.cached===true,onProgress:list=>emit('wifi-scan',keepNearby(list,true))})));
+handle('scan',async options=>network.busy?nearbyWifi:(await refreshSaved(),keepNearby(await network.scan({cached:options?.cached===true,onProgress:list=>emit('wifi-scan',keepNearby(list,true))}))));
 handle('discovery-info',async()=>{const context=await network.context();return {...context,reason:discovery.eligibility(context)};});
 handle('discover-robot',async input=>{if(finding)throw Error('Already finding a robot.');if(robotView||opening)throw Error('Close the current robot before finding another.');const controller=new AbortController();finding=controller;try{return await discovery.discover({network,ssid:input?.ssid,confirmed:input?.confirmed,signal:controller.signal});}finally{if(finding===controller)finding=null;}});
 handle('discovery-cancel',()=>{finding?.abort();});

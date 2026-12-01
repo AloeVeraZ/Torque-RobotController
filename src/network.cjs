@@ -68,7 +68,7 @@ class WifiScanHelper {
 }
 function wifiError(message,code='NETWORK_ERROR'){const e=Error(message);e.code=code;return e;}
 class Network {
-  constructor({platform=process.platform,runner=nativeRun,spawner=spawn,sleep=ms=>new Promise(r=>setTimeout(r,ms)),interfaces=()=>os.networkInterfaces()}={}){this.platform=platform;this.runner=runner;this.sleep=sleep;this.interfaces=interfaces;this.busy=false;this.joined=null;this.scanning=null;this.scanHelper=new WifiScanHelper(spawner);}
+  constructor({platform=process.platform,runner=nativeRun,spawner=spawn,sleep=ms=>new Promise(r=>setTimeout(r,ms)),interfaces=()=>os.networkInterfaces()}={}){this.platform=platform;this.runner=runner;this.sleep=sleep;this.interfaces=interfaces;this.busy=false;this.saved$=null;this.joined=null;this.scanning=null;this.scanHelper=new WifiScanHelper(spawner);}
   async run(file,args,timeout=5000){return (await this.runner(file,args,{timeout,maxBuffer:500000,windowsHide:true,env:{...process.env,LC_ALL:'C',LANG:'C'}})).stdout.trim();}
   async status(){
     try{
@@ -101,6 +101,34 @@ class Network {
       }
     }catch{}
     return {available:false,connected:false,ssid:'',native:false,message:'Wi-Fi details are unavailable. Open system Wi-Fi settings, or use Ethernet.'};
+  }
+  // The networks this computer already knows, by name only: Torque never reads a password. The system keeps those, and its own join
+  // command uses them. Answers a Map of network name to the system's name for it (a Windows profile, a NetworkManager connection),
+  // kept for 30 s. Never throws: a system that cannot say gives an empty map.
+  savedMap(){
+    if(this.saved$&&Date.now()-this.saved$.at<30000)return this.saved$.map;
+    const map=this.readSaved().catch(()=>new Map());const entry={at:Date.now(),map};this.saved$=entry;
+    return map.then(m=>{if(!m.size&&this.saved$===entry)this.saved$=null;return m;});
+  }
+  async saved(){return [...(await this.savedMap()).keys()];}
+  async readSaved(){
+    const out=new Map();
+    if(this.platform==='darwin'){
+      const ports=await this.run('/usr/sbin/networksetup',['-listallhardwareports']);const device=ports.match(/Hardware Port: (?:Wi-Fi|AirPort)\r?\nDevice: (\S+)/)?.[1]||'en0';
+      const raw=await this.run('/usr/sbin/networksetup',['-listpreferredwirelessnetworks',device]);
+      for(const line of raw.split('\n').slice(1)){if(!/^\s/.test(line))continue;const name=line.trim();if(name)out.set(name,name);}
+    }else if(this.platform==='win32'){
+      const raw=await this.run('netsh',['wlan','show','profiles']);
+      const names=raw.split('\n').map(l=>l.match(/Profile\s*:\s*(.+?)\s*$/)?.[1]).filter(Boolean);
+      // A profile is usually named for its network, but not always: its own page says which network it is.
+      const ssids=await Promise.all(names.map(n=>this.run('netsh',['wlan','show','profile',`name=${n}`]).then(t=>t.match(/^\s*SSID name\s*:\s*"(.*)"\s*$/m)?.[1]||n).catch(()=>n)));
+      names.forEach((n,i)=>{if(ssids[i]&&!out.has(ssids[i]))out.set(ssids[i],n);});
+    }else if(this.platform==='linux'){
+      const rows=(await this.run('nmcli',['-t','--escape','yes','-f','UUID,TYPE,NAME','connection','show'])).split('\n').map(splitEscaped).filter(r=>['wifi','802-11-wireless'].includes(r[1]));
+      const ssids=await Promise.all(rows.map(r=>this.run('nmcli',['-g','802-11-wireless.ssid','connection','show','uuid',r[0]]).then(t=>splitEscaped(t).join(':')).catch(()=>r[2])));
+      rows.forEach((r,i)=>{if(ssids[i]&&!out.has(ssids[i]))out.set(ssids[i],r[2]);});
+    }
+    return out;
   }
   // Nearby networks, strongest first, one row per name. {cached:true} returns what the system saw last, without scanning (well under
   // a second on every platform); otherwise the system scans now, and onProgress gets each list that comes in before the last one.
@@ -169,18 +197,22 @@ class Network {
     if(this.busy)throw wifiError('A Wi-Fi connection is already in progress.');this.busy=true;
     try{
       const current=await this.status();if(current.ssid===ssid)return current;
+      // With no password, only a network the system has saved is tried: its own join uses the saved password, which Torque never sees.
+      const known=password?undefined:(await this.savedMap()).get(ssid);
       if(this.platform==='linux')await this.joinLinux(ssid,password,current);
-      else if(this.platform==='win32')await this.joinWindows(ssid,password);
+      else if(this.platform==='win32')await this.joinWindows(ssid,password,known);
       else if(this.platform==='darwin'){
-        if(!password)throw wifiError('Enter this network’s password, or connect using system Wi-Fi settings.','NEEDS_PASSWORD');
+        if(!password&&known===undefined)throw wifiError('Enter this network’s password, or connect using system Wi-Fi settings.','NEEDS_PASSWORD');
         // networksetup says what went wrong in words and still exits clean.
-        const said=await this.run('/usr/sbin/networksetup',['-setairportnetwork',current.device||'en0',ssid,password],35000);if(/could not find|failed to join|error/i.test(said))throw wifiError(said.split('\n')[0].slice(0,200));
+        const said=await this.run('/usr/sbin/networksetup',['-setairportnetwork',current.device||'en0',ssid,...(password?[password]:[])],35000);
+        if(!password&&/could not find/i.test(said))throw wifiError(`Torque could not find ${ssid} nearby.`,'JOIN_FAILED');
+        if(/could not find|failed to join|error/i.test(said))throw wifiError(said.split('\n')[0].slice(0,200));
         // Newer macOS will not say which network this is afterwards, so the one just joined is remembered; it counts once the interface has its address.
         this.joined={ssid};await this.sleep(1500);let result=await this.status();for(let i=0;i<16&&result.ssid!==ssid;i++){this.joined={ssid};await this.sleep(500);result=await this.status();}
         if(result.ssid!==ssid){this.joined=null;throw wifiError('The network switch has not completed. Check system Wi-Fi settings and try again.');}return result;
       }else throw wifiError('Use system Wi-Fi settings on this device.','SYSTEM_WIFI');
       const result=await this.status();if(result.ssid!==ssid)throw wifiError('The network switch has not completed. Check system Wi-Fi settings and try again.');return result;
-    }catch(e){if(e.code==='NEEDS_PASSWORD'||e.code==='SYSTEM_WIFI')throw e;throw wifiError('Could not join Wi-Fi. Check the password, signal, and system network permissions.','NEEDS_PASSWORD');}finally{this.busy=false;}
+    }catch(e){if(['NEEDS_PASSWORD','SYSTEM_WIFI','JOIN_FAILED'].includes(e.code))throw e;throw wifiError('Could not join Wi-Fi. Check the password, signal, and system network permissions.','NEEDS_PASSWORD');}finally{this.busy=false;}
   }
   async joinLinux(ssid,password,current){
     if(!current.device)throw wifiError('No Wi-Fi adapter was found.','SYSTEM_WIFI');
@@ -196,9 +228,12 @@ class Network {
     if(password){
       const dir=await fs.mkdtemp(path.join(os.tmpdir(),'deck-wifi-'));const secret=path.join(dir,'secret');
       try{await fs.chmod(dir,0o700);await fs.writeFile(secret,`802-11-wireless-security.psk:${password}\n`,{mode:0o600});await this.run('nmcli',['--wait','30','connection','up','uuid',uuid,'ifname',current.device,'passwd-file',secret],35000);}finally{await fs.unlink(secret).catch(()=>{});await fs.rmdir(dir).catch(()=>{});}
-    }else{try{await this.run('nmcli',['--wait','30','connection','up','uuid',uuid,'ifname',current.device],35000);}catch{throw wifiError('This saved network needs its Wi-Fi password.','NEEDS_PASSWORD');}}
+    }else{try{await this.run('nmcli',['--wait','30','connection','up','uuid',uuid,'ifname',current.device],35000);}catch(e){
+      // Only a refusal for lack of a password sends the person to the password box; a network that is out of reach says so.
+      if(/secrets|password|psk|authenticat|802-1x|no suitable/i.test(`${e.stderr||''} ${e.message||''}`))throw wifiError('This saved network needs its Wi-Fi password.','NEEDS_PASSWORD');
+      throw wifiError(`Torque could not join ${ssid}. Move closer to it and try again.`,'JOIN_FAILED');}}
   }
-  async joinWindows(ssid,password){
+  async joinWindows(ssid,password,known){
     const ap=(await this.windowsNetworks().catch(()=>[])).find(n=>n.ssid===ssid),open=ap?.security==='Open';
     if(password||open){
       if(password&&/enterprise|802\.1x/i.test(ap?.security||''))throw wifiError('Set up this enterprise network in system Wi-Fi settings.','SYSTEM_WIFI');
@@ -208,7 +243,10 @@ class Network {
       const body=`<?xml version="1.0"?><WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1"><name>${xml(ssid)}</name><SSIDConfig><SSID><name>${xml(ssid)}</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>manual</connectionMode><MSM><security><authEncryption><authentication>${authentication}</authentication><encryption>${open?'none':'AES'}</encryption><useOneX>false</useOneX></authEncryption>${key}</security></MSM></WLANProfile>`;
       try{await fs.writeFile(file,body,{mode:0o600});await this.run('netsh',['wlan','add','profile',`filename=${file}`,'user=current']);}finally{await fs.unlink(file).catch(()=>{});await fs.rmdir(dir).catch(()=>{});}
     }
-    const out=await this.run('netsh',['wlan','connect',`name=${ssid}`,`ssid=${ssid}`],10000);if(/not found|failed|error|not available/i.test(out))throw wifiError('Join this network in system Wi-Fi settings or enter its password.','NEEDS_PASSWORD');
+    if(!password&&!open&&known===undefined)throw wifiError('Enter this network’s password, or join it in system Wi-Fi settings.','NEEDS_PASSWORD');
+    const out=await this.run('netsh',['wlan','connect',`name=${known||ssid}`,`ssid=${ssid}`],10000);
+    if(!password&&known!==undefined&&/not available/i.test(out))throw wifiError(`Torque could not join ${ssid}. Move closer to it and try again.`,'JOIN_FAILED');
+    if(/not found|failed|error|not available/i.test(out))throw wifiError('Join this network in system Wi-Fi settings or enter its password.','NEEDS_PASSWORD');
     for(let i=0;i<12;i++){if((await this.status()).ssid===ssid)return;await new Promise(r=>setTimeout(r,500));}
   }
 }
