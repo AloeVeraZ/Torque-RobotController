@@ -27,10 +27,21 @@
   // With no Control Hub (Calibrate's simulated robot) the commands go to createSimRobot, a mecanum robot with motors that can
   // be swapped or reversed on purpose and an IMU that reads short, and the simulated camera draws the robot where it is.
   // A simulated camera never drives a real robot, and a real robot is only driven with a real camera (linkChoice).
+  //
+  // IMU only (no camera, or the team picks it): the IMU method of ui/imu-drive-cal.js (DeckImuDriveCal) instead, through the
+  // same Torque Debug link: the IMU at rest, 16 short pulses, the clockwise pattern, forward from it, the checks, and one
+  // question, whether the robot drove toward its front. It finds which way each motor turns and which way the IMU counts, but
+  // not which motor is on which wheel (the names say that) and not the slides (the mecanum layout says those). Its only sends
+  // are DeckImuDriveCal's. With the camera, the IMU's still reading and the two IMU turns are checked by the same rules.
+  //
+  // Before either moves anything, every drive motor's current is checked (DeckImuDriveCal.motorsOn with the host's motorsOn,
+  // ui/motor-check.js on the real robot; the simulated robot has none to check).
 
   const finite=Number.isFinite,rad=d=>d*Math.PI/180,deg=r=>r*180/Math.PI;
   const wrap=d=>((d+180)%360+360)%360-180;
   const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  // The IMU method (ui/imu-drive-cal.js), loaded before this file in the app.
+  const IMU=()=>globalThis.DeckImuDriveCal||(typeof require==='function'?require('./imu-drive-cal.js'):null);
 
   // ---------------------------------------------------------------- limits
   const LIMITS={
@@ -189,15 +200,19 @@
   // Which robot the commands go to. A simulated camera only ever drives the simulated robot (no Control Hub connected);
   // a real camera only a real robot over Torque Debug.
   // -> {kind: 'sim' | 'robot'} | {refuse: sentence}
-  function linkChoice({camera,robotConnected}){
+  // mode 'imu' (IMU only) needs no camera: the real robot when one is connected, else the simulated robot.
+  function linkChoice({camera,robotConnected,mode}){
+    if(mode==='imu')return {kind:robotConnected?'robot':'sim'};
     if(camera==='sim')return robotConnected?{refuse:'The simulated camera cannot watch a real robot. Pick a real camera in Setup → Camera, or unplug the robot to try this on the simulated robot.'}:{kind:'sim'};
     if(!camera)return {refuse:'Pick a camera in Setup → Camera first.'};
     return robotConnected?{kind:'robot'}:{refuse:'Connect the robot first. Automatic calibration drives it through Torque Debug.'};}
   // What has to be right before anything moves, as sentences ([] when it may start).
   // o: {drivetrain, fieldReady, robotReady, pose, now, size, lostS, real (a real robot), frameGap (typical seconds between
   //     reads of the robot's tag)}
+  // mode 'imu': only the drivetrain and an IMU (imu: its name) matter.
   function startProblems(o){
     if(o.drivetrain!=='mecanum')return [`Automatic calibration works only for mecanum robots for now. This robot is set up as ${o.drivetrain?`a ${o.drivetrain}`:'another drivetrain'} in Setup. Use Calibrate → Electronics and Calibrate → Mechanisms instead.`];
+    if(o.mode==='imu')return o.imu?[]:['IMU only needs the IMU the robot turns by. Setup has none: add the Control Hub’s IMU or a Pinpoint in Setup → Mechanisms.'];
     const out=[];if(!o.fieldReady)out.push('Finish Field setup first.');if(!o.robotReady)out.push('Finish Robot setup first.');
     if(o.fieldReady&&o.robotReady){if(!o.pose||tagLost(o.pose,o.now,o.lostS))out.push('The camera cannot see the robot’s tag. Put the robot on the field where the camera sees it.');
       else if(wallDistance(o.pose,o.size)<LIMITS.startWallIn)out.push(`Move the robot further from the walls: its middle has to be at least ${LIMITS.startWallIn} in from every wall.`);
@@ -327,10 +342,18 @@
         await goHome();}
       return turns;}
 
+    // The IMU at rest before anything moves (DeckImuDriveCal.stillOf): its drift and noise, which the two IMU turns are judged by.
+    async function imuStill(){const key=`i:${o.imu}:${o.imuKind==='pinpoint'?'h':'yaw'}`,samples=[];let total=0,last=null;const until=now()+IMU().LIMITS.stillS;
+      while(now()<until){const v=link.values?.()[key];if(finite(v)){if(last!==null)total+=wrap(v-last);last=v;samples.push({t:now(),yaw:total});}await clock.wait(50);}
+      return IMU().stillOf(samples);}
     async function go(){
       const p=look();if(!p)return {ok:false,text:'The camera cannot see the robot’s tag.'};
       home={x:p.x,y:p.y,heading:p.heading};
       try{
+        say('Checking that every drive motor is on.');
+        const on=await IMU().motorsOn(names,Object.fromEntries(SLOTS.map(s=>[o.guess?.[s.key],s.label]).filter(([n])=>n)),o.host);
+        if(!on.ok)return {ok:false,text:`${on.text} Nothing was changed.`,log};
+        const still=o.imu?await imuStill():null;
         const s=await singles();
         if(s.quiet.length)return {ok:false,text:`${s.quiet.map(n=>`The motor named ${n} made no motion.`).join(' ')} It may be unplugged, or on another port than Setup → Configure says. Fix it and start again. Nothing was changed.`,log};
         const fit=fitAssignment(wheels,names,s.obs,o.guess);assign={roles:fit.roles,signs:fit.signs};
@@ -340,8 +363,13 @@
         const turns=o.imu?await imuTurns():[];
         const imu=o.imu?imuAgree(turns[0]?.result,turns[1]?.result):null;
         const leftTurn=turns.find(x=>x?.id==='left');
+        // The IMU method's checks on the same two turns: both clear of the IMU's noise, the right way, about the same size.
+        let imuCheck=null;if(imu?.ok&&still&&turns[0]&&turns[1]){const v=IMU().validate({cw:[turns[1].yaw*imu.sign],ccw:[turns[0].yaw*imu.sign],straight:[]},still,null);
+          imuCheck={ok:v.ok,text:v.ok?'The IMU saw the left and right turns clearly, about the same size each way.':v.problems.join(' ')};
+          // And Setup's facing of the hub against what the camera saw: upside down means the IMU-only method would start backward.
+          if(o.up?.axis==='Z'&&o.imuKind!=='pinpoint'&&imu.sign!==o.up.sign)imuCheck.facing='The IMU counts turns the other way from the hub’s facing in Setup → Mechanisms. Check that the hub’s logo faces the way Setup says.';}
         await goHome();say('');
-        return {ok:true,assign:{roles:{...assign.roles},signs:{...assign.signs}},moves:t.results,enc:s.enc,imu,imuKind:o.imuKind||'hub',imuTurn:leftTurn||null,imuProblem:o.imu&&!imu?.ok?(turns.find(x=>x&&!x.result.ok)?.result.problem||'The two turns did not agree about the IMU, so Torque left it as it was.'):'',log};
+        return {ok:true,assign:{roles:{...assign.roles},signs:{...assign.signs}},moves:t.results,enc:s.enc,imu,imuCheck,imuKind:o.imuKind||'hub',imuTurn:leftTurn||null,imuProblem:o.imu&&!imu?.ok?(turns.find(x=>x&&!x.result.ok)?.result.problem||'The two turns did not agree about the IMU, so Torque left it as it was.'):'',log};
       }catch(e){sendStop();if(e?.end)return {ok:false,stopped:true,text:`${e.message} Nothing was changed.`,log};throw e;}
       finally{sendStop();}}
     const same=(a,b)=>!!a&&!!b&&SLOTS.every(s=>a.roles[s.key]===b.roles[s.key])&&Object.keys(a.signs).every(k=>a.signs[k]===b.signs[k]);
@@ -358,7 +386,16 @@
       if(was===undefined)lines.push({changed:true,text:`${s.label} motor (${name}) ${reversed?'runs reversed':'runs forward'}. Torque set it.`});
       else if(was!==reversed)lines.push({changed:true,text:`${s.label} motor (${name}) was ${was?'reversed when it should not be':'not reversed when it should be'}. Torque flipped it.`});
       else lines.push({changed:false,text:`${s.label} motor (${name}) already turned the right way.`});}
+    if(run.mode==='imu'){
+      // What the IMU could and could not say, plainly.
+      lines.push({changed:false,text:'You saw it drive toward its front. Drive backward runs the same motors the other way. Neither move turned it.'});
+      lines.push({changed:false,text:'Slide left and slide right are worked out from the mecanum layout. The IMU cannot see a slide, so check them in Calibrate → Mechanisms → All wheels together.'});
+      lines.push({changed:false,text:'The IMU cannot tell which motor is on which wheel, so Torque kept the names in Setup → Configure.'});
+      lines.push(run.imuFlipped?{changed:true,text:`The ${what} counts turns the other way from the hub’s facing in Setup → Mechanisms. Torque turned it round.`}:{changed:false,text:`The ${what} counts turns the right way round.`});
+      lines.push({changed:false,text:`Torque is ${run.level==='high'?'sure':'fairly sure'} of this (confidence ${Math.round((run.confidence||0)*100)} %). ${(run.reasons||[]).join(' ')}`.trim()});
+      return {lines,wheels};}
     lines.push({changed:false,text:'Forward, backward, slide left and slide right all went the right way.'});
+    if(run.imuCheck)lines.push({changed:false,text:run.imuCheck.text},...(run.imuCheck.facing?[{changed:false,text:run.imuCheck.facing}]:[]));
     if(run.imu?.ok){const off=Math.round((run.imu.scale-1)*1000)/10;
       lines.push(run.imu.sign<0?{changed:true,text:`The ${what} counts turns the opposite way. Torque turned it round.`}:{changed:false,text:`The ${what} counts turns the right way round.`});
       if(run.imuKind==='pinpoint')lines.push({changed:false,text:Math.abs(off)>=.5?`The Pinpoint reads turns ${Math.abs(off)} % ${off>0?'short':'long'}. Torque does not change a Pinpoint’s own scale: check its pods and how it is mounted.`:'The Pinpoint reads turns the right size.'});
@@ -376,7 +413,7 @@
   //   setNames(devices) (Setup's names from Electronics' wheel picks, simulation.js chassisToSimulate),
   //   setWheel(key, {reversed, enc}) (Electronics' own: Setup's reversed, Mechanisms' wheel checked; it clears the together moves),
   //   setImuReversed(on) (Mechanisms' own: Setup's copy of the IMU's way round)}.
-  function keepFound(project,r,use){const {C,L,K,sim}=use,at=use.at||new Date().toISOString(),by='field camera';
+  function keepFound(project,r,use){const {C,L,K,sim}=use,at=use.at||new Date().toISOString(),by=r.by||'field camera';
     const calOf=()=>project.calibration||(project.calibration={}),elOf=()=>calOf().electronics||(calOf().electronics={});
     // Which motor drives each wheel: Electronics' wheel picks, and Setup's names from them.
     const was=elOf().chassis;elOf().chassis={type:'mecanum',slots:Object.fromEntries(r.wheels.map(w=>[w.key,{...(was?.type==='mecanum'?was.slots?.[w.key]:{}),motor:w.name}]))};
@@ -386,14 +423,16 @@
     elOf().dir={...elOf().dir};for(const w of r.wheels)elOf().dir[w.name]={reversed:!!w.reversed,enc:w.enc<0?-1:1,at,by};
     for(const w of r.wheels){if(!sim)use.setWheel(w.key,{reversed:!!w.reversed,enc:w.enc});else{const ch=calOf().chassis||(calOf().chassis={});ch.pods={...ch.pods,[w.key]:{...ch.pods?.[w.key],drive:true,enc:w.enc<0?-1:1}};}}
     // Mechanisms' together moves (after setWheel, which clears them), as its "Yes, all of them" keeps them.
-    const ch=calOf().chassis||(calOf().chassis={});ch.moves={...ch.moves};for(const [id,ok] of Object.entries(r.moves||{}))if(ok)ch.moves[id]=true;ch.byCamera={at};
+    const ch=calOf().chassis||(calOf().chassis={});ch.moves={...ch.moves};for(const [id,ok] of Object.entries(r.moves||{}))if(ok)ch.moves[id]=true;if(by==='field camera')ch.byCamera={at};else ch.byImu={at};
     // The heading: Electronics' left turn (which way it counts), then for the hub's IMU the scale Setup keeps and Setup's copy of
     // its way round. A Pinpoint's own scale is never changed here.
     if(r.imu?.ok&&r.imuName){const mount=C.hubMounting(project.robot||{}),cal=calOf();
-      const rec=r.imuKind==='pinpoint'?{name:r.imuName,kind:'pinpoint',axis:'heading',sign:r.imu.sign,scale:r.imu.scale,turned:+Math.abs(r.imuTurn?.cam||0).toFixed(1),at,by}
-        :(()=>{const d=(cal.hub?.readout||[]).find(x=>x?.name===r.imuName),where=L.hubWords(d);return {name:r.imuName,kind:'hub',axis:'Z',sign:r.imu.sign,scale:r.imu.scale,turned:+Math.abs(r.imuTurn?.cam||0).toFixed(1),where,...(where==='Control Hub'?{mount:L.mountOf(mount)}:{}),at,by};})();
+      // IMU only measures no scale, and its turn may be about the hub's X or Y (a hub on its side): r.imuAxis.
+      const scale=finite(r.imu.scale)?{scale:r.imu.scale}:{};
+      const rec=r.imuKind==='pinpoint'?{name:r.imuName,kind:'pinpoint',axis:'heading',sign:r.imu.sign,...scale,turned:+Math.abs(r.imuTurn?.cam||0).toFixed(1),at,by}
+        :(()=>{const d=(cal.hub?.readout||[]).find(x=>x?.name===r.imuName),where=L.hubWords(d);return {name:r.imuName,kind:'hub',axis:r.imuAxis||'Z',sign:r.imu.sign,...scale,turned:+Math.abs(r.imuTurn?.cam||0).toFixed(1),where,...(where==='Control Hub'?{mount:L.mountOf(mount)}:{}),at,by};})();
       if(L.leftFlips(cal,rec,mount))L.leftChanged(cal);L.keepLeft(cal,rec);
-      if(!sim&&r.imuKind!=='pinpoint'){if(r.imu.inRange){const o={...project.robot.odometry};o.imu={...o.imu,scale:r.imu.scale};project.robot=C.robot({...project.robot,odometry:o},project.controller);}
+      if(!sim&&r.imuKind!=='pinpoint'){if(r.imu.inRange&&finite(r.imu.scale)){const o={...project.robot.odometry};o.imu={...o.imu,scale:r.imu.scale};project.robot=C.robot({...project.robot,odometry:o},project.controller);}
         const left=K.leftSync(project,C);if(left&&left.reversed!==undefined)use.setImuReversed(left.reversed);}}}
   // Everything keepFound may change, exactly as it is (a part that is not there stays not there).
   const clone=v=>v===undefined||v===null?null:JSON.parse(JSON.stringify(v));
@@ -409,8 +448,11 @@
   // is), signs: {name: 1|-1} (1: positive power rolls it forward)}; imu: {sign (its raw yaw on a left turn), reads (how much
   // of a turn it reads: 0.96 reads 4 % short)}. Takes the lines Torque Debug takes (M, X; others ignored), keeps each power
   // only 300 ms as its watchdog does, stops at the walls.
+  // imu.drift (degrees a second) and imu.noise (degrees, one standard deviation, from a seeded generator) make it read like a real one.
   function createSimRobot({start,wheels,truth,imu={sign:1,reads:1},imuName='imu',top=60,size=144,half=9}){
-    const p={x:start.x,y:start.y,heading:start.heading},power={},at={},roll={},enc={};let t=0,yaw=0;
+    const p={x:start.x,y:start.y,heading:start.heading},power={},at={},roll={},enc={};let t=0,yaw=0,seed=12345;
+    const gauss=()=>{const u=()=>((seed=(seed*1664525+1013904223)>>>0)/4294967296);return Math.sqrt(-2*Math.log(u()+1e-12))*Math.cos(2*Math.PI*u());};
+    const read=()=>wrap(yaw+(imu.drift||0)*t+(imu.noise?imu.noise*gauss():0));
     for(const n of Object.keys(truth.slots)){power[n]=0;enc[n]=0;}
     const send=line=>{const [c,name,v]=String(line).split('\t');if(c==='X'){for(const n of Object.keys(power))power[n]=0;return true;}
       if(c==='M'&&name in power){power[name]=Math.max(-1,Math.min(1,Number(v)||0));at[name]=t;}return true;};
@@ -422,11 +464,11 @@
       if(p.x<half||p.x>size-half||p.y<half||p.y>size-half){p.x=Math.max(half,Math.min(size-half,p.x));p.y=Math.max(half,Math.min(size-half,p.y));}
       yaw=wrap(yaw+wrap(p.heading-before.heading)*imu.reads*(imu.sign===-1?-1:1));}
     // The heading sensor reads its turn both ways Torque Debug sends one: a hub IMU's yaw and a Pinpoint's heading h.
-    const values=()=>({...Object.fromEntries(Object.keys(enc).map(n=>[`m:${n}:pos`,Math.round(enc[n])])),[`i:${imuName}:yaw`]:yaw,[`i:${imuName}:h`]:yaw});
+    const values=()=>({...Object.fromEntries(Object.keys(enc).map(n=>[`m:${n}:pos`,Math.round(enc[n])])),[`i:${imuName}:yaw`]:read(),[`i:${imuName}:h`]:read()});
     return {send,step,values,pose:()=>({...p}),time:()=>t};}
   // The simulated robot's mistakes, on top of what Calibrate keeps: reverse (slot keys whose motor is really the other way
   // round), swap ([slotKey, slotKey], or a list of such pairs: those motors really drive each other's wheel), imuReads, imuSign.
-  const SIM_DEFAULT={reverse:['backRight'],swap:null,imuReads:.97,imuSign:1};
+  const SIM_DEFAULT={reverse:['backRight'],swap:null,imuReads:.97,imuSign:1,imuDrift:.2,imuNoise:.05};
   let simFaults={...SIM_DEFAULT},sim=null;
   function simTruth(guess,reversed,faults){const slots={},signs={};
     for(const s of SLOTS){const n=guess[s.key];if(!n)continue;slots[n]=s.key;signs[n]=(reversed[n]?-1:1)*((faults.reverse||[]).includes(s.key)?-1:1);}
@@ -449,36 +491,45 @@
   function setSimFaults(f){simFaults={...SIM_DEFAULT,...(f||{})};sim=null;}
 
   function create({box,field}){
-    let shown=false,running=null,paused=null,said='',result=null,undoToken=null,undone=false,problem='',pane={refresh};
+    let shown=false,running=null,paused=null,said='',result=null,undoToken=null,undone=false,problem='',pane={refresh},picked=null;
     const H=()=>host||{};
     const nowS=()=>performance.now()/1000;
     const drivetrain=()=>H().drivetrain?.()||'mecanum';
     // How often the camera reads the robot's tag: the middle of the last 20 gaps between reads (field.onPose), while the pane shows.
     let gaps=[],lastRead=null,offPose=null;const frameGap=()=>{if(gaps.length<5)return NaN;const g=[...gaps].sort((a,b)=>a-b);return g[g.length>>1];};
-    function checks(){const p=field.pose?.(),k=choice().kind;return startProblems({drivetrain:drivetrain(),fieldReady:!!field.fieldReady?.(),robotReady:!!field.robotReady?.(),pose:p&&p.seen!==false?p:null,now:nowS(),size:field.fieldSize||144,lostS:k==='sim'?LIMITS.simLostS:LIMITS.lostS,real:k==='robot',frameGap:frameGap()});}
-    function choice(){return linkChoice({camera:H().camera?.()||'',robotConnected:!!H().robotConnected?.()});}
+    // How Torque watches the robot: 'camera' (the field camera, with the IMU's turns checked too) or 'imu' (IMU only). With no
+    // camera picked it is IMU only.
+    const mode=()=>!(H().camera?.()||'')?'imu':picked||'camera';
+    function checks(){const p=field.pose?.(),k=choice().kind;if(mode()==='imu')return startProblems({drivetrain:drivetrain(),mode:'imu',imu:H().chassis?.()?.imu||''});
+      return startProblems({drivetrain:drivetrain(),fieldReady:!!field.fieldReady?.(),robotReady:!!field.robotReady?.(),pose:p&&p.seen!==false?p:null,now:nowS(),size:field.fieldSize||144,lostS:k==='sim'?LIMITS.simLostS:LIMITS.lostS,real:k==='robot',frameGap:frameGap()});}
+    function choice(){return linkChoice({camera:H().camera?.()||'',robotConnected:!!H().robotConnected?.(),mode:mode()});}
 
     function paint(){if(!shown)return;
-      const mec=drivetrain()==='mecanum',problems=checks(),pick=choice();
-      const intro=`<p>Torque drives the robot in short, slow moves and watches it with the camera. It finds which motor drives each wheel and which way each one turns, checks the robot drives forward, backward and slides both ways, and checks the IMU’s direction and scale. What it finds goes into Calibrate → Electronics and Mechanisms.</p>
+      const mec=drivetrain()==='mecanum',problems=checks(),pick=choice(),imuOnly=mode()==='imu';
+      const how=H().camera?.()?`<div class="segmented" role="group" aria-label="How Torque watches the robot">${[['camera','Field camera and IMU'],['imu','IMU only']].map(([k,v])=>`<button type="button" data-fca-mode="${k}" aria-pressed="${mode()===k}"${running?' disabled':''}>${v}</button>`).join('')}</div>`:'';
+      const introImu=`<p>Torque turns the robot in short, slow pulses and reads the IMU. It finds which way each drive motor turns and which way the IMU counts, then drives forward and backward and asks you once whether the robot went toward its front. What it finds goes into Calibrate → Electronics and Mechanisms.</p>
+        <p>The IMU cannot see a slide, or which motor is on which wheel, so Torque keeps the names in Setup → Configure and works the slides out from the mecanum layout. The field camera can check both.</p>
+        <p>This works only for a mecanum robot. Put the robot on the floor with a tile clear all round it, and stay next to it. Stop is on screen the whole time.</p>${pick.kind==='sim'?'<p class="hint" data-fca-sim>No robot is connected, so this runs on the simulated robot. Some of its motors are wired the wrong way on purpose, to show what Torque finds.</p>':''}`;
+      const intro=imuOnly?introImu:`<p>Torque drives the robot in short, slow moves and watches it with the camera. It finds which motor drives each wheel and which way each one turns, checks the robot drives forward, backward and slides both ways, and checks the IMU’s direction and scale. What it finds goes into Calibrate → Electronics and Mechanisms.</p>
         <p>This works only for a mecanum robot. Keep everyone clear of the field, and start with the robot at least ${LIMITS.startWallIn} in from every wall. Stop is on screen the whole time.</p>${pick.kind==='sim'?'<p class="hint" data-fca-sim>No robot is connected, so this runs on the simulated robot in the middle of the field. Some of its motors are wired the wrong way on purpose, to show what Torque finds.</p>':''}`;
       let body='';
       // paused: {text, choices: [[answer, label]], resolve}: Continue after a stop, or Yes and No for a question. Stop is always there.
       if(running)body=`<p role="status" data-fca-status>${esc(said||'Starting…')}</p>${paused?`<p class="notice warn" data-fca-paused>${esc(paused.text)}</p>`:''}
         <div class="button-row">${paused?paused.choices.map(([a,l],i)=>`<button type="button" class="${i?'secondary':'primary'}" data-fca-answer="${a}">${esc(l)}</button>`).join(''):''}<button type="button" class="${paused?'secondary':'primary'}" data-fca="stop">Stop</button></div>`;
       else if(result?.ok&&!undone)body=`<h3>What Torque found</h3><ul class="fca-results" data-fca-results>${result.summary.lines.map(l=>`<li${l.changed?' data-changed':''}>${esc(l.text)}</li>`).join('')}</ul>
-        <p class="hint">${result.sim?'This was the simulated robot, so only the simulated robot’s checks changed.':'Calibrate → Electronics and Mechanisms show these checks as done by the field camera.'}</p>
+        <p class="hint">${result.sim?'This was the simulated robot, so only the simulated robot’s checks changed.':result.mode==='imu'?'Calibrate → Electronics and Mechanisms show these checks as done.':'Calibrate → Electronics and Mechanisms show these checks as done by the field camera.'}</p>
         <div class="button-row"><button type="button" class="secondary" data-fca="undo">Undo these changes</button><button type="button" class="secondary" data-fca="start">Run it again</button></div>`;
       else{const why=!mec?problems:[...problems,...(pick.refuse?[pick.refuse]:[])];
         body=`${result&&!result.ok?`<p class="notice ${result.stopped?'warn':'bad'}" data-fca-said>${esc(result.text)}</p>`:''}${undone?'<p class="hint" data-fca-said>The changes were undone.</p>':''}
           ${problem?`<p class="notice bad">${esc(problem)}</p>`:''}${why.map(t=>`<p class="notice warn" data-fca-problem>${esc(t)}</p>`).join('')}
           ${mec?`<div class="button-row"><button type="button" class="primary" data-fca="start"${why.length?' disabled':''}>Start automatic calibration</button></div>`:''}`;}
-      box.innerHTML=`<h2>Automatic calibration</h2>${running||result?.ok&&!undone?'':intro}${body}`;}
+      box.innerHTML=`<h2>Automatic calibration</h2>${running||result?.ok&&!undone?'':how+intro}${body}`;}
 
     async function start(){if(running)return;problem='';result=null;undone=false;
       const problems=checks(),pick=choice();if(problems.length||pick.refuse){paint();return;}
       const ch=H().chassis?.();if(!ch||ch.names.filter(Boolean).length!==4){problem='Torque needs four drive motors named in Setup → Configure.';paint();return;}
-      const wheels=wheelsOf(H().wheels?.());let link,clockWait=ms=>new Promise(r=>setTimeout(r,ms)),listen=null;
+      const wheels=wheelsOf(H().wheels?.()),imuOnly=mode()==='imu';let link,clockWait=ms=>new Promise(r=>setTimeout(r,ms)),listen=null;
+      if(imuOnly&&!ch.imu){problem='IMU only needs the IMU the robot turns by, named in Setup → Configure.';paint();return;}
       if(pick.kind==='sim'){
         if(!ensureSim()){problem='The simulated robot could not be set up: Setup needs four drive motors.';paint();return;}
         const listeners=new Set();let last=performance.now();
@@ -487,20 +538,31 @@
       }else{const d=H().debug;H().needDebug?.(true);
         if(!d?.running?.()){problem='Torque Debug is not running on the robot yet. Wait for live readings, then press Start again.';paint();return;}
         link={running:()=>!!d.running(),send:l=>d.send(l),values:()=>d.values?.()||{}};listen=fn=>d.listen?.(fn)||(()=>{});}
-      const run=createRun({link,field,clock:{now:nowS,wait:clockWait},lostS:pick.kind==='sim'?LIMITS.simLostS:LIMITS.lostS,wheels,names:ch.names,guess:ch.guess,imu:ch.imu,imuKind:ch.imuKind,size:field.fieldSize||144,listen,
-        away:()=>!shown||!!H().away?.(),say:t=>{said=t;const s=box.querySelector('[data-fca-status]');if(s)s.textContent=t;else paint();},
-        pause:text=>new Promise(resolve=>{paused={text,choices:[['continue','Continue']],resolve};paint();}),
-        ask:text=>new Promise(resolve=>{paused={text,choices:[['yes','Yes'],['no','No']],resolve};paint();})});
+      const pausing=text=>new Promise(resolve=>{paused={text,choices:[['continue','Continue']],resolve};paint();}),asking=text=>new Promise(resolve=>{paused={text,choices:[['yes','Yes'],['no','No']],resolve};paint();});
+      const saying=t=>{said=t;const s=box.querySelector('[data-fca-status]');if(s)s.textContent=t;else paint();};
+      // IMU only: DeckImuDriveCal's run, its names in the wheels' order, its yaw read as Setup (or Electronics' left turn) has the IMU facing.
+      const run=imuOnly?IMU().createRun({link,clock:{now:nowS,wait:clockWait},names:SLOTS.map(s=>ch.guess[s.key]),kind:'mecanum',askFront:true,host:H(),
+          yaw:IMU().yawReader(ch.imuKind==='pinpoint'?'pinpoint':'hub',ch.imu,ch.up||{axis:'Z',sign:1}),away:()=>!shown||!!H().away?.(),say:saying,ask:asking})
+        :createRun({link,field,host:H(),up:ch.up,clock:{now:nowS,wait:clockWait},lostS:pick.kind==='sim'?LIMITS.simLostS:LIMITS.lostS,wheels,names:ch.names,guess:ch.guess,imu:ch.imu,imuKind:ch.imuKind,size:field.fieldSize||144,listen,
+        away:()=>!shown||!!H().away?.(),say:saying,pause:pausing,ask:asking});
       running=run;paint();
       let out;try{out=await run.go();}catch(e){out={ok:false,text:`Automatic calibration stopped: ${e?.message||e}. Nothing was changed.`};}
       finally{running=null;paused=null;if(sim?.timer){clearInterval(sim.timer);sim.timer=0;}}
+      if(out.ok&&imuOnly)out=imuFound(out,ch);
       if(out.ok){const before={roles:ch.guess,reversed:ch.reversed};out.summary=summary(out,before);out.sim=pick.kind==='sim';
         // A write that fails part way is put back as it was, so nothing is half changed.
         undoToken=H().records?.snapshot?.()??null;
         try{H().records?.write?.({...out,wheels:out.summary.wheels,sim:out.sim,imuName:ch.imu,imuKind:ch.imuKind});}catch(e){try{H().records?.restore?.(undoToken);}catch{}undoToken=null;out={ok:false,text:`Torque could not keep what it found (${e?.message||e}), so nothing was changed.`};}}
       result=out;paint();}
+    // IMU only's answer in the shape the camera's has, so summary, keepFound, the records and Undo take it as they are:
+    // the names' wheels kept, each motor's way round from forward, the IMU's way round on a left turn (its facing's sign,
+    // turned over when the robot drove backward on the first forward), Drive forward and backward checked by the person.
+    function imuFound(r,ch){const up=ch.up||{axis:'Z',sign:1},sign=(up.sign===-1?-1:1)*(r.imuFlipped?-1:1),turned=Math.abs((r.log||[]).find(x=>x.pattern===IMU().keyOf(r.R.map(v=>-v)))?.dYaw||0);
+      return {...r,mode:'imu',by:'IMU',assign:{roles:{...ch.guess},signs:{...r.signs}},moves:r.front?{forward:true,back:true}:{},
+        imu:{ok:true,sign,inRange:false},imuAxis:ch.imuKind==='pinpoint'?'heading':up.axis||'Z',imuKind:ch.imuKind||'hub',imuTurn:{cam:turned}};}
     function stopNow(){running?.stop();if(paused){const p=paused;paused=null;p.resolve('stop');}}
-    box.addEventListener('click',e=>{const ans=e.target.closest('[data-fca-answer]');if(ans&&paused){const p=paused;paused=null;paint();return p.resolve(ans.dataset.fcaAnswer);}
+    box.addEventListener('click',e=>{const m=e.target.closest('[data-fca-mode]');if(m&&!running){picked=m.dataset.fcaMode;result=null;problem='';return paint();}
+      const ans=e.target.closest('[data-fca-answer]');if(ans&&paused){const p=paused;paused=null;paint();return p.resolve(ans.dataset.fcaAnswer);}
       const b=e.target.closest('[data-fca]');if(!b)return;const a=b.dataset.fca;
       if(a==='stop')return stopNow();
       if(a==='start')return void start();
@@ -515,7 +577,7 @@
     function ensureSim(){const ch=H().chassis?.();if(!ch||ch.names.filter(Boolean).length!==4)return false;
       if(!sim)sim={truth:simTruth(ch.guess,ch.reversed,simFaults)};
       if(!sim.robot){const seen=field.pose?.(),half=(field.fieldSize||144)/2;
-        sim.robot=createSimRobot({start:{x:half,y:half,heading:finite(seen?.heading)?seen.heading:90},wheels:wheelsOf(H().wheels?.()),truth:sim.truth,imu:{sign:simFaults.imuSign,reads:simFaults.imuReads},imuName:ch.imu||'imu',half:H().robotHalf?.()||9,size:field.fieldSize||144});}
+        sim.robot=createSimRobot({start:{x:half,y:half,heading:finite(seen?.heading)?seen.heading:90},wheels:wheelsOf(H().wheels?.()),truth:sim.truth,imu:{sign:simFaults.imuSign,reads:simFaults.imuReads,drift:simFaults.imuDrift,noise:simFaults.imuNoise},imuName:ch.imu||'imu',half:H().robotHalf?.()||9,size:field.fieldSize||144});}
       return true;}
     // Torque Debug is asked for while the pane shows with a real robot, so its live readings are up by the time Start is pressed.
     // While it waits, the pane is drawn again when what stops Start changes (the robot seen, Torque Debug up).

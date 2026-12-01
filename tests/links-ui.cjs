@@ -47,7 +47,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     // Calibrate does not wait for Debug: opened straight away over the cable, it starts Torque Debug by itself, with nothing pressed.
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('#calibrate-view [data-flow=electronics]');
     await soon('Calibrate opens',async()=>await page.locator('#cal-gate').isHidden());await soon('Torque Debug started by Calibrate',async()=>(await app.evaluate(()=>global.__starts||0))>0,20000);
-    await page.click('#calibrate-view [data-flow=debug]');await soon('the gate opens',()=>page.locator('#cal-gate').isHidden());
+    await page.evaluate(()=>document.querySelector('#rs-tool-debug').click()).then(()=>page.waitForFunction(()=>state.page==='setup'&&!document.querySelector('#rs-step-debug').hidden));await soon('the gate opens',()=>page.locator('#rs-debug-gate').isHidden());
     const send=m=>app.evaluate(({BrowserWindow},x)=>{for(const w of BrowserWindow.getAllWindows())w.webContents.send('robot-link-debug',x);},m);
     await soon('live debug starts by itself over the cable',async()=>await page.getAttribute('#cal-debug','data-debug-run')==='running');
     await send({manifest:MAN});await page.waitForSelector('#cal-debug [data-port="motor:leftFront"]');
@@ -63,7 +63,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     await soon('frames drawn',async()=>/robot clock/.test(await page.textContent('[data-debug-stats]')));
 
     // Electronics, laid out like Simulate's robot: the chassis, then the configuration's devices as tiles, the picked one on the right.
-    await page.click('#cal-tab-electronics');await page.waitForSelector('#cal-links .cal-elec2');
+    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('#cal-tab-electronics');await page.waitForSelector('#cal-links .cal-elec2');
     assert.deepEqual(await page.$$eval('#cal-links [data-elec-pick]',l=>l.map(b=>b.dataset.elecPick)),['@setup','@links','leftFront','leftBack','rightFront','rightBack','claw','beam','imu'],'Setup’s two steps, then the configuration port by port');
     // Setup in two steps: Wheels, then Links, since this robot has a claw and a beam to link beyond its drivetrain. Each heading sensor is under IMUs, by where it is.
     // Each part's pane is one box (a fill and a hairline all round), as wide as what is in it: its right edge is where its widest
@@ -372,8 +372,8 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     await page.click('#cal-tab-electronics');await pick('leftBack');await moveIt();assert.match(await page.textContent('[data-elec-enc-said]'),/^Its encoder counted down/,'Electronics works with Simulate unfinished (leftBack runs reversed, so rolling forward counts down)');
     assert.equal(resets.length,4,'zeroed once, not on every redraw');
     // Live readings started again (the link to the robot dropped, and Torque Debug started again by itself): the encoders are zeroed again by themselves.
-    await page.click('#calibrate-view [data-flow=debug]');await send({ended:'lost'});await soon('live readings stop',async()=>await page.getAttribute('#cal-debug','data-debug-run')!=='running');
-    await page.click('#calibrate-view [data-flow=electronics]');await page.click('#cal-tab-electronics');
+    await page.evaluate(()=>document.querySelector('#rs-tool-debug').click()).then(()=>page.waitForFunction(()=>state.page==='setup'&&!document.querySelector('#rs-step-debug').hidden));await send({ended:'lost'});await soon('live readings stop',async()=>await page.getAttribute('#cal-debug','data-debug-run')!=='running');
+    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('#calibrate-view [data-flow=electronics]');await page.click('#cal-tab-electronics');
     // Calibrate starts them again by itself (there is no button for it): nothing to zero by hand.
     await soon('zeroed again by itself',async()=>resets.length===8,20000);assert.equal(await page.locator('[data-link-live]').count(),0,'no Start live readings button');
 

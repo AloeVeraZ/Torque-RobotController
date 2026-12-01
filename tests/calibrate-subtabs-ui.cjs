@@ -17,13 +17,24 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');
     // Calibrate's steps: Electronics, Mechanisms and Camera. What goes to the robot is Export's: Autonomous and TeleOp, each with a Save to a file sub-tab.
     assert.deepEqual(await page.$$eval('#calibrate-view nav.cal-flow [data-flow]',l=>l.filter(b=>b.querySelector('.flow-num')).map(b=>b.textContent)),['1Electronics','2Mechanisms','3Camera']);
-    // Manual on the left, automatic (Field camera) on the right, Debug alone in the far corner; a line under them says which is which.
-    {const bar=await page.evaluate(()=>{const nav=document.querySelector('#calibrate-view nav.cal-flow'),r=k=>nav.querySelector(`[data-flow=${k}]`).getBoundingClientRect(),n=nav.getBoundingClientRect(),line=document.querySelector('#calibrate-view .cal-kinds');return {flows:[...nav.querySelectorAll('[data-flow]')].map(b=>b.dataset.flow),camera:r('camera').right,field:r('fieldcam'),debug:r('debug'),edge:n.right,line:line&&!line.hidden?line.textContent:'',lineBelow:line?line.getBoundingClientRect().top>=n.bottom-1:false};});
-      assert.deepEqual(bar.flows,['electronics','tune','camera','fieldcam','debug'],'nothing of Setup\'s servo tools left in Calibrate');
-      assert.ok(bar.field.left-bar.camera>=39.5,`Field camera stands apart from the manual steps: ${bar.field.left-bar.camera}px`);assert.ok(bar.debug.left-bar.field.right>=24,`Debug stands apart from Field camera: ${bar.debug.left-bar.field.right}px`);assert.ok(Math.abs(bar.edge-bar.debug.right)<=2,`Debug sits in the far corner: ${bar.edge-bar.debug.right}px in`);
-      assert.match(bar.line,/^Electronics, Mechanisms and Camera are manual.*Field camera is automatic/);assert.ok(bar.lineBelow,'the line sits under the steps');}
-    // The servo tools that moved to Setup open there.
-    assert.deepEqual(await page.evaluate(()=>['axon','swyft','servotest','fieldcam','debug'].map(k=>simulation.pageOf(k))),['setup','setup','setup','calibrate','calibrate']);
+    // Automatic calibration (Field camera) on the left, Manual calibration on the right, each under its own small label. No Debug, and no line under the bar.
+    {const bar=await page.evaluate(()=>{const nav=document.querySelector('#calibrate-view nav.cal-flow'),r=k=>nav.querySelector(`[data-flow=${k}]`).getBoundingClientRect(),n=nav.getBoundingClientRect(),labels=[...nav.querySelectorAll('.flow-label')].map(l=>{const b=l.getBoundingClientRect(),c=getComputedStyle(l);return {text:l.textContent,left:b.left,bottom:b.bottom,size:parseFloat(c.fontSize),caps:c.textTransform,track:c.letterSpacing,height:b.height};});
+      return {flows:[...nav.querySelectorAll('[data-flow]')].map(b=>b.dataset.flow),field:r('fieldcam'),elec:r('electronics'),camera:r('camera'),edge:n.right,labels,line:!!document.querySelector('#calibrate-view .cal-kinds')};});
+      assert.deepEqual(bar.flows,['fieldcam','electronics','tune','camera'],'Field camera first, then the manual steps; nothing of Setup\'s tools, Debug among them');
+      assert.deepEqual(bar.labels.map(l=>l.text),['Automatic calibration','Manual calibration']);
+      assert.ok(bar.elec.left-bar.field.right>=39.5,`the manual steps stand apart from Field camera: ${bar.elec.left-bar.field.right}px`);assert.ok(Math.abs(bar.edge-bar.camera.right)<=2,`the manual steps end at the right: ${bar.edge-bar.camera.right}px in`);
+      assert.ok(Math.abs(bar.labels[0].left-bar.field.left)<=3&&bar.labels[0].bottom<=bar.field.top+1,'Automatic calibration sits over Field camera');assert.ok(Math.abs(bar.labels[1].left-bar.elec.left)<=3&&bar.labels[1].bottom<=bar.elec.top+1,'Manual calibration sits over Electronics');
+      for(const l of bar.labels){assert.ok(l.size>=12,`${l.text} is readable: ${l.size}px`);assert.equal(l.caps,'none');assert.ok(l.track==='normal'||parseFloat(l.track)===0,`${l.text} is not tracked`);assert.ok(l.height<30,`${l.text} is one line`);}
+      assert.equal(bar.line,false,'the labels say it: no line under the bar');}
+    // The servo tools and Debug are Setup's: they open there.
+    assert.deepEqual(await page.evaluate(()=>['axon','swyft','servotest','debug','fieldcam'].map(k=>simulation.pageOf(k))),['setup','setup','setup','setup','calibrate']);
+    // Setup → Debug: last of Setup's tools, after Servo Test. With no robot it shows the Simulated robot's boxes, and Calibrate has no Debug panel left.
+    assert.deepEqual(await page.$$eval('#setup-view .setup-flow .flow-tool',l=>l.map(b=>b.textContent.replace(/^New/,''))),['Axon Programmer','SWYFT Programmer','Servo Test','Debug']);
+    assert.equal(await page.locator('#cal-panel-debug').count(),0);
+    await page.evaluate(()=>document.querySelector('#rs-tool-debug').click());await page.waitForFunction(()=>state.page==='setup');await page.waitForSelector('#cal-debug',{state:'visible'});
+    assert.equal(await page.getAttribute('#rs-tool-debug','data-here'),'','Debug is where you are');assert.equal(await page.locator('#rs-step-debug [data-sample-banner]').isVisible(),true,'the Simulated robot line says what it shows');
+    await page.waitForSelector('#cal-debug [data-port^="motor:"]');assert.equal(await page.locator('#rs-step-servotest').isVisible(),false);
+    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');
     assert.deepEqual(await page.$$eval('#export-view nav.export-flow [data-flow]',l=>l.map(b=>b.textContent)),['1Autonomous','2TeleOp']);
     // Camera: the camera and its settings first; Measure this lens is its own sub-tab.
     await page.evaluate(()=>document.querySelector('#cal-tab-camera').click());await page.waitForSelector('[data-cam-tabs]:not([hidden])');

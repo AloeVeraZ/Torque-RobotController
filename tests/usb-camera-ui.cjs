@@ -1,7 +1,7 @@
 'use strict';
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // A camera on the Control Hub's USB in the real app, against a stubbed hub:
-//  A. Calibrate's row: Electronics, Mechanisms, Camera, TeleOp and Autonomous, then Debug and the programmers; Debug's link opens Camera on the simulated webcam;
+//  A. Calibrate's row: Field camera, then Electronics, Mechanisms and Camera; Setup → Debug's link opens Camera on the simulated webcam;
 //  B. a scan's camera reaches Configure and Camera, a new scan redraws both with nothing lost, and neither writes to the robot until Save;
 //  C. Add, rename and remove, and the XML Save sends;
 //  D. the Robot Controller restarting after a scan does not hide the camera from Configure while Setup still shows it;
@@ -42,7 +42,9 @@ const CAM={serial:'Ucamera001',type:'WEBCAM'};
     const toConfigure=async()=>{await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');await page.click('#setup-view .flow-steps [data-flow=configure]');await page.waitForSelector('.ce-grid');};
     // Camera is Calibrate's step 3, reached straight from the row; leaving it for Electronics is leaving it for Calibrate's own tabs.
     // Leaving goes to Mechanisms: Electronics uses the live readings itself (it zeroes the encoders as it opens), so it keeps the link.
-    const leave=()=>page.click('#calibrate-view [data-flow=tune]'),camTab=async()=>{await page.evaluate(()=>document.querySelector('#cal-tab-camera').click());};
+    const leave=()=>page.click('#calibrate-view [data-flow=tune]'),camTab=async()=>{await toCalibrate();await page.evaluate(()=>document.querySelector('#cal-tab-camera').click());};
+    // Setup → Debug, the last of Setup's tools.
+    const toDebug=async()=>{await page.evaluate(()=>document.querySelector('#rs-tool-debug').click());await page.waitForFunction(()=>state.page==='setup'&&!document.querySelector('#rs-step-debug').hidden);};
     const until=async(what,fn,ms=20000)=>{for(const end=Date.now()+ms;;await page.waitForTimeout(100)){if(await fn())return;if(Date.now()>end)assert.fail('timed out: '+what);}};
 
     // A. The order, and where it opens. Debug's own start and Auto-configure's are held off here: this is the Camera tab by itself.
@@ -50,15 +52,15 @@ const CAM={serial:'Ucamera001',type:'WEBCAM'};
     await page.evaluate(()=>{window.deckHoldAuto=true;});await app.evaluate(()=>{global.__u.others=[];});
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');await page.waitForFunction(()=>document.querySelectorAll('#rs-configs .rs-config:has([data-cfg=edit])').length===1);await until('the first scan',async()=>(await u()).scans>=1);
     // Calibrate itself opens on Electronics, whose helper starts Torque Debug by itself (save-flow-app and usb-devices-ui cover that). This is the
-    // Camera tab by itself, so the first visit goes straight to Debug's step, where the hold above keeps it off.
-    await page.evaluate(()=>document.querySelector('#calibrate-view [data-flow=debug]').click());await page.waitForFunction(()=>state.page==='calibrate');await page.waitForSelector('#cal-gate',{state:'hidden'});
-    // Calibrate's row: three numbered steps with Camera third, then Debug and the programmers, unnumbered.
-    assert.deepEqual(await page.$$eval('#calibrate-view nav.cal-flow [data-flow]',l=>l.map(b=>b.dataset.flow)),['electronics','tune','camera','fieldcam','debug']);
+    // Camera tab by itself, so the first visit goes to Setup → Debug, where the hold above keeps it off.
+    await toDebug();await page.waitForSelector('#rs-debug-gate',{state:'hidden'});
+    // Calibrate's row: Field camera (Automatic calibration), then three numbered steps with Camera third (Manual calibration).
+    assert.deepEqual(await page.$$eval('#calibrate-view nav.cal-flow [data-flow]',l=>l.map(b=>b.dataset.flow)),['fieldcam','electronics','tune','camera']);
     assert.deepEqual(await page.$$eval('#calibrate-view nav.cal-flow [data-flow]',l=>l.filter(b=>b.querySelector('.flow-num')).map(b=>[b.id,b.textContent])),[['cal-tab-electronics','1Electronics'],['cal-tab-mechanisms','2Mechanisms'],['cal-tab-camera','3Camera']]);
     const opened=()=>page.$$eval('#calibrate-view [data-cal-top-panel]',l=>l.filter(p=>!p.hidden).map(p=>p.id)),shown=()=>page.$$eval('#calibrate-view [data-cal-top]',l=>l.filter(b=>!b.hidden).map(b=>b.dataset.calTop));
-    assert.equal(await page.getAttribute('#cal-tab-debug','aria-selected'),'true','on Debug');assert.deepEqual(await opened(),['cal-panel-debug']);
+    assert.equal(await page.getAttribute('#rs-tool-debug','data-here'),'','on Setup → Debug');
     // No camera on the hub: Debug's link tries the camera tools on the simulated webcam, in Calibrate's Camera step.
-    assert.equal(await page.locator('#cal-sim-cam').isVisible(),true);await page.click('#cal-sim-cam [data-sim-cam]');assert.deepEqual(await opened(),['cal-panel-camera']);assert.equal(await page.locator('#cal-tab-camera').isVisible(),true,'the row shows, with Camera picked');assert.equal(await page.getAttribute('#cal-tab-camera','aria-selected'),'true');assert.equal(await page.getAttribute('#cal-tab-electronics','aria-selected'),'false');
+    assert.equal(await page.locator('#cal-sim-cam').isVisible(),true);await page.click('#cal-sim-cam [data-sim-cam]');await page.waitForFunction(()=>state.page==='calibrate');assert.deepEqual(await opened(),['cal-panel-camera']);assert.equal(await page.locator('#cal-tab-camera').isVisible(),true,'the row shows, with Camera picked');assert.equal(await page.getAttribute('#cal-tab-camera','aria-selected'),'true');assert.equal(await page.getAttribute('#cal-tab-electronics','aria-selected'),'false');
     assert.equal(await page.getAttribute('#calibrate-view [data-flow=camera]','data-here'),'','Camera is the step marked');
     // Nothing a student has to read first, and no words about how it works.
     const cameraWords=async()=>{const t=await page.locator('#cal-camera').evaluate(e=>e.textContent);assert.doesNotMatch(t,/see what a webcam sees/i);assert.doesNotMatch(t,/live debug|torque debug|decimation/i,t.slice(0,400));};await cameraWords();
@@ -122,7 +124,7 @@ const CAM={serial:'Ucamera001',type:'WEBCAM'};
     await page.selectOption('#cam-exposure','5');await until('the exposure sent',async()=>(await u()).sent.includes('V\t5\t0'));assert.deepEqual(await page.$$eval('#cam-decimation option',l=>l.map(o=>o.textContent)),['Farthest, slowest (1)','In between (2)','Closest, fastest (3)']);await page.selectOption('#cam-decimation','1');await until('the reading sent',async()=>(await u()).sent.includes('D\t1'));assert.ok((await u()).sent.every(l=>/^[VDKW]\t/.test(l)),'nothing but the camera’s own settings on this path');await page.selectOption('#cam-decimation','3');
     await page.locator('#cal-camera').evaluate(e=>e.scrollIntoView({block:'start'}));
     // A look at another tab keeps it: no restart, no stop. Leaving lets go, shortly after.
-    await page.click('#calibrate-view [data-flow=debug]');await page.waitForTimeout(1500);await page.evaluate(()=>document.querySelector('#cal-tab-camera').click());await page.waitForTimeout(600);{const r=await u();assert.equal(r.starts,1);assert.equal(r.stops,0);}
+    await toDebug();await page.waitForTimeout(1500);await camTab();await page.waitForTimeout(600);{const r=await u();assert.equal(r.starts,1);assert.equal(r.stops,0);}
     await leave();const left=Date.now();await until('it lets go',async()=>(await u()).stops===1,Cam.LINGER+8000);assert.ok(Date.now()-left>=Cam.LINGER-1500,'not at once');assert.equal((await u()).streaming,false);
     // Back: the robot's copy is this one, so nothing is built; it only starts, with nothing pressed.
     await camTab();await until('it starts again',async()=>(await u()).starts===2);{const r=await u();assert.equal(r.installs,1,'not rebuilt');assert.equal(r.startedWith[1].opMode,'TorqueDebug-test1');assert.equal(r.startedWith[1].noStart,true,'nobody pressed anything, so the Robot Controller app is not started');}
@@ -139,7 +141,7 @@ const CAM={serial:'Ucamera001',type:'WEBCAM'};
     // The crash guard: says what happened, and a visit does not try it again. Another Driver Station: says so, and tries again by itself.
     await debugEvent({error:'Another Driver Station is connected to this robot. Disconnect it, then try again.'});await page.waitForFunction(()=>/Another Driver Station is connected/.test(document.querySelector('[data-cam-status]').textContent));assert.equal(await page.locator('[data-cam-again]').isVisible(),false,'it clears by itself');{const was=(await u()).starts;await until('it tries again',async()=>(await u()).starts>was,16000);assert.equal((await u()).startedWith.at(-1).noStart,true,'a retry nobody pressed for never starts the Robot Controller app');}
     await debugEvent({error:'The Robot Controller app on this robot crashed when it loaded Torque Debug, so Torque took it off again and restarted the app. Nothing else changed.'});await page.waitForFunction(()=>/crashed when it loaded the camera program/.test(document.querySelector('[data-cam-status]').textContent));await cameraWords();
-    {const was=(await u()).starts;await page.click('#calibrate-view [data-flow=debug]');await page.evaluate(()=>document.querySelector('#cal-tab-camera').click());await page.waitForTimeout(2500);assert.equal((await u()).starts,was,'coming back does not crash it again');assert.match(await text('[data-cam-status]'),/crashed/);await page.click('[data-cam-again]');await until('only a press does',async()=>(await u()).starts>was);}
+    {const was=(await u()).starts;await toDebug();await camTab();await page.waitForTimeout(2500);assert.equal((await u()).starts,was,'coming back does not crash it again');assert.match(await text('[data-cam-status]'),/crashed/);await page.click('[data-cam-again]');await until('only a press does',async()=>(await u()).starts>was);}
 
     // F. Two cameras in the configuration: a row of names, and the row opens the one picked. Only one is ever open.
     await app.evaluate(({},cam)=>{const r=global.__u;r.others=[cam,{serial:'SECOND',type:'WEBCAM'}];r.xml=r.xml.replace('<Webcam name="Webcam" serialNumber="Ucamera001" />','<Webcam name="Webcam" serialNumber="Ucamera001" />\n    <Webcam name="Back" serialNumber="SECOND" />');r.sent=[];},CAM);
@@ -182,12 +184,12 @@ const CAM={serial:'Ucamera001',type:'WEBCAM'};
     await page.click('[data-cam-again]');await until('a press builds again',async()=>(await u()).installs===2);await until('and starts it',async()=>(await u()).starts===2);await app.evaluate(()=>{global.__u.mismatch=false;});await debugEvent({manifest});await debugEvent(live());{const was=(await u()).stops;await leave();await until('it lets go',async()=>(await u()).stops>was,Cam.LINGER+8000);}
     // A Robot Controller app that never starts: not "getting ready" for ever. It says so, offers Try again, and asks far less often. Each visit asks at once, which here stands in for the 40 seconds of it.
     await app.evaluate(()=>{const r=global.__u;r.guessed=true;r.rcStarts=0;r.starts=0;});await camTab();await page.waitForFunction(()=>/^Getting the camera ready…/.test(document.querySelector('[data-cam-status]').textContent));assert.equal((await u()).starts,0,'it does not start on a guess');
-    for(let i=0;i<Cam.GUESSES+6&&(await text('[data-cam-status]'))!==Cam.RC_QUIET;i++){await page.click('#calibrate-view [data-flow=debug]');await page.waitForTimeout(650);await page.evaluate(()=>document.querySelector('#cal-tab-camera').click());await page.waitForTimeout(650);}
+    for(let i=0;i<Cam.GUESSES+6&&(await text('[data-cam-status]'))!==Cam.RC_QUIET;i++){await toDebug();await page.waitForTimeout(650);await camTab();await page.waitForTimeout(650);}
     assert.equal(await text('[data-cam-status]'),Cam.RC_QUIET);assert.equal(await page.locator('[data-cam-again]').isVisible(),true);assert.equal(await page.locator('[data-cam-add]').isVisible(),false);assert.equal((await u()).rcStarts,0,'nothing pressed, nothing started');{const was=(await u()).reads;await page.waitForTimeout(6000);assert.ok((await u()).reads-was<=1,'it asks far less often');}await page.screenshot({path:path.join(out,'camera-not-answering.png')});
     await page.click('[data-cam-again]');await until('a press starts the app',async()=>(await u()).rcStarts===1);await until('and the picture follows',async()=>(await u()).starts>=1);assert.equal((await u()).startedWith.at(-1).noStart,undefined,'the press carries through');await debugEvent({manifest});await debugEvent(live());
 
     // H. Hidden, the Debug panel draws nothing, and on showing again it has the latest without waiting for another reading.
-    const stats=()=>page.locator('[data-debug-stats]').evaluate(e=>e.textContent);await debugEvent({frame:{...live().frame,t:9000,v:11.11}});await page.waitForTimeout(300);assert.doesNotMatch(await stats(),/11\.11 V/,'not while hidden');await page.click('#calibrate-view [data-flow=debug]');await page.waitForFunction(()=>/11\.11 V/.test(document.querySelector('[data-debug-stats]').textContent));await page.evaluate(()=>document.querySelector('#cal-tab-camera').click());
+    const stats=()=>page.locator('[data-debug-stats]').evaluate(e=>e.textContent);await debugEvent({frame:{...live().frame,t:9000,v:11.11}});await page.waitForTimeout(300);assert.doesNotMatch(await stats(),/11\.11 V/,'not while hidden');await toDebug();await page.waitForFunction(()=>/11\.11 V/.test(document.querySelector('[data-debug-stats]').textContent));await page.evaluate(()=>document.querySelector('#cal-tab-camera').click());
     // A burst of readings: the line ends on the last.
     await debugEvent({camera:Uint8Array.from(picture)});for(const fps of [11,12,13,14,23])await debugEvent(live({fps}));await page.waitForFunction(()=>document.querySelector('[data-cam-status]').textContent==='23 frames a second');
 

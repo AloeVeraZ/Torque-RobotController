@@ -1,6 +1,6 @@
 # I2C devices on a Control Hub
 
-Every I2C device FTC SDK 12.0 ships a driver for, and what Calibrate → Debug shows for it. It comes from the SDK's own driver source (`com.qualcomm.hardware.*`, RobotCore and Hardware 12.0.0), not from product pages. Addresses are 7-bit.
+Every I2C device FTC SDK 12.0 ships a driver for, and what Setup → Debug shows for it. It comes from the SDK's own driver source (`com.qualcomm.hardware.*`, RobotCore and Hardware 12.0.0), not from product pages. Addresses are 7-bit.
 
 Debug shows two things for each one, and they come from different places:
 

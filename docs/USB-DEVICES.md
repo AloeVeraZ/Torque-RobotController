@@ -30,7 +30,7 @@ Devices with no way in from USB are named with the rule and not added. A row's `
 
 **Calibrate → Electronics** (`ui/sim-usb-devices.js`) lists what is on each port, with anything behind a splitter under that splitter. Each device has its name, what it can do on the robot, whether it is allowed with the rule, any warning, how often it has dropped since the hub started, and what to do. Technical facts are behind a closed section. Cameras and Limelights get one line pointing to the Camera tab. It updates by itself and has no Refresh.
 
-**Calibrate → Debug** (`createLive` there) has the same devices above the motors and servos, each with what it is doing now: a webcam streaming and its frame rate, a Limelight's status, what the rules say about the rest. One camera is open at a time, and any other says so.
+**Setup → Debug** (`createLive` there) has the same devices above the motors and servos, each with what it is doing now: a webcam streaming and its frame rate, a Limelight's status, what the rules say about the rest. One camera is open at a time, and any other says so.
 
 **Calibrate → Camera** (`ui/sim-camera.js`) shows the camera's picture by itself: see [Camera](CALIBRATION.md#camera). It adds, for the camera picked:
 

@@ -1,6 +1,6 @@
 'use strict';
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
-// Calibrate → Debug's boxes in the real app on a stubbed robot: each kind of device has the control that fits it, is checked from its own box with its own settings, and STOP or Space stops everything.
+// Setup → Debug's boxes in the real app on a stubbed robot: each kind of device has the control that fits it, is checked from its own box with its own settings, and STOP or Space stops everything.
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright node tests/debug-boxes-ui.cjs
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
 const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.join(__dirname,'..'),wait=ms=>new Promise(r=>setTimeout(r,ms)),SERIAL='24677c4269e7e709';
@@ -42,8 +42,8 @@ const MAN={deck:'debug',version:1,motors:['arm','lift'],servos:['claw'],crservos
       if(action==='debug-send'){g.__sent.push(d.line);return ok(true);}if(action==='debug-install'){g.__installs++;return ok({opMode:'TorqueDebug-x'});}if(action==='debug-current')return ok({current:true,opMode:'TorqueDebug-x'});
       if(action==='debug-start'||action==='debug-stop'||action==='debug-claim')return ok(true);return {ok:false,error:'not in this test: '+action};});},{xml:XML,SERIAL});
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');await page.waitForFunction(()=>document.querySelectorAll('#rs-configs .rs-config:has([data-cfg=edit])').length===1);await wait(800);
-    // Debug is a tool in Calibrate's row, beside its steps: its button is the way in.
-    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('#calibrate-view [data-flow=debug]');await soon('the gate opens',()=>page.locator('#cal-gate').isHidden());assert.equal(await page.getAttribute('#cal-tab-debug','aria-selected'),'true','on Debug');
+    // Debug is the last of Setup's tools, after Servo Test: its button is the way in.
+    await page.click('#setup-view .setup-flow [data-flow=debug]');await page.waitForFunction(()=>state.page==='setup');await soon('the gate opens',()=>page.locator('#rs-debug-gate').isHidden());assert.equal(await page.getAttribute('#rs-tool-debug','data-here'),'','on Debug');
     const send=m=>app.evaluate(({BrowserWindow},x)=>{for(const w of BrowserWindow.getAllWindows())w.webContents.send('robot-link-debug',x);},m),sent=()=>app.evaluate(()=>global.__sent.filter(l=>l!=='P')),clear=()=>app.evaluate(()=>{global.__sent.length=0;});
     const box=name=>page.locator(`#cal-debug [data-port$=":${name}"]`);
     // Over the cable it starts by itself, and there is no Start or Stop: Try again shows only after a start that failed.

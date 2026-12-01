@@ -69,7 +69,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Torque's live hardware debug (Calibrate → Camera and Debug). Deck installs this file with OnBot Java; it is
+ * Torque's live hardware debug (Calibrate → Camera and Setup → Debug). Deck installs this file with OnBot Java; it is
  * the same for every robot: it finds every motor, servo, continuous servo, digital and analog input and I2C sensor in
  * the active configuration, and while it runs it streams their readings to Deck and drives the outputs Deck asks for.
  *
@@ -120,6 +120,8 @@ public class TorqueDebug extends LinearOpMode {
     double[] motorPower, motorAmps, crPower, servoPos;
     boolean[] servoOn, servoLatched, motorCut, crTold, lightOn, lightSent;
     long[] motorOverSince, motorAt, crAt;
+    // How many times each motor's current has been read: Torque tells a fresh reading from one carried over by this.
+    int[] motorReads;
     String[] i2cLast;
     long[] i2cAt;
     /** Each I2C device's hub (its place in hubs), bus and address, or null if the SDK does not say. */
@@ -238,7 +240,7 @@ public class TorqueDebug extends LinearOpMode {
         List<VoltageSensor> volts = hardwareMap.getAll(VoltageSensor.class);
         battery = volts.isEmpty() ? null : volts.get(0);
 
-        motorPower = new double[motors.size()]; motorAmps = new double[motors.size()]; motorCut = new boolean[motors.size()]; motorOverSince = new long[motors.size()]; motorAt = new long[motors.size()]; crAt = new long[crservos.size()];
+        motorPower = new double[motors.size()]; motorAmps = new double[motors.size()]; motorReads = new int[motors.size()]; motorCut = new boolean[motors.size()]; motorOverSince = new long[motors.size()]; motorAt = new long[motors.size()]; crAt = new long[crservos.size()];
         crPower = new double[crservos.size()]; crTold = new boolean[crservos.size()]; servoPos = new double[servos.size()]; servoOn = new boolean[servos.size()]; servoLatched = new boolean[servos.size()];
         lightOn = new boolean[lights.size()]; lightSent = new boolean[lights.size()];
         i2cLast = new String[i2c.size()]; i2cAt = new long[i2c.size()]; i2cPlace = new int[i2c.size()][]; i2cOn = new int[i2c.size()]; Arrays.fill(i2cOn, -2);
@@ -256,7 +258,7 @@ public class TorqueDebug extends LinearOpMode {
         Thread serve = new Thread(this::serve, "Torque Debug server"), send = new Thread(this::send, "Torque Debug sender");
         serve.setDaemon(true); send.setDaemon(true); serve.start(); send.start();
         startCamera();
-        telemetry.addLine("Torque Debug: press START, then open Calibrate → Debug in Torque.");
+        telemetry.addLine("Torque Debug: press START, then open Setup → Debug in Torque.");
         telemetry.addData("Devices", "%d motors, %d servos, %d CR servos, %d digital, %d analog, %d I2C", motors.size(), servos.size(), crservos.size(), digitals.size() + touches.size(), analogs.size(), i2c.size());
         telemetry.update();
         waitForStart();
@@ -294,7 +296,7 @@ public class TorqueDebug extends LinearOpMode {
                 }
                 for (int i = 0; i < lights.size(); i++) if (lightOn[i] != lightSent[i]) { setLight(i, lightOn[i]); lightSent[i] = lightOn[i]; }
                 // One motor's current and one I2C sensor a loop, in turn.
-                if (!motors.isEmpty()) { int m = turn % motors.size(); motorAmps[m] = motors.get(m).getCurrent(CurrentUnit.AMPS); stall(m, now); }
+                if (!motors.isEmpty()) { int m = turn % motors.size(); motorAmps[m] = motors.get(m).getCurrent(CurrentUnit.AMPS); motorReads[m]++; stall(m, now); }
                 // The sensor an IMU turning reads is its own while it runs: it reads it far more often than this would.
                 if (!i2c.isEmpty()) { int k = turn % i2c.size(); if (tt == null || k != tt.i2cIndex) { i2cLast[k] = i2cOn[k] == 0 || i2cOn[k] == -1 ? null : readI2c(k); i2cAt[k] = now; } }
                 if (battery != null && turn % 25 == 0) volts12 = battery.getVoltage();
@@ -712,7 +714,7 @@ public class TorqueDebug extends LinearOpMode {
     String frame(double t, double loopMs, double volts, long now) {
         StringBuilder b = new StringBuilder(512);
         b.append("{\"t\":").append(num(t)).append(",\"loop\":").append(num(loopMs)).append(",\"v\":").append(num(volts)).append(",\"m\":[");
-        for (int i = 0; i < motors.size(); i++) { DcMotorEx m = motors.get(i); if (i > 0) b.append(','); b.append('[').append(m.getCurrentPosition()).append(',').append(num(m.getVelocity())).append(',').append(num(motorCut[i] ? 0 : motorPower[i])).append(',').append(num(motorAmps[i])).append(',').append(motorCut[i] ? 1 : 0).append(']'); }
+        for (int i = 0; i < motors.size(); i++) { DcMotorEx m = motors.get(i); if (i > 0) b.append(','); b.append('[').append(m.getCurrentPosition()).append(',').append(num(m.getVelocity())).append(',').append(num(motorCut[i] ? 0 : motorPower[i])).append(',').append(num(motorAmps[i])).append(',').append(motorCut[i] ? 1 : 0).append(',').append(motorReads[i]).append(']'); }
         b.append("],\"s\":[");
         for (int i = 0; i < servos.size(); i++) { if (i > 0) b.append(','); b.append('[').append(num(servoPos[i])).append(',').append(servoOn[i] ? 1 : 0).append(',').append(servoLatched[i] ? 1 : 0).append(']'); }
         b.append("],\"c\":[");

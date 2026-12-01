@@ -24,8 +24,9 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);await page.setViewportSize({width:1280,height:800});
     const shoot=async name=>{for(const theme of ['light','dark']){await page.evaluate(t=>{document.documentElement.dataset.theme=t;},theme);await wait(250);await page.screenshot({path:path.join(shots,`${name}-${theme}.png`)});}await page.evaluate(()=>{delete document.documentElement.dataset.theme;});};
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');
-    // The tool sits before Debug.
-    assert.deepEqual(await page.$$eval('#calibrate-view .flow-tools [data-flow]',l=>l.map(b=>b.textContent.replace(/^New/,''))).then(l=>l.slice(0,2)),['Field camera','Debug']);
+    // Field camera is Automatic calibration, on the left of Calibrate's bar, and its only tool: Debug is Setup's.
+    assert.deepEqual(await page.$$eval('#calibrate-view .flow-tools [data-flow]',l=>l.map(b=>b.textContent.replace(/^New/,''))),['Field camera']);
+    assert.equal(await page.$eval('#calibrate-view .flow-auto .flow-label',e=>e.textContent),'Automatic calibration');
     await page.click('[data-cal-top=fieldcam]');await page.waitForSelector('#cal-panel-fieldcam:not([hidden]) .fc-rail');
     assert.equal(await page.getAttribute('[data-cal-top=fieldcam]','data-here'),'');
     assert.deepEqual(await page.$$eval('.fc-rail > h3',l=>l.map(h=>h.textContent)),['Setup','Calibrate'],'two groups, as Mechanisms draws them');

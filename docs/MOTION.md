@@ -76,6 +76,6 @@ computer, and it wins over the computer's setting in both directions.
 | Smooth scrolling to a row | Setup → Mechanisms, Joints, the menu's Saved robots | Mild | Jumps |
 | A page fading in, rows rising in, dialogs and menus opening | Every screen | No: small, short | Shown at once |
 | Button presses, hovers, tick boxes | Every screen | No | Change at once |
-| Live dot ring, update dot, DEV caret, Mechanisms' Add nudge, a Debug step pulsing, the recording dot | The bar, Calibrate → Debug, Simulate | No: small, but looping | Hold still, still showing the state |
+| Live dot ring, update dot, DEV caret, Mechanisms' Add nudge, a Debug step pulsing, the recording dot | The bar, Setup → Debug, Simulate | No: small, but looping | Hold still, still showing the state |
 | Waiting rings, the Wi-Fi refresh and update icon turning | Buttons that wait, the bar | No: small | Hold still |
 | The robot driving on the field, a route preview | Simulate | No: it is the content, in a still view | Unchanged |

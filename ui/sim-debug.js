@@ -1,6 +1,6 @@
 (function(root){
   'use strict';
-  // Calibrate → Debug → Live debug. Torque Debug (src/onbot/TorqueDebug.java) runs on the robot and streams every
+  // Setup → Debug → Live debug. Torque Debug (src/onbot/TorqueDebug.java) runs on the robot and streams every
   // motor encoder, servo, digital and analog input and I2C sensor in its configuration; this panel lays them out hub by
   // hub and port by port as Setup wired them (DeckWiring rows, matched by device name), reads them live, and drives the
   // outputs: motors and continuous servos hold-to-run (the slider springs back to 0 and the robot's watchdog stops them if

@@ -336,7 +336,7 @@ The mechanism library (`ui/sim-mech-library-data.js`) only supplies starting num
   - With an encoder: Check or type Counts a sensor turn and Sensor turns per mechanism turn. Pick Degrees or Millimetres. For millimetres, type the spool or pulley diameter and the cascade stages. To check it, press Mark here, move the mechanism a distance you can measure, type It really moved, and press Check. If it is more than 2% off, Use the measured ratio corrects it.
   - With an analog sensor (absolute encoder, Axon feedback, potentiometer): Move it to a known angle, type it as First angle, and press Capture the first. Do the same for Second angle, well apart from the first.
   - Press Use these units.
-- **Robot moves itself:** No. The person moves it, by hand or with its slider in Calibrate → Debug.
+- **Robot moves itself:** No. The person moves it, by hand or with its slider in Setup → Debug.
 - **Why by hand:** Gear ratios, spool sizes and true angles are on the robot, not in the configuration.
 
 ### M17. Zero
@@ -348,7 +348,7 @@ The mechanism library (`ui/sim-mech-library-data.js`) only supplies starting num
 ### M18. Range
 
 - **Where:** Calibrate → Mechanisms → the mechanism → Range (`ui/simulation.js:4940-4942` and `5027`).
-- **By hand:** Move it slowly to each end, by hand or by holding its slider in Calibrate → Debug. Press Set low limit here and Set high limit here a little inside each hard stop, then press Range is right.
+- **By hand:** Move it slowly to each end, by hand or by holding its slider in Setup → Debug. Press Set low limit here and Set high limit here a little inside each hard stop, then press Range is right.
 - **Robot moves itself:** Only if you drive it from Debug.
 - **Why by hand:** Running into a hard stop to find it can break the mechanism.
 
@@ -394,7 +394,7 @@ The mechanism library (`ui/sim-mech-library-data.js`) only supplies starting num
 
 ## Nearby: Calibrate → Camera
 
-Cameras are not in Electronics or Mechanisms. They have their own tab, and the USB devices list is in Calibrate → Debug (`ui/simulation.js:386`, `4891`). For reference, these are its by-hand steps:
+Cameras are not in Electronics or Mechanisms. They have their own tab, and the USB devices list is in Setup → Debug (`ui/simulation.js:386`, `4891`). For reference, these are its by-hand steps:
 
 | Where | By hand | Robot moves itself |
 |---|---|---|
@@ -402,7 +402,7 @@ Cameras are not in Electronics or Mechanisms. They have their own tab, and the U
 | Camera → Measure this lens (`ui/sim-camera.js:343-346`) | Hold one full-size tag flat and square to the camera, measure from the lens to the tag with a tape measure, type the distance, press Measure and hold still. | No |
 | Camera → Limelight (`LIME_STEPS`, `ui/sim-camera.js:132`) | Calibrate it in the Limelight's own web page: print a ChArUco board, take 25 to 50 snapshots, aim for under 1 pixel of error, then plug it back into the blue port. | No |
 
-The USB devices list in Calibrate → Debug numbers what a student has to do for each device, such as moving it to the blue port (`steps`, `ui/sim-usb-devices.js:26`).
+The USB devices list in Setup → Debug numbers what a student has to do for each device, such as moving it to the blue port (`steps`, `ui/sim-usb-devices.js:26`).
 
 ## Gaps
 

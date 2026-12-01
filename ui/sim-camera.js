@@ -16,8 +16,8 @@
   const READING={1:'Farthest, slowest',2:'In between',3:'Closest, fastest'};
   // How long the link stays up after the tab is left, so that a look at another tab does not start the camera again.
   const LINGER=12000;
-  // What to do with the link now: 'start', 'stop' or 'wait'. want: this tab shows a camera it could open. keep: someone is looking at what the link gives elsewhere (the Debug tab). moving: something is on its way and has to finish.
-  // blocked: a Send, a guided check or a scan has the robot. own: the run was started here, by itself; a run someone started on the Debug tab is shared and never stopped from here. hard: only a person can get it going again.
+  // What to do with the link now: 'start', 'stop' or 'wait'. want: this tab shows a camera it could open. keep: someone is looking at what the link gives elsewhere (Setup → Debug). moving: something is on its way and has to finish.
+  // blocked: a Send, a guided check or a scan has the robot. own: the run was started here, by itself; a run someone started on Setup → Debug is shared and never stopped from here. hard: only a person can get it going again.
   function linkStep({want,keep,running,moving,blocked,own,hard,at,tryAt,leftAt,linger=LINGER}){if(moving)return 'wait';if(want)return running||blocked||hard||at<tryAt?'wait':'start';return running&&own&&!keep&&at-leftAt>=linger?'stop':'wait';}
   // After this many answers that had to guess which configuration is active, the Robot Controller app is not just starting. Asking again spawns several ADB calls, so from then on the asks are far apart.
   const GUESSES=8,GUESS_AGAIN=30000,RC_QUIET='The Robot Controller app is not answering. If this does not clear, restart the robot.';
@@ -231,7 +231,7 @@
       catch(e){fresh={...fresh,key,failed:true,stale:false,why:e.message};}finally{freshBusy=false;}paint();}
     // ---- the link: Torque Debug runs by itself while this tab shows a camera it can open
     const wantNow=(now=current())=>shown()&&!!conn()&&!!debug?.run&&!now.absent&&configKnown()&&['configured','live'].includes(now.state);
-    // The Debug tab wants the same program. Only over the cable, where the crash guard can bring the app back.
+    // Setup → Debug wants the same program. Only over the cable, where the crash guard can bring the app back.
     const debugWants=()=>conn()?.host==='usb'&&!!debug?.run&&!!debug.wanted?.();
     const stopTrying=text=>{failure={hard:true,text};tryAt=Infinity;};
     function failWith(message){const f=linkFailure(message),at=Date.now();
@@ -282,7 +282,7 @@
       if(!need&&!has&&!Array.isArray(cam?.lens))return {show:false};
       if(cam?.state!=='STREAMING')return {show:true,ready:false,note:'Waiting for the camera to stream…'};return {show:true,ready:true,note:''};}
     function lensWhere(now,has){if(now.state==='sim')return 'The simulated webcam uses these numbers now.';if(!real())return 'The camera uses these numbers the next time its picture starts.';
-      if(cam&&cam.lens===undefined)return 'The camera program on the robot is too old to take these numbers. Stop it in the Debug tab, then come back here.';
+      if(cam&&cam.lens===undefined)return 'The camera program on the robot is too old to take these numbers. Stop it in Setup → Debug, then come back here.';
       return Array.isArray(cam?.lens)&&Math.abs(cam.lens[0]-has.fx)<.01?'The camera is using these numbers now.':'Sending these numbers to the robot. The camera restarts to use them.';}
     // Camera's two sub-tabs: the camera and its settings first (a lens is measured from a picture that already reads a tag well),
     // then Measure this lens, only where there is a lens to measure. The tab picked is kept across repaints.

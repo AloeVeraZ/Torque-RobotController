@@ -596,7 +596,7 @@ handle('axon',async(action,data)=>{
 // select: the autonomous just built, which Drive selects when that robot is next opened (within the hour).
 // check-start / check-press / check-stop: the guided check TeleOp, run from the Send panel; its telemetry arrives as
 // robot-link-check events, then one {ended} (or {error}) when it stops.
-// debug-install / debug-start / debug-send / debug-stop: Torque Debug (Calibrate → Camera and Debug). Its device
+// debug-install / debug-start / debug-send / debug-stop: Torque Debug (Calibrate → Camera and Setup → Debug). Its device
 // list and readings arrive as robot-link-debug events ({manifest}, {frame}), then one {ended} (or {error}).
 let sentOpMode=null,robotCheck=null,robotDebug=null,debugBusy=null,servoTest=null,servoLive=null;
 // The Servo Test's slider: the pulse now, written to the robot's plan with a count the op mode watches. Writes never overlap

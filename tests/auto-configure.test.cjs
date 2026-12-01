@@ -113,26 +113,27 @@ test('Debug: a Limelight says how it is',()=>{
   const NET=`1-1|1d6b|0104|00|0100|480|1|5|Some|Gadget||100mA|80|0|02/06/00/cdc_ether/eth0,`,LIME={iface:'eth0',hubAddress:'172.29.0.23',address:'172.29.0.1',scanKey:'EthernetOverUsb:eth0:172.29.0.23',status:{name:'limelight'}},list=usb([NET],{limelight:LIME});
   assert.match(U.liveHtml(list,{lime:{temp:48.52,fps:90,pipelineIndex:2}}),/rs-pill ok">Answering · 48\.5 °C · 90 frames a second · pipeline 2/);assert.match(U.liveHtml(list,{lime:null}),/rs-pill warn">Not answering/);assert.match(U.liveHtml(list,{}),/Checking the Limelight…/);
 });
-test('Setup and Calibrate each have their own steps; Debug and the programmers sit beside Calibrate\u2019s, and USB devices are inside Debug, not Electronics',()=>{
+test('Setup and Calibrate each have their own steps; Debug follows Servo Test in Setup, and USB devices are inside Debug, not Electronics',()=>{
   const src=fs.readFileSync(path.join(__dirname,'../ui/simulation.js'),'utf8');
-  // Calibrate: Electronics, Mechanisms, Camera, numbered; then Field camera and Debug (no number).
+  // Calibrate: Electronics, Mechanisms, Camera, numbered (Manual calibration); Field camera (Automatic calibration) has no number.
   const cal=[...src.matchAll(/flowStep_\('cal-tab-(\w+)','(\w+)',(\d),'([^']+)'/g)].map(m=>[m[1],+m[3],m[4]]);
   assert.deepEqual(cal,[['electronics',1,'Electronics'],['mechanisms',2,'Mechanisms'],['camera',3,'Camera']]);
   // Export: Autonomous and TeleOp, numbered. Each has two sub-tabs: Send to robot (Controls and sending on TeleOp), then Save to a file.
   assert.deepEqual([...src.matchAll(/flowStep_\('export-tab-(\w+)','([\w-]+)',(\d),'([^']+)'/g)].map(m=>[m[1],+m[3],m[4]]),[['auto',1,'Autonomous'],['teleop',2,'TeleOp']]);
   assert.match(src,/exportSubs\('auto','Autonomous',\[\['send','Send to robot'\],\['files','Save to a file'\]\]\)/);assert.match(src,/exportSubs\('teleop','TeleOp',\[\['controls','Controls and sending'\],\['files','Save to a file'\]\]\)/);
-  // Calibrate's tools: Field camera (automatic), then Debug alone in the corner. Setup's tools: the programmers and Servo Test.
+  // Calibrate's bar: Automatic calibration (Field camera) on the left, then Manual calibration, each under its label. Setup's tools: the programmers, Servo Test, then Debug.
   const calBar=src.slice(src.indexOf('const calFlow='),src.indexOf('`;',src.indexOf('const calFlow='))),setupBar=src.slice(src.indexOf('const setupFlow='),src.indexOf('`;',src.indexOf('const setupFlow=')));
-  assert.deepEqual([...calBar.matchAll(/class="flow-(\w+) flow-tool" data-flow="(\w+)"/g)].map(m=>m[2]),['fieldcam','debug'],'Field camera, then Debug');
-  assert.match(calBar,/<div class="flow-group flow-tools flow-extra"><button type="button" role="tab" id="cal-tab-debug" class="flow-debug flow-tool" data-flow="debug" data-cal-top="debug"/,'Debug has no number, and stands apart');
-  assert.match(calBar,/<p class="notice cal-kinds">Electronics, Mechanisms and Camera are manual/,'a line says which steps are manual and which automatic');
-  assert.deepEqual([...setupBar.matchAll(/class="flow-(\w+) flow-tool" data-flow="(\w+)"/g)].map(m=>m[2]),['axon','swyft','servotest'],'Setup: the programmers and Servo Test');
+  assert.deepEqual([...calBar.matchAll(/class="flow-(\w+) flow-tool" data-flow="(\w+)"/g)].map(m=>m[2]),['fieldcam'],'Field camera is Calibrate\u2019s only tool');
+  assert.deepEqual([...calBar.matchAll(/<p class="flow-label" id="([\w-]+)">([^<]+)<\/p>/g)].map(m=>m[2]),['Automatic calibration','Manual calibration'],'automatic on the left, manual on the right');
+  assert.ok(calBar.indexOf('Automatic calibration')<calBar.indexOf('data-flow="fieldcam"')&&calBar.indexOf('data-flow="fieldcam"')<calBar.indexOf('Manual calibration')&&calBar.indexOf('Manual calibration')<calBar.indexOf("'electronics'"),'each label sits over its own group');
+  assert.doesNotMatch(calBar,/data-flow="debug"|cal-kinds|flow-extra/,'no Debug in Calibrate, and no line under the bar');
+  assert.deepEqual([...setupBar.matchAll(/class="flow-(\w+) flow-tool" data-flow="(\w+)"/g)].map(m=>m[2]),['axon','swyft','servotest','debug'],'Setup: the programmers, Servo Test, then Debug');
   assert.match(setupBar,/class="flow-axon flow-tool" data-flow="axon"><span class="flow-new">New<\/span>Axon Programmer/);
   assert.doesNotMatch(src,/data-cal-top="(axon|swyft|servotest)"|cal-panel-(axon|swyft|servotest)/,'nothing of them left in Calibrate');
   // Setup: Robot, Mechanisms (or a kit's Chassis), Hubs, Configure.
   assert.deepEqual([...src.matchAll(/flowStep_\('(?:sim-setup-step-\w+)?','(\w+)',\d,'([^']+)'/g)].map(m=>[m[1],m[2]]),[['robot','Robot'],['mechanisms','Mechanisms'],['controller','Chassis'],['setup','Hubs'],['configure','Configure']]);
   assert.doesNotMatch(src,/cal-panel-usb|cal-tab-usb/);
-  const electronics=src.slice(src.indexOf('id="cal-panel-electronics"'),src.indexOf('id="cal-panel-mechanisms"')),debug=src.slice(src.indexOf('id="cal-panel-debug"'),src.indexOf('id="cal-panel-calibrate"'));assert.doesNotMatch(electronics,/id="cal-usb"/);assert.match(debug,/id="cal-usb"/);assert.match(src,/DeckUsbDevices\.createLive/);
+  const electronics=src.slice(src.indexOf('id="cal-panel-electronics"'),src.indexOf('id="cal-panel-mechanisms"')),debug=src.slice(src.indexOf('id="rs-step-debug"'),src.indexOf('</div>',src.indexOf('id="cal-usb"')));assert.doesNotMatch(src,/cal-panel-debug/);assert.doesNotMatch(electronics,/id="cal-usb"/);assert.match(debug,/id="cal-usb"/);assert.match(src,/DeckUsbDevices\.createLive/);
 });
 
 // ---- What the review found.
