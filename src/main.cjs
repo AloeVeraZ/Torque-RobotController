@@ -480,7 +480,7 @@ async function setPage(page){
   // Awaited (5 s at most), so Drive's connect right after finds the robot's Driver Station place free. An install on its way stops at its next step (send's still).
   if(!DEBUG_PAGES.has(page))await debugStop();else if(robotDebug&&page!==from)robotDebug.auto=true;if(page!=='setup')servoTest?.stop();
   // Every page that uses one of Torque's own op modes left: it goes off once the grace period is over, unless it is needed again by then.
-  if(!DEBUG_PAGES.has(page)&&DEBUG_PAGES.has(from))ownSwitch.release('debug');if(page!=='setup'&&from==='setup')ownSwitch.release('servo');
+  if(!DEBUG_PAGES.has(page)&&DEBUG_PAGES.has(from)){ownSwitch.release('debug');mmSwitch.release('debug');}if(page!=='setup'&&from==='setup')ownSwitch.release('servo');
   if(page==='drive'&&driveRobot)void driveAgain();
   return snapshot();
 }
@@ -639,6 +639,64 @@ async function ownOff(host,kind,still){
 // The Driver Station link for that, as overLink below: Drive's own when it has the robot open.
 async function ownLink(host,task){const shared=driveLink(host);if(shared){try{return await task({socket:shared});}finally{await shared.close();}}if(host!=='usb')return task({});
   const socket=await new UsbFtcSocket(()=>robotLink.usbLink({noStart:true,wait:0}).then(f=>({port:f.link})),undefined).open();try{return await task({socket});}finally{await socket.close();}}
+// ---- MotionModule (src/motionmodule-link.cjs): a robot whose controller is a MotionModule is reached over its HTTP API. The page
+// names it 'mm:<address>' (Setup's connection for a MotionModule project), so no Control Hub action ever goes to it and none of
+// these to a Control Hub. Its live link is robotDebug like Torque Debug's, so every way that ends one ends it too (leaving the
+// pages, Drive, a page that crashed or reloaded, sleep, quit). Torque's own program (src/onmm/torque/robot.py) is selected while
+// Setup, Calibrate or Simulate shows or the link runs, and the team's program again 30 s after (mmSwitch). What Torque last put
+// on each MotionModule, and the team's program to go back to, are kept on this computer (motionmodule.json), so a crash loses neither.
+const mmLink=require('./motionmodule-link.cjs');
+const mmOf=h=>typeof h==='string'&&h.startsWith('mm:')?h.slice(3):null;
+const mmFile=()=>path.join(app.getPath('userData'),'motionmodule.json');
+function mmStore(){try{const all=JSON.parse(fs.readFileSync(mmFile(),'utf8'));return all&&typeof all==='object'?{saved:typeof all.saved==='string'?all.saved:'',hosts:all.hosts&&typeof all.hosts==='object'?all.hosts:{}}:{saved:'',hosts:{}};}catch{return {saved:'',hosts:{}};}}
+function mmKeep(change){const all=mmStore();change(all);try{fs.writeFileSync(mmFile(),JSON.stringify(all));}catch{}return all;}
+const mmRecord=host=>mmStore().hosts[host]||{};
+const mmSet=(host,fields)=>mmKeep(all=>{all.hosts[host]={...(all.hosts[host]||{}),...fields};});
+// The team's program, never Torque's own.
+const mmRemember=host=>previous=>{if(previous?.program&&previous.program!==mmLink.OWN_ID)mmSet(host,{previous});};
+const mmClients=new Map();const mmClient=host=>{let c=mmClients.get(host);if(!c){c=mmLink.client(host);mmClients.set(host,c);}return c;};
+let mmBusy=null;
+const mmSwitch=new OwnSwitch({grace:Number(process.env.TORQUE_OWN_GRACE_MS)||30000,
+  needed:()=>DEBUG_PAGES.has(state.page)||!!robotDebug?.mm||!!mmBusy,busy:()=>!!mmBusy||!!robotDebug?.mm,
+  off:async host=>{const at=mmOf(host);if(!at)return {changed:false};return mmLink.selectBack(mmClient(at),mmRecord(at).previous);},
+  log:line=>netWatch?.log(`Torque on MotionModule: ${line}`)});
+// One at a time: a deploy or a select is never overlapped by another, or by the start of a live link.
+async function mmJob(fn){if(mmBusy)await mmBusy.catch(()=>{});const job=fn(),done=()=>{if(mmBusy===job)mmBusy=null;};mmBusy=job;job.then(done,done);return job;}
+async function mmAction(action,host,data){const c=mmClient(host),key='mm:'+host;
+  if(action==='rc-start')return true;
+  if(action==='debug-current'){if(robotDebug?.mm)return {current:true,opMode:mmLink.OWN_NAME};mmSwitch.use('debug',key);await mmSwitch.idle();
+    const r=await mmLink.ownCurrent(c,mmRecord(host));
+    // An older MotionModule that cannot switch programs: its bench test (50 %) is used instead, and there is nothing to put on.
+    return {current:r.current||!r.available,opMode:mmLink.OWN_NAME};}
+  if(action==='debug-install'){if(robotDebug)throw Error('Torque is already using the robot.');if(!DEBUG_PAGES.has(state.page))throw Error('Torque left this page before the robot started.');
+    mmSwitch.use('debug',key);await mmSwitch.idle();
+    return mmJob(async()=>{const r=await mmLink.deployOwn(c,{remember:mmRemember(host)});mmSet(host,{stamp:r.stamp});return {built:true,opMode:mmLink.OWN_NAME};});}
+  if(action==='debug-start'){
+    if(robotDebug?.auto)await debugStop();if(robotDebug)throw Error('Torque Debug is busy with a test in Calibrate. Wait for the test to finish, or open Drive to stop it, then try again.');
+    if(!DEBUG_PAGES.has(state.page))throw Error('Torque left this page before the robot started.');
+    mmSwitch.use('debug',key);await mmSwitch.idle();
+    const mode=await mmJob(async()=>{const p=await mmLink.programs(c);if(!p.available)return 'test';
+      if(!p.list.includes(mmLink.OWN_ID))throw Error('This MotionModule has no op mode from Torque yet. Torque puts its own program on it first.');
+      await mmLink.selectOwn(c,{remember:mmRemember(host)});return 'own';});
+    if(!DEBUG_PAGES.has(state.page)){mmSwitch.release('debug',key);throw Error('Torque left this page before the robot started.');}
+    // Another start got there while this one waited: one link only, so every stop reaches it.
+    if(robotDebug)throw Error('Torque Debug is busy with a test in Calibrate. Wait for the test to finish, or open Drive to stop it, then try again.');
+    const debug=mmLink.runDebug(host,{c,mode,onManifest:manifest=>emit('robot-link-debug',{manifest}),onFrame:frame=>emit('robot-link-debug',{frame})});
+    debug.mm=true;debug.usb=false;debug.auto=data?.auto===true;robotDebug=debug;
+    debug.ended.then(why=>{if(!debug.told)emit('robot-link-debug',{ended:why});},e=>{if(!debug.told)emit('robot-link-debug',{error:e.message});}).finally(()=>{if(robotDebug===debug)robotDebug=null;mmSwitch.release('debug',key);});
+    return true;}
+  throw Error('This is a MotionModule robot: Torque reaches it through its own pages, not a Control Hub’s.');}
+// Quitting: the team's program goes back at once rather than after the grace period, if Torque's is still selected.
+async function mmLeave(){const key=mmSwitch.hosts.get('debug'),at=mmOf(key);if(!at)return;mmSwitch.cancel('debug');try{await mmLink.selectBack(mmClient(at),mmRecord(at).previous);}catch{}}
+// Setup's look for the robot, and Export → Autonomous → Send to robot.
+handle('motionmodule',async(action,data)=>{
+  if(action==='find'){const saved=process.env.DECK_MOTIONMODULE_HOST||mmStore().saved;const r=await mmLink.find({saved});if(!r)return null;if(r.host!==mmStore().saved)mmKeep(all=>{all.saved=r.host;});return {...r,host:'mm:'+r.host,address:r.host};}
+  if(action==='send-auto'){const host=mmOf(data?.host);if(!host)throw Error('No MotionModule is connected.');
+    // Torque's live link and program give way first: the folder goes on, and MotionModule restarts with it selected.
+    await debugStop();mmSwitch.cancel('debug');
+    return mmJob(async()=>{const mine=mmRecord(host).autos||[];const r=await mmLink.deployAutonomous(mmClient(host),{route:String(data?.route||''),files:data?.files||{},mine});
+      mmSet(host,{autos:[...new Set([...mine,r.name])]});return r;});}
+  throw Error('Unknown MotionModule action.');});
 // Files of an earlier Torque that tried its op modes hidden, no longer read.
 try{fs.rmSync(path.join(app.getPath('userData'),'torque-visible-op-modes.json'),{force:true});}catch{}
 async function debugInstall(data,overLink,usbOptions){const usb=data?.host==='usb',nobody=data?.noStart===true,here=()=>{if(!DEBUG_PAGES.has(state.page))throw Error('Torque left this page before the robot started.');},serial=usb?(await robotLink.usbForward()).serial:null;
@@ -728,6 +786,8 @@ async function robotLinkAction(action,data){
   // Calibrate → Camera runs it by itself, and that gives way to anything a student asks of the robot, until something has driven an output (debug-claim).
   if(action==='debug-claim'){if(robotDebug)robotDebug.auto=false;return true;}
   if(action==='debug-release'){if(robotDebug)robotDebug.auto=true;return true;}
+  // A MotionModule (Setup names it mm:<address>): its own link, never a Control Hub's (mmAction).
+  {const mm=mmOf(data?.host);if(mm)return mmAction(action,mm,data);}
   if(debugBusy&&DEBUG_HOLDS.has(action))await debugBusy.catch(()=>{});
   if(robotDebug?.auto||robotDebug&&(action==='configure'||action==='activate'))await debugStop();
   if(robotDebug)throw Error('Torque Debug is busy with a test in Calibrate. Wait for the test to finish, or open Drive to stop it, then try again.');
@@ -975,4 +1035,4 @@ app.whenReady().then(async()=>{
 const usbFirst=process.env.DECK_USB_PRIORITY==='1'||process.env.DECK_HEADLESS!=='1'&&process.env.DECK_USB_PRIORITY!=='0',usbHoldLink=()=>robotLink.usbLink({noStart:true,wait:0}).then(f=>({port:f.link}));
 if(usbFirst&&!competition){robotLink.usbPriority.on=true;usbHold.enable(usbHoldLink);}
 let closing=false;app.on('before-quit',e=>{usbHold.enable(null);usbWatch?.quit();for(const a of Object.values(axons))a.quit();swyft?.quit();simulation?.stop();robotCheck?.stop();servoTest?.stop();if(closing){robotDebug?.stop();robotLink.stopUsbRelay();return;}e.preventDefault();closing=true;clearInterval(pollTimer);
-  void Promise.all([Promise.race([Promise.all([debugStop(),robotCheck?.ended.catch(()=>{})]),delay(2000)]),closeRobot().catch(()=>{})]).finally(()=>{robotLink.stopUsbRelay();app.quit();});});app.on('window-all-closed',()=>app.quit());
+  void Promise.all([Promise.race([Promise.all([debugStop().then(mmLeave),robotCheck?.ended.catch(()=>{})]),delay(2000)]),closeRobot().catch(()=>{})]).finally(()=>{robotLink.stopUsbRelay();app.quit();});});app.on('window-all-closed',()=>app.quit());
