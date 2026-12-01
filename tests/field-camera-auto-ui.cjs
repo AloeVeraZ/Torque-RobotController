@@ -33,12 +33,13 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     if(await page.locator('[data-fc=field-yes]').count())await page.click('[data-fc=field-yes]');
     await page.waitForSelector('[data-fc-checked]');
     await page.click('[data-fc-view=robot]');await page.click('[data-fc=robot-done]');
-    // The simulated robot's mistakes, before its pane opens.
-    await page.evaluate(()=>window.DeckFieldAuto.simFaults({reverse:['frontRight','backLeft'],swap:['frontLeft','backRight'],imuReads:.96,imuSign:1}));
+    // The simulated robot's mistakes, before its pane opens. It is a stiff chassis too: the motor named for the back left wheel
+    // turns only at 75 %, the others at 30 %.
+    await page.evaluate(()=>window.DeckFieldAuto.simFaults({reverse:['frontRight','backLeft'],swap:['frontLeft','backRight'],imuReads:.96,imuSign:1,friction:{frontLeft:.3,frontRight:.3,backLeft:.75,backRight:.3}}));
     await page.click('[data-fc-view=auto]');await page.waitForSelector('[data-fc-auto] [data-fca=start]');
     assert.equal((await page.evaluate(()=>window.DeckFieldAuto.chassisNow())).imuKind,'hub','it turns by the hub IMU');assert.ok((await page.evaluate(()=>window.DeckFieldAuto.chassisNow())).imu);
     const pane=()=>page.textContent('[data-fc-auto]');
-    assert.match(await pane(),/This works only for a mecanum robot/);assert.match(await pane(),/at least 24 in from every wall/);assert.match(await pane(),/Stop is on screen the whole time/);
+    assert.match(await pane(),/This works only for a mecanum robot/);assert.match(await pane(),/raises its power a step at a time until it moves, up to 85 %/);assert.match(await pane(),/at least 24 in from every wall/);assert.match(await pane(),/Stop is on screen the whole time/);
     assert.equal(await page.locator('[data-fca-sim]').count(),1,'it says this is the simulated robot');
     await page.waitForFunction(()=>!document.querySelector('[data-fca=start]')?.disabled,null,{timeout:20000}).catch(async()=>{throw Error('Start stays disabled: '+await pane());});
     const before=await page.evaluate(()=>window.DeckFieldAuto.records());
@@ -54,6 +55,8 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     assert.equal(await page.locator('[data-fca-results]').count(),1,'it finished: '+said);
     assert.match(said,/drives the front left wheel\. Torque put it there\./);assert.match(said,/drives the back right wheel\. Torque put it there\./);
     assert.match(said,/IMU reads turns (3\.[5-9]|4(\.\d)?) % short\. Torque corrected it\./,'the simulated IMU reads 4.2 % short');
+    // The stiff wheel, wherever its motor really is, and each motor's least power.
+    assert.match(said,/wheel needs 8\d % to turn while the others turn at (30|40) %\. Check it for rubbing, a tight bevel gear or a bent shaft\./);assert.match(said,/The least power that moved each motor, as measured \(not a setting\): /);
     const after=await page.evaluate(()=>window.DeckFieldAuto.records());
     const el=after.electronics,slots=el.chassis.slots,names=Object.fromEntries(Object.entries(slots).map(([k,v])=>[k,v.motor]));
     const was=before.electronics?.chassis?.slots;const wasName=k=>was?.[k]?.motor;
@@ -61,7 +64,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
       assert.equal(names.frontRight,wasName('frontRight'));assert.equal(names.backLeft,wasName('backLeft'));}
     for(const k of ['frontLeft','frontRight','backLeft','backRight']){const d=el.dir[names[k]];assert.ok(d,`${k} has Electronics' answer`);assert.equal(d.by,'field camera');}
     for(const id of ['forward','back','left','right'])assert.equal(after.chassis.moves[id],true,`Mechanisms' ${id} checked`);
-    assert.ok(after.chassis.byCamera?.at);
+    assert.ok(after.chassis.byCamera?.at);assert.equal(Object.values(el.breakaway||{}).filter(m=>m.stiff).length,1,'the motor data is kept, one stiff motor');
     const left=(el.left||[]).find(x=>x.by==='field camera');assert.ok(left,'the IMU’s left turn is kept');assert.equal(left.sign,1);assert.ok(Math.abs(left.scale-1/.96)<.01,`IMU scale ${left.scale}`);
     // The reversed ones: each wheel's direction against what was kept before (a reversed motor and a swapped one).
     const changed=['frontRight','backLeft'].map(k=>names[k]);for(const n of changed)assert.match(said,new RegExp(`\\(${n}\\) was (reversed when it should not be|not reversed when it should be)\\. Torque flipped it\\.`));

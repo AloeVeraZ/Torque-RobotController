@@ -6,8 +6,11 @@
   // It runs live through Torque Debug (the op mode Calibrate already runs), with the same `M name power` and `X` lines that
   // Electronics' Move it and Mechanisms' together moves send. Nothing is pushed to the robot. In order:
   //   1. Home: where the camera sees the robot when Start is pressed.
-  //   2. Each drive motor alone, a short slow burst on positive power, then the same burst on negative power to bring it
-  //      back. A mecanum wheel by itself pushes the robot diagonally and turns it, a different way at each corner, so the
+  //   2. Each drive motor alone, a short burst on positive power, climbing from LIMITS.climbFrom a step at a time up to
+  //      LIMITS.maxPower until the camera sees it move (the burst ends as soon as it has), then the same burst on negative power
+  //      to bring it back. The least power that moved each motor, and its current there and at LIMITS.climbFrom, are the run's
+  //      motor data (DeckImuDriveCal.motorHealth); a motor that needed the climb is driven at least that hard from then on
+  //      (liftOf), so a stiff chassis still moves and gets home. Only a motor that never moves at the limit stops the run. A mecanum wheel by itself pushes the robot diagonally and turns it, a different way at each corner, so the
   //      camera's change in forward, left and heading says which corner that motor drives and which way it turns
   //      (fitAssignment). The configuration's names are only the first guess; where they disagree, the motion wins.
   //   3. Together: forward, backward, slide left, slide right and turn left, each driven back home under the camera
@@ -19,7 +22,8 @@
   //      (host.records.write, in ui/simulation.js), with Undo.
   //
   // The only functions that send anything to the robot are sendPowers and sendStop in createRun, both through link.send.
-  // Every power goes through clampPower (never above LIMITS.maxPower) and only while a burst's stop checks are armed.
+  // Every power goes through clampPower (never above LIMITS.maxPower, the climb's limit) and only while a burst's stop checks
+  // are armed.
   //
   // Robot frame: x forward, y left, inches; heading degrees counter-clockwise. Field frame: Field camera's (ui/sim-field-camera.js):
   // inches from the field's bottom-left corner, +X right, +Y up, heading counter-clockwise from +X.
@@ -45,14 +49,16 @@
 
   // ---------------------------------------------------------------- limits
   const LIMITS={
-    maxPower:.35,      // no power above this is ever sent
-    testPower:.25,     // each test burst
+    maxPower:.85,      // the climb's limit: no power above this is ever sent
+    climbFrom:.2,climbStep:.1, // a single motor's burst climbs from this, a step at a time (DeckImuDriveCal.climbLevels)
+    clearIn:2,clearDeg:6, // a climbing burst ends once the camera sees it moved this far
+    testPower:.25,     // the together moves and IMU turns (each motor at least the least power that moved it)
     homePower:.2,      // the most driving home uses
     homeLeast:.09,     // the least driving home uses while it is still off (less does not move a robot)
-    burstS:.6,         // a test burst
+    burstS:.6,         // a test burst; above half power it is shorter (burstFor)
     turnDeg:75,        // an IMU turn: until the camera sees this much,
     turnS:2.5,         // or this long at most
-    settleS:.5,        // still after every burst before the camera's pose is read
+    settleS:.5,        // still after every burst before the camera's pose is read; twice this after half power or more
     capS:.5,           // a burst runs at most its time plus this
     lostS:.25,         // the robot's tag unseen this long stops it
     simLostS:1,        // the same on the simulated robot, whose drawn camera reads only a few frames a second
@@ -165,6 +171,13 @@
   // The change in a reading that wraps at ±180, summed sample to sample.
   function unwrapped(values){let total=0,last=null;for(const v of values){if(!finite(v))continue;if(last!==null)total+=wrap(v-last);last=v;}return total;}
 
+  // A burst at most power `top`: LIMITS.burstS, shorter above half power, never under 0.25 s.
+  const burstFor=top=>top>.5?Math.max(.25,LIMITS.burstS*.5/top):LIMITS.burstS;
+  // floors: {name: the least power that moved it}, only for motors that needed the climb. raw: powers at `base` (the most any
+  // motor gets before this). Each such motor is scaled up so that at full share it gets its floor: what is sent. The fit is
+  // always given the powers before this, as the moves asked for them.
+  function liftOf(floors,raw,base){const out={};for(const [n,p] of Object.entries(raw)){const f=floors?.[n];out[n]=clampPower(f&&base>0?p*Math.max(1,f/base):p);}return out;}
+
   // ---------------------------------------------------------------- safety
   // Each check is its own small function; stopReason asks them all, the first that fires wins.
   const clampPower=p=>finite(p)?Math.max(-LIMITS.maxPower,Math.min(LIMITS.maxPower,p)):0;
@@ -229,13 +242,13 @@
   // -> {go() -> Promise<result>, stop(), state()}
   function createRun(o){
     const {link,field,clock,wheels}=o,size=o.size||144,names=o.names.slice(0,4),log=[];
-    let home=null,armed=false,stopPressed=false,assign=null,trail=[],phase='',latest=null;
+    let home=null,armed=false,stopPressed=false,assign=null,trail=[],phase='',latest=null,floors={};
     const now=()=>clock.now(),pose=()=>{const p=field.pose();return p&&p.seen!==false&&finite(p.x)?p:null;};
     const say=t=>{phase=t;o.say?.(t);};
 
     // ---- the only two functions that send to the robot
     // Each motor's power, clamped; only inside a burst whose stop checks are armed.
-    function sendPowers(raw){if(!armed||stopPressed)return false;for(const [name,p] of Object.entries(raw))link.send(`M\t${name}\t${clampPower(p).toFixed(3)}`);return true;}
+    function sendPowers(raw){if(!armed||stopPressed)return false;for(const [name,p] of Object.entries(raw))if(armed&&!stopPressed)link.send(`M\t${name}\t${clampPower(p).toFixed(3)}`);return true;}
     // Everything stops (Torque Debug's X: every output off).
     function sendStop(){armed=false;link.send('X');}
 
@@ -248,10 +261,12 @@
     function check(start,seconds,stallCheck,wallFrom){const p=look();return stopReason({stopPressed,away:!!o.away?.(),linkUp:!!link.running(),pose:p,now:now(),home,velocity:velocity(),start,seconds,trail,poweredFor:now()-start,stallCheck,size,wallFrom,lostS:o.lostS});}
 
     // One burst: the powers sent every tick for `seconds`, every stop check asked before each send, then everything off
-    // and LIMITS.settleS still. While it runs, `step` may change the powers (driving home): step(pose) -> raw | null (done).
-    // -> {delta (robot frame, from where it began), ran (seconds), stopped?: {why, text}, enc: {name: change}}
+    // and LIMITS.settleS still (twice that after half power or more). While it runs, `step` may change the powers (driving
+    // home, or ending a climbing burst once it moved): step(pose) -> raw | null (done).
+    // -> {delta (robot frame, from where it began), ran (seconds), stopped?: {why, text}, enc: {name: change}, amps: {name: A,
+    //    the middle reading while it was powered}}
     async function burst(raw,seconds,{stallCheck=false,step=null}={}){
-      const from=look(),start=now(),enc0=link.values?.()||{},wallFrom=from?wallDistance(from,size):undefined;let stopped=null,sent=raw;
+      const from=look(),start=now(),enc0=link.values?.()||{},wallFrom=from?wallDistance(from,size):undefined,amps={};let stopped=null,sent=raw,top=0,k=0;
       if(!from)return {stopped:{why:'lost',text:'Stopped: the camera lost the robot’s tag.'},delta:null,ran:0,enc:{}};
       if(stopPressed)return {stopped:{why:'stop',text:'Stopped.'},delta:null,ran:0,enc:{}};
       armed=true;
@@ -259,18 +274,21 @@
         while(now()-start<seconds){
           stopped=check(start,seconds,stallCheck,wallFrom);if(stopped)break;
           if(step){sent=step(latest);if(!sent)break;}
+          if(k++>0){const v=link.values?.()||{};for(const n of Object.keys(sent))if(finite(v[`m:${n}:amps`]))(amps[n]||(amps[n]=[])).push(v[`m:${n}:amps`]);}
           if(!sendPowers(sent)){stopped={why:'stop',text:'Stopped.'};break;}
+          top=Math.max(top,...Object.values(sent).map(x=>Math.abs(clampPower(x))));
           await clock.wait(LIMITS.tickMs);}
       }finally{sendStop();}
       const ran=now()-start;
-      const to=await settled(now()),enc1=link.values?.()||{},enc={};
+      const to=await settled(now(),top>=.5),enc1=link.values?.()||{},enc={};
       for(const n of names){const k=`m:${n}:pos`;if(finite(enc0[k])&&finite(enc1[k]))enc[n]=enc1[k]-enc0[k];}
-      return {delta:to?relative(from,to):null,ran,stopped,enc};}
+      const mid=l=>{const x=[...l].sort((a,b)=>a-b);return x[x.length>>1];};
+      return {delta:to?relative(from,to):null,ran,stopped,enc,amps:Object.fromEntries(Object.entries(amps).map(([n,l])=>[n,mid(l)]))};}
 
     // Still after a burst: LIMITS.settleS, then two poses read from frames taken after that, a frame apart, that agree (a
     // slow camera's pose can be from a frame taken while it still moved). At most 2 s more; the last pose either way.
-    async function settled(stoppedAt){await clock.wait(LIMITS.settleS*1000);let prev=null;const end=now()+2;
-      while(now()<end){const p=look();if(p&&p.t>=stoppedAt+LIMITS.settleS){if(prev&&p.t>prev.t){if(distance(prev,p)<.1&&Math.abs(wrap(p.heading-prev.heading))<.3)return p;}if(!prev||p.t>prev.t)prev=p;}
+    async function settled(stoppedAt,long=false){const s=LIMITS.settleS*(long?2:1);await clock.wait(s*1000);let prev=null;const end=now()+2;
+      while(now()<end){const p=look();if(p&&p.t>=stoppedAt+s){if(prev&&p.t>prev.t){if(distance(prev,p)<.1&&Math.abs(wrap(p.heading-prev.heading))<.3)return p;}if(!prev||p.t>prev.t)prev=p;}
         await clock.wait(50);}
       return look();}
     // Back to home under the camera, by the motors as they are known now (assign). Small powers, within LIMITS.homeIn and
@@ -281,7 +299,7 @@
       const step=p=>{if(!p||nearHome(home,p,LIMITS.homeIn,LIMITS.homeDeg))return null;const e=relative(p,home);
         const cmd={forward:e.dx/6,left:e.dy/6,turn:e.dth/30},most=Math.max(...Object.values(slotPowers(cmd)).map(Math.abs),Math.abs(cmd.forward)+Math.abs(cmd.left)+Math.abs(cmd.turn));
         if(!(most>1e-6))return null;const unit={forward:cmd.forward/most,left:cmd.left/most,turn:cmd.turn/most};
-        return rawPowers(assign,unit,Math.min(LIMITS.homePower,Math.max(LIMITS.homeLeast,most*LIMITS.homePower)));};
+        const s=Math.min(LIMITS.homePower,Math.max(LIMITS.homeLeast,most*LIMITS.homePower));return liftOf(floors,rawPowers(assign,unit,s),s);};
       const r=await burst({},LIMITS.homeCapS,{step,stallCheck:LIMITS.homeStall});return {ok:!r.stopped&&nearHome(home,look(),LIMITS.homeIn*1.5,LIMITS.homeDeg*1.5),stopped:r.stopped};}
     // Undo after a stop: the reverse of what was sent, for as long as it ran, only if it is safe to move at all.
     async function undo(raw,ran){if(stopPressed||o.away?.()||!link.running()||!look()||ran<=.05)return false;
@@ -305,22 +323,32 @@
       if(!nearHome(home,look(),LIMITS.readyIn,LIMITS.readyDeg))await handle({why:'moved',text:'The robot is not where it started.'},{},0);}
 
     // ---- the steps
-    async function singles(){const obs=[],quiet=[],enc={};
-      for(const name of names){say(`Moving the motor named ${name} by itself.`);await ready();
-        // A stop (a wall, the tag lost) is undone or the team puts the robot back, and the burst is tried once more.
-        let r=await burst({[name]:LIMITS.testPower},LIMITS.burstS);
-        if(r.stopped){await handle(r.stopped,{[name]:LIMITS.testPower},r.ran);r=await burst({[name]:LIMITS.testPower},LIMITS.burstS);if(r.stopped)await handle(r.stopped,{[name]:LIMITS.testPower},r.ran);}
-        if(r.delta&&moved(r.delta))obs.push({raw:{[name]:LIMITS.testPower},delta:r.delta,single:name});else quiet.push(name);
-        if(finite(r.enc[name]))enc[name]=r.enc[name];
-        log.push({step:'single',name,delta:r.delta,enc:r.enc[name]});
-        // Back: the same burst on negative power (the motors are not known yet).
-        if(!r.stopped){const b=await burst({[name]:-LIMITS.testPower},r.ran||LIMITS.burstS);if(b.stopped)await handle(b.stopped,{[name]:-LIMITS.testPower},b.ran);else if(b.delta&&moved(b.delta))obs.push({raw:{[name]:-LIMITS.testPower},delta:b.delta,single:name});}}
-      return {obs,quiet,enc};}
+    // Each motor alone, climbing until the camera sees it move. -> {obs, quiet: [names that never moved], enc, climbed: [{name,
+    // label, breakaway, amps, ampsRef, by}]}
+    async function singles(){const obs=[],quiet=[],enc={},climbed=[];
+      // A climbing burst ends once the camera sees it clearly moved from where it began.
+      const until=(raw,from)=>p=>p&&from&&(distance(from,p)>=LIMITS.clearIn||Math.abs(wrap(p.heading-from.heading))>=LIMITS.clearDeg)?null:raw;
+      const one=raw=>{const from=look();return burst(raw,burstFor(Math.abs(Object.values(raw)[0])),{step:until(raw,from)});};
+      for(const name of names){const label=SLOTS.find(s=>o.guess?.[s.key]===name)?.label,m={name,label:label||name,breakaway:NaN,amps:NaN,ampsRef:NaN,by:null};climbed.push(m);
+        for(const p of IMU().climbLevels().map(x=>Math.min(x,LIMITS.maxPower))){say(`Moving the motor named ${name} by itself, at ${Math.round(p*100)} %.`);await ready();const raw={[name]:p};
+          // A stop (a wall, the tag lost) is undone or the team puts the robot back, and the burst is tried once more.
+          let r=await one(raw);
+          if(r.stopped){await handle(r.stopped,raw,r.ran);r=await one(raw);if(r.stopped)await handle(r.stopped,raw,r.ran);}
+          if(p===LIMITS.climbFrom)m.ampsRef=r.amps?.[name];
+          log.push({step:'single',name,power:p,delta:r.delta,enc:r.enc[name]});
+          if(!(r.delta&&moved(r.delta)))continue;
+          m.breakaway=p;m.amps=r.amps?.[name];m.by='camera';if(p>LIMITS.climbFrom+1e-9)floors[name]=p;
+          obs.push({raw,delta:r.delta,single:name});if(finite(r.enc[name]))enc[name]=r.enc[name];
+          // Back: the same burst on negative power, at the power that moved it (the motors are not known yet).
+          if(!r.stopped){const back={[name]:-p},b=await burst(back,r.ran||LIMITS.burstS);if(b.stopped)await handle(b.stopped,back,b.ran);else if(b.delta&&moved(b.delta))obs.push({raw:back,delta:b.delta,single:name});}
+          break;}
+        if(!finite(m.breakaway))quiet.push(name);}
+      return {obs,quiet,enc,climbed};}
     // turned: turnedTag's answer. Then after the first Drive forward the team is asked whether the robot drove toward its front.
     async function together(obs,turned){const results={};let tries=0,asked=false;
       for(;;){tries++;let wrong=null;
-        for(const m of MOVES.filter(x=>x.id!=='turn')){say(`${m.label}.`);await ready();const raw=rawPowers(assign,m.cmd,LIMITS.testPower);
-          const r=await burst(raw,LIMITS.burstS,{stallCheck:true});if(r.stopped)await handle(r.stopped,raw,r.ran);
+        for(const m of MOVES.filter(x=>x.id!=='turn')){say(`${m.label}.`);await ready();const raw=rawPowers(assign,m.cmd,LIMITS.testPower),sent=liftOf(floors,raw,LIMITS.testPower);
+          const r=await burst(sent,burstFor(Math.max(...Object.values(sent).map(Math.abs))),{stallCheck:true});if(r.stopped)await handle(r.stopped,sent,r.ran);
           const ok=!!r.delta&&moveMatches(wheels,m.cmd,r.delta);results[m.id]=ok;if(r.delta)obs.push({raw,delta:r.delta,move:m.id});log.push({step:'move',id:m.id,ok,delta:r.delta});
           if(ok&&m.id==='forward'&&turned!==null&&!asked){asked=true;const a=await o.ask?.('Did the robot just drive toward its front?');
             if(a==='no')throw Object.assign(Error('The robot’s tag looks turned on the robot, so Torque’s forward is not the robot’s front. Check which way the tag faces in Robot setup, then start again.'),{end:true});
@@ -330,14 +358,15 @@
         const next=fitAssignment(wheels,names,obs,o.guess);
         if(tries>=LIMITS.attempts||same(next,assign))return {ok:false,results,tries,wrong};
         assign={roles:next.roles,signs:next.signs};say('That move went the wrong way. Trying the motors another way.');}}
-    async function imuTurns(){const turns=[];
+    // still: the IMU at rest (imuStill); its drift over each turn is taken out, which matters on a stiff chassis that turns slowly.
+    async function imuTurns(still){const turns=[];
       for(const [id,dir] of [['left',1],['right',-1]]){say(dir>0?'Turning left to check the IMU.':'Turning right to check the IMU.');await ready();
-        const raw=rawPowers(assign,{turn:dir},LIMITS.testPower),yaw=[],key=`i:${o.imu}:${o.imuKind==='pinpoint'?'h':'yaw'}`,samples=[],from=look();
-        const off=o.listen?.((f,v)=>{yaw.push(v?.[key]);samples.push({t:f?.t,v});});yaw.push(link.values?.()[key]);
+        const raw=liftOf(floors,rawPowers(assign,{turn:dir},LIMITS.testPower),LIMITS.testPower),yaw=[],key=`i:${o.imu}:${o.imuKind==='pinpoint'?'h':'yaw'}`,samples=[],from=look();
+        const off=o.listen?.((f,v)=>{yaw.push(v?.[key]);samples.push({t:f?.t,v});});yaw.push(link.values?.()[key]);const tYaw=now();
         // Turning until the camera sees LIMITS.turnDeg (the power stops there; the coast after it is measured too).
         const r=await burst(raw,LIMITS.turnS,{stallCheck:true,step:p=>p&&from&&Math.abs(wrap(p.heading-from.heading))>=LIMITS.turnDeg?null:raw});yaw.push(link.values?.()[key]);off?.();
         if(r.stopped){await handle(r.stopped,raw,r.ran);turns.push(null);continue;}
-        const to=look(),cam=from&&to?wrap(to.heading-from.heading):NaN,y=unwrapped(yaw);
+        const to=look(),cam=from&&to?wrap(to.heading-from.heading):NaN,y=unwrapped(yaw)-(finite(still?.rate)?still.rate*(now()-tYaw):0);
         turns.push({id,cam,yaw:y,samples,result:imuResult(cam,y)});log.push({step:'imu',id,cam,yaw:y});
         await goHome();}
       return turns;}
@@ -346,7 +375,7 @@
     async function imuStill(){const key=`i:${o.imu}:${o.imuKind==='pinpoint'?'h':'yaw'}`,samples=[];let total=0,last=null;const until=now()+IMU().LIMITS.stillS;
       while(now()<until){const v=link.values?.()[key];if(finite(v)){if(last!==null)total+=wrap(v-last);last=v;samples.push({t:now(),yaw:total});}await clock.wait(50);}
       return IMU().stillOf(samples);}
-    async function go(){
+    async function go(){let health=null;
       if(!look())return {ok:false,text:'The camera cannot see the robot’s tag.'};
       try{
         // Every drive motor draws current first. Its pulses can nudge the robot, so home is where it is once it is still again.
@@ -357,13 +386,13 @@
         const p=on.skipped?look():await settled(now());if(!p)return {ok:false,text:'The camera cannot see the robot’s tag.'};
         home={x:p.x,y:p.y,heading:p.heading};
         const still=o.imu?await imuStill():null;
-        const s=await singles();
-        if(s.quiet.length)return {ok:false,text:`${s.quiet.map(n=>`The motor named ${n} made no motion.`).join(' ')} It may be unplugged, or on another port than Setup → Configure says. Fix it and start again. Nothing was changed.`,log};
+        const s=await singles();health=IMU().motorHealth(s.climbed);
+        if(s.quiet.length)return {ok:false,text:`${s.quiet.map(n=>`The motor named ${n} made no motion, even at ${Math.round(LIMITS.maxPower*100)} %.`).join(' ')} It may be unplugged, on another port than Setup → Configure says, or its wheel jammed. Fix it and start again. Nothing was changed.`,log,...health};
         const fit=fitAssignment(wheels,names,s.obs,o.guess);assign={roles:fit.roles,signs:fit.signs};
         say('Driving back to where it started.');await goHome();
         const t=await together(s.obs,turnedTag(wheels,names,s.obs,o.guess,fit));
-        if(!t.ok)return {ok:false,text:`${t.wrong.label} still went the wrong way after ${t.tries} tries, so Torque stopped. Check each wheel in Calibrate → Electronics. Nothing was changed.`,log};
-        const turns=o.imu?await imuTurns():[];
+        if(!t.ok)return {ok:false,text:`${t.wrong.label} still went the wrong way after ${t.tries} tries, so Torque stopped. Check each wheel in Calibrate → Electronics. Nothing was changed.`,log,...health};
+        const turns=o.imu?await imuTurns(still):[];
         const imu=o.imu?imuAgree(turns[0]?.result,turns[1]?.result):null;
         const leftTurn=turns.find(x=>x?.id==='left');
         // The IMU method's checks on the same two turns: both clear of the IMU's noise, the right way, about the same size.
@@ -372,8 +401,8 @@
           // And Setup's facing of the hub against what the camera saw: upside down means the IMU-only method would start backward.
           if(o.up?.axis==='Z'&&o.imuKind!=='pinpoint'&&imu.sign!==o.up.sign)imuCheck.facing=o.up.from==='left'?'The IMU counts turns the other way from the left turn kept in Calibrate → Electronics. Torque kept what the camera saw.':'The IMU counts turns the other way from the hub’s facing in Setup → Mechanisms. Check that the hub’s logo faces the way Setup says.';}
         await goHome();say('');
-        return {ok:true,assign:{roles:{...assign.roles},signs:{...assign.signs}},moves:t.results,enc:s.enc,imu,imuCheck,imuKind:o.imuKind||'hub',imuTurn:leftTurn||null,imuProblem:o.imu&&!imu?.ok?(turns.find(x=>x&&!x.result.ok)?.result.problem||'The two turns did not agree about the IMU, so Torque left it as it was.'):'',log};
-      }catch(e){sendStop();if(e?.end)return {ok:false,stopped:true,text:`${e.message} Nothing was changed.`,log};throw e;}
+        return {ok:true,assign:{roles:{...assign.roles},signs:{...assign.signs}},moves:t.results,enc:s.enc,imu,imuCheck,imuKind:o.imuKind||'hub',imuTurn:leftTurn||null,imuProblem:o.imu&&!imu?.ok?(turns.find(x=>x&&!x.result.ok)?.result.problem||'The two turns did not agree about the IMU, so Torque left it as it was.'):'',log,...health};
+      }catch(e){sendStop();if(e?.end)return {ok:false,stopped:true,text:`${e.message} Nothing was changed.`,log,...(health||{})};throw e;}
       finally{sendStop();}}
     const same=(a,b)=>!!a&&!!b&&SLOTS.every(s=>a.roles[s.key]===b.roles[s.key])&&Object.keys(a.signs).every(k=>a.signs[k]===b.signs[k]);
     return {go,stop,state:()=>({phase,home,assign,armed,log})};}
@@ -381,6 +410,9 @@
   // ---------------------------------------------------------------- what changed, in words
   // run: go()'s result; before: {roles (the guess), reversed: {name: bool}}; imu: {scaleNow}.
   // -> {lines: [{text, changed}], wheels: [{key, label, name, reversed, enc}]}
+  // What the climb measured, when any motor needed more than the first step: the stiff wheels, then each motor's least power.
+  function climbLines(run){const ms=Object.values(run.motors||{});if(!ms.some(m=>!(m.breakaway<=LIMITS.climbFrom+1e-9)))return [];
+    return [...(run.notes||[]).map(text=>({changed:false,text})),{changed:false,text:`The least power that moved each motor, as measured (not a setting): ${ms.map(m=>`${m.label.toLowerCase()} ${Number.isFinite(m.breakaway)?`${Math.round(m.breakaway*100)} %`:'none'}`).join(', ')}.`}];}
   function summary(run,before){const lines=[],wheels=[],what=run.imuKind==='pinpoint'?'Pinpoint':'IMU';
     for(const s of SLOTS){const name=run.assign.roles[s.key],reversed=run.assign.signs[name]===-1,was=before.reversed?.[name];
       const enc=finite(run.enc?.[name])&&run.enc[name]!==0?(run.enc[name]<0?-1:1):1;
@@ -396,6 +428,7 @@
       lines.push({changed:false,text:'The IMU cannot tell which motor is on which wheel, so Torque kept the names in Setup → Configure.'});
       lines.push(run.imuFlipped?{changed:true,text:`The ${what} counts turns the other way from ${run.upFrom==='left'?'the left turn kept in Calibrate → Electronics':run.imuKind==='pinpoint'?'what Torque had for it':'the hub’s facing in Setup → Mechanisms'}. Torque turned it round.`}:{changed:false,text:`The ${what} counts turns the right way round.`});
       lines.push({changed:false,text:`Torque is ${run.level==='high'?'sure':'fairly sure'} of this (confidence ${Math.round((run.confidence||0)*100)} %). ${(run.reasons||[]).join(' ')}`.trim()});
+      lines.push(...climbLines(run));
       return {lines,wheels};}
     lines.push({changed:false,text:'Forward, backward, slide left and slide right all went the right way.'});
     if(run.imuCheck)lines.push({changed:false,text:run.imuCheck.text},...(run.imuCheck.facing?[{changed:false,text:run.imuCheck.facing}]:[]));
@@ -406,6 +439,7 @@
       else if(Math.abs(off)>=.5)lines.push({changed:true,text:`The IMU reads turns ${Math.abs(off)} % ${off>0?'short':'long'}. Torque corrected it.`});
       else lines.push({changed:false,text:'The IMU reads turns the right size.'});}
     else if(run.imuProblem)lines.push({changed:false,text:run.imuProblem});
+    lines.push(...climbLines(run));
     return {lines,wheels};}
 
   // ---------------------------------------------------------------- keeping what it found
@@ -424,6 +458,8 @@
     // Each wheel's way round, as Electronics' Yes or No keeps it; Setup's reversed and Mechanisms' wheel checked through
     // Electronics' own setWheel (with no robot, Electronics keeps no Setup copy: Mechanisms' wheel is written here).
     elOf().dir={...elOf().dir};for(const w of r.wheels)elOf().dir[w.name]={reversed:!!w.reversed,enc:w.enc<0?-1:1,at,by};
+    // The climb's motor data, kept as measured (no setting reads it): {name: motorHealth's row, at, by}.
+    if(r.motors)elOf().breakaway=Object.fromEntries(Object.entries(r.motors).map(([n,m])=>[n,{...m,at,by}]));
     for(const w of r.wheels){if(!sim)use.setWheel(w.key,{reversed:!!w.reversed,enc:w.enc});else{const ch=calOf().chassis||(calOf().chassis={});ch.pods={...ch.pods,[w.key]:{...ch.pods?.[w.key],drive:true,enc:w.enc<0?-1:1}};}}
     // Mechanisms' together moves (after setWheel, which clears them), as its "Yes, all of them" keeps them.
     const ch=calOf().chassis||(calOf().chassis={});ch.moves={...ch.moves};for(const [id,ok] of Object.entries(r.moves||{}))if(ok)ch.moves[id]=true;if(by==='field camera')ch.byCamera={at};else ch.byImu={at};
@@ -452,32 +488,37 @@
   // of a turn it reads: 0.96 reads 4 % short)}. Takes the lines Torque Debug takes (M, X; others ignored), keeps each power
   // only 300 ms as its watchdog does, stops at the walls.
   // imu.drift (degrees a second) and imu.noise (degrees, one standard deviation, from a seeded generator) make it read like a real one.
-  function createSimRobot({start,wheels,truth,imu={sign:1,reads:1},imuName='imu',top=60,size=144,half=9}){
-    const p={x:start.x,y:start.y,heading:start.heading},power={},at={},roll={},enc={};let t=0,yaw=0,seed=12345;
+  // friction: {name: power} below which that motor does not turn (bearings, rubbing, a tight bevel gear); above it the wheel
+  // gets only what is left over. Each motor's current: more for more power, less as it turns freely.
+  function createSimRobot({start,wheels,truth,imu={sign:1,reads:1},imuName='imu',top=60,size=144,half=9,friction={}}){
+    const p={x:start.x,y:start.y,heading:start.heading},power={},at={},roll={},enc={},amps={};let t=0,yaw=0,seed=12345;
     const gauss=()=>{const u=()=>((seed=(seed*1664525+1013904223)>>>0)/4294967296);return Math.sqrt(-2*Math.log(u()+1e-12))*Math.cos(2*Math.PI*u());};
     const read=()=>wrap(yaw+(imu.drift||0)*t+(imu.noise?imu.noise*gauss():0));
     for(const n of Object.keys(truth.slots)){power[n]=0;enc[n]=0;}
     const send=line=>{const [c,name,v]=String(line).split('\t');if(c==='X'){for(const n of Object.keys(power))power[n]=0;return true;}
       if(c==='M'&&name in power){power[name]=Math.max(-1,Math.min(1,Number(v)||0));at[name]=t;}return true;};
     function step(dt){t+=dt;const rolls={};
-      for(const n of Object.keys(power)){if(t-(at[n]??-1)>.3)power[n]=0;const slot=truth.slots[n],want=power[n]*top*(truth.signs[n]===-1?-1:1);
+      for(const n of Object.keys(power)){if(t-(at[n]??-1)>.3)power[n]=0;const slot=truth.slots[n],b=friction?.[n]||0,eff=Math.sign(power[n])*Math.max(0,Math.abs(power[n])-b),want=eff*top*(truth.signs[n]===-1?-1:1);
+        amps[n]=+(4*Math.abs(power[n])-2.5*Math.abs(eff)+.002).toFixed(3);
         roll[slot]=(roll[slot]||0)+(want-(roll[slot]||0))*Math.min(1,dt/.08);rolls[slot]=roll[slot];enc[n]+=roll[slot]*(truth.signs[n]===-1?-1:1)*dt*30;}
       const v=twistOf(wheels,rolls),h=rad(p.heading),before={...p};
       p.x+=(Math.cos(h)*v.vx-Math.sin(h)*v.vy)*dt;p.y+=(Math.sin(h)*v.vx+Math.cos(h)*v.vy)*dt;p.heading=wrap(p.heading+deg(v.w)*dt);
       if(p.x<half||p.x>size-half||p.y<half||p.y>size-half){p.x=Math.max(half,Math.min(size-half,p.x));p.y=Math.max(half,Math.min(size-half,p.y));}
       yaw=wrap(yaw+wrap(p.heading-before.heading)*imu.reads*(imu.sign===-1?-1:1));}
     // The heading sensor reads its turn both ways Torque Debug sends one: a hub IMU's yaw and a Pinpoint's heading h.
-    const values=()=>({...Object.fromEntries(Object.keys(enc).map(n=>[`m:${n}:pos`,Math.round(enc[n])])),[`i:${imuName}:yaw`]:read(),[`i:${imuName}:h`]:read()});
+    const values=()=>({...Object.fromEntries(Object.keys(enc).map(n=>[`m:${n}:pos`,Math.round(enc[n])])),...Object.fromEntries(Object.keys(enc).map(n=>[`m:${n}:amps`,amps[n]??.002])),[`i:${imuName}:yaw`]:read(),[`i:${imuName}:h`]:read()});
     return {send,step,values,pose:()=>({...p}),time:()=>t};}
   // The simulated robot's mistakes, on top of what Calibrate keeps: reverse (slot keys whose motor is really the other way
-  // round), swap ([slotKey, slotKey], or a list of such pairs: those motors really drive each other's wheel), imuReads, imuSign.
-  const SIM_DEFAULT={reverse:['backRight'],swap:null,imuReads:.97,imuSign:1,imuDrift:.2,imuNoise:.05};
+  // round), swap ([slotKey, slotKey], or a list of such pairs: those motors really drive each other's wheel), imuReads, imuSign,
+  // friction ({slotKey: power}: the motor named for that wheel does not turn below it, as on a stiff chassis).
+  const SIM_DEFAULT={reverse:['backRight'],swap:null,imuReads:.97,imuSign:1,imuDrift:.2,imuNoise:.05,friction:null};
   let simFaults={...SIM_DEFAULT},sim=null;
   function simTruth(guess,reversed,faults){const slots={},signs={};
     for(const s of SLOTS){const n=guess[s.key];if(!n)continue;slots[n]=s.key;signs[n]=(reversed[n]?-1:1)*((faults.reverse||[]).includes(s.key)?-1:1);}
     const pairs=Array.isArray(faults.swap?.[0])?faults.swap:faults.swap?[faults.swap]:[];
     for(const [a,b] of pairs){const na=guess[a],nb=guess[b];if(na&&nb){slots[na]=b;slots[nb]=a;}}
-    return {slots,signs};}
+    const friction={};for(const [k,b] of Object.entries(faults.friction||{}))if(guess[k])friction[guess[k]]=b;
+    return {slots,signs,friction};}
 
   // ---------------------------------------------------------------- the page
   // Set once by ui/simulation.js (host), before or after the pane is made. Everything from Calibrate is read through it:
@@ -511,9 +552,9 @@
 
     function paint(){if(!shown)return;
       const mec=drivetrain()==='mecanum',problems=checks(),pick=choice(),imuOnly=mode()==='imu';
-      const introImu=`<p data-fca-lead>Torque turns the robot in short, slow pulses and reads the IMU to find which way each drive motor turns and which way the IMU counts. Put the robot on the floor with about 3 ft clear all round it: it turns on the spot, so it can’t run on a stand.</p>
+      const introImu=`<p data-fca-lead>Torque turns the robot in short pulses and reads the IMU to find which way each drive motor turns and which way the IMU counts. If a wheel is stiff, Torque raises its power a step at a time until it turns, up to ${Math.round(LIMITS.maxPower*100)} %, so the robot can move suddenly. Put the robot on the floor with about 3 ft clear all round it, and keep everyone back: it turns on the spot, so it can’t run on a stand.</p>
         <p class="hint">It then drives forward and backward and asks you once whether the robot went toward its front. What it finds goes into Calibrate → Electronics and Mechanisms. The IMU cannot see a slide, or which motor is on which wheel, so Torque keeps the names in Setup → Configure and works the slides out from the mecanum layout. This works only for a mecanum robot. Stay next to it: Stop is on screen the whole time.</p>${pick.kind==='sim'?'<p class="hint" data-fca-sim>No robot is connected, so this runs on the simulated robot. Some of its motors are wired the wrong way on purpose, to show what Torque finds.</p>':''}`;
-      const intro=imuOnly?introImu:`<p>Torque drives the robot in short, slow moves and watches it with the camera. It finds which motor drives each wheel and which way each one turns, checks the robot drives forward, backward and slides both ways, and checks the IMU’s direction and scale. What it finds goes into Calibrate → Electronics and Mechanisms.</p>
+      const intro=imuOnly?introImu:`<p>Torque drives the robot in short moves and watches it with the camera. If a wheel is stiff, Torque raises its power a step at a time until it moves, up to ${Math.round(LIMITS.maxPower*100)} %, so the robot can move suddenly. It finds which motor drives each wheel and which way each one turns, checks the robot drives forward, backward and slides both ways, and checks the IMU’s direction and scale. What it finds goes into Calibrate → Electronics and Mechanisms.</p>
         <p>This works only for a mecanum robot. Keep everyone clear of the field, and start with the robot at least ${LIMITS.startWallIn} in from every wall. Stop is on screen the whole time.</p><p class="hint" data-fca-imucal>To find the motor directions with the IMU alone, with no camera, use Calibrate → IMU calibration.</p>${pick.kind==='sim'?'<p class="hint" data-fca-sim>No robot is connected, so this runs on the simulated robot in the middle of the field. Some of its motors are wired the wrong way on purpose, to show what Torque finds.</p>':''}`;
       let body='';
       // paused: {text, choices: [[answer, label]], resolve}: Continue after a stop, or Yes and No for a question. Stop is always there.
@@ -579,7 +620,7 @@
     function ensureSim(){const ch=H().chassis?.();if(!ch||ch.names.filter(Boolean).length!==4)return false;
       if(!sim)sim={truth:simTruth(ch.guess,ch.reversed,simFaults)};
       if(!sim.robot){const seen=field.pose?.(),half=(field.fieldSize||144)/2;
-        sim.robot=createSimRobot({start:{x:half,y:half,heading:finite(seen?.heading)?seen.heading:90},wheels:wheelsOf(H().wheels?.()),truth:sim.truth,imu:{sign:simFaults.imuSign,reads:simFaults.imuReads,drift:simFaults.imuDrift,noise:simFaults.imuNoise},imuName:ch.imu||'imu',half:H().robotHalf?.()||9,size:field.fieldSize||144});}
+        sim.robot=createSimRobot({start:{x:half,y:half,heading:finite(seen?.heading)?seen.heading:90},wheels:wheelsOf(H().wheels?.()),truth:sim.truth,imu:{sign:simFaults.imuSign,reads:simFaults.imuReads,drift:simFaults.imuDrift,noise:simFaults.imuNoise},friction:sim.truth.friction,imuName:ch.imu||'imu',half:H().robotHalf?.()||9,size:field.fieldSize||144});}
       return true;}
     // Torque Debug is asked for while the pane shows with a real robot, so its live readings are up by the time Start is pressed.
     // While it waits, the pane is drawn again when what stops Start changes (the robot seen, Torque Debug up).

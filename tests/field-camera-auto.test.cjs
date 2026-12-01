@@ -46,9 +46,9 @@ test('the together moves alone also settle a reversal, and a wrong one is caught
   const fit=A.fitAssignment(W,NAMES,obs,GUESS);assert.equal(fit.signs.rightBack,-1);for(const n of ['leftFront','rightFront','leftBack'])assert.equal(fit.signs[n],1);
   const right={roles:fit.roles,signs:fit.signs};for(const m of A.MOVES){const raw=A.rawPowers(right,m.cmd,.25);assert.ok(A.moveMatches(W,m.cmd,seen(truth,raw)),m.id);}});
 
-test('powers are never above 35 %',()=>{
-  assert.equal(A.clampPower(.9),.35);assert.equal(A.clampPower(-2),-.35);assert.equal(A.clampPower(NaN),0);assert.equal(A.clampPower(.2),.2);
-  const a={roles:GUESS,signs:Object.fromEntries(NAMES.map(n=>[n,-1]))};for(const v of Object.values(A.rawPowers(a,{forward:1,left:1,turn:1},5)))assert.ok(Math.abs(v)<=.35);});
+test('powers are never above 85 %, the climb’s limit',()=>{
+  assert.equal(A.clampPower(.9),.85);assert.equal(A.clampPower(-2),-.85);assert.equal(A.clampPower(NaN),0);assert.equal(A.clampPower(.2),.2);
+  const a={roles:GUESS,signs:Object.fromEntries(NAMES.map(n=>[n,-1]))};for(const v of Object.values(A.rawPowers(a,{forward:1,left:1,turn:1},5)))assert.ok(Math.abs(v)<=.85);});
 
 test('the IMU: its sign and scale from the camera, wrapped yaw, too small, out of range, two turns agreeing',()=>{
   let r=A.imuResult(60,57.6);assert.ok(r.ok);assert.equal(r.sign,1);assert.ok(Math.abs(r.scale-60/57.6)<1e-4);assert.equal(r.inRange,true);
@@ -93,13 +93,13 @@ test('only mecanum, and only once Field and Robot setup are done, the robot seen
   assert.match(A.startProblems({...ok,pose:null}).join(' '),/cannot see/);assert.match(A.startProblems({...ok,pose:{...ok.pose,y:20}}).join(' '),/24 in/);});
 
 // ---- whole runs on the simulated robot, with a camera that sees it 15 times a second, 80 ms late, and a fake clock
-function bench({reverse=[],swap=null,imuReads=1,imuSign=1,start={x:72,y:72,heading:30},onTick=null,away=()=>false,pause=null,ask=null,asked=[]}={}){
-  const truth=A.simTruth(GUESS,{},{reverse,swap}),robot=A.createSimRobot({start,wheels:W,truth,imu:{sign:imuSign,reads:imuReads}});
+function bench({reverse=[],swap=null,friction=null,imuReads=1,imuSign=1,start={x:72,y:72,heading:30},onTick=null,away=()=>false,pause=null,ask=null,asked=[],running=()=>true,onSend=null}={}){
+  const truth=A.simTruth(GUESS,{},{reverse,swap,friction}),robot=A.createSimRobot({start,wheels:W,truth,imu:{sign:imuSign,reads:imuReads},friction:truth.friction});
   let t=0,lastSeen=null,nextFrame=0;const sent=[],history=[];
   const field={pose:()=>lastSeen};
   const clock={now:()=>t,wait:async ms=>{const end=t+ms/1000;while(t<end-1e-9){const dt=Math.min(.01,end-t);robot.step(dt);t+=dt;history.push({t,...robot.pose()});
     if(t>=nextFrame){nextFrame=t+1/15;const late=history.find(h=>h.t>=t-.08)||history[0];lastSeen={x:late.x,y:late.y,heading:late.heading,t,seen:true};}onTick?.(t,run);}}};
-  const link={running:()=>true,send:l=>{sent.push(l);return robot.send(l);},values:()=>robot.values()};
+  const link={running:()=>running(),send:l=>{sent.push(l);const r=robot.send(l);onSend?.(l,run);return r;},values:()=>robot.values()};
   const run=A.createRun({link,field,clock,wheels:W,names:NAMES,guess:GUESS,imu:'imu',away,pause:pause||(async()=>'stop'),ask:async q=>{asked.push(q);return ask?ask(q):'yes';},listen:null});
   return {run,robot,sent,clock,asked,prime:async()=>{await clock.wait(200);}};}
 
@@ -111,7 +111,7 @@ test('a whole run finds two reversed motors and an IMU reading short, then goes 
   assert.ok(Object.values(out.moves).every(Boolean));
   assert.ok(out.imu.ok);assert.equal(out.imu.sign,1);assert.ok(Math.abs(out.imu.scale-1/.96)<.01,`scale ${out.imu.scale}`);
   const p=b.robot.pose();assert.ok(Math.hypot(p.x-72,p.y-72)<2&&Math.abs(((p.heading-30+540)%360)-180)<4,`back home: ${JSON.stringify(p)}`);
-  for(const l of b.sent.filter(x=>x.startsWith('M\t')))assert.ok(Math.abs(Number(l.split('\t')[2]))<=.35,l);
+  for(const l of b.sent.filter(x=>x.startsWith('M\t')))assert.ok(Math.abs(Number(l.split('\t')[2]))<=.25,l);
   const s=A.summary(out,{roles:GUESS,reversed:{}});assert.ok(s.lines.some(l=>/IMU reads turns 4(\.\d)? % short/.test(l.text)),s.lines.map(l=>l.text).join('\n'));});
 
 test('a whole run finds two motors on each other’s wheels, one reversed, and a backwards IMU',async()=>{
@@ -205,3 +205,39 @@ test('an IMU scale out of range is not written; the simulated robot never touche
   A.keepFound(project,found({ok:true,sign:1,scale:1.03,inRange:true}),{...use,sim:true,setNames:()=>called++,setWheel:()=>called++,setImuReversed:()=>called++});
   assert.equal(JSON.stringify(project.robot),robot,'Setup’s robot unchanged');assert.equal(called,0);
   assert.equal(project.calibration.chassis.pods.backLeft.drive,true);assert.equal(project.calibration.electronics.dir.leftBack.by,'field camera');});
+
+// ---- a stiff chassis: the back left wheel turns only at 75 %, the others at 30 %
+const STIFF={frontLeft:.3,frontRight:.3,backLeft:.75,backRight:.3};
+const sentPowers=sent=>sent.filter(l=>l.startsWith('M\t')).map(l=>Math.abs(Number(l.split('\t')[2])));
+
+test('a stiff chassis: each motor climbs until the camera sees it move, the stiff wheel is reported and driven harder, and the robot still gets home',async()=>{
+  const b=bench({friction:STIFF,reverse:['frontRight'],swap:['frontLeft','backRight']});await b.prime();
+  const out=await b.run.go();assert.ok(out.ok,out.text);
+  assert.equal(out.assign.roles.frontLeft,'rightBack');assert.equal(out.assign.roles.backRight,'leftFront');assert.equal(out.assign.signs.rightFront,-1);
+  assert.ok(Math.max(...sentPowers(b.sent))<=A.LIMITS.maxPower+1e-9,'never above the climb’s 85 %');
+  const m=out.motors;assert.equal(m.leftBack.stiff,true);assert.ok(m.leftBack.breakaway>=.75&&m.leftBack.breakaway<=.85,`back left ${m.leftBack.breakaway}`);
+  for(const n of ['leftFront','rightFront','rightBack']){assert.equal(m[n].stiff,false,n);assert.ok(m[n].breakaway>=.3&&m[n].breakaway<=.5,`${n} ${m[n].breakaway}`);}
+  for(const n of NAMES){assert.equal(m[n].movedBy,'camera');assert.ok(m[n].ampsAtRef>0&&m[n].ampsAtBreakaway>0);}
+  assert.equal(out.notes.length,1);assert.match(out.notes[0],/^The back left wheel needs 8\d % to turn/);
+  assert.ok(Object.values(out.moves).every(Boolean),'every together move went the right way');
+  const p=b.robot.pose();assert.ok(Math.hypot(p.x-72,p.y-72)<3,`back home: ${JSON.stringify(p)}`);
+  const s=A.summary(out,{roles:GUESS,reversed:{}});assert.ok(s.lines.some(l=>/The back left wheel needs/.test(l.text)));assert.ok(s.lines.some(l=>/least power that moved each motor/i.test(l.text)));});
+
+test('a stiff chassis: Stop, a hidden page and a dropped link at high power stop it with X and nothing after; a motor that never moves ends it with the data',async()=>{
+  const high=l=>l.startsWith('M\t')&&Math.abs(Number(l.split('\t')[2]))>=.5;
+  const ends=b=>{const x=b.sent.lastIndexOf('X');assert.ok(x>=0);assert.ok(!b.sent.slice(x).some(l=>l.startsWith('M\t')));assert.ok(b.sent.some(high),'it reached high power');};
+  {const b=bench({friction:STIFF,onSend:(l,run)=>{if(high(l))run.stop();}});await b.prime();const out=await b.run.go();assert.match(out.text,/^Stopped\. Nothing was changed\./);ends(b);}
+  {let gone=false;const b=bench({friction:STIFF,away:()=>gone,onSend:l=>{if(high(l))gone=true;}});await b.prime();const out=await b.run.go();assert.match(out.text,/hidden or Calibrate was left/);ends(b);}
+  {let up=true;const b=bench({friction:STIFF,running:()=>up,onSend:l=>{if(high(l))up=false;}});await b.prime();const out=await b.run.go();assert.match(out.text,/the link to Torque Debug dropped/);ends(b);}
+  {const b=bench({friction:{...STIFF,backRight:.95}});await b.prime();const out=await b.run.go();assert.equal(out.ok,false);assert.match(out.text,/The motor named rightBack made no motion, even at 85 %/);
+    assert.ok(Number.isNaN(out.motors.rightBack.breakaway));assert.equal(out.motors.leftBack.stiff,true);assert.ok(Math.max(...sentPowers(b.sent))<=.85);}});
+
+test('a stiff chassis near a wall: a climbing burst is stopped by the wall check',async()=>{
+  const asked=[];const b=bench({friction:STIFF,start:{x:19.2,y:72,heading:180},pause:async t=>{asked.push(t);return 'stop';}});await b.prime();
+  await b.run.go();assert.ok(b.run.state().log.some(l=>l.step==='stop'&&l.why==='wall'),'stopped for the wall');assert.ok(b.robot.pose().x>=17,`x ${b.robot.pose().x}`);assert.ok(Math.max(...sentPowers(b.sent))<=.85);});
+
+test('the climb’s motor data is kept as measured beside Electronics’ answers, and Undo takes it away again',()=>{
+  const {project,use}=setup(),snap=A.recordsOf(project,false),before=JSON.parse(JSON.stringify(project.calibration));
+  A.keepFound(project,{...found({ok:true,sign:1,scale:1,inRange:true}),motors:{leftBack:{label:'Back left',breakaway:.8,stiff:true}}},use);
+  assert.deepEqual(project.calibration.electronics.breakaway,{leftBack:{label:'Back left',breakaway:.8,stiff:true,at:use.at,by:'field camera'}});
+  A.recordsBack(project,snap,C);assert.deepEqual(project.calibration,before);});

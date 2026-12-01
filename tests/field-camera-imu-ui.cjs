@@ -30,7 +30,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.click('[data-cal-top=imucal]');await page.waitForSelector('#cal-panel-imucal:not([hidden]) [data-fca=start]');
     assert.equal(await page.getAttribute('[data-cal-top=imucal]','data-here'),'');
     const shots=process.env.DECK_SHOTS;if(shots){fs.mkdirSync(shots,{recursive:true});await page.locator('#calibrate-view nav.cal-flow').screenshot({path:path.join(shots,'calibrate-bar.png')});await page.screenshot({path:path.join(shots,'imu-calibration-page.png')});}
-    {const lead=await page.textContent('#cal-panel-imucal [data-fca-lead]');assert.match(lead,/about 3 ft clear all round it/);assert.match(lead,/on the floor/);}
+    {const lead=await page.textContent('#cal-panel-imucal [data-fca-lead]');assert.match(lead,/about 3 ft clear all round it/);assert.match(lead,/on the floor/);assert.match(lead,/raises its power a step at a time until it turns, up to 85 %/);}
     assert.equal(await page.locator('#cal-panel-imucal [data-fca-mode]').count(),0,'no camera choice');assert.doesNotMatch(await page.textContent('#cal-panel-imucal'),/camera/i,'no camera words');
     const pane=()=>page.textContent('#cal-imucal'),P='#cal-panel-imucal ';
     // One IMU-only run, answering the front question from where the simulated robot went since Drive forward began.
@@ -43,7 +43,8 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
         await wait(100);}
       return answers;}
     for(const imuSign of [1,-1]){
-      await page.evaluate(s=>window.DeckFieldAuto.simFaults({reverse:['frontRight','backLeft'],swap:null,imuReads:.97,imuSign:s,imuDrift:.3,imuNoise:.05}),imuSign);
+      // A stiff chassis: the back left wheel turns only at 75 %, the others at 30 %.
+      await page.evaluate(s=>window.DeckFieldAuto.simFaults({reverse:['frontRight','backLeft'],swap:null,imuReads:.97,imuSign:s,imuDrift:.3,imuNoise:.05,friction:{frontLeft:.3,frontRight:.3,backLeft:.75,backRight:.3}}),imuSign);
       // Away and back, so the simulated robot is made again with these mistakes.
       await page.click('[data-cal-top=fieldcam]');await page.click('[data-cal-top=imucal]');await page.waitForSelector(P+'[data-fca=start]');
       assert.match(await pane(),/The IMU cannot see a slide, or which motor is on which wheel/);assert.equal(await page.locator(P+'[data-fca-sim]').count(),1);
@@ -57,7 +58,9 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
       // The reversed ones are flipped against what was kept; the others are left as they were.
       for(const k of ['frontRight','backLeft'])assert.match(said,new RegExp(`\\(${names[k]}\\) was (reversed when it should not be|not reversed when it should be)\\. Torque flipped it\\.`),`${k} flipped`);
       for(const k of ['frontLeft','backRight'])assert.match(said,new RegExp(`\\(${names[k]}\\) already turned the right way\\.`),`${k} kept`);
-      assert.match(said,/Slide left and slide right are worked out from the mecanum layout/);assert.match(said,/kept the names in Setup → Configure/);
+      assert.match(said,/Slide left and slide right are worked out from the mecanum layout/);
+      assert.match(said,/The back left wheel needs 8\d % to turn while the others turn at 40 %\. Check it for rubbing, a tight bevel gear or a bent shaft\./);assert.match(said,/The least power that moved each motor, as measured \(not a setting\): front left 40 %, front right 40 %, back left 8\d %, back right 40 %\./);
+      assert.equal(after.electronics.breakaway[names.backLeft].stiff,true);assert.equal(after.electronics.breakaway[names.backLeft].by,'IMU');assert.match(said,/kept the names in Setup → Configure/);
       assert.match(said,imuSign>0?/The IMU counts turns the right way round\./:/The IMU counts turns the other way from the hub’s facing in Setup → Mechanisms\. Torque turned it round\./);
       assert.equal(after.chassis.moves.forward,true);assert.equal(after.chassis.moves.back,true);assert.ok(after.chassis.byImu?.at);
       const left=(el.left||[]).find(x=>x.by==='IMU');assert.ok(left,'the IMU’s left turn is kept');assert.equal(left.sign,imuSign);assert.equal(left.axis,'Z');assert.equal(left.scale,undefined,'IMU only measures no scale');

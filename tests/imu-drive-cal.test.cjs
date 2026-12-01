@@ -15,15 +15,16 @@ function imuOf({sign=1,drift=.3,noise=.05,seed=7}={}){const r=rng(seed);let t=0;
 
 // A mecanum robot (field-camera-auto's simulated robot, real kinematics) with hidden motor signs: hidden[i] = 1 when positive
 // power rolls wheel i forward.
-function mecanum(hidden,imuOpts){const wheels=A.wheelsOf(),slots=Object.fromEntries(NAMES.map((n,i)=>[n,SLOT_KEYS[i]])),signs=Object.fromEntries(NAMES.map((n,i)=>[n,hidden[i]]));
-  const robot=A.createSimRobot({start:{x:72,y:72,heading:90},wheels,truth:{slots,signs},imu:{sign:1,reads:1},size:1000,half:1}),imu=imuOf(imuOpts);
+// friction: {name: power} below which that motor does not turn (a stiff chassis).
+function mecanum(hidden,imuOpts,friction={}){const wheels=A.wheelsOf(),slots=Object.fromEntries(NAMES.map((n,i)=>[n,SLOT_KEYS[i]])),signs=Object.fromEntries(NAMES.map((n,i)=>[n,hidden[i]]));
+  const robot=A.createSimRobot({start:{x:72,y:72,heading:90},wheels,truth:{slots,signs},imu:{sign:1,reads:1},size:1000,half:1,friction}),imu=imuOf(imuOpts);
   const clock=clockOf(dt=>{robot.step(dt);imu.step(dt);});
   return {robot,clock,link:{send:l=>robot.send(l),running:()=>true,values:()=>{const v=robot.values();return {...v,'i:imu:yaw':imu.read(v['i:imu:yaw'])};}},pose:()=>robot.pose()};}
 // A tank robot: each side's two wheels push it forward and turn it; a turn scrubs, so it turns less than it drives. Yaw only,
 // plus where it is, so a person can say whether it drove toward its front.
-function tank(hidden,{gain=1,lag=.1,weights=[1,1,1,1],...imuOpts}={}){const power={},at={},roll=[0,0,0,0],p={x:0,y:0,h:0},imu=imuOf(imuOpts);let t=0,yaw=0;
+function tank(hidden,{gain=1,lag=.1,weights=[1,1,1,1],friction=[0,0,0,0],...imuOpts}={}){const power={},at={},roll=[0,0,0,0],p={x:0,y:0,h:0},imu=imuOf(imuOpts);let t=0,yaw=0;
   const send=line=>{const [c,n,v]=String(line).split('\t');if(c==='X'){for(const k of NAMES)power[k]=0;}else if(c==='M'){power[n]=Number(v)||0;at[n]=t;}};
-  const step=dt=>{t+=dt;imu.step(dt);NAMES.forEach((n,i)=>{if(t-(at[n]??-1)>.3)power[n]=0;const want=(power[n]||0)*hidden[i]*weights[i]*60;roll[i]+=(want-roll[i])*Math.min(1,dt/lag);});
+  const step=dt=>{t+=dt;imu.step(dt);NAMES.forEach((n,i)=>{if(t-(at[n]??-1)>.3)power[n]=0;const p=power[n]||0,want=Math.sign(p)*Math.max(0,Math.abs(p)-friction[i])*hidden[i]*weights[i]*60;roll[i]+=(want-roll[i])*Math.min(1,dt/lag);});
     const left=(roll[0]+roll[2])/2,right=(roll[1]+roll[3])/2,v=(left+right)/2,w=gain*(right-left)/16*.6*180/Math.PI;// deg/s
     yaw+=w*dt;p.h+=w*dt;p.x+=v*Math.cos(p.h*Math.PI/180)*dt;p.y+=v*Math.sin(p.h*Math.PI/180)*dt;};
   const clock=clockOf(step);
@@ -95,8 +96,9 @@ test('the fast way: 8 single-motor pulses, then the same checks',async()=>{
   assert.equal(r.rows.length,8);});
 
 test('a weak drivetrain and a motor that does nothing are turned down, and the robot is left stopped',async()=>{
-  let sim=tank([1,1,1,1],{gain:.02}),r=await runOn(sim,'tank');assert.equal(r.ok,false);assert.match(r.text,/No pattern turned the robot more than .*Nothing was changed\./);
-  sim=tank([1,1,1,1],{weights:[0,1,1,1]});r=await runOn(sim,'tank');assert.equal(r.ok,false);assert.match(r.text,/Nothing was changed\./);});
+  let sim=tank([1,1,1,1],{gain:.02}),r=await runOn(sim,'tank');assert.equal(r.ok,false);assert.match(r.text,/did not turn even at 85 %.*Check their power cables.*Nothing was changed\./);
+  sim=tank([1,1,1,1],{weights:[0,1,1,1]});r=await runOn(sim,'tank');assert.equal(r.ok,false);assert.match(r.text,/^The front left motor did not turn even at 85 %\. Check its power cable.*Nothing was changed\./);
+  assert.ok(Number.isNaN(r.motors.lf.breakaway)&&r.motors.rf.breakaway===.2,'the motor data comes back with a failed run');});
 
 test('stops: Stop pressed, the link dropped, a robot spinning far faster than a pulse should',async()=>{
   // Stop in the middle: the last line sent is X, and nothing is kept.
@@ -127,3 +129,61 @@ test('the automatic left turn: the robot turns itself left and the IMU’s way r
     const r=await I.leftTurnRun({link:sim.link,clock:frames,listen:fn=>{listeners.add(fn);return ()=>listeners.delete(fn);},powers,measure:s=>L.leftTurn('hub','imu',s)});
     assert.ok(r.ok,r.text);assert.equal(r.rec.ok,true);assert.equal(r.rec.axis,'Z');assert.equal(r.rec.sign,sign,`the IMU counts a left turn ${sign>0?'up':'down'}`);
     assert.ok(r.rec.turned>=40&&r.rec.turned<90,`turned ${r.rec.turned}`);}});
+
+// ---- a stiff chassis: each motor has its own breakaway power, the back left far above the rest
+const STIFF={lf:.3,rf:.3,lb:.75,rb:.3};
+const powersSent=sent=>sent.filter(l=>l.startsWith('M\t')).map(l=>Math.abs(Number(l.split('\t')[2])));
+function stiffRun(hidden,more={},{friction=STIFF,wrap=null}={}){const sim=mecanum(hidden,{seed:3},friction),sent=[],who=person(sim);let link={...sim.link,send:l=>{sent.push(l);sim.link.send(l);}};if(wrap)link=wrap(link,sent);
+  const run=I.createRun({link,clock:sim.clock,names:NAMES,yaw:I.yawReader('hub','imu',{axis:'Z',sign:1}),kind:'mecanum',askFront:true,say:who.say,ask:who.ask,...more});return {sim,sent,run};}
+
+test('a stiff chassis: every wiring is still found, the stiff wheel is reported, and nothing goes above the climb’s 85 %',async()=>{
+  for(const [i,hidden] of ALL.entries()){const {sent,run}=stiffRun(hidden),r=await run.go();
+    assert.ok(r.ok,`state ${i}: ${r.text}`);assert.deepEqual(signsOf(r),hidden,`state ${i}`);
+    assert.ok(Math.max(...powersSent(sent))<=I.LIMITS.maxPower+1e-9,'never above the climb limit');
+    // The motor data: the least power that moved each, its current there and at the reference power, and how it compares.
+    assert.ok(r.motors.lb.breakaway>=.75&&r.motors.lb.breakaway<=.85,`back left ${r.motors.lb.breakaway}`);
+    for(const n of ['lf','rf','rb']){assert.equal(r.motors[n].breakaway,.4);assert.equal(r.motors[n].stiff,false);}
+    assert.equal(r.motors.lb.stiff,true);assert.ok(r.motors.lb.vsOthers.breakaway>=1.8);
+    for(const n of NAMES){const m=r.motors[n];assert.equal(m.refPower,.2);assert.ok(m.ampsAtRef>0&&m.ampsAtBreakaway>0,`${n} currents`);}
+    assert.equal(r.notes.length,1);assert.match(r.notes[0],/^The back left wheel needs 8\d % to turn while the others turn at 40 %\. Check it for rubbing, a tight bevel gear or a bent shaft\./);
+    // The 16 patterns ran at one power for each motor: the stiff one driven harder.
+    assert.equal(r.rows.length,16);assert.ok(I.samePower(r.rows));assert.deepEqual(r.drive,{lf:.5,rf:.5,lb:.85,rb:.5});
+    assert.ok(r.log.filter(x=>'moved' in x).every(x=>NAMES.length&&x.power<=.85),'the climb never past its limit');}});
+
+test('the motor data on a sound chassis: every motor moves at the first step and none is stiff; a motor that never moves ends the run with its data',async()=>{
+  const sim=mecanum([1,1,1,1],{seed:4}),r=await runOn(sim,'mecanum');assert.ok(r.ok,r.text);
+  for(const n of NAMES){assert.equal(r.motors[n].breakaway,.2);assert.equal(r.motors[n].stiff,false);}assert.deepEqual(r.notes,[]);assert.deepEqual(r.drive,{lf:.25,rf:.25,lb:.25,rb:.25});
+  const {sent,run}=stiffRun([1,1,1,1],{},{friction:{...STIFF,rb:.95}}),x=await run.go();assert.equal(x.ok,false);
+  assert.match(x.text,/^The back right motor did not turn even at 85 %\. Check its power cable, and that nothing jams the wheel\. Nothing was changed\.$/);
+  assert.ok(Number.isNaN(x.motors.rb.breakaway));assert.equal(x.motors.lb.stiff,true);assert.ok(Math.max(...powersSent(sent))<=.85);assert.equal(sent.at(-1),'X');});
+
+test('motorHealth and drivePowers: stiff is two steps above the others, the stiff motor driven a step past its least power, never above the limit',()=>{
+  const h=I.motorHealth([{name:'a',label:'Front left',breakaway:.3,amps:.5,ampsRef:.4,by:'yaw'},{name:'b',label:'Front right',breakaway:.3,amps:.5,ampsRef:.4},{name:'c',label:'Back left',breakaway:.7,amps:2,ampsRef:.9},{name:'d',label:'Back right',breakaway:.4,amps:.6,ampsRef:.4}]);
+  assert.deepEqual(Object.values(h.motors).map(m=>m.stiff),[false,false,true,false]);assert.equal(h.motors.c.vsOthers.breakaway,2.33);assert.equal(h.motors.c.vsOthers.ampsAtRef,2.25);
+  assert.deepEqual(h.notes,['The back left wheel needs 70 % to turn while the others turn at 30 to 40 %. Check it for rubbing, a tight bevel gear or a bent shaft. Torque drives it harder to make up for it.']);
+  assert.deepEqual(I.drivePowers([.2,.3,.8,.85]),[.25,.4,.85,.85]);assert.deepEqual(I.climbLevels(),[.2,.3,.4,.5,.6,.7,.8,.85]);});
+
+test('the pattern choice compares like with like: rows at different powers are refused, and a weak motor narrows the lead it needs',()=>{
+  const still={rate:0,sd:.05},rows=(k,power)=>I.PATTERNS.map((p,i)=>({pattern:p,dYaw:p.reduce((t,x,j)=>t+x*k[j],0),power:power(i)}));
+  // The back left pushes at 40 % of the others: the clockwise pattern leads the next by only (3+1.2)/(3−1.2)... still right.
+  const k=[-4,4,-1.6,4],s=I.select(rows(k,()=>[.5,.5,.85,.5]),still);assert.ok(s.ok,s.text);assert.deepEqual(s.R,[1,-1,1,-1]);
+  const mixed=I.select(rows(k,i=>i<8?[.5,.5,.85,.5]:[.25,.25,.25,.25]),still);assert.equal(mixed.ok,false);assert.match(mixed.text,/different powers/);
+  // Four equal motors still need the full lead: a pattern only 1.3 times the next is refused.
+  const close=I.PATTERNS.map(p=>({pattern:p,dYaw:I.keyOf(p)==='+-+-'?-6.5:I.keyOf(p)==='+-++'?-5:p.reduce((t,x)=>t+x*0,0)}));assert.equal(I.select(close,still).ok,false);});
+
+test('every stop still fires at high power: Stop, a hidden page, the link dropped, the run’s time, spinning, turned too far',async()=>{
+  // Each stop fires once a power of 50 % or more has been sent; the last line is X and nothing after it is a power.
+  const atHigh=(fire)=>(link,sent)=>({...link,send:l=>{link.send(l);if(l.startsWith('M\t')&&Math.abs(Number(l.split('\t')[2]))>=.5)fire();}});
+  const ends=(sent)=>{assert.equal(sent.at(-1),'X');assert.ok(Math.max(...powersSent(sent))<=.85);assert.ok(powersSent(sent).some(p=>p>=.5),'it reached high power');};
+  {let run;const s=stiffRun([1,-1,1,-1],{},{wrap:atHigh(()=>run.stop())});run=s.run;const r=await run.go();assert.match(r.text,/^Stopped\. Nothing was changed\./);ends(s.sent);
+    const i=s.sent.findIndex(l=>l.startsWith('M\t')&&Math.abs(Number(l.split('\t')[2]))>=.5),x=s.sent.indexOf('X',i);assert.ok(!s.sent.slice(x+1).some(l=>l.startsWith('M\t')),'no power after the stop’s X');}
+  {let gone=false;const s=stiffRun([1,1,1,1],{away:()=>gone},{wrap:atHigh(()=>{gone=true;})}),r=await s.run.go();assert.match(r.text,/hidden or Calibrate was left/);ends(s.sent);}
+  {let up=true;const s=stiffRun([1,1,1,1],{},{wrap:(l,sent)=>({...atHigh(()=>{up=false;})(l,sent),running:()=>up})}),r=await s.run.go();assert.match(r.text,/the link to Torque Debug dropped/);ends(s.sent);}
+  {const was=I.LIMITS.runS;try{const s=stiffRun([1,1,1,1],{},{wrap:atHigh(()=>{I.LIMITS.runS=0;})}),r=await s.run.go();assert.match(r.text,/the run took too long/);ends(s.sent);}finally{I.LIMITS.runS=was;}}
+  // A stiff tank that breaks free and spins: stopped by the turn-rate cap.
+  {const sim=tank([1,1,1,1],{gain:20,friction:[.55,.55,.55,.55]}),sent=[];const r=await I.createRun({link:{...sim.link,send:l=>{sent.push(l);sim.link.send(l);}},clock:sim.clock,names:NAMES,yaw:I.yawReader('hub','imu'),kind:'tank'}).go();
+    assert.match(r.text,/turned faster than 200° a second/);ends(sent);}
+  // The IMU creeping away once high power is on: stopped by the turned-too-far limit.
+  {let creep=null;const s=stiffRun([1,1,1,1],{yaw:(()=>{const read=I.yawReader('hub','imu');return (v,t)=>{const y=read(v,t);return y===null?null:y+(creep===null?0:90*(t-creep));};})()},
+      {wrap:(link,sent)=>({...link,send:l=>{link.send(l);if(creep===null&&l.startsWith('M\t')&&Math.abs(Number(l.split('\t')[2]))>=.5)creep=s.sim.clock.now();}})});
+    const r=await s.run.go();assert.match(r.text,/turned too far from where it started/);ends(s.sent);}});

@@ -21,10 +21,11 @@ test('too few or unclear readings say Couldn’t tell, never a guess',()=>{
 // A robot running Torque Debug: a 10 ms loop reading one of three motors' current a loop, a frame every 20 ms. plugged: names
 // with a motor on their power port. encoderOn: {motor: the port name its encoder cable is in} (default its own; null: none).
 // Each turning motor's encoder counts about 600 ticks a second at 20 %, and coasts to a stop over about 150 ms.
-function robot(plugged,{encoderOn={},jitter=0}={}){const names=['left','right','arm'],power=[0,0,0],speed=[0,0,0],pos=[0,0,0],amps=[NaN,NaN,NaN],reads=[0,0,0],sent=[],ends=new Set(),fns=new Set();let at=0,turn=0,on=true,t=0,frame=null;
+// stiff: {motor: power} below which it does not turn (it still draws current).
+function robot(plugged,{encoderOn={},jitter=0,stiff={}}={}){const names=['left','right','arm'],power=[0,0,0],speed=[0,0,0],pos=[0,0,0],amps=[NaN,NaN,NaN],reads=[0,0,0],sent=[],ends=new Set(),fns=new Set();let at=0,turn=0,on=true,t=0,frame=null;
   const encPort=n=>n in encoderOn?encoderOn[n]:n;
   const timer=setInterval(()=>{for(let k=0;k<2;k++){if(Date.now()-at>300)power.fill(0);const m=turn++%3;amps[m]=plugged.includes(names[m])?Math.abs(power[m])*1.1+.002:0;reads[m]++;}
-    names.forEach((n,i)=>{const target=plugged.includes(n)?power[i]*3000:0;speed[i]+=(target-speed[i])*.25;const e=encPort(n);if(e)pos[names.indexOf(e)]+=speed[i]*.02;});
+    names.forEach((n,i)=>{const b=stiff[n]||0,target=plugged.includes(n)?Math.sign(power[i])*Math.max(0,Math.abs(power[i])-b)*3000:0;speed[i]+=(target-speed[i])*.25;const e=encPort(n);if(e)pos[names.indexOf(e)]+=speed[i]*.02;});
     frame={t:t+=20,m:names.map((_,i)=>[Math.round(pos[i]+(jitter?Math.round((Math.random()*2-1)*jitter):0)),0,power[i],amps[i],0,reads[i]])};for(const fn of fns)fn(frame);},20);
   const debug={running:()=>on,latest:()=>({manifest:{motors:names},frame}),listen(fn){fns.add(fn);return ()=>fns.delete(fn);},onEnd(fn){ends.add(fn);return ()=>ends.delete(fn);},
     async send(line){if(!on)return false;sent.push(line);const [c,n,v]=line.split('\t');if(c==='M'){power[names.indexOf(n)]=+v;at=Date.now();}if(c==='X')power.fill(0);
@@ -119,4 +120,49 @@ test('on the robot: a crossed encoder cable is named by its port, a missing powe
   const b=robot(['left','arm']);try{await new Promise(d=>setTimeout(d,150));const out=await M.create({debug:b.debug}).motorsOn(['right','left']);
     assert.deepEqual(out.map(x=>[x.result,x.encoder,x.state]),[['off','none','fix'],['on','own','ok']]);assert.equal(out[0].text,'Draws no current: check its power cable and port');
   }finally{b.stop();}
+});
+
+test('a stiff motor: current but no encoder at 50 %, so one more pulse at 80 % that ends once it turns; never at a floor check',async()=>{
+  const r=robot(['left','right','arm'],{stiff:{arm:.6}});try{await new Promise(d=>setTimeout(d,150));
+    const out=await M.create({debug:r.debug}).motorsOn(['left','arm','right'],{portOf});
+    assert.deepEqual(out.map(x=>[x.name,x.encoder,x.power]),[['left','own',.5],['arm','own',.8],['right','own',.5]]);
+    assert.equal(out[1].text,'Working, but it turned only at 80 %, not at 50 %. Encoder on its own port. Check its wheel for rubbing, a tight bevel gear or a bent shaft.');assert.equal(out[1].state,'fix');
+    const arm=r.sent.filter(l=>l.startsWith('M\tarm\t')).map(l=>+l.split('\t')[2]).filter(Boolean);assert.deepEqual([...new Set(arm)],[.5,.8],'50 % first, then 80 % once');
+    assert.ok(r.sent.filter(l=>l.startsWith('M\t')&&!l.startsWith('M\tarm\t')).every(l=>+l.split('\t')[2]<=.5),'only the stiff motor above 50 %');
+    for(const n of ['left','right','arm']){const last=r.sent.map((l,i)=>[l,i]).filter(([l])=>l.startsWith(`M\t${n}\t`)).at(-1)[1];assert.equal(r.sent[last],`M\t${n}\t0`);assert.equal(r.sent[last+1],'X');}
+    // Calibrate's check before a run on the floor (20 %) never climbs, nor does a motor with no encoder cable.
+    r.sent.length=0;const floor=await M.create({debug:r.debug}).motorsOn(['arm'],{power:.2});assert.equal(floor[0].power,.2);assert.ok(r.sent.filter(l=>l.startsWith('M\t')).every(l=>+l.split('\t')[2]<=.2));
+    r.sent.length=0;const none=await M.create({debug:r.debug}).motorsOn(['arm'],{encoder:()=>false});assert.equal(none[0].text,'Working (no encoder).');assert.ok(r.sent.filter(l=>l.startsWith('M\t')).every(l=>+l.split('\t')[2]<=.5));
+  }finally{r.stop();}
+  // Stuck for good: 80 % does not turn it either, and the words say so.
+  const b=robot(['arm'],{stiff:{arm:.95}});try{await new Promise(d=>setTimeout(d,150));const out=await M.create({debug:b.debug}).motorsOn(['arm']);
+    assert.equal(out[0].power,.8);assert.match(out[0].text,/^Runs, but no encoder moved\..*Torque tried 80 % too\.$/);assert.ok(Math.max(...b.sent.filter(l=>l.startsWith('M\t')).map(l=>+l.split('\t')[2]))<=.8);
+  }finally{b.stop();}
+});
+
+test('leaving the page during the 80 % pulse stops it with 0 and X, and the motors after it are not reached',async()=>{
+  const r=robot(['arm','left'],{stiff:{arm:.6}});try{await new Promise(d=>setTimeout(d,150));
+    const out=await M.create({debug:r.debug}).motorsOn(['arm','left'],{still:()=>!r.sent.includes('M\tarm\t0.800')});
+    assert.equal(out[0].power,.5,'the 50 % finding is what came back');assert.equal(out[1].stopped,true);assert.deepEqual(r.sent.slice(-2),['M\tarm\t0','X']);
+    assert.ok(!r.sent.some(l=>l.startsWith('M\tleft\t')),'left was never pulsed');
+  }finally{r.stop();}
+});
+
+test('the presence check: 5 % for about 0.3 s, current only, plugged in or nothing on the port, with the amps it read',async()=>{
+  // A stiff arm that does not turn at 5 %: its current still rises. right has no motor on its port.
+  const r=robot(['left','arm'],{stiff:{arm:.6}});try{await new Promise(d=>setTimeout(d,150));
+    const t0=Date.now(),out=await M.create({debug:r.debug}).motorsOn(['left','right','arm'],{presence:true}),took=Date.now()-t0;
+    assert.deepEqual(out.map(x=>[x.name,x.result,x.state,x.power]),[['left','on','ok',.05],['right','off','fix',.05],['arm','on','ok',.05]]);
+    assert.equal(out[1].text,'Draws no current: check its power cable and port');
+    for(const x of out){assert.ok(Number.isFinite(x.amps)&&Number.isFinite(x.idleAmps),'the amps read come back for tuning');assert.equal(x.encoder,'unknown','no encoder finding');}
+    assert.ok(out[0].amps>=M.PRESENCE_ON&&out[1].amps<=M.PRESENCE_OFF);
+    const powers=r.sent.filter(l=>l.startsWith('M\t')).map(l=>+l.split('\t')[2]);assert.deepEqual([...new Set(powers)].sort(),[0,.05],'5 % and 0 only');
+    for(const n of ['left','right','arm']){const last=r.sent.map((l,i)=>[l,i]).filter(([l])=>l.startsWith(`M\t${n}\t`)).at(-1)[1];assert.equal(r.sent[last],`M\t${n}\t0`);assert.equal(r.sent[last+1],'X');}
+    assert.ok(took<3*1500,`quick: ${took} ms`);
+  }finally{r.stop();}
+  // The bands: a rise under the noise is Couldn’t tell, never plugged in.
+  assert.equal(M.current({idle:[0,0],during:[.05,.05]},{on:M.PRESENCE_ON,off:M.PRESENCE_OFF}).result,'on');
+  assert.equal(M.current({idle:[0,.002],during:[.004,.006]},{on:M.PRESENCE_ON,off:M.PRESENCE_OFF}).result,'off');
+  assert.equal(M.current({idle:[0,0],during:[.02,.02]},{on:M.PRESENCE_ON,off:M.PRESENCE_OFF}).result,'unknown');
+  assert.equal(M.current({idle:[0,.02],during:[.04,.05]},{on:M.PRESENCE_ON,off:M.PRESENCE_OFF}).result,'unknown','four times the idle noise is needed');
 });
