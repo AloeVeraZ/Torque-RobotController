@@ -4,7 +4,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),M=require
 test('a motor that draws current is plugged in; one that reads about 0 A is not',()=>{
   assert.equal(M.decide({idle:[0,0],during:[.18,.22,.2]}).result,'on');
   assert.equal(M.decide({idle:[0,.01],during:[.9,1.4]}).result,'on','held still it draws more');
-  const off=M.decide({idle:[0,0],during:[0,.01,0]});assert.equal(off.result,'off');assert.equal(off.text,'Draws no current: check its cable and port');
+  const off=M.decide({idle:[0,0],during:[0,.01,0]});assert.equal(off.result,'off');assert.equal(off.text,'Draws no current: check its power cable and port');
   assert.equal(M.decide({idle:[],during:[0,0]}).result,'off','no idle reading counts as 0 A');
   assert.equal(M.decide({idle:[0,0],during:[.2,.2]}).text,'Plugged in');
 });
@@ -18,19 +18,70 @@ test('too few or unclear readings say Couldn’t tell, never a guess',()=>{
   assert.equal(M.decide({idle:[0,.03],during:[0,.08,.02]}).result,'unknown','a single spike is neither');
 });
 
-// A robot running Torque Debug: a 10 ms loop reading one of three motors' current a loop, a frame every 20 ms. plugged: names on ports.
-function robot(plugged){const names=['left','right','arm'],power=[0,0,0],amps=[NaN,NaN,NaN],reads=[0,0,0],sent=[],ends=new Set(),fns=new Set();let at=0,turn=0,on=true,t=0,frame=null;
+// A robot running Torque Debug: a 10 ms loop reading one of three motors' current a loop, a frame every 20 ms. plugged: names
+// with a motor on their power port. encoderOn: {motor: the port name its encoder cable is in} (default its own; null: none).
+// Each turning motor's encoder counts about 600 ticks a second at 20 %, and coasts to a stop over about 150 ms.
+function robot(plugged,{encoderOn={},jitter=0}={}){const names=['left','right','arm'],power=[0,0,0],speed=[0,0,0],pos=[0,0,0],amps=[NaN,NaN,NaN],reads=[0,0,0],sent=[],ends=new Set(),fns=new Set();let at=0,turn=0,on=true,t=0,frame=null;
+  const encPort=n=>n in encoderOn?encoderOn[n]:n;
   const timer=setInterval(()=>{for(let k=0;k<2;k++){if(Date.now()-at>300)power.fill(0);const m=turn++%3;amps[m]=plugged.includes(names[m])?Math.abs(power[m])*1.1+.002:0;reads[m]++;}
-    frame={t:t+=20,m:names.map((_,i)=>[0,0,power[i],amps[i],0,reads[i]])};for(const fn of fns)fn(frame);},20);
+    names.forEach((n,i)=>{const target=plugged.includes(n)?power[i]*3000:0;speed[i]+=(target-speed[i])*.25;const e=encPort(n);if(e)pos[names.indexOf(e)]+=speed[i]*.02;});
+    frame={t:t+=20,m:names.map((_,i)=>[Math.round(pos[i]+(jitter?Math.round((Math.random()*2-1)*jitter):0)),0,power[i],amps[i],0,reads[i]])};for(const fn of fns)fn(frame);},20);
   const debug={running:()=>on,latest:()=>({manifest:{motors:names},frame}),listen(fn){fns.add(fn);return ()=>fns.delete(fn);},onEnd(fn){ends.add(fn);return ()=>ends.delete(fn);},
     async send(line){if(!on)return false;sent.push(line);const [c,n,v]=line.split('\t');if(c==='M'){power[names.indexOf(n)]=+v;at=Date.now();}if(c==='X')power.fill(0);
       if(power.filter(Boolean).length>1)throw Error('two motors at once');return true;}};
-  return {debug,sent,stop(){clearInterval(timer);},end(){on=false;for(const fn of ends)fn();}};}
+  return {debug,sent,pos,stop(){clearInterval(timer);},end(){on=false;for(const fn of ends)fn();}};}
+
+// Encoder readings for decide(): every port's positions, frame by frame. still: the settled window; then: during the pulse.
+const enc=(still,then)=>({idle:still,during:then});
+const portOf=n=>({left:'port 0',right:'port 1',arm:'port 2'})[n];
+const names=['left','right','arm'],ON={idle:[0,.01],during:[.2,.22,.21]},OFF={idle:[0,0],during:[0,.01,0]};
+const S=[[0,0,0],[0,1,0],[1,0,0],[0,0,1]];// at rest, with a tick of jitter
+
+test('current and encoder together: every combination',()=>{
+  const mine=M.decide({...ON,enc:enc(S,[[40,0,0],[200,1,0],[420,0,1]]),self:0,names,portOf});
+  assert.equal(mine.state,'ok');assert.equal(mine.encoder,'own');assert.equal(mine.result,'on');assert.equal(mine.text,'Working. Encoder on its own port.');assert.deepEqual(mine.encoderAt,{name:'left',own:true});
+  const crossed=M.decide({...ON,enc:enc(S,[[0,40,0],[0,200,0],[1,420,0]]),self:0,names,portOf});
+  assert.equal(crossed.state,'fix');assert.equal(crossed.encoder,'other');assert.deepEqual(crossed.encoderAt,{name:'right',own:false});
+  assert.match(crossed.text,/^Runs, but its encoder is plugged into port 1 \(right\)\. If this motor turned, move its encoder cable to its own port\. If the motor on port 1 \(right\) turned instead, the power cables of these two are swapped\.$/);
+  const none=M.decide({...ON,enc:enc(S,[[1,0,0],[0,1,0],[2,0,0]]),self:0,names,portOf});
+  assert.equal(none.state,'fix');assert.equal(none.encoder,'none');assert.match(none.text,/no encoder moved.*check its encoder cable.*something is holding it/);
+  assert.equal(M.decide({...ON,enc:enc(S,[[1,0,0],[0,1,0]]),self:0,names,encoder:false}).text,'Working (no encoder).','no encoder cable, as Configure says');
+  assert.equal(M.decide({...ON,enc:enc(S,[[1,0,0],[0,1,0]]),self:0,names,encoder:'other'}).state,'ok','a pod reads on its encoder input, and it does not turn on a stand');
+  const unticked=M.decide({...ON,enc:enc(S,[[60,0,0],[300,0,0]]),self:0,names,encoder:false});assert.equal(unticked.state,'fix');assert.match(unticked.text,/Tick Encoder cable plugged in/);
+  const quiet=M.decide({...OFF,enc:enc(S,[[0,1,0],[1,0,0]]),self:0,names,portOf});assert.equal(quiet.state,'fix');assert.equal(quiet.result,'off');assert.equal(quiet.text,'Draws no current: check its power cable and port');
+  const ownNoAmps=M.decide({...OFF,enc:enc(S,[[50,0,0],[300,0,0]]),self:0,names,portOf});assert.equal(ownNoAmps.state,'fix');assert.match(ownNoAmps.text,/^Its encoder moved, but Torque read no current on this port/);
+  const elsewhere=M.decide({...OFF,enc:enc(S,[[0,0,50],[0,0,300]]),self:0,names,portOf});assert.equal(elsewhere.state,'fix');assert.equal(elsewhere.result,'off','result stays the current alone');
+  assert.match(elsewhere.text,/^No current on this port, yet the encoder on port 2 \(arm\) moved\. Nothing on this port turned it\./);assert.doesNotMatch(elsewhere.text,/power cables .* swapped/,'no current: a crossed power cable would have drawn current here');
+  const unsure=M.decide({idle:[0],during:[.3],enc:enc(S,[[50,0,0],[300,0,0]]),self:0,names});assert.equal(unsure.state,'unknown');assert.match(unsure.text,/^Couldn’t tell: too few current readings/);
+  const coupled=M.decide({...ON,enc:enc(S,[[200,0,190],[400,0,380]]),self:0,names,portOf});assert.equal(coupled.state,'ok');assert.match(coupled.text,/port 2 \(arm\) moved with it/);
+});
+
+test('an encoder moves only well above its idle jitter; one still moving before the pulse is Couldn’t tell',()=>{
+  const noisy=[[0,0,0],[3,0,0],[0,0,0],[2,0,0]];
+  assert.equal(M.decide({...ON,enc:enc(noisy,[[3,0,0],[8,0,0]]),self:0,names}).encoder,'none','a few ticks of jitter is not a turn');
+  assert.equal(M.decide({...ON,enc:enc(noisy,[[30,0,0],[90,0,0]]),self:0,names}).encoder,'own');
+  assert.equal(M.decide({...ON,enc:enc(S,[[9,0,0],[9,0,0]]),self:0,names}).encoder,'none','under ten ticks is never a turn');
+  const coasting=M.decide({...ON,enc:enc([[0,500,0],[0,560,0],[0,600,0]],[[0,640,0],[0,660,0]]),self:0,names,portOf});
+  assert.equal(coasting.state,'unknown');assert.equal(coasting.encoderAt,null,'a wheel coasting from the motor before is never paired');assert.match(coasting.text,/still moving/);
+  assert.equal(M.decide({...ON,enc:enc([],[]),self:0,names}).encoder,'unknown','no encoder readings');
+  const m=M.encoderMoves({idle:[[0,0],[1,0]],during:[[50,0],[100,1]]});assert.equal(m[0].moved,true);assert.equal(m[1].moved,false);
+});
+
+test('pairing lists each motor’s encoder port and what to re-plug in one go',()=>{
+  const r=(name,at,own,extra={})=>({name,result:'on',encoder:own===null?'none':own?'own':'other',encoderAt:at?{name:at,own}:null,...extra});
+  const swap=M.pairing([r('left','right',false),r('right','left',false),r('arm','arm',true)],{portOf});
+  assert.deepEqual(swap.rows.map(x=>x.text),['left: port 1 (right), not its own','right: port 0 (left), not its own','arm: port 2, its own']);
+  assert.deepEqual(swap.fixes,['Swap the encoder cables in port 0 and port 1 (left and right). If the wrong motors turned instead, swap their power cables.']);
+  const one=M.pairing([r('left','arm',false),r('right',null,null),{name:'arm',result:'off',encoder:'none',encoderAt:null}],{portOf});
+  assert.deepEqual(one.fixes,['Move the encoder cable in port 2 to port 0, where left is. If arm turned instead, the power cables of left and arm are swapped.']);
+  assert.deepEqual(one.rows.map(x=>x.own),[false,null,null]);assert.match(one.rows[2].text,/no current/);
+  assert.deepEqual(M.pairing([r('left','left',true)]).fixes,[]);
+});
 
 test('motorsOn checks one motor at a time at no more than 25 %, and stops each with X',async()=>{
   const r=robot(['left','arm']);try{await new Promise(d=>setTimeout(d,100));
     const seen=[],out=await M.create({debug:r.debug}).motorsOn(['left','right','arm'],{power:.9,onEach:x=>seen.push(x.name)});
-    assert.deepEqual(out.map(x=>[x.name,x.result]),[['left','on'],['right','off'],['arm','on']]);assert.deepEqual(seen,['left','right','arm']);
+    assert.deepEqual(out.map(x=>[x.name,x.result]),[['left','on'],['right','off'],['arm','on']]);assert.deepEqual(out.map(x=>x.encoder),['own','none','own'],'each turning motor’s own encoder moved');assert.deepEqual(out.map(x=>x.state),['ok','fix','ok']);assert.deepEqual(seen,['left','right','arm']);
     const powers=r.sent.filter(l=>l.startsWith('M\t')).map(l=>+l.split('\t')[2]);assert.ok(Math.max(...powers)<=.25,'never above 25 %, whatever was asked');
     for(const n of ['left','right','arm']){const last=r.sent.map((l,i)=>[l,i]).filter(([l])=>l.startsWith(`M\t${n}\t`)).at(-1)[1];assert.equal(r.sent[last],`M\t${n}\t0`);assert.equal(r.sent[last+1],'X','X after each pulse');}
   }finally{r.stop();}
@@ -57,4 +108,15 @@ test('two callers never run at once: the second is told a check is already runni
     const [x,y]=await Promise.all([a.motorsOn(['left']),b.motorsOn(['right'])]);assert.equal(x[0].result,'on');assert.equal(y[0].why,'A check is already running.');assert.equal(y[0].stopped,true);
     assert.ok(!r.sent.some(l=>l.startsWith('M\tright\t')),'right was never pulsed');
   }finally{r.stop();}
+});
+
+test('on the robot: a crossed encoder cable is named by its port, a missing power cable draws nothing, and a coasting wheel is waited out',async()=>{
+  const r=robot(['left','right','arm'],{encoderOn:{left:'right',right:'left'},jitter:1});try{await new Promise(d=>setTimeout(d,150));
+    const out=await M.create({debug:r.debug}).motorsOn(['left','right','arm'],{portOf});
+    assert.deepEqual(out.map(x=>[x.name,x.result,x.encoder,x.encoderAt?.name]),[['left','on','other','right'],['right','on','other','left'],['arm','on','own','arm']]);
+    assert.match(out[0].text,/plugged into port 1 \(right\)/);assert.deepEqual(M.pairing(out,{portOf}).fixes.length,1);
+  }finally{r.stop();}
+  const b=robot(['left','arm']);try{await new Promise(d=>setTimeout(d,150));const out=await M.create({debug:b.debug}).motorsOn(['right','left']);
+    assert.deepEqual(out.map(x=>[x.result,x.encoder,x.state]),[['off','none','fix'],['on','own','ok']]);assert.equal(out[0].text,'Draws no current: check its power cable and port');
+  }finally{b.stop();}
 });

@@ -1,12 +1,21 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.DeckMotorCheck=api;})(typeof globalThis==='object'?globalThis:this,()=>{
   'use strict';
-  // Is each motor plugged in? Torque gives one motor a short, low-power pulse through Torque Debug and reads the current it
-  // draws. A motor on its port draws some current even at low power, more when it is held still; a port with no motor on it
-  // reads about 0 A. Setup → Configure's Check and Check motors use it, and anything that is about to move the robot can
-  // ask first: motorsOn(names) → [{name, result: 'on' | 'off' | 'unknown', amps, why, text}].
+  // Is each motor plugged in, and is its encoder on its own port? Torque gives one motor a short, low-power pulse through
+  // Torque Debug and reads the current it draws and every motor port's encoder. A motor on its port draws some current even at
+  // low power, more when it is held still; a port with no motor on it reads about 0 A. The encoder that moves is the one wired
+  // to the motor that turned. Setup → Configure's Check and Check motors and Setup → Debug's Check cables use it, and anything
+  // that is about to move the robot can ask first: motorsOn(names) → [{name, result: 'on' | 'off' | 'unknown', amps, why, text,
+  // state: 'ok' | 'fix' | 'unknown', encoder: 'own' | 'other' | 'none' | 'unknown', encoderAt: {name, own} | null}].
+  // result only ever says what the current did: callers that only ask whether a motor is on (Calibrate) read that.
   // Torque Debug reads one motor's current a loop, in turn, so a frame can carry a reading from an earlier loop. Each motor's
   // row in a frame ends with how many times its current has been read (src/onbot/TorqueDebug.java motorReads), and only a
-  // reading whose count has gone up is taken.
+  // reading whose count has gone up is taken. Row[0] is that port's encoder position, read every frame.
+  // A row's place in a frame is the motor's place in the manifest, never its port: names come from the manifest, and the
+  // caller's portOf(name) says which port that is.
+  // What the readings can and cannot tell apart: a motor whose power cable is crossed with another port's, and a motor whose
+  // encoder cable is crossed, read the same (current on the port pulsed, the other port's encoder moves), so the words name
+  // both. No current on the port pulsed means nothing on it turned: an encoder that moves then is a wheel still coasting, the
+  // robot being moved, or a current reading that is off, and never a crossed power cable.
   // decide() only decides; create() runs it on the robot.
   const POWER=.2,MAX_POWER=.25;// the pulse, and the most it may ever be
   const MIN_MS=400,MAX_MS=1200;// the pulse lasts at least this, and longer until the motor's current has been read twice, up to MAX_MS
@@ -15,14 +24,20 @@
   // Amps. A port with nothing on it reads 0 to a few hundredths; a motor turning freely at 20 % draws a tenth of an amp or more
   // (goBILDA's no-load current is 0.25 A at 12 V, REV's HD Hex about 0.4 A). Between the two Torque does not guess.
   const ON_AMPS=.1,OFF_AMPS=.04;
-  const WORDS={on:'Plugged in',off:'Draws no current: check its cable and port',unknown:'Couldn’t tell'};
+  // Encoder ticks. Before the pulse every port's encoder has to be still: over the last SETTLE_MS it changed by SETTLE_TICKS
+  // at most (a wheel coasting from the motor before is not). During it an encoder moved when it went MOVE_TICKS from where it
+  // was, and four times its idle jitter. The slowest motor Torque knows (goBILDA 188:1, 5281 ticks a turn, 30 RPM) turns about
+  // 500 ticks a second at 20 %, so a real turn is far past both; a motor held still moves a few ticks at most.
+  const SETTLE_MS=200,SETTLE_TICKS=3,MOVE_TICKS=10;
+  const WORDS={on:'Plugged in',off:'Draws no current: check its power cable and port',unknown:'Couldn’t tell'};
   const finite=Number.isFinite;
   const median=list=>{const s=[...list].sort((a,b)=>a-b),n=s.length;return n?n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2:NaN;};
-  const textOf=(result,why)=>result==='unknown'&&why?`${WORDS.unknown}: ${why.charAt(0).toLowerCase()}${why.slice(1)}`:WORDS[result];
+  const lower=s=>s.charAt(0).toLowerCase()+s.slice(1);
+  const textOf=(result,why)=>result==='unknown'&&why?`${WORDS.unknown}: ${lower(why)}`:WORDS[result];
   // idle: the motor's fresh current readings (A) just before the pulse, at 0 power. during: those during it, the first one
   // after the power came on left out.
-  function decide({idle=[],during=[]}={}){
-    const out=(result,amps,why='')=>({result,amps,why,text:textOf(result,why)});
+  function current({idle=[],during=[]}={}){
+    const out=(result,amps,why='')=>({result,amps,why});
     const on=during.filter(finite),still=idle.filter(finite);
     if(on.length<2)return out('unknown',NaN,'Too few current readings came back from the robot.');
     const base=still.length?median(still):0,noise=still.length?Math.max(...still.map(x=>Math.abs(x-base))):0,level=median(on)-base,top=Math.max(...on)-base;
@@ -30,6 +45,51 @@
     if(level>=Math.max(ON_AMPS,4*noise))return out('on',median(on));
     if(top<=Math.max(OFF_AMPS,2*noise))return out('off',median(on));
     return out('unknown',median(on),'It drew a little current, too little to be sure. Check again.');}
+  // Each port's encoder over one pulse. idle: every port's positions in each frame of the settled window just before it;
+  // during: in each frame while the power was on. → [{change, noise, moved, known}], one a port, in the frames' order.
+  function encoderMoves({idle=[],during=[]}={}){const n=Math.max(0,...[...idle,...during].map(r=>r?.length||0)),out=[];
+    for(let k=0;k<n;k++){const pre=idle.map(r=>r?.[k]).filter(finite),post=during.map(r=>r?.[k]).filter(finite);
+      if(!pre.length||post.length<2){out.push({change:NaN,noise:NaN,moved:false,known:false});continue;}
+      const base=pre.at(-1),noise=Math.max(...pre)-Math.min(...pre),change=Math.max(...post.map(x=>Math.abs(x-base)));
+      out.push({change,noise,known:noise<=SETTLE_TICKS,moved:noise<=SETTLE_TICKS&&change>=Math.max(MOVE_TICKS,4*noise+4)});}
+    return out;}
+  // The finding for one motor. enc: {idle, during} as encoderMoves takes them (none: the current alone, as before encoders).
+  // self: this motor's place in the frames; names: every place's motor name. encoder: what this motor's encoder input should
+  // read: true its own encoder, false nothing (no encoder cable), 'other' something else (an odometry pod or an encoder
+  // sensor on it), undefined not known (taken as its own). portOf(name): 'port 2', or a hub and port, for the words.
+  function decide({idle=[],during=[],enc,self=-1,names=[],encoder,portOf}={}){const c=current({idle,during});
+    if(!enc)return {...c,text:textOf(c.result,c.why),state:c.result==='on'?'ok':c.result==='off'?'fix':'unknown',encoder:'unknown',encoderAt:null};
+    const at=name=>{const p=portOf?.(name);return p?`${p} (${name})`:`the port of “${name}”`;};
+    const moves=encoderMoves(enc),me=moves[self],settled=moves.every(x=>x.known||!finite(x.noise));
+    const others=moves.map((x,k)=>({...x,k})).filter(x=>x.k!==self&&x.moved).sort((a,b)=>b.change-a.change).map(x=>names[x.k]).filter(Boolean);
+    const seen=!me||!finite(me.noise)?'unknown':!settled?'unknown':me.moved?'own':others.length?'other':'none';
+    const encoderAt=seen==='own'?{name:names[self],own:true}:seen==='other'?{name:others[0],own:false}:null;
+    const out=(state,text)=>({...c,state,text,encoder:seen,encoderAt,others});
+    const list=xs=>xs.length>1?`${xs.slice(0,-1).map(at).join(', ')} and ${at(xs.at(-1))}`:at(xs[0]);
+    if(c.result==='unknown')return out('unknown',textOf('unknown',c.why));
+    if(seen==='unknown'){const why=!me||!finite(me.noise)?'the robot sent no encoder readings for it.':'an encoder was still moving before Torque turned it on. Keep the robot still, then check again.';
+      return c.result==='on'?out('unknown',`Plugged in. Couldn’t tell about its encoder: ${why}`):out('fix',WORDS.off);}
+    if(c.result==='on'){
+      if(seen==='own'){if(encoder===false)return out('fix','Working, and its encoder counts on its own port. Tick Encoder cable plugged in for it in Setup → Configure.');
+        if(encoder==='other')return out('fix','Working, but its encoder moved on its own port, where Setup has something else reading. Check which cable is in this port’s encoder input.');
+        return out('ok',`Working. Encoder on its own port.${others.length?` The encoder on ${list(others)} moved with it, so they turn together.`:''}`);}
+      if(seen==='other')return out('fix',`Runs, but its encoder is plugged into ${at(others[0])}. If this motor turned, move its encoder cable to its own port. If the motor on ${at(others[0])} turned instead, the power cables of these two are swapped.`);
+      if(encoder===false)return out('ok','Working (no encoder).');
+      if(encoder==='other')return out('ok','Working. Its encoder input reads something else, so its encoder was not checked.');
+      return out('fix','Runs, but no encoder moved. If it turned, check its encoder cable. If it did not turn, something is holding it.');}
+    if(seen==='own')return out('fix','Its encoder moved, but Torque read no current on this port. Keep the robot still and check again. If it says this again, the motor works and only its current reading is off.');
+    if(seen==='other')return out('fix',`No current on this port, yet the encoder on ${list(others)} moved. Nothing on this port turned it. Check this motor’s power cable and port, keep the robot still, and check again.`);
+    return out('fix',WORDS.off);}
+  // After a run of several motors: which encoder moved for each, and what to re-plug in one go. results: motorsOn's answer.
+  // → {rows: [{name, at, own, text}], fixes: [text]}. Only motors that drew current pair with an encoder.
+  function pairing(results,{portOf}={}){const p=name=>portOf?.(name)||`the port of “${name}”`,done=(results||[]).filter(r=>!r.stopped);
+    const rows=done.map(r=>{const a=r.result==='on'?r.encoderAt:null;return {name:r.name,at:a?.name||null,own:a?a.own:null,
+      text:a?a.own?`${r.name}: ${p(r.name)}, its own`:`${r.name}: ${p(a.name)} (${a.name}), not its own`:r.result!=='on'?`${r.name}: no current, so no encoder to pair`:r.encoder==='none'?`${r.name}: no encoder moved`:`${r.name}: couldn’t tell`};});
+    const fixes=[],told=new Set();
+    for(const r of rows){if(r.own!==false||told.has(r.name))continue;const back=rows.find(x=>x.name===r.at&&x.at===r.name);told.add(r.name);
+      if(back){told.add(back.name);fixes.push(`Swap the encoder cables in ${p(r.name)} and ${p(r.at)} (${r.name} and ${r.at}). If the wrong motors turned instead, swap their power cables.`);}
+      else fixes.push(`Move the encoder cable in ${p(r.at)} to ${p(r.name)}, where ${r.name} is. If ${r.at} turned instead, the power cables of ${r.name} and ${r.at} are swapped.`);}
+    return {rows,fixes};}
   const wait=ms=>new Promise(r=>setTimeout(r,ms));
   // debug: Torque Debug as ui/sim-debug.js gives it: running(), send(line) → Promise<bool>, listen(fn(frame)) → off,
   // latest() → {manifest, frame}, onEnd(fn) → off. One check at a time, one motor at a time, never above MAX_POWER, and every
@@ -37,38 +97,43 @@
   // create(): a second caller is told a check is already running, and stop() on any of them stops the one that is.
   let busy=false,stopNow=false;
   function create({debug}){
-    async function checkOne(name,power,live){
-      const m=debug.latest()?.manifest,i=(m?.motors||[]).indexOf(name);
+    async function checkOne(name,power,live,{encoder,portOf}){
+      const m=debug.latest()?.manifest,names=m?.motors||[],i=names.indexOf(name);
       if(i<0)return decideWhy(`The robot’s configuration has no motor named “${name}”. Save the configuration, then check again.`);
       const now=debug.latest()?.frame;if(!now?.m?.[i])return decideWhy('No readings are coming from the robot yet.');
       if(now.m[i].length<6)return decideWhy('The robot’s Torque Debug is older than this Torque. Press Put Torque Debug on again in Setup → Debug.');
       if(now.tt||now.m.some(r=>finite(r?.[2])&&Math.abs(r[2])>.01))return decideWhy('Another motor is running on the robot. Stop it, then check again.');
-      let last=now.m[i][5],powered=false,skipped=false;const idle=[],during=[];
-      const off=debug.listen(f=>{const r=f?.m?.[i];if(!r)return;if(finite(r[2])&&Math.abs(r[2])>.01)powered=true;
+      let last=now.m[i][5],powered=false,skipped=false;const idle=[],during=[],still=[],moving=[];
+      const off=debug.listen(f=>{const r=f?.m?.[i];if(!r)return;if(finite(r[2])&&Math.abs(r[2])>.01)powered=true;const pos=f.m.map(x=>x?.[0]);
+        if(!powered)still.push({at:Date.now(),pos});else moving.push(pos);
         if(!(r[5]>last))return;last=r[5];if(!powered)idle.push(r[3]);else if(!skipped)skipped=true;else during.push(r[3]);});
-      let keep=0;
+      const recent=()=>{const t=Date.now()-SETTLE_MS;return still.filter(x=>x.at>=t).map(x=>x.pos);};
+      const settled=()=>{const w=recent();return w.length>=3&&encoderMoves({idle:w,during:[w[0],w[0]]}).every(x=>x.known||!finite(x.noise));};
+      let keep=0,idleEnc=[];
       try{
-        const t0=Date.now();while(idle.length<2&&Date.now()-t0<IDLE_MS){if(!live())return null;await wait(20);}
+        const t0=Date.now();while(!(idle.length>=2&&Date.now()-t0>=SETTLE_MS&&settled())&&Date.now()-t0<IDLE_MS){if(!live())return null;await wait(20);}
         if(!idle.length)return decideWhy('No current readings came back from the robot.');
-        if(!live())return null;
+        if(!settled())return {...decideWhy('An encoder was still moving before Torque turned it on. Keep the robot still, then check again.'),encoder:'unknown'};
+        if(!live())return null;idleEnc=recent();
         const line=`M\t${name}\t${power.toFixed(3)}`;if(!await debug.send(line))return null;keep=setInterval(()=>void debug.send(line),RESEND_MS);
         const t1=Date.now();while(Date.now()-t1<MAX_MS&&!(Date.now()-t1>=MIN_MS&&during.length>=2)){if(!live())return null;await wait(20);}
       }finally{clearInterval(keep);off();await debug.send(`M\t${name}\t0`);await debug.send('X');
         // Until the robot says the motor is at 0, so whatever runs next starts from still.
         const t2=Date.now();while(debug.running()&&Date.now()-t2<600){const r=debug.latest()?.frame?.m?.[i];if(r&&!(Math.abs(r[2])>.01))break;await wait(20);}}
-      return decide({idle,during});}
-    function decideWhy(why){return {result:'unknown',amps:NaN,why,text:textOf('unknown',why)};}
+      return decide({idle,during,enc:{idle:idleEnc,during:moving},self:i,names,encoder:encoder?.(name),portOf});}
+    function decideWhy(why){return {result:'unknown',amps:NaN,why,text:textOf('unknown',why),state:'unknown',encoder:'unknown',encoderAt:null};}
     // names: the motors, by their names in the robot's configuration. still(): false once the page that asked is left.
-    // onStart(name) and onEach(result) as it goes. Every name comes back; those not reached have stopped: true.
-    async function motorsOn(names,{still=()=>true,onStart=()=>{},onEach=()=>{},power=POWER}={}){
+    // onStart(name) and onEach(result) as it goes. encoder(name) and portOf(name) as decide() takes them.
+    // Every name comes back; those not reached have stopped: true.
+    async function motorsOn(names,{still=()=>true,onStart=()=>{},onEach=()=>{},power=POWER,encoder,portOf}={}){
       const list=[...names],skip=why=>list.map(name=>({name,stopped:true,...decideWhy(why)}));
       if(busy)return skip('A check is already running.');if(!debug.running())return skip('Torque Debug is not running on the robot.');
       busy=true;stopNow=false;let ended=false;const offEnd=debug.onEnd?.(()=>{ended=true;})||(()=>{});
       const live=()=>!stopNow&&!ended&&debug.running()&&!!still(),p=Math.min(MAX_POWER,Math.max(.05,finite(+power)?+power:POWER)),out=[];
-      try{for(const name of list){if(!live())break;onStart(name);const r=await checkOne(name,p,live);if(!r)break;const done={name,...r};out.push(done);onEach(done);}}
+      try{for(const name of list){if(!live())break;onStart(name);const r=await checkOne(name,p,live,{encoder,portOf});if(!r)break;const done={name,...r};out.push(done);onEach(done);}}
       finally{offEnd();busy=false;}
       for(const name of list.slice(out.length))out.push({name,stopped:true,...decideWhy('The check stopped before this motor.')});
       return out;}
     return {motorsOn,stop(){stopNow=true;},busy:()=>busy};}
-  return {create,decide,WORDS,POWER,MAX_POWER,ON_AMPS,OFF_AMPS};
+  return {create,decide,current,encoderMoves,pairing,WORDS,POWER,MAX_POWER,ON_AMPS,OFF_AMPS,MOVE_TICKS,SETTLE_TICKS};
 });
