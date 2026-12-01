@@ -184,7 +184,8 @@ async function startUsbRelay({robot='127.0.0.2',station='127.0.0.3'}={}){
 // The op modes in OnBot Java sources, as the robot lists them after a build: each @Autonomous or @TeleOp class not
 // marked @Disabled, by its annotation's name and group.
 // A class registered by an @OpModeRegistrar method with OpModeMeta.Flavor.SYSTEM is listed too, with that flavor, as the Robot
-// Controller sends it (a Driver Station shows none of them).
+// Controller sends it (a Driver Station shows none of them). Torque no longer writes one: on a real Robot Controller 12.0 an
+// OnBot Java class registered that way was never listed or run (src/robot-link.cjs ownSource).
 function opModesIn(files){
   const out=[];for(const text of Object.values(files)){if(/^\s*@Disabled\b/m.test(text))continue;
     const reg=/@OpModeRegistrar[\s\S]*?setName\("((?:\\.|[^"\\])*)"\)\.setFlavor\(OpModeMeta\.Flavor\.(\w+)\)(?:\.setGroup\("((?:\\.|[^"\\])*)"\))?/.exec(text);
@@ -224,7 +225,7 @@ function onBotCompile({before=[]}={}){const path=require('node:path'),fs=require
     finally{fs.rmSync(dir,{recursive:true,force:true});}};}
 // A robot whose op mode list includes what OnBot Java last built, announced to a connected station as the SDK does.
 function listBuilt(sim){const base=sim.opModes.filter(m=>m.source!=='ONBOTJAVA');return files=>{sim.opModes=[...base,...opModesIn(files)];if(sim.peer)sim.command('CMD_NOTIFY_OP_MODE_LIST',JSON.stringify(sim.opModes));};}
-// Torque Debug (src/onbot/TorqueDebug.java) as the robot runs it, for tests: while the simulated robot runs its "TorqueDebug-..."
+// Torque Debug (src/onbot/TorqueDebug.java) as the robot runs it, for tests: while the simulated robot runs its "Torque_<day>_Debug"
 // op mode, port 20886 answers with the devices of a configuration (one JSON line) and then readings every 20 ms, and
 // takes Deck's commands (M, C, S, E, L, R, Q, T, X, P) with the same 300 ms watchdog (a motor power lasts 300 ms unless sent again). Motors turn at 2800 ticks/s at
 // full power; a switch named …home or …limit is pressed (active-low, reads 0) while the first mechanism motor is below
@@ -243,7 +244,7 @@ function startDebugServer({address='127.0.0.2',sim,xml=CONFIG_XML,port=20886,web
   // Its picture comes only while the op mode has the camera, and follows the exposure as a camera's would: darker when short.
   if(webcams.length&&sim){sim.camera=()=>running()?Cam.simFrame(camNum++,camera.exposure==='auto'?.6:Math.min(1,.12+camera.exposure/60)):null;sim.command?.('CMD_STREAM_CHANGE','true');}
   const pos=m.motors.map(()=>0),power=m.motors.map(()=>0),at=m.motors.map(()=>0),cr=m.crservos.map(()=>0),servo=m.servos.map(()=>null),on=m.servos.map(()=>false),latched=m.servos.map(()=>false),lit=m.lights.map(()=>false),commands=[];
-  let client=null,heard=0,loop=null,t0=Date.now(),timer=null;const running=()=>/^TorqueDebug-/.test(sim.opMode||'')&&sim.opState==='running';
+  let client=null,heard=0,loop=null,t0=Date.now(),timer=null;const running=()=>/^Torque_\d{4}-\d\d-\d\d_Debug$|^TorqueDebug-/.test(sim.opMode||'')&&sim.opState==='running';
   const mech=Math.max(0,m.motors.findIndex(n=>!/front|back|left|right/.test(n)));
   const apply=line=>{commands.push(line);const f=line.split('\t'),i=k=>m[k].indexOf(f[1]);
     if(f[0]==='M'&&i('motors')>=0){power[i('motors')]=Math.max(-1,Math.min(1,+f[2]||0));at[i('motors')]=Date.now();if(loop?.index===i('motors'))loop=null;}

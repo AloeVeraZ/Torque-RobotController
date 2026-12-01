@@ -4,15 +4,16 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const L=require('../src/robot-link.cjs'),{onBotCompile}=require('../tools/ftc-sim.cjs');
 
 test('the Servo Test op mode compiles on SDK 12.0, has no package and shares nothing with Torque Debug',t=>{
-  const src=L.servoTestSource();
+  const day=new Date(2026,11,1),src=L.servoTestSource({at:day}),off=L.servoTestSource({at:day,off:true});
   assert.doesNotMatch(src,/^\s*package\s/m,'no package: Sinister crashes on OnBot classes in one');
-  assert.ok(src.includes('setName("$Torque$ServoTest$").setFlavor(OpModeMeta.Flavor.SYSTEM)'),'hidden: a system op mode');assert.doesNotMatch(src,/@TeleOp\(/);
-  assert.match(L.servoTestSource({hidden:false}),/@TeleOp\(name = "TorqueServoTest", group = "Torque"\)/,'visible: the TeleOp');assert.doesNotMatch(src,/TorqueDebug|ServerSocket|Socket\b/,'no network port, nothing of Torque Debug');
+  assert.match(src,/^@TeleOp\(name = "Torque_2026-12-01_ServoTest", group = "Torque"\)$/m,'a TeleOp named for the day');assert.doesNotMatch(src,/^\s*@Disabled/m);
+  assert.match(off,/^@Disabled\n@TeleOp\(name = "Torque_2026-12-01_ServoTest", group = "Torque"\)$/m,'off: the same with @Disabled');
+  assert.doesNotMatch(src,/TorqueDebug|ServerSocket|Socket\b/,'no network port, nothing of Torque Debug');
   assert.doesNotMatch(L.debugSource(),/LynxGetServo|"H"/,'Torque Debug has no servo-test command');
   const compile=onBotCompile();if(!compile){t.skip('the simulator’s Java is not built');return;}
-  assert.deepEqual(compile({'/src/TorqueServoTest.java':src}),[]);assert.deepEqual(compile({'/src/TorqueServoTest.java':L.servoTestSource({hidden:false})}),[],'the visible copy too');
-  assert.deepEqual(compile({'/src/TorqueServoTest.java':L.servoTestSource({hidden:false}),'/src/TorqueDebug.java':L.debugSource(undefined,{hidden:false})}),[],'both visible copies build together');
+  assert.deepEqual(compile({'/src/TorqueServoTest.java':src}),[]);assert.deepEqual(compile({'/src/TorqueServoTest.java':off}),[],'switched off too');
   assert.deepEqual(compile({'/src/TorqueServoTest.java':src,'/src/TorqueDebug.java':L.debugSource()}),[],'both build together');
+  assert.deepEqual(compile({'/src/TorqueServoTest.java':off,'/src/TorqueDebug.java':L.debugSource({off:true})}),[],'both build together switched off');
 });
 test('the plan is numbers only, checked before it goes to the robot',()=>{
   assert.equal(L.servoPlanText({port:0,enable:true,steps:[{us:1500,ms:1500},{us:500,ms:2000},{us:2500,ms:2000}]}),'hub 0\nport 0\nenable 1\n1500 1500\n500 2000\n2500 2000\n');

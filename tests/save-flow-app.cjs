@@ -23,7 +23,8 @@ const ports=(...lines)=>parseUsb([INSIDE,...lines].join('\n'));
       const g=global.__hub={robot,relay,onbot,Sim,list,at:1,guards:0,xml:null,debug:null,actions:{}};
       // Torque Debug takes whatever the configuration has when it starts.
       const serve=async()=>{const xml=robot.sim.configurations.find(c=>c.name===robot.sim.active)?.xml;if(xml===g.xml||g.swapping)return;g.swapping=true;g.xml=xml;await g.debug?.close();g.debug=await Sim.startDebugServer({address:ROBOT,sim:robot.sim,xml,port:20886,webcam:{range:[0,100,1,10],modes:['Manual']}});g.swapping=false;};await serve();g.serving=setInterval(()=>void serve(),50);
-      const client=()=>new L.OnBotJava(ROBOT,{port:8080}),{send,debugCurrent,runDebug}=L;
+      const client=()=>new L.OnBotJava(ROBOT,{port:8080}),{send,debugCurrent,runDebug,switchOff}=L;
+      L.switchOff=(to,kind,options)=>switchOff(to==='usb'?ROBOT:to,kind,{...options,client:to==='usb'?client():options?.client});
       L.usbStatus=async()=>({found:true,serial:SERIAL});L.usbCheck=async()=>[{name:'Control Hub on USB-C',ok:true,detail:SERIAL}];L.usbLink=async()=>({link:relay.port,serial:SERIAL});L.usbForward=async()=>({serial:SERIAL,port:8080,link:relay.port,debug:20886});L.usbControllerUp=async()=>true;L.usbCrashes=async()=>[];L.rcHubs=async()=>[];L.usbDebugGuard=async()=>{g.guards++;};
       L.readUsb=async()=>{const files=Object.fromEntries(robot.sim.configurations.map(c=>[c.name,c.xml]));return {source:'usb',serial:SERIAL,configurations:Object.keys(files),active:{name:robot.sim.active},files};};
       L.send=(to,files,options)=>send(to==='usb'?ROBOT:to,files,{...options,client:to==='usb'?client():options?.client});L.debugCurrent=to=>debugCurrent(to==='usb'?ROBOT:to,{client:to==='usb'?client():undefined});L.runDebug=(to,options)=>runDebug(to,to==='usb'?{...options,connect:{host:ROBOT,port:20886}}:options);
@@ -32,10 +33,10 @@ const ports=(...lines)=>parseUsb([INSIDE,...lines].join('\n'));
     const hub=fn=>app.evaluate(fn),sim=()=>hub(()=>{const g=global.__hub,s=g.robot.sim;return {xml:s.configurations.find(c=>c.name===s.active)?.xml,op:s.opMode,state:s.opState,restarts:s.restarts,builds:g.onbot.counts.builds,guards:g.guards,opModes:s.opModes.map(m=>m.name)};});
     const plug=(...lines)=>app.evaluate(({BrowserWindow},{list,others,SERIAL})=>{const g=global.__hub;g.list=list;g.at++;g.robot.sim.usb=others;const hubUsb={serial:SERIAL,devices:list,addresses:[],at:g.at};BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().includes('ui/index.html')).webContents.send('usb-watch',{seq:g.at,at:Date.now(),usb:true,devices:[],hub:{serial:SERIAL,state:'device',model:null,vid:'2207',pid:'0011',usb:true},adb:{running:true,devices:[]},status:{found:true,serial:SERIAL},why:'hub-usb',drop:null,hubUsb});},{list:ports(...lines),others:lines.map(l=>({serial:l.split('|')[10],type:'WEBCAM'})),SERIAL});
     const picture=()=>page.evaluate(async()=>{const i=document.querySelector('[data-cam-image]');if(!i||i.hidden||!i.src)return false;try{const n=new Image();n.src=i.src;await n.decode();return n.naturalWidth>0;}catch{return false;}});
-    const running=async()=>{const s=await sim();return s.state==='running'&&/^(TorqueDebug-|\$Torque\$Debug\$)/.test(s.op);};
+    const running=async()=>{const s=await sim();return s.state==='running'&&/^Torque_\d{4}-\d\d-\d\d_Debug$/.test(s.op);};
     // ---- Connecting puts the program on in the background, and starts nothing.
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');await soon('connected',async()=>/connected over USB-C/.test(await page.textContent('#rs-plug span')));
-    await soon('the build, with nothing pressed',async()=>(await sim()).builds===1);await soon('it is listed',async()=>(await sim()).opModes.some(n=>/^(TorqueDebug-|\$Torque\$Debug\$)/.test(n)));assert.notEqual((await sim()).state,'running','nothing starts');
+    await soon('the build, with nothing pressed',async()=>(await sim()).builds===1);await soon('it is listed',async()=>(await sim()).opModes.some(n=>/^Torque_\d{4}-\d\d-\d\d_Debug$/.test(n)));assert.notEqual((await sim()).state,'running','nothing starts');
     // ---- Save takes what is plugged in with it. Nothing was edited, and the button says there is something to save.
     await page.click('#setup-view .flow-steps [data-flow=configure]');await page.waitForSelector('.ce-grid');await soon('Save can be pressed',async()=>!await page.locator('[data-ce-save]').isDisabled());const before=(await sim()).restarts;await page.click('[data-ce-save]');
     await soon('it is on the robot',async()=>{const c=RobotConfig.parse((await sim()).xml);return c.devices.some(d=>d.tag==='Webcam'&&d.serial==='Ucamera001')&&c.devices.some(d=>d.tag==='ControlHubImuBHI260AP'&&d.bus===0);});assert.ok(RobotConfig.parse((await sim()).xml).devices.some(d=>d.name==='arm'),'what was there stays');await soon('the robot restarted',async()=>(await sim()).restarts===before+1);
@@ -55,6 +56,13 @@ const ports=(...lines)=>parseUsb([INSIDE,...lines].join('\n'));
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('#calibrate-view [data-flow=debug]');await page.waitForSelector('#cal-debug .cal-port-group [data-port="analog:pot"]',{timeout:40000});assert.equal((await sim()).builds,1,'a configuration needs no build');assert.match(await page.locator('#cal-debug [data-port="analog:pot"]').innerText(),/Volts/);await page.screenshot({path:path.join(out,'b-debug.png')});
     // ---- A camera plugged in later goes in by itself on Camera, with nothing pressed.
     await page.evaluate(()=>document.querySelector('#cal-tab-camera').click());await plug(CAM,C270);await soon('it configures itself',async()=>RobotConfig.parse((await sim()).xml).devices.some(d=>d.tag==='Webcam'&&d.serial==='ABC270'));assert.deepEqual(errors,[]);
+    // ---- Every page that uses it left: after the grace period (TORQUE_OWN_GRACE_MS, 2 s here) it goes off (@Disabled), built once, and the robot lists it no more.
+    if(Number(process.env.TORQUE_OWN_GRACE_MS)>0){const b0=(await sim()).builds,file=()=>hub(()=>global.__hub.onbot.files.get('/src/TorqueDebug.java'));
+      await page.evaluate(()=>window.deck.page('drive'));await soon('switched off',async()=>/^@Disabled$/m.test(await file()),40000);
+      await soon('built once more',async()=>(await sim()).builds===b0+1);await soon('not listed',async()=>!(await sim()).opModes.some(n=>/^Torque_\d{4}-\d\d-\d\d_Debug$/.test(n)));
+      await wait(4000);assert.equal((await sim()).builds,b0+1,'once');
+      // Back on Calibrate it goes on again by itself and runs.
+      await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await soon('on again and running',running,90000);assert.doesNotMatch(await file(),/^@Disabled$/m);}
     console.log('The straight line: all passed');
   }finally{await app.evaluate(()=>{clearInterval(global.__hub?.serving);}).catch(()=>{});await app.close().catch(()=>{});fs.rmSync(data,{recursive:true,force:true});}
 })().catch(e=>{console.error(String(e.stack||e).slice(0,2400));process.exit(1);});

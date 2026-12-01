@@ -69,7 +69,7 @@ class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map
     // Calibrate does not wait for Debug: it opens once the robot has an active configuration, and starts Torque Debug by itself
     // over the cable. This robot is on Wi-Fi, where nothing is built by itself: Debug's button puts it on.
     await connected();await calibrateStep();assert.equal(await page.getAttribute('#calibrate-view [data-flow=electronics]','data-locked'),null,'Calibrate does not wait for Debug');assert.equal(await page.getAttribute('#calibrate-view [data-flow=debug]','data-locked'),null);
-    await page.click('#calibrate-view [data-flow=debug]');await page.evaluate(()=>document.querySelector('[data-debug-install]').click());await page.waitForFunction(()=>/Torque Debug is on the robot/.test(document.querySelector('[data-debug-status]').textContent),null,{timeout:60000});
+    await page.click('#calibrate-view [data-flow=debug]');await page.evaluate(()=>document.querySelector('[data-debug-install]').click());await page.waitForFunction(()=>/Torque Debug is on the robot|^Live/.test(document.querySelector('[data-debug-status]').textContent),null,{timeout:60000});
     await calibrateStep();assert.equal(await page.getAttribute('#calibrate-view [data-flow=electronics]','data-locked'),null);await page.click('#cal-tab-mechanisms');await page.click('[data-mech-pick=hub]');await page.waitForSelector('#cal-hub-setup',{state:'visible'});
     // Drive opens with the autonomous selected.
     await page.evaluate(host=>window.deck.open({url:host,name:'Sim hub',kind:'ftc'}),ROBOT);
@@ -84,9 +84,9 @@ class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map
 
     // ---- C: Live debug, then the Mechanisms gates, on the robot's own configuration.
     // Debug is its own step, beside Calibrate's, and the Calibrate panel hides Debug's tabs.
-    await page.click('#calibrate-view [data-flow=debug]');assert.equal(await page.getAttribute('#cal-tab-debug','aria-selected'),'true');await page.evaluate(()=>document.querySelector('[data-debug-install]').click());await until(()=>robot.sim.opModes.some(m=>/^(TorqueDebug-|\$Torque\$Debug\$)/.test(m.name)),30000,'Torque Debug built');
+    await page.click('#calibrate-view [data-flow=debug]');assert.equal(await page.getAttribute('#cal-tab-debug','aria-selected'),'true');await page.evaluate(()=>document.querySelector('[data-debug-install]').click());await until(()=>robot.sim.opModes.some(m=>/^Torque_\d{4}-\d\d-\d\d_Debug$/.test(m.name)),30000,'Torque Debug built');
     // It is on the robot from A, and nothing since restarted the robot: it starts by itself.
-    await page.waitForSelector('#cal-debug [data-port="motor:intake"]',{timeout:20000});assert.match(robot.sim.opMode,/^(TorqueDebug-|\$Torque\$Debug\$)/);
+    await page.waitForSelector('#cal-debug [data-port="motor:intake"]',{timeout:20000});assert.match(robot.sim.opMode,/^Torque_\d{4}-\d\d-\d\d_Debug$/);
     // What is really on a bus is what the hub heard, not that a read came back.
     {const pill=name=>text(`#cal-debug [data-live="ib:${name}"]`);
       await until(async()=>await pill('pinpoint')==='Connected',8000,'the Pinpoint answers');assert.equal(await pill('imu'),'Connected');

@@ -283,13 +283,13 @@ test('Send to robot uploads the export with OnBot Java, builds it, keeps a copy 
   // A build that fails reports each error with its file and line.
   const failing=await startOnBotJava({address:'127.0.0.2',port:0,compile:()=>['/src/org/firstinspires/ftc/teamcode/PlannedRouteAuto.java:42: error: cannot find symbol']});t.after(()=>failing.close());
   const bad=await send('127.0.0.2',out.files,{client:new OnBotJava('127.0.0.2',{port:failing.port})});assert.equal(bad.built,false);assert.deepEqual(bad.errors,[{file:'PlannedRouteAuto.java',line:42,message:'cannot find symbol'}]);
-  // Whether the robot's Torque Debug is this one: only its name, which says when it went on, may differ. Nothing on the robot, or an older copy, is not.
-  assert.deepEqual(await debugCurrent('127.0.0.2',{client}),{current:false,opMode:null,hidden:true});
-  await client.save(DEBUG_FILE,debugSource('TorqueDebug-10.00-01-01-26').replace(/\n/g,'\r\n'));assert.deepEqual(await debugCurrent('127.0.0.2',{client}),{current:true,opMode:'$Torque$Debug$10.00-01-01-26$',hidden:true},'its line endings do not matter');
-  // The visible copy is current only when it is the one wanted, and the hidden one only when that is.
-  assert.equal((await debugCurrent('127.0.0.2',{client,hidden:false})).current,false,'the hidden copy, when the visible one is wanted');
-  await client.save(DEBUG_FILE,debugSource('TorqueDebug-10.00-01-01-26',{hidden:false}));assert.deepEqual(await debugCurrent('127.0.0.2',{client,hidden:false}),{current:true,opMode:'TorqueDebug-10.00-01-01-26',hidden:false});assert.equal((await debugCurrent('127.0.0.2',{client})).current,false);
-  await client.save(DEBUG_FILE,debugSource('TorqueDebug-10.00-01-01-26').replace('STALL_MS = 400','STALL_MS = 500'));assert.deepEqual(await debugCurrent('127.0.0.2',{client}),{current:false,opMode:null,hidden:true},'an older copy');await client.remove(DEBUG_FILE).catch(()=>{});
+  // Whether the robot has today's Torque Debug on: the whole file, its name for the day included. Nothing on the robot, another day's, one switched off, or an older copy, is not.
+  const day=new Date(2026,0,1,10);
+  assert.deepEqual(await debugCurrent('127.0.0.2',{client,at:day}),{current:false,opMode:null});
+  await client.save(DEBUG_FILE,debugSource({at:day}).replace(/\n/g,'\r\n'));assert.deepEqual(await debugCurrent('127.0.0.2',{client,at:day}),{current:true,opMode:'Torque_2026-01-01_Debug'},'its line endings do not matter');
+  assert.deepEqual(await debugCurrent('127.0.0.2',{client,at:new Date(2026,0,2,9)}),{current:false,opMode:null},'from another day');
+  await client.save(DEBUG_FILE,debugSource({at:day,off:true}));assert.equal((await debugCurrent('127.0.0.2',{client,at:day})).current,false,'switched off');
+  await client.save(DEBUG_FILE,debugSource({at:day}).replace('STALL_MS = 400','STALL_MS = 500'));assert.deepEqual(await debugCurrent('127.0.0.2',{client,at:day}),{current:false,opMode:null},'an older copy');await client.remove(DEBUG_FILE).catch(()=>{});
   // Paths stay under /src as Java files.
   await assert.rejects(send('127.0.0.2',{'../evil.java':'x'},{client}),/not a Java source path/);
 });

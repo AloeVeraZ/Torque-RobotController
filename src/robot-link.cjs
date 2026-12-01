@@ -12,7 +12,7 @@
 //    CMD_NOTIFY_ACTIVE_CONFIGURATION. Only under a name the robot does not have yet: a saved configuration is never replaced.
 //  - Runs the guided check TeleOp when the person asks (runCheck). It never starts the autonomous.
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),net=require('node:net');
-const Robocol=require('../ui/ftc/robocol.js'),RobotConfig=require('../ui/ftc/robot-config.js'),{FtcSocket}=require('./ftc.cjs');
+const Robocol=require('../ui/ftc/robocol.js'),Own=require('../ui/ftc/torque-own.js'),RobotConfig=require('../ui/ftc/robot-config.js'),{FtcSocket}=require('./ftc.cjs');
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 // A robot address: an IP address or a host name, nothing else (no scheme, port or path).
 function checkHost(host){const h=String(host||'').trim();if(!net.isIP(h)&&!/^[A-Za-z0-9]([A-Za-z0-9-]{0,62}\.)*[A-Za-z0-9-]{1,63}$/.test(h))throw Error('Enter the robot address, such as 192.168.43.1.');return h;}
@@ -199,41 +199,66 @@ function runCheck(host,opMode,{onUpdate=()=>{},limit=20*60e3,timeout=8000,socket
 }
 const PAD=[[0,'a'],[1,'b'],[2,'x'],[3,'y'],[12,'dpad_up'],[13,'dpad_down'],[14,'dpad_left'],[15,'dpad_right']];
 
+// ---- Torque's own op modes: on while a page uses them, off once the work is done -------------------------------------
+// Torque Debug and the Servo Test are Torque's tools, run only from Setup, Calibrate and Simulate. Each is an ordinary @TeleOp in
+// group "Torque", named for the day it went on and its job: Torque_2026-12-01_Debug, Torque_2026-12-01_ServoTest. When a page
+// needs one and the robot's copy is missing, switched off, older or from another day, Torque puts on today's and builds it. When
+// the work is done, has failed or stopped, or every page that uses it is left, Torque sends the same file again with @Disabled
+// (switchOff), and it leaves every Driver Station's list until it is wanted again. src/own-switch.cjs decides when.
+// Why not hidden: on Robot Controller 12.0's OnBot Java, a class with no @TeleOp that registers itself as a system op mode
+// (@OpModeRegistrar) is never registered, and a class with @Disabled is not registered under any name, so an op mode there is
+// either in the list or cannot be started (seen on a real Control Hub, 2026-11-30).
+// The files stay at the top of OnBot Java's source folder with no package: Sinister crashes the Robot Controller on an
+// OnBot Java class in a package (tests/sim-debug-check.test.cjs).
+const MANAGED='// Torque manages this file: it puts it on the robot and runs it from Setup, Calibrate and Simulate. Please do not edit it;\n// Torque writes it again whenever its copy differs, and switches it off when it is done with it.';
+const TELEOP_IMPORT='import com.qualcomm.robotcore.eventloop.opmode.TeleOp;',DISABLED_IMPORT='import com.qualcomm.robotcore.eventloop.opmode.Disabled;';
+// Each one's file on the robot, its class (the source in src/onbot has @TeleOp(name = "<class>", group = "Torque")), and its job in the name.
+const OWN=Object.freeze({debug:Object.freeze({file:'TorqueDebug.java',cls:'TorqueDebug',job:'Debug'}),servo:Object.freeze({file:'TorqueServoTest.java',cls:'TorqueServoTest',job:'ServoTest'})});
+const two=n=>String(n).padStart(2,'0');
+// The day, on this computer's clock: 2026-12-01. A day already written that way stays as it is.
+const ownDay=(at=new Date())=>typeof at==='string'&&/^\d{4}-\d\d-\d\d$/.test(at)?at:`${at.getFullYear()}-${two(at.getMonth()+1)}-${two(at.getDate())}`;
+// Its name for that day: Torque_2026-12-01_Debug.
+const ownName=(kind,at=new Date())=>`Torque_${ownDay(at)}_${OWN[kind].job}`;
+// The file as it goes on the robot: the source with today's name, and with @Disabled (and its import) when off. One public
+// top-level class, its imports as they are, nothing else changed.
+function ownSource(kind,{at=new Date(),off=false}={}){const {cls}=OWN[kind],t=fs.readFileSync(path.join(__dirname,'onbot',`${cls}.java`),'utf8').replace(/\r\n/g,'\n'),
+    teleOp=`@TeleOp(name = "${cls}", group = "Torque")\n`,head=`public class ${cls} extends LinearOpMode {\n`;
+  if(!t.includes(teleOp)||!t.includes(head)||!t.includes(TELEOP_IMPORT))throw Error(`${cls}.java does not have its @TeleOp line where Torque looks for it.`);
+  let s=t.replace(teleOp,()=>`${off?'@Disabled\n':''}@TeleOp(name = "${ownName(kind,at)}", group = "Torque")\n`);
+  if(off)s=s.replace(TELEOP_IMPORT,()=>`${DISABLED_IMPORT}\n${TELEOP_IMPORT}`);
+  return `${MANAGED}\n${s}`;}
+// The name a source file gives its op mode.
+const opModeNameIn=text=>/@TeleOp\(name = "([^"]*)"/.exec(String(text))?.[1]||null;
+// Whether a file is one of Torque's own copies of kind, of any version, on or off (or an old hidden one): its class, and Torque's
+// note or group. A team's own file of the same name is neither, and is never switched off.
+const ownFile=(kind,text)=>typeof text==='string'&&text.includes(`public class ${OWN[kind].cls} extends LinearOpMode`)&&(text.includes('// Torque manages this file')||/group = "Torque"|setGroup\("Torque"\)/.test(text));
+const isOff=text=>/^\s*@Disabled\b/m.test(String(text));
+const sameText=(a,b)=>typeof a==='string'&&a.replace(/\r\n/g,'\n').trim()===String(b).replace(/\r\n/g,'\n').trim();
+// A last build that failed. A Robot Controller app that has not built since it started says "not successful" with
+// startTimestamp -1: that is no failed build, and it still has the op modes of its last one.
+const buildFailed=build=>!!(build?.completed&&build.successful===false&&build.startTimestamp!==-1);
+// Switches one of Torque's own op modes off: the robot's copy again with @Disabled, built, so no Driver Station lists it. It
+// keeps the day the copy had. Nothing is written when the robot has no copy of Torque's, or has it off and built already.
+// idle: stops whatever of Torque's the robot is running, and throws when it runs anything else or another Driver Station has
+// it, so nothing is built under a team's op mode (src/main.cjs passes debugIdle). still: whether to go on, asked between steps.
+// Answers {changed, built}: changed false when nothing needed doing. Throws when it could not be done; it is tried again later.
+async function switchOff(host,kind,{client,idle=async()=>{},still=()=>true}={}){const {file}=OWN[kind];if(!client)client=await onBotClient(host);
+  const build=await webReady(client),theirs=await client.read(file);
+  if(!ownFile(kind,theirs)||isOff(theirs)&&!buildFailed(build))return {changed:false,built:true};
+  if(build?.running)throw Error('A build is running on the robot.');
+  await idle();if(!still())throw Error('Torque needs it again.');
+  const day=/^Torque_(\d{4}-\d\d-\d\d)_/.exec(opModeNameIn(theirs)||'')?.[1],r=await send(host,{[file]:ownSource(kind,{at:day||new Date(),off:true})},{client,fix:false,still});
+  if(!r.built)throw Error(`The robot did not build: ${buildProblem(r.errors)}`);
+  return {changed:true,built:true};}
+
 // ---- Servo Test (Setup → Servo Test): its own op mode, not Torque Debug ----------------------------------------
 // src/onbot/TorqueServoTest.java drives one Control Hub servo port with the hub's own pulse generator, from a plan Torque writes
 // over USB (SERVO_PLAN), and says where it is in ordinary telemetry. It opens no port and streams nothing.
-// ---- Torque's own op modes, hidden from the Driver Station ----------------------------------------------------------
-// Torque Debug and the Servo Test are Torque's tools, run only from Setup, Calibrate and Simulate. Put on hidden, they have no
-// @TeleOp: a static @OpModeRegistrar method registers them as SYSTEM op modes (RobotCore 12.0's OpModeMeta.Flavor.SYSTEM, the
-// flavor of the SDK's own "$Stop$Robot$"), which no Driver Station lists, under a "$Torque$...$" name. Torque starts them by
-// that name (CMD_INIT_OP_MODE) as a Driver Station would. A robot whose software will not run one hidden gets the visible
-// @TeleOp copy instead (src/main.cjs debugVisible), and that one shows in its TeleOp list.
-// The files stay at the top of OnBot Java's source folder with no package: Sinister crashes the Robot Controller on an
-// OnBot Java class in a package (tests/sim-debug-check.test.cjs).
-const HIDDEN_IMPORTS=['import com.qualcomm.robotcore.eventloop.opmode.OpModeManager;','import com.qualcomm.robotcore.eventloop.opmode.OpModeRegistrar;','import org.firstinspires.ftc.robotcore.internal.opmode.OpModeMeta;'];
-const MANAGED='// Torque manages this file: it puts it on the robot and runs it from Setup, Calibrate and Simulate. Please do not edit it;\n// Torque writes it again whenever its copy differs.';
-// text: the op mode's source with its visible @TeleOp(name = "<visible>", group = "Torque"); cls: its class; hidden: the
-// SYSTEM name to register under, or null for the visible copy.
-function opModeSource(text,cls,visible,hidden){const t=String(text).replace(/\r\n/g,'\n'),at=`@TeleOp(name = "${visible}", group = "Torque")\n`,head=`public class ${cls} extends LinearOpMode {\n`;
-  if(!t.includes(at)||!t.includes(head))throw Error(`${cls}.java does not have its @TeleOp line where Torque looks for it.`);
-  if(!hidden)return `${MANAGED}\n${t}`;
-  const reg=['    /** Registers this as a system op mode, which no Driver Station lists: Torque starts it by its name. */','    @OpModeRegistrar',`    public static void torqueRegister(OpModeManager manager) {`,
-    `        manager.register(new OpModeMeta.Builder().setName("${hidden}").setFlavor(OpModeMeta.Flavor.SYSTEM).setGroup("Torque").build(), ${cls}.class);`,'    }',''].join('\n');
-  const firstImport=t.indexOf('import ');return `${MANAGED}\n${t.slice(0,firstImport)}${HIDDEN_IMPORTS.join('\n')}\n${t.slice(firstImport)}`.replace(at,'').replace(head,()=>head+reg+'\n');}
-// A system op mode's name, from the visible one's: TorqueDebug-18.11-10-30-26 is $Torque$Debug$18.11-10-30-26$.
-const hiddenName=visible=>/^TorqueDebug-(.+)$/.test(visible)?`$Torque$Debug$${visible.slice('TorqueDebug-'.length)}$`:visible==='TorqueDebug'?'$Torque$Debug$':visible==='TorqueServoTest'?'$Torque$ServoTest$':null;
-// What says a hidden copy did not run (it did not INIT, START or open its port, or is not there): src/main.cjs then puts on the visible one.
-const HIDDEN_FAILED=/did not INIT|did not START|did not open its port|has no (Torque Debug|Servo Test) op mode/;
-const VISIBLE_NOTE="The robot's software couldn't run Torque Debug hidden, so it shows in the Driver Station's TeleOp list for now.";
-const isHiddenName=name=>/^\$Torque\$[A-Za-z]+\$([\d.-]+\$)?$/.test(String(name||''));
-// The name a source file registers or annotates, whichever it has.
-const opModeNameIn=text=>/setName\("([^"]*)"\)/.exec(String(text))?.[1]||/@TeleOp\(name = "([^"]*)"/.exec(String(text))?.[1]||null;
-const SERVO_TEST_FILE='TorqueServoTest.java',SERVO_TEST_OP='TorqueServoTest',SERVO_TEST_HIDDEN='$Torque$ServoTest$',SERVO_PLAN='/sdcard/FIRST/torque-servo-test.txt';
-const servoTestSource=({hidden=true}={})=>opModeSource(fs.readFileSync(path.join(__dirname,'onbot',SERVO_TEST_FILE),'utf8'),'TorqueServoTest',SERVO_TEST_OP,hidden?SERVO_TEST_HIDDEN:null);
-// Whether the robot has this version built: the file must match and the last build must not have failed.
-// hidden: whether the copy wanted is the hidden one.
-async function servoTestCurrent(host,{client,hidden=true}={}){if(!client)client=await onBotClient(host);const build=await webReady(client),theirs=await client.read(SERVO_TEST_FILE);
-  return theirs!==null&&theirs.replace(/\r\n/g,'\n').trim()===servoTestSource({hidden}).replace(/\r\n/g,'\n').trim()&&!(build?.completed&&build.successful===false);}
+const SERVO_TEST_FILE=OWN.servo.file,SERVO_PLAN='/sdcard/FIRST/torque-servo-test.txt';
+const servoTestName=(at=new Date())=>ownName('servo',at),servoTestSource=({at=new Date(),off=false}={})=>ownSource('servo',{at,off});
+// Whether the robot has today's copy on and built: the file must match and the last build must not have failed.
+async function servoTestCurrent(host,{client,at=new Date()}={}){if(!client)client=await onBotClient(host);const build=await webReady(client),theirs=await client.read(SERVO_TEST_FILE);
+  return sameText(theirs,servoTestSource({at}))&&!buildFailed(build);}
 // The plan, as the op mode reads it: "port N", "enable 0|1", then either "us ms" a step, or live: "live 1", "seq N" and "us N"
 // (the pulse now, 0 for none), which the op mode reads again every 50 ms. Only numbers, checked here, go into it.
 function servoPlanText({port=0,hub=0,enable=true,steps,live=false,us=0,seq=0}={}){
@@ -254,18 +279,17 @@ async function servoPlan(plan,{run}={}){const text=servoPlanText(plan),{serial}=
 // {state, step, of, pulse, hub} as it plays. It ends by itself after the last step (ended), or on stop() (stopped).
 // steps: how many the plan has. Just after a build the robot can still run the copy it had loaded, which does not find the plan:
 // INIT must report it ready with that many steps, or it is stopped and asked again (up to 4 times, 2.5 s apart).
-function runServoTest(host,{onUpdate=()=>{},limit=3*60e3,timeout=8000,socket=null,steps=0,live=false,retryMs=2500,opMode=SERVO_TEST_OP}={}){const OP=opMode;
+function runServoTest(host,{onUpdate=()=>{},limit=3*60e3,timeout=8000,socket=null,steps=0,live=false,retryMs=2500,opMode=servoTestName()}={}){const OP=opMode;
   let finish=()=>{},stopping=false;const done=new Promise(r=>{finish=why=>{stopping=true;r(why);};});
   const ended=session(host,async({ds,until})=>{
     await until(st=>st.opModes.length,timeout,'The robot did not list its op modes.').catch(()=>{});
-    // A hidden one is not in the list the robot sends: it is started by its name all the same.
-    if(!isHiddenName(OP)&&!ds.state.opModes.some(m=>m.name===OP))throw Error('The robot has no Servo Test op mode yet.');
+    if(!ds.state.opModes.some(m=>m.name===OP))throw Error('The robot has no Servo Test op mode yet.');
     if(ds.state.opModeState!=='stopped'){if(ds.state.activeOpMode!==OP)throw Error(`“${ds.state.activeOpMode}” is running on the robot. Stop it first.`);ds.stopOpMode();await until(st=>st.opModeState==='stopped',5000,'The robot did not stop the last Servo Test.');}
     const read=()=>{const v={};for(const line of ds.state.telemetry.lines||[]){const m=/^torque\.(\w+) : (.*)$/.exec(line);if(m)v[m[1]]=m[2];}const [step,of]=String(v.step||'').split('/').map(Number),[us,on]=String(v.hub||'').split(' ');
       return {state:v.state||'',step:step||0,of:of||0,pulse:Number(v.pulse)||0,hub:v.hub?{us:Number(us)||null,on:on==='on'?true:on==='off'?false:null}:null,volts:Number.isFinite(Number(v.volts))?Number(v.volts):null,plan:v.plan||''};};
     let ready=null;
     for(let attempt=1;;attempt++){
-      // A system op mode goes from INIT straight to running, so either counts.
+      // INIT, or running already: either counts.
       ds.initOpMode(OP);await until(st=>st.activeOpMode===OP&&(st.opModeState==='init'||st.opModeState==='running'),10000,'The robot did not INIT the Servo Test.');
       if(stopping){ds.stopOpMode();await until(st=>st.opModeState==='stopped',3000,'').catch(()=>{});return 'stopped';}
       await until(()=>read().state,3000,'').catch(()=>{});ready=read();
@@ -291,12 +315,12 @@ function runServoTest(host,{onUpdate=()=>{},limit=3*60e3,timeout=8000,socket=nul
 
 // ---- live debug (Calibrate → Electronics), run from Deck
 // Torque Debug (src/onbot/TorqueDebug.java, put on the robot with send()) uses every device in the active configuration, so it
-// fits any robot. Its name says when it went on, on a 24-hour clock: TorqueDebug-18.11-10-30-26. runDebug runs
+// fits any robot. Its name says the day it went on: Torque_2026-12-01_Debug. runDebug runs
 // it as a Driver Station does, then connects to the op mode's own port (20886: through ADB on the USB cable, or at the
 // robot's address on its Wi-Fi) and keeps a heartbeat going every 100 ms, which the op mode's watchdog needs to keep any
 // output on. onManifest gets its device list once, onFrame each line of readings. send(line) passes one command (see
 // DeckDebug.apply); stop() stops the outputs and the op mode. ended resolves with why: stopped, ended, time or lost.
-const DEBUG_PORT=20886,DEBUG_FILE='TorqueDebug.java',OLD_DEBUG_FILE='org/firstinspires/ftc/teamcode/DeckDebug.java',isDebugOpMode=m=>/^TorqueDebug\b|^\$Torque\$Debug\$/.test(m?.name||'');
+const DEBUG_PORT=20886,DEBUG_FILE='TorqueDebug.java',OLD_DEBUG_FILE='org/firstinspires/ftc/teamcode/DeckDebug.java',isDebugOpMode=m=>Own.kind(m?.name)==='debug';
 // Tool files earlier versions of Torque wrote on robots, each by its exact path. They go when Torque Debug is put on, and only
 // while the file is still Torque's own: every mark has to be in it (its op mode's exact name and group, its class), so a team's
 // own file of the same name stays. From git: DeckDebug (4678801 to 156709a), the IMU turn test (c18cef9 to 9ce8604), IMU
@@ -312,25 +336,19 @@ const RETIRED_FILES=Object.freeze([
 // Whether a file's text (null: the robot has none) is still the one Torque wrote there.
 const retiredSeen=new Set();
 const retiredOwn=(entry,text)=>typeof text==='string'&&entry.marks.every(m=>text.replace(/\r\n/g,'\n').includes(m));
-const two=n=>String(n).padStart(2,'0'),debugName=(at=new Date())=>`TorqueDebug-${two(at.getHours())}.${two(at.getMinutes())}-${two(at.getMonth()+1)}-${two(at.getDate())}-${two(at.getFullYear()%100)}`;
-// The source to put on: hidden (the default) registers it as a system op mode under hiddenName(name); otherwise it is the visible @TeleOp.
-const debugSource=(name=debugName(),{hidden=true}={})=>opModeSource(fs.readFileSync(path.join(__dirname,'onbot','TorqueDebug.java'),'utf8').replace('@TeleOp(name = "TorqueDebug"',`@TeleOp(name = "${name}"`),'TorqueDebug',name,hidden?hiddenName(name):null);
-// Whether the robot's copy is this one: its name only says when it went on, so everything else in the source has to match. opMode: the name it has there, which the robot has built only if it lists it.
-// Whether two copies are the same but for when they went on: the names in them say only that.
-const debugBody=text=>String(text).replace(/\r\n/g,'\n').replace(/@TeleOp\(name = "[^"]*"/,'@TeleOp(name = "TorqueDebug"').replace(/setName\("[^"]*"\)/,()=>'setName("$Torque$Debug$")').trim(),debugNameIn=opModeNameIn;
+const debugName=(at=new Date())=>ownName('debug',at),debugSource=({at=new Date(),off=false}={})=>ownSource('debug',{at,off});
+// Whether the robot has today's Torque Debug on, as it is here (the same file, so not off and not from another day), built. opMode: its name.
 // The file being there is not enough: OnBot Java builds every file together, so a team file that did not compile leaves this one unbuilt and its op mode off the robot's list. A last build that failed counts as not having it, and putting it on again builds (and fixes what it can).
-// A Robot Controller app that has not built since it started says the same "not successful", with startTimestamp -1: that is no failed build, and it still has the op modes of its last one. Counting it as failed rebuilt Torque Debug, a minute, after every restart of the app.
 // A robot that still has one of Torque's old tool files (RETIRED_FILES) is not current either: putting Torque Debug on again clears them.
-// hidden: whether the copy wanted is the hidden one (main's debugVisible says when it is not).
-async function debugCurrent(host,{client,hidden=true}={}){if(!client)client=await onBotClient(host);const build=await webReady(client),theirs=await client.read(DEBUG_FILE);let current=theirs!==null&&debugBody(theirs)===debugBody(debugSource(undefined,{hidden}))&&!(build?.completed&&build.successful===false&&build.startTimestamp!==-1);
+async function debugCurrent(host,{client,at=new Date()}={}){if(!client)client=await onBotClient(host);const build=await webReady(client),theirs=await client.read(DEBUG_FILE);let current=sameText(theirs,debugSource({at}))&&!buildFailed(build);
   // Looked for once a robot each time Torque runs (retiredSeen): after the install that clears them, or fails to, it is not asked again.
   if(current&&!retiredSeen.has(client.host)){retiredSeen.add(client.host);for(const entry of RETIRED_FILES)if(retiredOwn(entry,await client.read(entry.file).catch(()=>null))){current=false;break;}}
-  return {current,opMode:current?debugNameIn(theirs):null,hidden};}
-// Whether the robot is free for what nobody pressed for, seen as a Driver Station sees it. session itself refuses when another Driver Station has the robot. A Torque Debug left running is nobody's work and holds the camera, so it goes.
+  return {current,opMode:current?debugName(at):null};}
+// Whether the robot is free for what nobody pressed for, seen as a Driver Station sees it. session itself refuses when another Driver Station has the robot. A Torque Debug (or another of Torque's own tools) left running is nobody's work and holds the camera, so it goes.
 const debugIdle=(host,{timeout=8000,socket=null,settle=400}={})=>session(host,async({ds,until})=>{await until(s=>s.opModes.length,timeout,'The robot did not list its op modes.').catch(()=>{});
   // The robot says what is running on its next loop after the connection, which can be just after the list.
-  await delay(settle);if(ds.state.opModeState==='stopped')return true;if(!isDebugOpMode({name:ds.state.activeOpMode}))throw Error(`“${ds.state.activeOpMode}” is running on the robot. Stop it first.`);
-  ds.stopOpMode();await until(s=>s.opModeState==='stopped',5000,'The robot did not stop the Torque Debug it was running.');return true;},{timeout,socket});
+  await delay(settle);if(ds.state.opModeState==='stopped')return true;if(!Own.kind(ds.state.activeOpMode))throw Error(`“${ds.state.activeOpMode}” is running on the robot. Stop it first.`);
+  ds.stopOpMode();await until(s=>s.opModeState==='stopped',5000,`The robot did not stop the ${isDebugOpMode({name:ds.state.activeOpMode})?'Torque Debug':'Torque op mode'} it was running.`);return true;},{timeout,socket});
 // Until the op mode has said something. ADB takes a connection on this computer whether or not the hub's port is open yet and then hangs up, so being connected proves nothing: its first line, sent as soon as it accepts, does.
 // A connection that is taken and says nothing is given up with the rest of the time. stopped: a promise; once it resolves this gives up at once, with null.
 function connectRetry({host,port},ms,stopped){
@@ -348,23 +366,17 @@ function runDebug(host,{onManifest=()=>{},onFrame=()=>{},onCamera=()=>{},limit=6
     // A stop ends any wait for the robot at once, so whatever comes after the stop finds this session over and is not reached by a stop of its.
     const step=(test,ms,message)=>Promise.race([until(test,ms,message),done]);let began=false;
     await step(s=>s.opModes.length,timeout,'The robot did not list its op modes.').catch(()=>{});if(stopping)return done;
-    // A hidden one is not in the list the robot sends: it is started by its name all the same.
-    const mode=isHiddenName(opMode)?opMode:(opMode?ds.state.opModes.find(m=>m.name===opMode):ds.state.opModes.find(isDebugOpMode))?.name;if(!mode)throw Error('The robot has no Torque Debug op mode yet. Put Torque Debug on the robot first.');
+    const mode=(opMode?ds.state.opModes.find(m=>m.name===opMode):ds.state.opModes.find(isDebugOpMode))?.name;if(!mode)throw Error('The robot has no Torque Debug op mode yet. Put Torque Debug on the robot first.');
     if(ds.state.opModeState!=='stopped'&&ds.state.activeOpMode!==mode){if(!isDebugOpMode({name:ds.state.activeOpMode}))throw Error(`“${ds.state.activeOpMode}” is running on the robot. Stop it first.`);
       // Another build of Torque Debug, left running: it holds the camera, so it goes.
       ds.stopOpMode();await step(s=>s.opModeState==='stopped',5000,'The robot did not stop the Torque Debug it was running.');}
-    // A hidden copy is asked for by name and judged by its port answering: a Robot Controller may not say a system op mode is
-    // active the way it does a listed one. What it did say is kept for the reason, should the port never answer.
-    const hidden=isHiddenName(mode);let said='';
-    if(!stopping&&ds.state.opModeState==='stopped'){began=true;ds.initOpMode(mode);
-      if(hidden){await step(s=>s.activeOpMode===mode&&(s.opModeState==='init'||s.opModeState==='running'),10000,'').catch(()=>{});said=`the Robot Controller reported “${ds.state.activeOpMode||'nothing'}” as ${ds.state.opModeState||'its state'}`;}
-      else await step(s=>s.activeOpMode===mode&&(s.opModeState==='init'||s.opModeState==='running'),10000,'The robot did not INIT Torque Debug.');}
-    if(!stopping&&ds.state.opModeState!=='running'&&(!hidden||ds.state.activeOpMode===mode)){began=true;ds.startOpMode(mode);await step(s=>s.opModeState==='running',10000,'The robot did not START Torque Debug.');}
+    if(!stopping&&ds.state.opModeState==='stopped'){began=true;ds.initOpMode(mode);await step(s=>s.activeOpMode===mode&&(s.opModeState==='init'||s.opModeState==='running'),10000,'The robot did not INIT Torque Debug.');}
+    if(!stopping&&ds.state.opModeState!=='running'){began=true;ds.startOpMode(mode);await step(s=>s.opModeState==='running',10000,'The robot did not START Torque Debug.');}
     // The picture, as the Driver Station's Camera Stream asks for it: one frame, then the next once it has come. A stream that
     // is not up yet answers nothing, so the asking goes on.
     let ping=null,timer=null,offState=()=>{},asked=0,offFrame=ds.on('frame',bytes=>{onCamera(bytes);asked=0;if(wantCamera){asked=Date.now();ds.requestFrame();}});station=ds;const asking=setInterval(()=>{if(wantCamera&&Date.now()-asked>1000){asked=Date.now();ds.requestFrame();}},250);
     try{
-      const target=stopping?null:connect||(host==='usb'?{host:'127.0.0.1',port:(await usbForward()).debug}:{host:checkHost(host),port:DEBUG_PORT}),opened=target&&!stopping?await connectRetry(target,startWait,done).catch(e=>{throw hidden&&said?Error(`${e.message.replace(/\.$/,'')}, after Torque asked for it hidden: ${said}.`):e;}):null;
+      const target=stopping?null:connect||(host==='usb'?{host:'127.0.0.1',port:(await usbForward()).debug}:{host:checkHost(host),port:DEBUG_PORT}),opened=target&&!stopping?await connectRetry(target,startWait,done):null;
       if(opened){sock=opened.sock;sock.setNoDelay(true);
         let buffer='',first=true;
         const take=chunk=>{buffer+=chunk.toString('utf8');for(let i;(i=buffer.indexOf('\n'))>=0;){const line=buffer.slice(0,i);buffer=buffer.slice(i+1);if(!line)continue;let value;try{value=JSON.parse(line);}catch{continue;}
@@ -539,29 +551,6 @@ async function send(host,files,{keep=[],remove=[],retired=[],backupDir,onProgres
   for(let round=0;round<3&&fix&&!result.built&&still();round++){const did=await fixBuild(client,result.log,{backupDir,own:entries.map(([file])=>file)}).catch(()=>[]);if(!did.length)break;fixed.push(...did);onProgress('fixing',did.map(x=>x.file).join(', '));result=await client.build({onProgress});}
   return {...result,written,kept,backups,fixed,...(cleared.length?{cleared}:{}),...(uncleared.length?{uncleared}:{})};
 }
-// One of Torque's own op modes put on hidden, falling back to its visible copy when the hidden one will not build: the
-// errors are in Torque's file, or the build failed with none in the team's files (Torque's was the only change). Then the
-// visible copy goes on at once and is built, so the robot is never left with a file that stops every OnBot Java build.
-// file: its path; hidden/visible: the two sources (hidden null: only the visible one is wanted). Answers send's result with
-// visible: whether the visible copy is what is on now, and fellBack: it had to fall back.
-async function sendOwn(host,{file,hidden,visible},options={}){
-  if(hidden){const r=await send(host,{[file]:hidden},options);if(r.built)return {...r,visible:false};
-    const name=path.basename(file),errors=r.errors||[],ours=errors.some(e=>e.file===name),theirs=errors.some(e=>e.file!==name);
-    if(!ours&&theirs)return {...r,visible:false};
-    const v=await send(host,{[file]:visible},{...options,retired:[]});return {...v,visible:true,fellBack:true,hiddenErrors:errors,backups:[...(r.backups||[]),...(v.backups||[])],...(r.cleared?{cleared:r.cleared}:{}),...(r.uncleared?{uncleared:r.uncleared}:{})};}
-  return {...await send(host,{[file]:visible},options),visible:true};}
-// After the crash guard took a hidden Torque Debug off a robot it crashed (usbDebugGuard), the visible copy in its place, built
-// with the team's programs. Answers send's result, or {built:false, error} when the robot could not be reached for long enough.
-async function replaceCrashed(host,stamp,options={}){try{return await send(host,{[DEBUG_FILE]:debugSource(stamp,{hidden:false})},options);}catch(e){return {built:false,error:e.message};}}
-// A hidden copy put on over Wi-Fi, where no crash guard watches: if the robot then stops answering before that copy has once
-// run, the next time it answers it is taken as the hidden copy having brought the Robot Controller down, and the visible one
-// goes on. keys: 'kind key' strings. installed: a hidden copy went on; unanswered: the robot did not answer; ran: the hidden
-// copy ran (all is well); answered: the robot answers again, true when the visible copy is wanted from now on.
-class HiddenWatch{constructor(){this.pending=new Map();}
-  installed(key){this.pending.set(key,{down:false});}
-  unanswered(key){const p=this.pending.get(key);if(p)p.down=true;}
-  ran(key){this.pending.delete(key);}
-  answered(key){const p=this.pending.get(key);if(!p?.down)return false;this.pending.delete(key);return true;}}
 // What says the robot is not answering over Wi-Fi at all (as against a refusal it gives).
 const NOT_ANSWERING=/ECONNREFUSED|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ECONNRESET|did not answer|not answering|did not list its op modes|timed out/i;
 // ---- a Control Hub on this computer's USB cable (ADB) -------------------------------------------------------------
@@ -723,4 +712,4 @@ async function usbRobotName(options){try{const {port}=await usbForward(options);
 async function usbUpdateController({run,expect,...options}={}){const {serial}=await usbForward({run});
   if(expect&&expect!==serial)throw Error('A different Control Hub is plugged in now. Nothing was changed on it: press Update again for this one.');
   return require('./rc-update.cjs').update({serial,adb:(args,o)=>adb(args,{run,...o}),controller:s=>usbController(s,{run,wait:90000}),...options});}
-module.exports={replaceCrashed,sendOwn,HiddenWatch,NOT_ANSWERING,RETIRED_FILES,retiredOwn,retiredSeen,HIDDEN_FAILED,VISIBLE_NOTE,hiddenName,isHiddenName,opModeSource,opModeNameIn,SERVO_TEST_HIDDEN,relayStations,usbRelayCrowded,usbRestartRelay,usbCrowdCheck,readFile,robotNetOf,adbCandidates,SERVO_TEST_FILE,SERVO_TEST_OP,SERVO_PLAN,servoTestSource,servoTestCurrent,servoPlanText,servoPlan,runServoTest,inspectDriverHub,javaTypes,splitPublicTypes,fixBuild,fixNote,usbPriority,usbTakeOver,usbWifiClients,usbRobotName,usbUpdateController,adb,runDebug,debugCurrent,debugIdle,connectRetry,DEBUG_FILE,OLD_DEBUG_FILE,debugName,isDebugOpMode,controllerListening,usbController,usbControllerUp,usbDebugGuard,usbCrashes,crashLines,notesThrough,notesOf:RobotConfig.notesOf,debugSource,rcHubs,openHubs:RobotConfig.openHubs,usbForward,usbLink,usbRelay,stopUsbRelay,usbForget,usbStatus,usbRecover,usbCheck,connectionCheck,deleteConfiguration,scanRobot,scanDevices,readConfigurations,activateConfiguration,readUsb,adbPath,blocksHardware,readRobot,writeConfiguration,runCheck,session,OnBotJava,send,buildErrors,buildProblem,formEncode,checkHost};
+module.exports={OWN,ownDay,ownName,ownSource,ownFile,isOff,switchOff,NOT_ANSWERING,RETIRED_FILES,retiredOwn,retiredSeen,opModeNameIn,servoTestName,relayStations,usbRelayCrowded,usbRestartRelay,usbCrowdCheck,readFile,robotNetOf,adbCandidates,SERVO_TEST_FILE,SERVO_PLAN,servoTestSource,servoTestCurrent,servoPlanText,servoPlan,runServoTest,inspectDriverHub,javaTypes,splitPublicTypes,fixBuild,fixNote,usbPriority,usbTakeOver,usbWifiClients,usbRobotName,usbUpdateController,adb,runDebug,debugCurrent,debugIdle,connectRetry,DEBUG_FILE,OLD_DEBUG_FILE,debugName,isDebugOpMode,controllerListening,usbController,usbControllerUp,usbDebugGuard,usbCrashes,crashLines,notesThrough,notesOf:RobotConfig.notesOf,debugSource,rcHubs,openHubs:RobotConfig.openHubs,usbForward,usbLink,usbRelay,stopUsbRelay,usbForget,usbStatus,usbRecover,usbCheck,connectionCheck,deleteConfiguration,scanRobot,scanDevices,readConfigurations,activateConfiguration,readUsb,adbPath,blocksHardware,readRobot,writeConfiguration,runCheck,session,OnBotJava,send,buildErrors,buildProblem,formEncode,checkHost};

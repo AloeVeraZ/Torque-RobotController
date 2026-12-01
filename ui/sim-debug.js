@@ -249,7 +249,7 @@
       const {host:to,label}=link(),was=unplugs;let opMode;going=true;starting=true;lastAuto=false;buttons();
       try{
         // Whether the robot has this version: asked every time, since a copy from another Torque, or none, looks the same from here.
-        status(`Checking ${label} for Torque Debug…`);const copy=await api.robotLink('debug-current',{host:to});if(was!==unplugs)return;onRobot=!!copy?.current;opMode=copy?.opMode||undefined;if(copy?.note)fixedNote(copy.note);
+        status(`Checking ${label} for Torque Debug…`);const copy=await api.robotLink('debug-current',{host:to});if(was!==unplugs)return;onRobot=!!copy?.current;opMode=copy?.opMode||undefined;
         let built=!onRobot;if(!onRobot){starting=false;buttons();const ok=await install(to);if(was!==unplugs||!ok)return;opMode=lastBuild?.opMode;starting=true;buttons();}
         const begin=()=>{status(`Starting Torque Debug on ${label}…`);return api.robotLink('debug-start',{host:to,...(opMode?{opMode}:{})});};
         try{await begin();}catch(e){if(built||!NOT_BUILT.test(e.message))throw e;built=true;starting=false;buttons();const ok=await install(to);if(was!==unplugs||!ok)return;opMode=lastBuild?.opMode;starting=true;buttons();await begin();}
@@ -264,7 +264,7 @@
       const was=unplugs,extra=noStart?{noStart:true}:{};let built=false;manifest=null;frame=null;starting=true;lastAuto=true;buttons();status('Getting ready…');
       try{const ask=()=>api.robotLink('debug-current',{host:to,...extra});
         // wake: opening the tab was the press, so a Robot Controller app that is not answering is started and asked again. Once in two minutes: an app that will not stay up is not started over and over.
-        const copy=build?{current:false}:await ask().catch(async e=>{if(!wake||!NOT_UP.test(e.message)||was!==unplugs||!still()||Date.now()-wokeAt<120000)throw e;wokeAt=Date.now();status('Starting the Robot Controller app on the robot…');await api.robotLink('rc-start',{host:to});return ask();});if(was!==unplugs)return {left:true};let opMode=copy?.opMode;if(!build)onRobot=!!copy?.current;fixedNote(copy?.note||'');
+        const copy=build?{current:false}:await ask().catch(async e=>{if(!wake||!NOT_UP.test(e.message)||was!==unplugs||!still()||Date.now()-wokeAt<120000)throw e;wokeAt=Date.now();status('Starting the Robot Controller app on the robot…');await api.robotLink('rc-start',{host:to});return ask();});if(was!==unplugs)return {left:true};let opMode=copy?.opMode;if(!build)onRobot=!!copy?.current;fixedNote('');
         if(!still()){status('Not connected');return {left:true};}
         if(!copy?.current){if(!mayBuild){status('Torque Debug is not on this robot yet');return {cantBuild:true};}
           starting=false;const ok=await install(to,{auto:true,...extra});if(was!==unplugs)return {left:true};if(!ok)return {built:false,...lastBuild};opMode=lastBuild.opMode;built=true;starting=true;buttons();}
@@ -294,7 +294,7 @@
     // lastBuild: what the last install answered, for run: {opMode} or {problem}. An error on the way, such as the crash guard's, is thrown again for run to say.
     let lastBuild=null;
     async function install(host,extra={}){const {host:picked,label}=link(),to=host||picked,b=q('[data-debug-install]'),was=unplugs;b.disabled=true;installing=true;lastBuild=null;fixedNote('');buttons();status(`Putting Torque Debug on ${label} and building…`);
-      try{const r=await api.robotLink('debug-install',{host:to,...extra});if(was!==unplugs)return false;fixedNote([r?.note,r?.fixedNote].filter(Boolean).join(' '));lastBuild=r?.built===false?{problem:r.problem||'The robot could not build Torque Debug. Open its OnBot Java page to see why.'}:{opMode:r?.opMode};onRobot=!lastBuild.problem;status(lastBuild.problem||'Torque Debug is on the robot.',lastBuild.problem?'error':'');return !lastBuild.problem;}catch(e){if(was===unplugs){status(e.message,'error');if(host)throw e;}return false;}finally{installing=false;b.disabled=false;buttons();}}
+      try{const r=await api.robotLink('debug-install',{host:to,...extra});if(was!==unplugs)return false;fixedNote(r?.fixedNote||'');lastBuild=r?.built===false?{problem:r.problem||'The robot could not build Torque Debug. Open its OnBot Java page to see why.'}:{opMode:r?.opMode};onRobot=!lastBuild.problem;status(lastBuild.problem||'Torque Debug is on the robot.',lastBuild.problem?'error':'');return !lastBuild.problem;}catch(e){if(was===unplugs){status(e.message,'error');if(host)throw e;}return false;}finally{installing=false;b.disabled=false;buttons();}}
     function fixedNote(text){const p=q('[data-debug-fixed]');p.textContent=text;p.hidden=!text;}
     q('[data-debug-install]').onclick=()=>void install();
     // Hold-to-run: the slider sends while held and springs back to 0 when let go (pointer up, key up, focus lost). Its bar grows from the middle, the way it turns.

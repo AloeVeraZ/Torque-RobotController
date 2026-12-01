@@ -109,7 +109,7 @@ test('the link waits for the op mode to speak: ADB takes a connection before the
 });
 
 test('Torque Debug’s source compiles on SDK 12.0 and before, opens one camera of several, and commands nothing until told',()=>{
-  const src=L.debugSource('TorqueDebug-18.30-10-30-26');for(const s of ['VisionPortal.Builder','AprilTagProcessor.Builder','case "V": case "D": case "K": case "W":','"cameras"','open.close()','setLensIntrinsics(lens[0], lens[1], lens[2], lens[3])','\\"lens\\":','\\"open\\":','webcams.get(camIndex)'])assert.ok(src.includes(s),s);assert.doesNotMatch(src,/^package /m);
+  const src=L.debugSource();for(const s of ['VisionPortal.Builder','AprilTagProcessor.Builder','case "V": case "D": case "K": case "W":','"cameras"','open.close()','setLensIntrinsics(lens[0], lens[1], lens[2], lens[3])','\\"lens\\":','\\"open\\":','webcams.get(camIndex)'])assert.ok(src.includes(s),s);assert.doesNotMatch(src,/^package /m);
   // SDK 12.0 moved these to AprilTagDetection's subclasses, and that is what broke the build on a real hub: "cannot find symbol: variable decisionMargin".
   const code=src.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g,'');assert.doesNotMatch(code,/\bd\.(id|decisionMargin|metadata)\b/);for(const name of ['id','decisionMargin','metadata'])assert.ok(code.includes(`field(d, "${name}")`),name);assert.match(code,/getField\(name\)\.get\(from\)/);assert.match(code,/d\.ftcPose/,'ftcPose stayed on the class');
   // Nothing moves until told. Motors are set to 0; a continuous servo is written only once told, since 0 power on a position servo is a move to its middle; servos go limp and get a position only from S.
@@ -126,7 +126,7 @@ test('Torque Debug’s source compiles on SDK 12.0 and before, opens one camera 
 
 test('the virtual hub’s compiler says what a real hub on SDK 12.0 said about the old source, and builds this one on both shapes of the class',t=>{
   const compile=onBotCompile();if(!compile){t.skip('the simulator’s Java is not built');return;}
-  const now=L.debugSource('TorqueDebug-18.30-10-30-26'),old=now.replace(/( *)Object id = field\(d, "id"\)[^\n]*\n[^\n]*\n[^\n]*\n/,(_,pad)=>`${pad}b.append("{\\"id\\":").append(d.id).append(",\\"m\\":").append(num(d.decisionMargin));\n${pad}if (d.metadata != null) b.append(",\\"name\\":").append(str(d.metadata.name));\n`);assert.notEqual(old,now);
+  const now=L.debugSource(),old=now.replace(/( *)Object id = field\(d, "id"\)[^\n]*\n[^\n]*\n[^\n]*\n/,(_,pad)=>`${pad}b.append("{\\"id\\":").append(d.id).append(",\\"m\\":").append(num(d.decisionMargin));\n${pad}if (d.metadata != null) b.append(",\\"name\\":").append(str(d.metadata.name));\n`);assert.notEqual(old,now);
   // The very errors in a real hub's build log, in its own form, and the line a student sees.
   const log=compile({'/src/TorqueDebug.java':old}).join('\n');for(const name of ['id','decisionMargin','metadata'])assert.match(log,new RegExp(`TorqueDebug\\.java\\(\\d+:\\d+\\): ERROR: cannot find symbol\\n  symbol:   variable ${name}\\n  location: variable d of type AprilTagDetection`),name);
   assert.deepEqual(L.buildErrors(log).map(e=>e.message),['cannot find symbol: variable id','cannot find symbol: variable decisionMargin','cannot find symbol: variable metadata','cannot find symbol: variable metadata']);assert.match(L.buildProblem(L.buildErrors(log)),/^Torque’s own program did not build on this robot \(TorqueDebug\.java line \d+: cannot find symbol: variable id\)/);

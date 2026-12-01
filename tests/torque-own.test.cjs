@@ -6,11 +6,11 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 const Own=require('../ui/ftc/torque-own.js'),L=require('../src/robot-link.cjs');
 
 test('Drive hides exactly the tool op modes Torque ever put on a robot',()=>{
-  for(const name of ['TorqueDebug','TorqueDebug-14.05-11-29-26','$Torque$Debug$14.05-11-29-26$','$Torque$Debug$','$Torque$ServoTest$','Deck Debug','TorqueServoTest','Torque IMU turn test','Torque IMU tuning','Torque IMU tuning (aggressive)'])
+  for(const name of ['Torque_2026-12-01_Debug','Torque_2026-12-01_ServoTest','TorqueDebug','TorqueDebug-14.05-11-29-26','$Torque$Debug$14.05-11-29-26$','$Torque$Debug$','$Torque$ServoTest$','Deck Debug','TorqueServoTest','Torque IMU turn test','Torque IMU tuning','Torque IMU tuning (aggressive)'])
     assert.ok(Own.kind(name),`${name} is hidden`);
-  assert.equal(Own.kind('TorqueDebug-14.05-11-29-26'),'debug');assert.equal(Own.kind('Torque IMU tuning (aggressive)'),'tune');assert.equal(Own.kind('Torque IMU turn test'),'turn');
+  assert.equal(Own.kind('TorqueDebug-14.05-11-29-26'),'debug');assert.equal(Own.kind('Torque_2026-12-01_Debug'),'debug');assert.equal(Own.kind('Torque_2026-12-01_ServoTest'),'servo');assert.equal(Own.kind('Torque IMU tuning (aggressive)'),'tune');assert.equal(Own.kind('Torque IMU turn test'),'turn');
   // The team's own exports, many in group "Torque" and named after Torque, always show; so do look-alikes of the tools.
-  for(const name of ['Torque TeleOp','Torque Chassis','Planned route (Torque)','Planned route check (Torque)','BIOBUZZ red auto (Pedro)','TorqueDebugHelper','TorqueDebug copy','TorqueDebug-old','My TorqueDebug','Torque IMU tuning 2','torque imu turn test','TorqueServoTest2','$Torque$Other$','$Torque$Debug$x$','$Stop$Robot$','',undefined,null,42])
+  for(const name of ['Torque_TeleOp','Torque_2026-12-01_Debug2','Torque_2026-12-1_Debug','Torque_2026-12-01_Auto','My Torque_2026-12-01_Debug','Torque TeleOp','Torque Chassis','Planned route (Torque)','Planned route check (Torque)','BIOBUZZ red auto (Pedro)','TorqueDebugHelper','TorqueDebug copy','TorqueDebug-old','My TorqueDebug','Torque IMU tuning 2','torque imu turn test','TorqueServoTest2','$Torque$Other$','$Torque$Debug$x$','$Stop$Robot$','',undefined,null,42])
     assert.equal(Own.kind(name),'',`${String(name)} shows`);
   const list=[{name:'TorqueDebug-01.02-03-04-05',flavor:'TELEOP'},{name:'Torque TeleOp',flavor:'TELEOP'},{name:'Torque IMU tuning',flavor:'AUTONOMOUS'},{name:'Red auto (Torque)',flavor:'AUTONOMOUS'},null];
   assert.deepEqual(Own.listed(list).map(m=>m.name),['Torque TeleOp','Red auto (Torque)']);assert.deepEqual(Own.listed(undefined),[]);
@@ -47,7 +47,7 @@ test('putting Torque Debug on clears Torque\'s old tool files and keeps the team
   try{
     // Torque's own copies at their exact paths, the team's at the same names elsewhere, and a team file of each name.
     const elsewhere=Object.fromEntries(Object.entries(OLD).map(([f,t])=>[`org/firstinspires/ftc/teamcode/team/${path.basename(f)}`,t]));
-    const r1=robot({...OLD,...elsewhere,'TeamAuto.java':'class TeamAuto {}'}),out=await L.send('192.168.43.1',{[L.DEBUG_FILE]:L.debugSource('TorqueDebug-01.02-03-04-05')},{retired:L.RETIRED_FILES,client:r1.client,backupDir:dir});
+    const r1=robot({...OLD,...elsewhere,'TeamAuto.java':'class TeamAuto {}'}),out=await L.send('192.168.43.1',{[L.DEBUG_FILE]:L.debugSource()},{retired:L.RETIRED_FILES,client:r1.client,backupDir:dir});
     assert.deepEqual(r1.removed.sort(),Object.keys(OLD).sort());assert.deepEqual(out.cleared.sort(),Object.keys(OLD).sort());
     for(const f of [...Object.keys(elsewhere),'TeamAuto.java',L.DEBUG_FILE])assert.ok(Object.hasOwn(r1.now,f),`${f} stays`);
     assert.equal(out.backups.length,Object.keys(OLD).length,'a copy of each is kept on this computer first');
@@ -57,8 +57,8 @@ test('putting Torque Debug on clears Torque\'s old tool files and keeps the team
 });
 
 test('a robot that still has an old tool file needs Torque Debug put on again, asked once a robot',async()=>{
-  const name='TorqueDebug-01.02-03-04-05',mine={[L.DEBUG_FILE]:L.debugSource(name)};
-  L.retiredSeen.clear();assert.deepEqual(await L.debugCurrent('h',{client:robot(mine).client}),{current:true,opMode:L.hiddenName(name),hidden:true});
+  const mine={[L.DEBUG_FILE]:L.debugSource()};
+  L.retiredSeen.clear();assert.deepEqual(await L.debugCurrent('h',{client:robot(mine).client}),{current:true,opMode:L.debugName()});
   L.retiredSeen.clear();const old=robot({...mine,'TorqueImuTune.java':OLD['TorqueImuTune.java']});assert.equal((await L.debugCurrent('h',{client:old.client})).current,false);
   // Asked once: after the install that clears them (or could not), a recheck does not ask again, so nothing installs over and over.
   assert.equal((await L.debugCurrent('h',{client:old.client})).current,true,'not asked again this run');

@@ -2634,8 +2634,6 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const sentence=t=>{const x=String(t||'').trim();return !x||/[.!?…]$/.test(x)?x:x+'.';};
   function debugSay(text){calAutoText=text;liveDebug?.problem?.(text);linksCal?.refresh();}
   function debugFailed(why,hold){why=sentence(why);
-    // The hidden copy would not run: main has picked the visible one, which goes on at once (the banner says so while it does).
-    if(!hold&&/couldn't run Torque Debug hidden|crashed when it loaded Torque Debug hidden/.test(why)){debugAuto.retryAt=Date.now()+300;debugAuto.swap=true;debugSay('');return;}
     // A Robot Controller app that stays down after the one wake of this visit: left alone until Try again.
     if(!hold&&DEBUG_DOWN.test(why)&&debugAuto.woke){hold=true;why='The Robot Controller app on the Control Hub is not running. It may be updating, or stopped on purpose. Start it on the robot, or press Try again and Torque starts it.';debugAuto.fails++;debugAuto.hold=why;debugSay(why);return;}
     debugAuto.fails++;debugAuto.retryAt=Date.now()+Math.min(60000,5000*2**(debugAuto.fails-1));if(hold)debugAuto.hold=why;
@@ -2645,7 +2643,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   async function debugAutoTick(){if(!liveDebug)return;const page=debugPage();
     // A new visit (another of these pages, or back from Drive) starts afresh.
     // Torque Debug that a test in Calibrate took over (debug-claim) is Torque's own again on another page, so Setup's reads can stop it there.
-    if(page!==debugAuto.page){debugAuto.page=page;debugAuto.hold='';debugAuto.fails=0;debugAuto.retryAt=0;debugAuto.woke=false;debugAuto.swap=false;if(calAutoText)debugSay('');liveDebug.release?.();
+    if(page!==debugAuto.page){debugAuto.page=page;debugAuto.hold='';debugAuto.fails=0;debugAuto.retryAt=0;debugAuto.woke=false;if(calAutoText)debugSay('');liveDebug.release?.();
       // Drive or Settings: main stops it as the page changes (setPage); this side lets go of its readings too.
       if(!setupShown&&!calibrating&&!active&&liveDebug.running())void liveDebug.stop();}
     // Up for 30 s: the next failure counts from the start again.
@@ -2667,14 +2665,12 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // start has failed (with Try again), nothing once live readings are on. While it is being put on or started, those tabs' panes
   // cannot be used (inert, and dimmed); the tab row and the bars above stay usable. Nothing of it shows without a Control Hub, or
   // with the sample robot.
-  const DEBUG_SWAP="The robot's software couldn't run Torque Debug hidden, so Torque is putting on the copy that shows in the Driver Station's TeleOp list.";
   function debugBanner(){const b=$('#cal-debug-banner');if(!b||!liveDebug)return;
-    const s=liveDebug.state(),live=liveDebug.running()&&!!liveDebug.latest().manifest;if(live)debugAuto.swap=false;
+    const s=liveDebug.state(),live=liveDebug.running()&&!!liveDebug.latest().manifest;
     const want=calibrating&&!!setupConn&&!sampleOn()&&!!pipeline().config&&calTop!=='fieldcam'&&project.controller==='ftc';
-    const failed=!!(debugAuto.hold||calAutoText),doing=!!(s.installing||s.starting||liveDebug.running()||debugAuto.going),busy=want&&!live&&!!(s.installing||s.starting||debugAuto.going||debugAuto.swap&&!failed);
+    const failed=!!(debugAuto.hold||calAutoText),doing=!!(s.installing||s.starting||liveDebug.running()||debugAuto.going),busy=want&&!live&&!!(s.installing||s.starting||debugAuto.going);
     let text='',kind='warn';
     if(want&&!live){if(failed&&!doing){text=sentence(calAutoText||debugAuto.hold);kind='bad';}
-      else if(debugAuto.swap)text=DEBUG_SWAP;
       else if(s.installing)text='Putting Torque Debug on the robot. The first build takes about a minute…';
       else if(doing)text='Starting Torque Debug on the robot…';
       else text='Waiting for the robot to be ready…';}
