@@ -275,10 +275,12 @@
     // A stop in the middle of a step: Stop, a hidden page or a dropped link end the run. Anything else is undone where it
     // can be, then the team is asked to put the robot back and press Continue.
     async function handle(stopped,raw,ran){log.push({step:'stop',why:stopped.why});
-      if(['stop','away','link'].includes(stopped.why))throw Object.assign(Error(stopped.text),{end:true});
+      // Stop pressed while another stop (a lost tag, a wall) was being dealt with ends the run too: never a Continue prompt after Stop.
+      if(stopPressed||['stop','away','link'].includes(stopped.why))throw Object.assign(Error(stopPressed?'Stopped.':stopped.text),{end:true});
       if(stopped.why!=='lost')await undo(raw,ran);
       if(assign&&!stopPressed)await goHome();
       if(nearHome(home,look(),LIMITS.readyIn,LIMITS.readyDeg))return;
+      if(stopPressed)throw Object.assign(Error('Stopped.'),{end:true});
       const a=await o.pause?.(`${stopped.text} Put the robot back where it started, clear the way, and press Continue.`);
       if(a!=='continue'||stopPressed)throw Object.assign(Error('Stopped.'),{end:true});
       const p=look();if(!p)throw Object.assign(Error('The camera cannot see the robot’s tag.'),{end:true});
