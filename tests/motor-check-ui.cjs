@@ -5,7 +5,7 @@ const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real
 // The robot: left (port 0) and right (port 1) have their encoder cables crossed, arm (port 2) is wired right, and lift
 // (port 3) has no power cable, its encoder cable still in.
 //  A. With no robot, Check motors is off and says to connect first.
-//  B. With a robot, Check motors says the robot turns and asks once; each motor gets one pulse of at most 25 %, one at a time,
+//  B. With a robot, Check motors says the robot turns and asks once; each motor gets one pulse of at most 50 %, one at a time,
 //     each ended with X. left and right each name the other's port as where their encoder is, arm is Working, lift Draws no
 //     current, and the list above says to swap the encoder cables in ports 0 and 1.
 //     Afterwards Torque Debug gives way again to what Setup asks of the robot (debug-release).
@@ -65,7 +65,7 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<Robot type
     assert.deepEqual(await page.$$eval(`${cfg} [data-ce-pairs] li`,l=>l.map(x=>[x.textContent,x.hasAttribute('data-mismatch')])),[['left: port 1 (right), not its own',true],['right: port 0 (left), not its own',true],['arm: port 2, its own',false],['lift: no current, so no encoder to pair',false]]);
     assert.equal(dialogs.length,1);assert.match(dialogs[0],/turns a little.*wheels off the ground/);
     const {sent,two}=await app.evaluate(()=>({sent:global.__sent,two:!!global.__twoAtOnce}));const pulses=sent.filter(l=>/^M\t/.test(l));
-    assert.equal(two,false,'one motor at a time');assert.ok(pulses.length>2&&pulses.every(l=>+l.split('\t')[2]<=.25),`at most 25 %: ${pulses.slice(0,3)}`);
+    assert.equal(two,false,'one motor at a time');assert.ok(pulses.length>2&&pulses.every(l=>+l.split('\t')[2]<=.5),`at most 50 %: ${pulses.slice(0,3)}`);
     for(const n of ['left','right','arm','lift']){const i=sent.lastIndexOf(`M\t${n}\t0`);assert.ok(i>=0,`${n} is stopped`);assert.equal(sent[i+1],'X',`X after ${n}`);}
     assert.deepEqual(await page.$$eval(`${cfg} .ce-check-result`,l=>l.map(x=>x.dataset.state)),['fix','fix','ok','fix']);
     await page.screenshot({path:path.join(root,'test-results','motor-check.png')}).catch(()=>{});
@@ -85,7 +85,7 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<Robot type
     const dsaid=Object.fromEntries(await page.$$eval('#cal-debug [data-cable-text]',l=>l.map(x=>[x.dataset.cableText,x.textContent])));
     assert.match(dsaid.left,/plugged into port 1 \(right\)/);assert.match(dsaid.right,/plugged into port 0 \(left\)/);assert.equal(dsaid.lift,'Draws no current: check its power cable and port');
     assert.match(await page.textContent('#cal-debug [data-cable-pairs]'),/Swap the encoder cables in port 0 and port 1/);
-    {const sent=await app.evaluate(()=>global.__sent),pulses=sent.filter(l=>/^M\t/.test(l));assert.ok(pulses.length&&pulses.every(l=>Math.abs(+l.split('\t')[2])<=.25));assert.equal(await app.evaluate(()=>!!global.__twoAtOnce),false);
+    {const sent=await app.evaluate(()=>global.__sent),pulses=sent.filter(l=>/^M\t/.test(l));assert.ok(pulses.length&&pulses.every(l=>Math.abs(+l.split('\t')[2])<=.5));assert.equal(await app.evaluate(()=>!!global.__twoAtOnce),false);
       for(const n of ['left','right','arm','lift']){const i=sent.lastIndexOf(`M\t${n}\t0`);assert.ok(i>=0);assert.equal(sent[i+1],'X',`X after ${n} in Debug`);}}
     assert.equal(await page.evaluate(()=>JSON.stringify(Object.entries(localStorage).sort())),before,'Debug changed nothing that Torque keeps');
     await page.screenshot({path:path.join(root,'test-results','motor-check-debug.png')}).catch(()=>{});

@@ -17,7 +17,7 @@
   // both. No current on the port pulsed means nothing on it turned: an encoder that moves then is a wheel still coasting, the
   // robot being moved, or a current reading that is off, and never a crossed power cable.
   // decide() only decides; create() runs it on the robot.
-  const POWER=.2,MAX_POWER=.25;// the pulse, and the most it may ever be
+  const POWER=.5,MAX_POWER=.5;// the pulse (half power, so even a stiff motor turns), and the most it may ever be
   const MIN_MS=400,MAX_MS=1200;// the pulse lasts at least this, and longer until the motor's current has been read twice, up to MAX_MS
   const RESEND_MS=100;// Torque Debug's watchdog stops a motor 300 ms after it was last told
   const IDLE_MS=1500;// how long the readings before the pulse may take

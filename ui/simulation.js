@@ -347,18 +347,18 @@ public class MyAuto implements DeckAutonomous {
   // One tab, three steps: Setup says what electronics the robot has, Configure says what is plugged into them and what each
   // is called, and Calibrate debugs and tunes them on the robot. Setup and Configure share an app view; all show these steps.
   const flowArrow='<svg class="ui-icon flow-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17M14 6l6 6-6 6"/></svg>';
-  let gateLive=false,gateTimer=null,sensorCal=null,linksCal=null,chassisCal=null,teleopTab=null,autoTab=null,turnCard=null,fieldCam=null;
+  let gateLive=false,gateTimer=null,sensorCal=null,linksCal=null,chassisCal=null,teleopTab=null,autoTab=null,turnCard=null,fieldCam=null,imuCal=null;
   // Setup (the robot as the simulation and the configuration see it: everything typed in once) and Calibrate (the real robot,
   // measured) are separate header tabs, each with its own steps. Setup's tools at the right of its steps set servos up and
   // look at the robot (the Axon and SWYFT Programmers, Servo Test, then Debug, Torque Debug's live readings, a tool for when
   // something needs a look: Calibrate reads the robot live by itself). Calibrate's bar is two labelled groups: Automatic
-  // calibration (Field camera) on the left, Manual calibration (Electronics, Mechanisms, Camera, numbered) on the right.
+  // calibration (IMU calibration, then Field camera) on the left, Manual calibration (Electronics, Mechanisms, Camera, numbered) on the right.
   // The Simulated robot line shows on Calibrate and on Setup → Debug, the places that read a robot; Setup's other steps and
   // Simulate need no robot plugged in, so they say nothing about one.
   const sampleBanner='<p class="sample-banner" data-sample-banner role="status" hidden><b>Simulated robot</b><span>No Control Hub is connected, so Torque simulates this robot’s hubs from Setup. Nothing you do here reaches a real robot.</span></p>';
   const flowStep_=(id,flow,n,name,extra='')=>`<button type="button"${id?` id="${id}"`:''} data-flow="${flow}"${extra}><span class="flow-num" aria-hidden="true">${n}</span>${name}</button>`;
   const setupFlow=`<nav class="flow-steps setup-flow" aria-label="Setup steps"><div class="flow-groups"><div class="flow-group">${flowStep_('sim-setup-step-robot','robot',1,'Robot')}${flowArrow}${flowStep_('sim-setup-step-mechanisms','mechanisms',2,'Mechanisms')}${flowArrow}${flowStep_('sim-setup-step-controller','controller',2,'Chassis',' hidden')}${flowArrow}${flowStep_('','setup',3,'Hubs')}${flowArrow}${flowStep_('','configure',4,'Configure')}${flowArrow}${flowStep_('rs-tool-debug','debug',5,'Debug (optional)',' class="flow-debug"')}</div><div class="flow-group flow-tools"><button type="button" class="flow-axon flow-tool" data-flow="axon"><span class="flow-new">New</span>Axon Programmer</button><button type="button" class="flow-swyft flow-tool" data-flow="swyft">SWYFT Programmer</button><button type="button" class="flow-servotest flow-tool" data-flow="servotest">Servo Test</button></div></div></nav>`;
-  const calFlow=`<nav class="flow-steps cal-flow" aria-label="Calibrate steps"><div class="flow-groups"><div class="flow-set flow-auto" role="group" aria-labelledby="cal-kind-auto"><p class="flow-label" id="cal-kind-auto">Automatic calibration</p><div class="flow-group flow-tools"><button type="button" class="flow-fieldcam flow-tool" data-flow="fieldcam" data-cal-top="fieldcam" aria-controls="cal-panel-fieldcam">Field camera</button></div></div><div class="flow-set" role="group" aria-labelledby="cal-kind-manual"><p class="flow-label" id="cal-kind-manual">Manual calibration</p><div class="flow-group">${flowStep_('cal-tab-electronics','electronics',1,'Electronics',' role="tab" data-cal-tab="electronics" aria-controls="cal-panel-electronics"')}${flowArrow}${flowStep_('cal-tab-mechanisms','tune',2,'Mechanisms',' role="tab" data-cal-tab="mechanisms" aria-controls="cal-panel-mechanisms"')}${flowArrow}${flowStep_('cal-tab-camera','camera',3,'Camera',' role="tab" data-cal-top="camera" aria-controls="cal-panel-camera"')}</div></div></div></nav>${sampleBanner}`;
+  const calFlow=`<nav class="flow-steps cal-flow" aria-label="Calibrate steps"><div class="flow-groups"><div class="flow-set flow-auto" role="group" aria-labelledby="cal-kind-auto"><p class="flow-label" id="cal-kind-auto">Automatic calibration</p><div class="flow-group flow-tools"><button type="button" class="flow-imucal flow-tool" data-flow="imucal" data-cal-top="imucal" aria-controls="cal-panel-imucal">IMU calibration</button><button type="button" class="flow-fieldcam flow-tool" data-flow="fieldcam" data-cal-top="fieldcam" aria-controls="cal-panel-fieldcam">Field camera</button></div></div><div class="flow-set" role="group" aria-labelledby="cal-kind-manual"><p class="flow-label" id="cal-kind-manual">Manual calibration</p><div class="flow-group">${flowStep_('cal-tab-electronics','electronics',1,'Electronics',' role="tab" data-cal-tab="electronics" aria-controls="cal-panel-electronics"')}${flowArrow}${flowStep_('cal-tab-mechanisms','tune',2,'Mechanisms',' role="tab" data-cal-tab="mechanisms" aria-controls="cal-panel-mechanisms"')}${flowArrow}${flowStep_('cal-tab-camera','camera',3,'Camera',' role="tab" data-cal-top="camera" aria-controls="cal-panel-camera"')}</div></div></div></nav>${sampleBanner}`;
   // Export (its own app view): everything that goes to the robot or into a file for it, in two steps, Autonomous and TeleOp.
   // Each has two sub-tabs (the same tab row as Calibrate → Camera's): the first sends it to the robot, Save to a file holds
   // its files. The line under the steps (#export-link, exportLink) says which robot those sends reach and how, found by
@@ -396,6 +396,7 @@ public class MyAuto implements DeckAutonomous {
   if(calRoot)calRoot.innerHTML=`<div class="cal-page">${calFlow}<div id="cal-gate" class="cal-gate" role="status" hidden><p class="hint ce-none"></p><ul id="cal-gate-items" class="cal-gate-items" hidden></ul><button id="cal-gate-sim" class="primary" type="button" hidden>Open Setup</button></div><div id="cal-debug-banner" class="notice cal-debug-banner" role="status" aria-live="polite" hidden><p data-banner-text></p><button type="button" class="secondary" data-banner-retry hidden>Try again</button></div>
     <p id="cal-told" class="rs-told" role="status" hidden></p>
     <div id="cal-panel-camera" role="tabpanel" aria-labelledby="cal-tab-camera" data-cal-top-panel="camera" hidden><div class="cal-elec2 cal-cam2"><aside class="sim-garage cal-elec-list" id="cal-cam-rail" aria-label="Cameras, and what to measure"></aside><section class="cal-card" id="cal-camera"></section></div></div>
+    <div id="cal-panel-imucal" role="tabpanel" data-cal-top-panel="imucal" aria-label="IMU calibration" hidden><section class="cal-card cal-imucal" id="cal-imucal" aria-label="IMU calibration"></section></div>
     <div id="cal-panel-fieldcam" role="tabpanel" data-cal-top-panel="fieldcam" aria-label="Field camera" hidden><div id="cal-fieldcam" class="fc-host"></div></div>
     <div id="cal-panel-calibrate" role="tabpanel" aria-labelledby="cal-tab-calibrate" data-cal-top-panel="calibrate" hidden>
     <div id="cal-panel-electronics" role="tabpanel" aria-labelledby="cal-tab-electronics" data-cal-panel="electronics"><div id="cal-electronics"><div id="cal-links"></div></div></div>
@@ -2588,7 +2589,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // The robot bar heads the view showing; it moves only when it is not there already (a move would end a rename being typed).
   const barTo=view=>{const page=view?.querySelector('.cal-page');if(setupBar&&page&&page.firstElementChild!==setupBar)page.prepend(setupBar);};
   // Calibrate's steps and tools are this flow's too; each step bar's buttons say where they go.
-  const CAL_FLOWS={electronics:'electronics',tune:'mechanisms',camera:'camera',calibrate:null,fieldcam:'fieldcam'};
+  const CAL_FLOWS={electronics:'electronics',tune:'mechanisms',camera:'camera',calibrate:null,imucal:'imucal',fieldcam:'fieldcam'};
   // Export's steps, the same way: each step bar button's flow and the tab it opens.
   const EXPORT_FLOWS={'export-auto':'auto','export-teleop':'teleop'};
   // The steps are a pipeline: Setup finds the robot, Configure gives it a configuration, Debug puts Torque Debug on it, then Calibrate.
@@ -2608,7 +2609,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const sampleCal={},sampleProject=()=>({...project,calibration:sampleCal});
   // With no robot only what moves around the page can be pressed: that includes the buttons that only go somewhere else
   // (Open Setup, Change it in Setup, Open Electronics, Electronics' Camera tile, Change in Configure, the to-… links, Debug's Try the camera tools).
-  const VIEW_KEEP='[data-flow],[data-cal-tab],[data-cal-top],.sim-setup-bar,.sim-setup-bar *,#cal-panel-fieldcam *,#cal-gate button,[data-elec-pick],[data-elec-next],#cal-mech-rail button,#cal-cam-rail button,[data-ce-hub],[data-ce-family],[data-ce-back],[data-ce-bus],[data-mech-sim-open],[data-elec-camera],[data-elec-configure],[data-cal-act^="to-"],[data-chassis^="to-"],[data-sim-cam],[data-cam-tab]';
+  const VIEW_KEEP='[data-flow],[data-cal-tab],[data-cal-top],.sim-setup-bar,.sim-setup-bar *,#cal-panel-fieldcam *,#cal-panel-imucal *,#cal-gate button,[data-elec-pick],[data-elec-next],#cal-mech-rail button,#cal-cam-rail button,[data-ce-hub],[data-ce-family],[data-ce-back],[data-ce-bus],[data-mech-sim-open],[data-elec-camera],[data-elec-configure],[data-cal-act^="to-"],[data-chassis^="to-"],[data-sim-cam],[data-cam-tab]';
   function viewOnly(box,on){if(!box)return;if(!on){for(const el of box.querySelectorAll('[data-view-only]')){el.disabled=false;delete el.dataset.viewOnly;}return;}
     for(const el of box.querySelectorAll('button,input,select,textarea'))if(!el.disabled&&!el.matches(VIEW_KEEP)){el.disabled=true;el.dataset.viewOnly='';}}
   // Configure is locked only while it holds the sample: a robot's own configuration left in it after an unplug is still the team's draft.
@@ -2641,12 +2642,13 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const calHost=()=>setupConn?.host||'usb';
   let calAutoText='';
   const debugAuto={page:'',going:false,fails:0,retryAt:0,hold:'',pressed:false,woke:false,upAt:0};
-  // Field camera needs Torque Debug only while its Automatic calibration shows with a real robot (fieldAutoDebug, set by ui/field-camera-auto.js).
-  let fieldAutoDebug=false;
+  // Field camera needs Torque Debug only while its Automatic calibration shows with a real robot (fieldAutoDebug), and IMU
+  // calibration only while it shows with a real robot (imuCalDebug), each set by its pane (ui/field-camera-auto.js needDebug).
+  let fieldAutoDebug=false,imuCalDebug=false;
   // Setup's tools run no Torque Debug, all but Debug, which is nothing but Torque Debug's readings: it is a page of its own
   // ('debug') that, like Calibrate, starts Torque Debug over the robot's Wi-Fi as well as over the cable.
   const debugShown=()=>setupShown&&flowStep==='debug';
-  const debugPage=()=>setupShown?(flowStep==='debug'?'debug':SETUP_TOOLS.includes(flowStep)?'':'setup'):calibrating?(calTop==='fieldcam'&&!fieldAutoDebug?'':'calibrate'):active?'simulate':'';
+  const debugPage=()=>setupShown?(flowStep==='debug'?'debug':SETUP_TOOLS.includes(flowStep)?'':'setup'):calibrating?(calTop==='fieldcam'&&!fieldAutoDebug||calTop==='imucal'&&!imuCalDebug?'':'calibrate'):active?'simulate':'';
   const debugBusy=()=>!!robotSending||!!checking?.running||!!hubTest||setupBusy||autoBusy||!!setupScanning;
   const debugAway=()=>document.visibilityState==='hidden';
   const debugWanted=()=>{const page=debugPage();return !!liveDebug&&!!page&&!!setupConn&&!!pipeline().config&&!window.deckHoldAuto&&(page==='calibrate'||page==='debug'||calHost()==='usb');};
@@ -5263,7 +5265,7 @@ r.sensorPlace=sp;
   // (the flywheel's speed and what each shot costs it, the hood angle by flywheel speed, the turret, feeder, intakes and
   // moving parts); the simulation runs on them. What the check measures is read from the check TeleOp generated for the
   // setup: one line for each step it asks about.
-  // calTop: 'calibrate' (Electronics or Mechanisms, calTab), 'camera' or 'fieldcam'. Debug is Setup's (Setup → Debug).
+  // calTop: 'calibrate' (Electronics or Mechanisms, calTab), 'camera', 'imucal' or 'fieldcam'. Debug is Setup's (Setup → Debug).
   let calibrating=false,calTop='calibrate',calTab='electronics',camPicked=false;
   window.DeckPartPicker?.install({photo:native?tag=>api.devicePhoto(tag):null});
   // The real photos Setup → Mechanisms shows (the rail, an item's header, + Add to Chassis and its Odometry & IMU choices) are
@@ -5284,14 +5286,17 @@ r.sensorPlace=sp;
   async function calibrateShow(){
     void detectLink();calSelect(calTop==='calibrate'?calTab:calTop);calRender();}
   function calTabs(attr,panel,key){for(const b of $$(`[data-${attr}]`)){const on=b.getAttribute(`data-${attr}`)===key;b.setAttribute('aria-selected',String(on));b.tabIndex=on?0:-1;}for(const p of $$(`[data-${panel}]`))p.hidden=p.getAttribute(`data-${panel}`)!==key;}
-  // Field camera is the automatic step, on the left; Electronics, Mechanisms and Camera the manual ones, on the right. Camera is the hub's camera, or the simulated webcam when it has none.
+  // IMU calibration and Field camera are the automatic steps, on the left; Electronics, Mechanisms and Camera the manual ones, on the right. Camera is the hub's camera, or the simulated webcam when it has none.
   // What Auto-configure said goes with the first tab change.
   const camHere=()=>{const u=hubUsb();if(Array.isArray(u?.devices))return u.devices.some(r=>r.config==='webcam'||r.config==='limelight');return Array.isArray(u)&&u.some(d=>d.type==='WEBCAM');};
   function camTab(){const b=$('#cal-tab-camera');if(!b)return;const on=camHere()||camPicked,tabs=$('[data-cal-top-tabs]');if(tabs)tabs.hidden=true;const sim=$('#cal-sim-cam');if(sim)sim.hidden=camHere();if(!on&&calTop==='camera')calSelect('electronics');}
-  function calSelect(key){const was=calTop;if(key==='camera')camPicked=camPicked||!camHere();if(['camera','calibrate','fieldcam'].includes(key))calTop=key;else{calTop='calibrate';calTab=key==='mechanisms'?'mechanisms':'electronics';}if(calTop!==was)calTold('');calTabs('cal-top','cal-top-panel',calTop);calTabs('cal-tab','cal-panel',calTab);
+  function calSelect(key){const was=calTop;if(key==='camera')camPicked=camPicked||!camHere();if(['camera','calibrate','imucal','fieldcam'].includes(key))calTop=key;else{calTop='calibrate';calTab=key==='mechanisms'?'mechanisms':'electronics';}if(calTop!==was)calTold('');calTabs('cal-top','cal-top-panel',calTop);calTabs('cal-tab','cal-panel',calTab);
     // On Camera neither Electronics nor Mechanisms is the tab picked. Anything else ('debug', from before Debug moved to Setup) lands on Electronics.
-    if(calTop==='camera')for(const b of $$('[data-cal-tab]')){b.setAttribute('aria-selected','false');b.tabIndex=-1;}camTab();flowMarks();usbDevices?.refresh();usbLive?.refresh();fieldCam?.shown(calibrating&&calTop==='fieldcam');
+    if(calTop==='camera')for(const b of $$('[data-cal-tab]')){b.setAttribute('aria-selected','false');b.tabIndex=-1;}camTab();flowMarks();usbDevices?.refresh();usbLive?.refresh();calAutoShown();
   }
+  // The two automatic panes share the simulated robot and Torque Debug's ask: the one hiding lets go before the one showing takes them.
+  function calAutoShown(){const on={fieldcam:calibrating&&calTop==='fieldcam',imucal:calibrating&&calTop==='imucal'},panes={fieldcam:fieldCam,imucal:imuCal};
+    for(const k of ['fieldcam','imucal'])if(!on[k])panes[k]?.shown(false);for(const k of ['fieldcam','imucal'])if(on[k])panes[k]?.shown(true);}
   for(const attr of ['cal-top','cal-tab'])for(const b of $$(`[data-${attr}]`)){b.onclick=()=>calSelect(b.getAttribute(`data-${attr}`));b.onkeydown=e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();const row=[...(b.closest('.flow-steps')||b.parentElement).querySelectorAll('[role=tab]')].filter(x=>!x.hidden),other=row[(row.indexOf(b)+(e.key==='ArrowRight'?1:row.length-1))%row.length];calSelect(other.dataset.calTop||other.dataset.calTab);other.focus();};}
   // Export's tabs: one shows at a time, and each draws itself when it opens. The line above them says which robot their sends reach (exportLink).
   function exportSelect(key){if(!Object.values(EXPORT_FLOWS).includes(key))return;exportTab=key;calTabs('export-tab','export-panel',key);flowMarks();exportRender();}
@@ -5388,7 +5393,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   const calMoreCode=()=>{try{return TU.constantLines(calMechList().map(x=>({name:x.name,template:x.template,rec:project.calibration?.mechs?.[x.id]})).filter(x=>x.rec),{lens:project.calibration?.lens});}catch{return null;}};
   // Before Automatic calibration or Mechanisms' automatic left turn moves the robot: each drive motor's current (ui/motor-check.js)
   // on a real robot over Torque Debug; null (nothing to check) with no robot.
-  function driveMotorsOn(names){return (setupConn||setupRobot)&&liveDebug?.running?.()&&window.DeckMotorCheck?window.DeckMotorCheck.create({debug:liveDebug}).motorsOn(names):Promise.resolve(null);}
+  function driveMotorsOn(names){return (setupConn||setupRobot)&&liveDebug?.running?.()&&window.DeckMotorCheck?window.DeckMotorCheck.create({debug:liveDebug}).motorsOn(names,{power:.2}):Promise.resolve(null);}
   chassisCal=window.DeckChassisCal&&calRoot?window.DeckChassisCal.create({box:$('#cal-chassis'),motorsOn:names=>driveMotorsOn(names),debug:{running:()=>!!liveDebug?.running(),start:()=>liveDebug?.begin?liveDebug.begin():liveDebug?.start(),state:()=>liveDebug?.state?.()||{},send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),values:()=>liveDebug?.values()||{},listen:fn=>liveDebug?liveDebug.listen(fn):()=>{}},project:()=>project,C,save:()=>calSave(),
     devices:()=>window.DeckLinks.devices(project.controller==='ftc'?project.calibration?.hub?.readout||[]:[],liveDebug?.latest()?.manifest||null),cpr:()=>{const r=window.DeckWiring.state(project).rows.find(x=>x.role==='drive');return window.DeckHardware.MODELS[r?.model]?.cpr||537.7;},
     toElectronics:()=>{calSelect('electronics');$('#cal-links').scrollIntoView({block:'start'});},toSimulate:()=>toSetupParts(),config:()=>project.calibration?.hub?.name||'',
@@ -5484,8 +5489,8 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     robot:()=>({length:project.robot.length,width:project.robot.width,heightIn:project.robot.heightIn}),plan:fieldPlan,
     fieldArt:()=>{try{return window.DeckFieldArt?.picture?.(L().field)||null;}catch{return null;}},
     toRun:async()=>{await api.page?.('simulation');selectTab('run');}}):null;
-  // Calibrate → Field camera → Automatic calibration (ui/field-camera-auto.js): the chassis checks of Electronics and Mechanisms,
-  // answered by the camera. It drives the robot over Torque Debug (liveDebug) with a robot connected, else Calibrate's
+  // Calibrate → Field camera → Automatic calibration and Calibrate → IMU calibration (ui/field-camera-auto.js): the chassis checks
+  // of Electronics and Mechanisms, answered by the camera or by the IMU alone. It drives the robot over Torque Debug (liveDebug) with a robot connected, else Calibrate's
   // simulated robot, and writes what it found where Electronics and Mechanisms keep a person's answers: with no robot,
   // only the simulated robot's records (sampleCal, as Electronics does), never this setup's own.
   if(window.DeckFieldAuto){
@@ -5522,7 +5527,9 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
         const left=K.pinHeading(ch)?ch.pinLeft:ch.imuLeft,up=left&&!left.stale&&(left.sign===1||left.sign===-1)?{axis:left.axis==='heading'?'heading':left.axis||'Z',sign:left.sign,from:'left'}:K.pinHeading(ch)?{axis:'heading',sign:1,from:'setup'}:{...L.setupUp(ch.mount),from:'setup'};
         return {names:Object.values(guess).filter(Boolean),guess,reversed,imu:K.hubHeading(ch)?ch.imu:K.pinHeading(ch)?ch.pinpoint:'',imuKind:K.pinHeading(ch)?'pinpoint':'hub',up};},
       records:autoRecords,
-      away:()=>document.visibilityState==='hidden'||!(calibrating&&calTop==='fieldcam')});}
+      away:()=>document.visibilityState==='hidden'||!(calibrating&&(calTop==='fieldcam'||calTop==='imucal'))});
+    // Calibrate → IMU calibration: the same run, IMU only (ui/imu-drive-cal.js through DeckFieldAuto), on a page of its own with no camera.
+    const imuBox=$('#cal-imucal');if(imuBox)imuCal=window.DeckFieldAuto.create({box:imuBox,field:{fieldSize:144},mode:'imu',needDebug:on=>{if(imuCalDebug===!!on)return;imuCalDebug=!!on;void debugAutoTick();}});}
   // Calibrate → Mechanisms → IMU turn test (ui/sim-turn-test.js), the step after IMU tuning: run in Torque Debug by Mechanisms'
   // chassis (ui/sim-chassis-cal.js turnTest), the U line's test job, by the turning numbers IMU tuning found.
   function turnTestOf(){const T=chassisCal?.turnTest,input=chassisCal?.teleopInput?.();if(project.controller!=='ftc'||!T)return null;
@@ -5906,7 +5913,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     flow(step){if(Object.hasOwn(EXPORT_FLOWS,step))return exportSelect(EXPORT_FLOWS[step]);if(!Object.hasOwn(CAL_FLOWS,step))flowChosen=true;if(Object.hasOwn(CAL_FLOWS,step))calSelect(CAL_FLOWS[step]||calTab);else if(SETUP_ORDER.includes(step))showSetupStep(step);else{flowStep=step;setupRender();}flowMarks();hubWatch();axonShown();swyftShown();servoTestShown();debugOpened();},setup(value){const was=setupShown;setupShown=!!value&&!!setupRoot;if(was&&!setupShown)$('#sim-setup-resume').hidden=true;if(setupShown)barTo(setupRoot);if(setupShown&&!was&&!flowChosen)flowStep=setupConn?'setup':SETUP_ORDER.includes(flowStep)?flowStep:'robot';if(setupShown&&!was){if(SETUP_ORDER.includes(flowStep)){if(stepHidden(flowStep))flowStep=SETUP_ORDER.find(s=>!stepHidden(s))||'robot';setupStep=flowStep;setupSteps();setupStepPanel();setupGate();}setupRender();flowMarks();}hubWatch();axonShown();swyftShown();servoTestShown();if(setupShown&&!was)debugOpened();if(!setupShown&&was){if(hubTest){hubTest=null;void liveDebug?.stop();}}},
     // Export: the robot bar heads it, the tab last open shows, and the robot is looked for (never Torque Debug: main stops it).
     exporting(value){const was=exporting;exporting=!!value&&!!exportRoot;if(exporting)barTo(exportRoot);if(exporting&&!was){void detectLink();exportSelect(exportTab);}hubWatch();},
-    calibrate(value){const was=calibrating;calibrating=!!value&&!!calRoot;fieldCam?.shown(calibrating&&calTop==='fieldcam');if(calibrating)barTo(calRoot);if(calibrating&&!was)void calibrateShow();if(was&&!calibrating)calTold('');hubWatch();clearInterval(gateTimer);gateTimer=calibrating?setInterval(calGate,1000):null;calGate();},
+    calibrate(value){const was=calibrating;calibrating=!!value&&!!calRoot;calAutoShown();if(calibrating)barTo(calRoot);if(calibrating&&!was)void calibrateShow();if(was&&!calibrating)calTold('');hubWatch();clearInterval(gateTimer);gateTimer=calibrating?setInterval(calGate,1000):null;calGate();},
     activate(value){
     if(value)reliableNote();
     if(value){if(setupBar&&setupHome)setupHome.before(setupBar);}

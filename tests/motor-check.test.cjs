@@ -78,11 +78,11 @@ test('pairing lists each motor’s encoder port and what to re-plug in one go',(
   assert.deepEqual(M.pairing([r('left','left',true)]).fixes,[]);
 });
 
-test('motorsOn checks one motor at a time at no more than 25 %, and stops each with X',async()=>{
+test('motorsOn checks one motor at a time at no more than 50 %, and stops each with X',async()=>{
   const r=robot(['left','arm']);try{await new Promise(d=>setTimeout(d,100));
     const seen=[],out=await M.create({debug:r.debug}).motorsOn(['left','right','arm'],{power:.9,onEach:x=>seen.push(x.name)});
     assert.deepEqual(out.map(x=>[x.name,x.result]),[['left','on'],['right','off'],['arm','on']]);assert.deepEqual(out.map(x=>x.encoder),['own','none','own'],'each turning motor’s own encoder moved');assert.deepEqual(out.map(x=>x.state),['ok','fix','ok']);assert.deepEqual(seen,['left','right','arm']);
-    const powers=r.sent.filter(l=>l.startsWith('M\t')).map(l=>+l.split('\t')[2]);assert.ok(Math.max(...powers)<=.25,'never above 25 %, whatever was asked');
+    const powers=r.sent.filter(l=>l.startsWith('M\t')).map(l=>+l.split('\t')[2]);assert.ok(Math.max(...powers)<=.5,'never above 50 %, whatever was asked');
     for(const n of ['left','right','arm']){const last=r.sent.map((l,i)=>[l,i]).filter(([l])=>l.startsWith(`M\t${n}\t`)).at(-1)[1];assert.equal(r.sent[last],`M\t${n}\t0`);assert.equal(r.sent[last+1],'X','X after each pulse');}
   }finally{r.stop();}
 });
