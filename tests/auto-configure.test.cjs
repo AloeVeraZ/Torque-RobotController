@@ -127,7 +127,7 @@ test('Setup and Calibrate each have their own steps; Debug follows Servo Test in
   assert.deepEqual([...calBar.matchAll(/<p class="flow-label" id="([\w-]+)">([^<]+)<\/p>/g)].map(m=>m[2]),['Automatic calibration','Manual calibration'],'automatic on the left, manual on the right');
   assert.ok(calBar.indexOf('Automatic calibration')<calBar.indexOf('data-flow="fieldcam"')&&calBar.indexOf('data-flow="fieldcam"')<calBar.indexOf('Manual calibration')&&calBar.indexOf('Manual calibration')<calBar.indexOf("'electronics'"),'each label sits over its own group');
   assert.doesNotMatch(calBar,/data-flow="debug"|cal-kinds|flow-extra/,'no Debug in Calibrate, and no line under the bar');
-  assert.deepEqual([...setupBar.matchAll(/class="flow-(\w+) flow-tool" data-flow="(\w+)"/g)].map(m=>m[2]),['axon','swyft','servotest','debug'],'Setup: the programmers, Servo Test, then Debug');
+  assert.deepEqual([...setupBar.matchAll(/class="flow-(\w+) flow-tool" data-flow="(\w+)"/g)].map(m=>m[2]),['axon','swyft','servotest'],'Setup: the programmers and Servo Test');assert.match(setupBar,/flowStep_\('rs-tool-debug','debug',5,'Debug \(optional\)'/,'Setup: Debug is step 5, optional, after Configure');
   assert.match(setupBar,/class="flow-axon flow-tool" data-flow="axon"><span class="flow-new">New<\/span>Axon Programmer/);
   assert.doesNotMatch(src,/data-cal-top="(axon|swyft|servotest)"|cal-panel-(axon|swyft|servotest)/,'nothing of them left in Calibrate');
   // Setup: Robot, Mechanisms (or a kit's Chassis), Hubs, Configure.

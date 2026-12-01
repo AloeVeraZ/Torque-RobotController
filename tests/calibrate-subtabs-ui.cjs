@@ -29,7 +29,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     // The servo tools and Debug are Setup's: they open there.
     assert.deepEqual(await page.evaluate(()=>['axon','swyft','servotest','debug','fieldcam'].map(k=>simulation.pageOf(k))),['setup','setup','setup','setup','calibrate']);
     // Setup → Debug: last of Setup's tools, after Servo Test. With no robot it shows the Simulated robot's boxes, and Calibrate has no Debug panel left.
-    assert.deepEqual(await page.$$eval('#setup-view .setup-flow .flow-tool',l=>l.map(b=>b.textContent.replace(/^New/,''))),['Axon Programmer','SWYFT Programmer','Servo Test','Debug']);
+    assert.deepEqual(await page.$$eval('#setup-view .setup-flow .flow-tool',l=>l.map(b=>b.textContent.replace(/^New/,''))),['Axon Programmer','SWYFT Programmer','Servo Test']);assert.deepEqual(await page.$$eval('#setup-view .setup-flow .flow-group:not(.flow-tools) [data-flow]:not([hidden])',l=>l.map(b=>b.textContent.trim())),['1Robot','2Mechanisms','3Hubs','4Configure','5Debug (optional)']);
     assert.equal(await page.locator('#cal-panel-debug').count(),0);
     await page.evaluate(()=>document.querySelector('#rs-tool-debug').click());await page.waitForFunction(()=>state.page==='setup');await page.waitForSelector('#cal-debug',{state:'visible'});
     assert.equal(await page.getAttribute('#rs-tool-debug','data-here'),'','Debug is where you are');assert.equal(await page.locator('#rs-step-debug [data-sample-banner]').isVisible(),true,'the Simulated robot line says what it shows');
