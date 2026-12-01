@@ -69,6 +69,8 @@
 .fc-rtag > figcaption { margin-top: 6px; color: var(--muted); font-size: var(--text-sm); text-align: center; }
 .fc-ask { color: var(--text); font-weight: 600; }
 .fc-auto { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+/* Calibrate → IMU calibration: the same pane (ui/field-camera-auto.js, IMU only) on a page of its own, one column at a reading width. */
+.cal-imucal { max-width: 72ch; min-width: 0; }
 .fc-rt-robot { fill: var(--raised); stroke: var(--line-strong); stroke-width: 2; }
 .fc-rt-axes path { fill: none; stroke: var(--text); stroke-linecap: round; }
 .fc-rt-headfill { fill: var(--text); }

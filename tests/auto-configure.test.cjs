@@ -115,17 +115,18 @@ test('Debug: a Limelight says how it is',()=>{
 });
 test('Setup and Calibrate each have their own steps; Debug follows Servo Test in Setup, and USB devices are inside Debug, not Electronics',()=>{
   const src=fs.readFileSync(path.join(__dirname,'../ui/simulation.js'),'utf8');
-  // Calibrate: Electronics, Mechanisms, Camera, numbered (Manual calibration); Field camera (Automatic calibration) has no number.
+  // Calibrate: Electronics, Mechanisms, Camera, numbered (Manual calibration); IMU calibration and Field camera (Automatic calibration) have no number.
   const cal=[...src.matchAll(/flowStep_\('cal-tab-(\w+)','(\w+)',(\d),'([^']+)'/g)].map(m=>[m[1],+m[3],m[4]]);
   assert.deepEqual(cal,[['electronics',1,'Electronics'],['mechanisms',2,'Mechanisms'],['camera',3,'Camera']]);
   // Export: Autonomous and TeleOp, numbered. Each has two sub-tabs: Send to robot (Controls and sending on TeleOp), then Save to a file.
   assert.deepEqual([...src.matchAll(/flowStep_\('export-tab-(\w+)','([\w-]+)',(\d),'([^']+)'/g)].map(m=>[m[1],+m[3],m[4]]),[['auto',1,'Autonomous'],['teleop',2,'TeleOp']]);
   assert.match(src,/exportSubs\('auto','Autonomous',\[\['send','Send to robot'\],\['files','Save to a file'\]\]\)/);assert.match(src,/exportSubs\('teleop','TeleOp',\[\['controls','Controls and sending'\],\['files','Save to a file'\]\]\)/);
-  // Calibrate's bar: Automatic calibration (Field camera) on the left, then Manual calibration, each under its label. Setup's tools: the programmers, Servo Test, then Debug.
+  // Calibrate's bar: Automatic calibration (IMU calibration, then Field camera) on the left, then Manual calibration, each under its label. Setup's tools: the programmers, Servo Test, then Debug.
   const calBar=src.slice(src.indexOf('const calFlow='),src.indexOf('`;',src.indexOf('const calFlow='))),setupBar=src.slice(src.indexOf('const setupFlow='),src.indexOf('`;',src.indexOf('const setupFlow=')));
-  assert.deepEqual([...calBar.matchAll(/class="flow-(\w+) flow-tool" data-flow="(\w+)"/g)].map(m=>m[2]),['fieldcam'],'Field camera is Calibrate\u2019s only tool');
+  assert.deepEqual([...calBar.matchAll(/class="flow-(\w+) flow-tool" data-flow="(\w+)"/g)].map(m=>m[2]),['imucal','fieldcam'],'IMU calibration, then Field camera, are Calibrate\u2019s tools');
+  assert.match(calBar,/data-flow="imucal" data-cal-top="imucal" aria-controls="cal-panel-imucal">IMU calibration</,'IMU calibration is its own page');
   assert.deepEqual([...calBar.matchAll(/<p class="flow-label" id="([\w-]+)">([^<]+)<\/p>/g)].map(m=>m[2]),['Automatic calibration','Manual calibration'],'automatic on the left, manual on the right');
-  assert.ok(calBar.indexOf('Automatic calibration')<calBar.indexOf('data-flow="fieldcam"')&&calBar.indexOf('data-flow="fieldcam"')<calBar.indexOf('Manual calibration')&&calBar.indexOf('Manual calibration')<calBar.indexOf("'electronics'"),'each label sits over its own group');
+  assert.ok(calBar.indexOf('Automatic calibration')<calBar.indexOf('data-flow="imucal"')&&calBar.indexOf('data-flow="imucal"')<calBar.indexOf('data-flow="fieldcam"')&&calBar.indexOf('data-flow="fieldcam"')<calBar.indexOf('Manual calibration')&&calBar.indexOf('Manual calibration')<calBar.indexOf("'electronics'"),'each label sits over its own group');
   assert.doesNotMatch(calBar,/data-flow="debug"|cal-kinds|flow-extra/,'no Debug in Calibrate, and no line under the bar');
   assert.deepEqual([...setupBar.matchAll(/class="flow-(\w+) flow-tool" data-flow="(\w+)"/g)].map(m=>m[2]),['axon','swyft','servotest'],'Setup: the programmers and Servo Test');assert.match(setupBar,/flowStep_\('rs-tool-debug','debug',5,'Debug \(optional\)'/,'Setup: Debug is step 5, optional, after Configure');
   assert.match(setupBar,/class="flow-axon flow-tool" data-flow="axon"><span class="flow-new">New<\/span>Axon Programmer/);

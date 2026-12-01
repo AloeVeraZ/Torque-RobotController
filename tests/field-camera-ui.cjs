@@ -2,8 +2,8 @@
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Calibrate → Field camera in the real app with no robot, on the Simulated camera: Off to one side and Above the middle on a
 // good camera, then an ordinary one, then a poor one. The list is in two groups, Setup (Camera, Tag setup, Field setup,
-// Robot setup) and Calibrate (Automatic calibration, Watch); Automatic calibration is locked, with a sentence, until Field
-// setup and Robot setup are done. Tag setup asks whether the tags are printed and, for one colour, shows the pieces and the
+// Robot setup) and Calibrate (Automatic calibration, Watch); Automatic calibration opens but its Start is off, with a sentence,
+// until Field setup and Robot setup are done. Tag setup asks whether the tags are printed and, for one colour, shows the pieces and the
 // steps. Each time: all 5 tags are seen and their roles named, Find the field works out which tag is where and tells red
 // from blue by the simulated field's colours with no press, succeeds with a quality line, and asks the team to check the
 // corners (No, fix it asks for red's left, pressed on the field and then on the camera's picture; Yes, that's right finishes
@@ -24,18 +24,22 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);await page.setViewportSize({width:1280,height:800});
     const shoot=async name=>{for(const theme of ['light','dark']){await page.evaluate(t=>{document.documentElement.dataset.theme=t;},theme);await wait(250);await page.screenshot({path:path.join(shots,`${name}-${theme}.png`)});}await page.evaluate(()=>{delete document.documentElement.dataset.theme;});};
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');
-    // Field camera is Automatic calibration, on the left of Calibrate's bar, and its only tool: Debug is Setup's.
-    assert.deepEqual(await page.$$eval('#calibrate-view .flow-tools [data-flow]',l=>l.map(b=>b.textContent.replace(/^New/,''))),['Field camera']);
+    // Automatic calibration, on the left of Calibrate's bar, is IMU calibration then Field camera: Debug is Setup's.
+    assert.deepEqual(await page.$$eval('#calibrate-view .flow-tools [data-flow]',l=>l.map(b=>b.textContent.replace(/^New/,''))),['IMU calibration','Field camera']);
     assert.equal(await page.$eval('#calibrate-view .flow-auto .flow-label',e=>e.textContent),'Automatic calibration');
     await page.click('[data-cal-top=fieldcam]');await page.waitForSelector('#cal-panel-fieldcam:not([hidden]) .fc-rail');
     assert.equal(await page.getAttribute('[data-cal-top=fieldcam]','data-here'),'');
     assert.deepEqual(await page.$$eval('.fc-rail > h3',l=>l.map(h=>h.textContent)),['Setup','Calibrate'],'two groups, as Mechanisms draws them');
     assert.deepEqual(await page.$$eval('.fc-rail .sim-garage-rail',l=>l.map(g=>[...g.querySelectorAll('[data-fc-view] b')].map(b=>b.textContent.replace('✓','').trim()))),[['Camera','Tag setup','Field setup','Robot setup'],['Automatic calibration','Watch']]);
     assert.equal(await page.getAttribute('[data-fc-src=sim]','aria-pressed'),'true','the simulated camera is the default');
-    // Automatic calibration is locked until Field setup and Robot setup are done, and says so.
-    // Before setup, Automatic calibration still opens: it runs IMU only, which needs no camera.
+    // Before setup, Automatic calibration opens and says what is left, with Start off. It is the camera's only: the IMU alone
+    // is Calibrate → IMU calibration, named in one line, with no switch here.
+    assert.match(await page.textContent('[data-fc-view=auto]'),/Finish setup first/);
     await page.click('[data-fc-view=auto]');assert.equal(await page.locator('[data-fc-view=auto].locked').count(),0);
-    await page.waitForSelector('[data-fc-auto]');await shoot('auto-imu-only');
+    await page.waitForSelector('[data-fc-auto]');assert.equal(await page.locator('[data-fc-auto] [data-fca-mode]').count(),0,'no IMU only switch');
+    assert.equal(await page.textContent('[data-fc-auto] [data-fca-imucal]'),'To find the motor directions with the IMU alone, with no camera, use Calibrate → IMU calibration.');
+    assert.match(await page.textContent('[data-fc-auto]'),/Finish Field setup first\..*Finish Robot setup first\./s);assert.equal(await page.isDisabled('[data-fc-auto] [data-fca=start]'),true);
+    await shoot('auto-before-setup');
     // Tag setup: the question first; No offers the two ways and the print files; One colour shows the five pieces with their
     // tags and the steps; Yes goes on to Field setup and is remembered. The tags' size and how they sit are here, locked.
     await page.click('[data-fc-view=setup]');
@@ -110,7 +114,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
       await page.waitForSelector('[data-fc-checked]');assert.match(await page.textContent('[data-fc-view=field]'),/Checked/);
       assert.equal(await page.locator('[data-fc-view=field].done').count(),1);
       if(first){await shoot('field-checked');
-        // Automatic calibration opens (IMU only) while Robot setup is not done.
+        // Automatic calibration opens, Start off, while Robot setup is not done.
         await page.click('[data-fc-view=auto]');await page.waitForSelector('[data-fc-auto]');
         // Robot setup: X (left) and Y (forward) from the robot's centre, the tag's mark following, the example photo captioned,
         // the three steps; Done unlocks Automatic calibration.
@@ -189,7 +193,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     // No, fix it after a restart, with no frames kept: a new find that asks for red's left at once.
     await page.click('[data-fc-view=field]');await page.click('[data-fc=field-no]');await page.waitForSelector('[data-fc-red]',{timeout:30000});
     await page.click('[data-fc-red="3"]');await page.waitForSelector('[data-fc=field-yes]',{timeout:30000});assert.match(await page.textContent('[data-fc-where]'),/^Tag 3 is at red’s left/);
-    assert.match(await page.textContent('[data-fc-view=auto]'),/IMU only until setup is done/,'IMU only again until the corners are checked');await page.click('[data-fc=field-yes]');
+    assert.match(await page.textContent('[data-fc-view=auto]'),/Finish setup first/,'not ready again until the corners are checked');await page.click('[data-fc=field-yes]');
     await page.click('[data-fc-view=watch]');await page.waitForFunction(()=>!!document.querySelector('[data-fc-stage]')?.dataset.pose,null,{timeout:20000});
     {const p=JSON.parse(await page.getAttribute('[data-fc-stage]','data-pose'));assert.ok(Math.hypot(p.x-p.truth.x,p.y-p.truth.y)<1,'tracks after a restart');}
     // Leaving Calibrate stops it: no more frames are read.
