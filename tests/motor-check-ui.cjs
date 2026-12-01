@@ -5,13 +5,13 @@ const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real
 // The robot: left (port 0) and right (port 1) have their encoder cables crossed, arm (port 2) is wired right but stiff (it
 // turns only above 60 %), and lift (port 3) has no power cable, its encoder cable still in.
 //  A. With no robot, Check motors is off and says to connect first.
-//  B. With a robot, Check motors says the robot turns and asks once; each motor gets one pulse of at most 50 %, one at a time,
-//     each ended with X; arm, which draws current but whose encoder does not move at 50 %, gets one more at 80 %. left and
-//     right each name the other's port as where their encoder is, arm works but turned only at 80 %, lift Draws no current,
-//     and the list above says to swap the encoder cables in ports 0 and 1.
+//  B. With a robot, Configure's Check motors is the quiet presence check: each motor gets 5 % for a moment, one at a time,
+//     each ended with X, with no warning and no encoder list. left, right and arm are Plugged in, lift has nothing on its port.
 //     Afterwards Torque Debug gives way again to what Setup asks of the robot (debug-release).
 //  C. The results stay while the configuration is the same; an unsaved change turns the check off until Save.
-//  D. Setup → Debug: Check cables on one motor and Check motors on the hub say the same, and change nothing in Setup.
+//  D. Setup → Debug: Check cables at the power the person sets (50 % at first, at most 85 %), warned once; the stiff arm is
+//     offered Try again at 80 %, and only that press sends 80 %. Check motors at 30 % finds the crossed encoders. Nothing in
+//     Setup changes.
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright node tests/motor-check-ui.cjs
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
 const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.join(__dirname,'..'),wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -56,41 +56,51 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<Robot type
     await app.evaluate(()=>{global.__plugged=true;});
     await soon('the robot’s configuration in Configure',async()=>(await page.textContent(`${cfg} .ce-bar`)).includes('robot')&&await page.locator(`${cfg} [data-ce-hub]`).count()>0);
     await motors();await soon('Check motors on',async()=>!(await page.isDisabled(`${cfg} [data-ce-motors-check]`)));
-    assert.match(await page.textContent(`${cfg} .ce-check-bar .hint`),/wheels off the ground/);
+    // Configure only asks whether a motor is there: 5 % for a moment, current only, no warning, no encoder list.
+    assert.equal(await page.textContent(`${cfg} .ce-check-bar .hint`),'Check motors gives each motor a tiny bit of power, one at a time, to see that it is connected.');
     await page.click(`${cfg} [data-ce-motors-check]`);
     await soon('every motor checked',async()=>{const t=await page.$$eval(`${cfg} .ce-check-result`,l=>l.map(x=>x.textContent));return t.length===4&&t.every(x=>x&&x!=='Checking…');},60000);
     const said=await page.$$eval(`${cfg} .ce-check-result`,l=>l.map(x=>x.textContent));
-    assert.match(said[0],/^Runs, but its encoder is plugged into port 1 \(right\)\./,said[0]);assert.match(said[1],/^Runs, but its encoder is plugged into port 0 \(left\)\./,said[1]);
-    const STIFF='Working, but it turned only at 80 %, not at 50 %. Encoder on its own port. Check its wheel for rubbing, a tight bevel gear or a bent shaft.';
-    assert.equal(said[2],STIFF);assert.equal(said[3],'Draws no current: check its power cable and port');
-    assert.deepEqual(await page.$$eval(`${cfg} [data-ce-pairs] .cal-debug-warn`,l=>l.map(x=>x.textContent)),['Swap the encoder cables in port 0 and port 1 (left and right). If the wrong motors turned instead, swap their power cables.']);
-    assert.deepEqual(await page.$$eval(`${cfg} [data-ce-pairs] li`,l=>l.map(x=>[x.textContent,x.hasAttribute('data-mismatch')])),[['left: port 1 (right), not its own',true],['right: port 0 (left), not its own',true],['arm: port 2, its own',false],['lift: no current, so no encoder to pair',false]]);
-    assert.equal(dialogs.length,1);assert.match(dialogs[0],/turns a little.*wheels off the ground/);
+    assert.deepEqual(said,['Plugged in','Plugged in','Plugged in','Nothing on this port. Check its power cable.']);
+    assert.equal(await page.locator(`${cfg} [data-ce-pairs]`).count(),0,'no encoder list in Configure');assert.equal(dialogs.length,0,'nothing to warn about');
     const {sent,two}=await app.evaluate(()=>({sent:global.__sent,two:!!global.__twoAtOnce}));const pulses=sent.filter(l=>/^M\t/.test(l));
-    assert.equal(two,false,'one motor at a time');assert.ok(pulses.length>2&&pulses.every(l=>+l.split('\t')[2]<=(l.startsWith('M\tarm\t')?.8:.5)),`at most 50 %, the stiff arm 80 %: ${pulses.slice(0,3)}`);
-    assert.ok(pulses.includes('M\tarm\t0.800')&&pulses.indexOf('M\tarm\t0.500')<pulses.indexOf('M\tarm\t0.800'),'arm at 80 % only after its 50 % pulse');
+    assert.equal(two,false,'one motor at a time');assert.ok(pulses.length>=8&&pulses.every(l=>[0,.05].includes(+l.split('\t')[2])),`5 % only: ${pulses.slice(0,3)}`);
     for(const n of ['left','right','arm','lift']){const i=sent.lastIndexOf(`M\t${n}\t0`);assert.ok(i>=0,`${n} is stopped`);assert.equal(sent[i+1],'X',`X after ${n}`);}
-    assert.deepEqual(await page.$$eval(`${cfg} .ce-check-result`,l=>l.map(x=>x.dataset.state)),['fix','fix','fix','fix']);
+    assert.deepEqual(await page.$$eval(`${cfg} .ce-check-result`,l=>l.map(x=>x.dataset.state)),['ok','ok','ok','fix']);
     await page.screenshot({path:path.join(root,'test-results','motor-check.png')}).catch(()=>{});
     await soon('Torque Debug given back to Setup',async()=>await app.evaluate(()=>global.__claim)===false,3000);
     // C. Away and back: still there. A new name is a change to save: the check is off until Save, and that motor's result goes.
-    await motors();assert.match(await page.textContent(`${cfg} .ce-check-result`),/plugged into port 1/);assert.equal(await page.locator(`${cfg} [data-ce-pairs]`).count(),1,'the list stays too');
+    await motors();assert.equal(await page.textContent(`${cfg} .ce-check-result`),'Plugged in');
     await page.fill(`${cfg} #ce-name-0`,'drive');await page.press(`${cfg} #ce-name-0`,'Tab');await soon('the check waits for Save',()=>page.isDisabled(`${cfg} [data-ce-motors-check]`));
     assert.match(await page.textContent(`${cfg} .ce-check-bar .hint`),/^Save first/);assert.equal(await page.textContent(`${cfg} .ce-check-result`),'','drive has not been checked');
-    assert.equal(await page.locator(`${cfg} [data-ce-pairs]`).count(),0,'a motor of the list changed, so the list goes');
-    // D. Setup → Debug, the same check, only to look at.
-    const before=await page.evaluate(()=>JSON.stringify(Object.entries(localStorage).sort()));await app.evaluate(()=>{global.__sent=[];});
+    // D. Setup → Debug: Check cables, at the power the person sets. It warns once, never raises the power by itself, and offers
+    // Try again at 80 % for the stiff arm; only that press sends 80 %. Nothing in Setup changes.
+    // What Torque keeps, less Debug's own note of which encoders it has seen count (the motors turn here first, since Configure's
+    // check no longer turns them).
+    const kept=()=>JSON.stringify(Object.entries(localStorage).filter(([k])=>k!=='torque-debug-sensing').sort()),before=await page.evaluate(kept);await app.evaluate(()=>{global.__sent=[];});
     await flow('debug');const box=n=>page.locator(`#cal-debug [data-port="motor:${n}"]`);await soon('Debug shows the motors',()=>box('arm').isVisible());
     await soon('Check cables on',async()=>!(await box('arm').locator('[data-cable-one]').isDisabled()));
-    await box('arm').locator('[data-cable-one]').click();await soon('arm checked',async()=>(await box('arm').locator('[data-cable-text]').textContent())===STIFF,20000);
-    assert.equal(dialogs.length,2,'Debug asks once too');assert.equal(await box('arm').locator('[data-cable-text]').getAttribute('data-state'),'fix');
+    assert.equal(await page.inputValue('#cal-debug [data-cable-power]'),'50','50 % at first');
+    await box('arm').locator('[data-cable-one]').click();await soon('arm checked',async()=>/^Runs, but no encoder moved/.test(await box('arm').locator('[data-cable-text]').textContent()),20000);
+    assert.equal(dialogs.length,1,'Debug asks once');const retry=box('arm').locator('[data-cable-retry]');assert.equal(await retry.isVisible(),true,'Try again at 80 % is offered');
+    assert.equal(await retry.textContent(),'Try again at 80 %');
+    {const s=await app.evaluate(()=>global.__sent);assert.ok(s.filter(l=>/^M\t/.test(l)).every(l=>+l.split('\t')[2]<=.5),'50 % until the press');}
+    const STIFF='Working at 80 %, but it did not turn at 50 %. Encoder on its own port. Check its wheel for rubbing, a tight bevel gear or a bent shaft.';
+    await retry.click();await soon('arm checked at 80 %',async()=>(await box('arm').locator('[data-cable-text]').textContent())===STIFF,20000);
+    assert.equal(await box('arm').locator('[data-cable-text]').getAttribute('data-state'),'fix');assert.equal(await retry.isVisible(),false,'not offered again');assert.equal(dialogs.length,1);
+    {const s=await app.evaluate(()=>global.__sent);assert.ok(s.includes('M\tarm\t0.800'));const i=s.lastIndexOf('M\tarm\t0');assert.equal(s[i+1],'X');}
+    // The person's own power: 30 % for every motor on the hub.
+    await app.evaluate(()=>{global.__sent=[];});await page.fill('#cal-debug [data-cable-power]','30');await page.press('#cal-debug [data-cable-power]','Tab');
     await page.click('#cal-debug [data-cable-all]');await soon('every motor checked in Debug',async()=>(await page.$$eval('#cal-debug [data-cable-text]',l=>l.map(x=>x.textContent))).every(x=>x&&x!=='Checking…'),60000);
     const dsaid=Object.fromEntries(await page.$$eval('#cal-debug [data-cable-text]',l=>l.map(x=>[x.dataset.cableText,x.textContent])));
     assert.match(dsaid.left,/plugged into port 1 \(right\)/);assert.match(dsaid.right,/plugged into port 0 \(left\)/);assert.equal(dsaid.lift,'Draws no current: check its power cable and port');
+    assert.match(dsaid.arm,/^Runs, but no encoder moved/,'the stiff arm does not turn at 30 %');assert.equal(await retry.isVisible(),true);
     assert.match(await page.textContent('#cal-debug [data-cable-pairs]'),/Swap the encoder cables in port 0 and port 1/);
-    {const sent=await app.evaluate(()=>global.__sent),pulses=sent.filter(l=>/^M\t/.test(l));assert.ok(pulses.length&&pulses.every(l=>Math.abs(+l.split('\t')[2])<=(l.startsWith('M\tarm\t')?.8:.5)));assert.equal(await app.evaluate(()=>!!global.__twoAtOnce),false);
+    {const sent=await app.evaluate(()=>global.__sent),pulses=sent.filter(l=>/^M\t/.test(l));assert.ok(pulses.length&&pulses.every(l=>[0,.3].includes(Math.abs(+l.split('\t')[2]))),`30 % only: ${pulses.slice(0,4)}`);assert.equal(await app.evaluate(()=>!!global.__twoAtOnce),false);
       for(const n of ['left','right','arm','lift']){const i=sent.lastIndexOf(`M\t${n}\t0`);assert.ok(i>=0);assert.equal(sent[i+1],'X',`X after ${n} in Debug`);}}
-    assert.equal(await page.evaluate(()=>JSON.stringify(Object.entries(localStorage).sort())),before,'Debug changed nothing that Torque keeps');
+    // Never above 85 %, whatever is typed.
+    await page.fill('#cal-debug [data-cable-power]','100');await page.press('#cal-debug [data-cable-power]','Tab');assert.equal(await page.inputValue('#cal-debug [data-cable-power]'),'85');
+    assert.equal(await page.evaluate(kept),before,'Debug changed nothing that Torque keeps');
     await page.screenshot({path:path.join(root,'test-results','motor-check-debug.png')}).catch(()=>{});
     assert.deepEqual(errors,[]);console.log('Configure and Debug, motor check: all passed');
   }finally{await app.close().catch(()=>{});fs.rmSync(data,{recursive:true,force:true});}

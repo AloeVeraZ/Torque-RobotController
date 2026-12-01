@@ -134,13 +134,11 @@
   function details(d,port,use,check){const gears=A().GEARING[d.tag],enc=use?.encoder,on=typeof enc?.plugged==='boolean'?enc.plugged:d.encoder!==false,id=`ce-enc-use-${port}`;
     const reads=on&&enc&&!enc.pod&&enc.list.length?`<label for="${id}">It reads<select id="${id}" data-ce-enc-use="${port}"><option value=""${enc.now?'':' selected'}>The motor’s own encoder</option>${enc.list.map(r=>`<option value="${esc(r.key)}"${r.key===enc.now?' selected':''}>${esc(r.label)}</option>`).join('')}</select></label>`:'';
     return `<div class="ce-details">${gears?`<label>Gearbox<select data-ce-gear="${port}"><option value="">Gear ratio: not set</option>${gears.map(g=>`<option value="${esc(g.id)}"${g.id===d.gear?' selected':''}>${esc(g.label)}</option>`).join('')}</select></label>`:''}<label class="ce-switch">Encoder cable plugged in<input type="checkbox" data-ce-encoder="${port}"${on?' checked':''}></label>${reads}${checkHtml(d,port,check)}</div>`;}
-  // Is it plugged in, and is its encoder on its own port? (ui/motor-check.js.) check: {off: why it cannot run now, or '', busy,
-  // now(device), result(device), pairs: the last Check motors run's encoder list, or null}, from create. state: ok, fix or unknown.
+  // Is a motor plugged in on this port? (ui/motor-check.js's presence check.) check: {off: why it cannot run now, or '', busy,
+  // now(device), result(device)}, from create. state: ok, fix or unknown.
   function checkHtml(d,port,check){if(!check)return '';const r=check.result(d),now=check.now(d),off=check.off||check.busy;
     return `<span class="ce-check"><button type="button" class="secondary" data-ce-motor-check="${port}"${off?' disabled':''}${check.off?` title="${esc(check.off)}"`:''}>Check</button><span class="ce-check-result" role="status"${now?' data-state="checking"':r?` data-state="${r.state||'unknown'}"`:''}>${now?'Checking…':r?esc(r.text):''}</span></span>`;}
-  // After Check motors: what to re-plug first, then each motor and the port whose encoder moved with it.
-  const pairsHtml=p=>p?`<div class="ce-check-pairs" data-ce-pairs>${p.fixes.map(t=>`<p class="cal-debug-warn">${esc(t)}</p>`).join('')}<ul>${p.rows.map(r=>`<li${r.own===false?' data-mismatch':''}>${esc(r.text)}</li>`).join('')}</ul></div>`:'';
-  const checkBar=check=>check?`<div class="ce-check-bar">${check.busy?'<button type="button" class="secondary" data-ce-motors-stop>Stop checking</button>':`<button type="button" class="secondary" data-ce-motors-check${check.off?' disabled':''}>Check motors</button>`}<p class="hint">${esc(check.off||'Check motors turns each motor a little, one at a time, to see that it draws current and which encoder moves with it. Put the robot on a stand with its wheels off the ground first.')}</p></div>${pairsHtml(check.pairs)}`:'';
+  const checkBar=check=>check?`<div class="ce-check-bar">${check.busy?'<button type="button" class="secondary" data-ce-motors-stop>Stop checking</button>':`<button type="button" class="secondary" data-ce-motors-check${check.off?' disabled':''}>Check motors</button>`}<p class="hint">${esc(check.off||'Check motors gives each motor a tiny bit of power, one at a time, to see that it is connected.')}</p></div>`:'';
   // Robot uses it as, on a motor, servo, analog or digital port and on an I2C device the robot does not use for heading or
   // position: which of Setup's devices it is (portRole: DeckWiring.portRoles, from ui/simulation.js). Picking one gives that
   // device this port and this name. Not one of Setup's devices takes Setup's part off this port and leaves the device alone.
@@ -176,28 +174,19 @@
   // stop(), robot() (which robot)}. A result stays beside its motor while the configuration, hub, port, name and type are the same.
   function create({box,api}){let edit=null,note='',busy=false,menu=null;const photos=new Map(),photo=tag=>{if(!api.photo||!tag||!A().photoOf(tag))return Promise.resolve(null);if(!photos.has(tag))photos.set(tag,Promise.resolve(api.photo(tag)).catch(()=>null).then(u=>{if(!u)photos.delete(tag);return u;}));return photos.get(tag);};
     const dress=root=>{for(const f of root.querySelectorAll('[data-fig]')){void photo(f.dataset.fig).then(url=>{if(!url||!f.isConnected)return;const img=document.createElement('img');img.alt='';img.src=url;f.replaceChildren(img);f.classList.add('photo');});}};
-    const checks=new Map();let checking=null,checkRun=false,warned=false,pairs=null;
+    const checks=new Map();let checking=null,checkRun=false;
     const checkKey=d=>[api.motorCheck?.robot?.()||'',edit?.name,d.module?.portal,d.module?.address,d.port,String(d.name).trim(),d.tag].join('|');
     function checkView(){if(!api.motorCheck||edit?.family!=='motor')return null;const off=api.motorCheck.off?.()||(busy?'Wait for the save to finish.':motorsMoved(edit)?'Save first, so the robot has the names and ports shown here. Then check the motors.':'');
-      // The list stays while every motor it was made from still has the same result beside it.
-      const here=new Set(edit.devices.filter(d=>d.family==='motor').map(checkKey)),shown=pairs&&pairs.keys.every((k,i)=>here.has(k)&&checks.get(k)===pairs.results[i])?pairs.view:null;
-      return {off,busy:checkRun,now:d=>checkRun&&checking===checkKey(d),result:d=>checks.get(checkKey(d))||null,pairs:shown};}
-    // For the words: a motor's port by its name, with its hub when it is not the hub on screen.
-    const motorByName=name=>edit?.devices.find(d=>d.family==='motor'&&String(d.name).trim()===name);
-    const portLabel=name=>{const d=motorByName(name);if(!d)return null;const h=edit.hubs.find(x=>sameHub(d,x)),here=h&&h===edit.hubs[edit.hub];return `${here||!h?'':`${h.name} `}port ${d.port}`;};
-    // What its encoder input should read: its own encoder (true), nothing (false), or a pod or encoder sensor of Setup's ('other').
-    const encoderUse=name=>{const d=motorByName(name);if(!d)return undefined;const h=edit.hubs.find(x=>sameHub(d,x)),enc=h?api.portRole?.(d,h,edit.hubs)?.encoder:null;
-      if(enc?.now)return 'other';return typeof enc?.plugged==='boolean'?enc.plugged:d.encoder!==false;};
+      return {off,busy:checkRun,now:d=>checkRun&&checking===checkKey(d),result:d=>checks.get(checkKey(d))||null};}
     // The robot checks the motors its saved configuration has: a motor named, typed or placed differently here is not on it yet.
     const motorRows=list=>list.filter(d=>d.family==='motor').map(d=>[d.module?.portal,d.module?.address,!!d.module?.servoHub,d.port,String(d.name).trim(),d.tag].join('|')).sort().join('\n');
     const motorsMoved=e=>motorRows(e.devices)!==motorRows(load(e.name,e.xml,e.portals).devices);
-    // One motor or a hub's motors, one at a time. The first time, it says plainly that they will turn.
+    // One motor or a hub's motors, one at a time, each at 5 % for a moment (the presence check): current only, so nothing on
+    // the table moves and no warning is needed. Which encoder moves with which motor is Setup → Debug's Check cables.
     async function runCheck(list){const named=list.filter(d=>String(d.name).trim());if(checkRun||!api.motorCheck||!named.length||checkView()?.off)return;
-      if(!warned&&!confirm('Each motor turns a little while Torque checks it. Put the robot on a stand with its wheels off the ground first. Check now?'))return;warned=true;
-      const keys=new Map(named.map(d=>[String(d.name).trim(),checkKey(d)]));for(const k of keys.values())checks.delete(k);checkRun=true;note='';if(named.length>1)pairs=null;render();
-      try{const out=await api.motorCheck.run([...keys.keys()],{onStart:n=>{checking=keys.get(n);render();},onEach:x=>{checks.set(keys.get(x.name),x);checking=null;render();},encoder:encoderUse,portOf:portLabel});
-        const stopped=out.find(x=>x.stopped);if(stopped)note=stopped.why;
-        const done=out.filter(x=>!x.stopped);if(named.length>1&&done.length>1){const M=globalThis.DeckMotorCheck;pairs=M?{keys:done.map(x=>keys.get(x.name)),results:done.map(x=>checks.get(keys.get(x.name))),view:M.pairing(done,{portOf:portLabel})}:null;}}
+      const keys=new Map(named.map(d=>[String(d.name).trim(),checkKey(d)]));for(const k of keys.values())checks.delete(k);checkRun=true;note='';render();
+      try{const out=await api.motorCheck.run([...keys.keys()],{onStart:n=>{checking=keys.get(n);render();},onEach:x=>{checks.set(keys.get(x.name),x);checking=null;render();}});
+        const stopped=out.find(x=>x.stopped);if(stopped)note=stopped.why;}
       catch(e){note=e.message;}finally{checkRun=false;checking=null;render();}}
     // Drawn again whenever anything changes, a new scan included, so a name still being typed comes through: it goes back in its box, and is taken when the box is left.
     function render(){const main=box.querySelector('.ce-main'),top=main?.scrollTop||0,sideTop=box.querySelector('.ce-hubs')?.scrollTop||0,active=document.activeElement,focus=active?.id,typing=active?.matches?.('input.ce-name')&&box.contains(active)&&active.value!==active.defaultValue?{id:active.id,value:active.value,from:active.selectionStart,to:active.selectionEnd}:null;

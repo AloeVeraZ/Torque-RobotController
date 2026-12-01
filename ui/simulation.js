@@ -2415,7 +2415,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(configEditor.current()!==name)configEditor.open(name,xml,portals);else if(editorRead!==setupRead||editorPortals!==portals)configEditor.refresh(name,xml,portals);editorRead=setupRead;editorPortals=portals;}
   // Saved on the robot, the configuration's own note is the answer again: what Torque kept for it goes.
   const setupSave=async(name,xml)=>{await setupDo(()=>api.robotLink('configure',{host:setupConn.host,name,xml,replace:true}));if(setupRead?.files&&Object.hasOwn(setupRead.files,name))setupRead.files[name]=xml;cablesSaved(name);save();liveDebug?.warm(90000,10000);};
-  // Configure's motor check (ui/motor-check.js): Torque Debug gives one motor at a time a short pulse and reads its current.
+  // Configure's motor check (ui/motor-check.js's quiet presence check): Torque Debug gives one motor at a time 5 % for about
+  // 0.3 s and reads its current, so nothing on the table moves. Encoders are checked in Setup → Debug (Check cables).
   // Off with no robot, and while Torque is busy with the robot. Torque Debug starts by itself on Setup only over the cable; a
   // press starts it over Wi-Fi too. It stops as soon as Configure is left or hidden, or Torque Debug ends.
   const motorChecker=window.DeckMotorCheck?.create({debug:{running:()=>!!liveDebug?.running(),send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),listen:fn=>liveDebug?liveDebug.listen(fn):()=>{},latest:()=>liveDebug?.latest()||{},onEnd:fn=>liveDebug?liveDebug.onEnd(fn):()=>{}}});
@@ -2427,7 +2428,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     async run(names,o){const ready=()=>liveDebug.running()&&!!liveDebug.latest().manifest&&!!liveDebug.latest().frame,was=liveDebug.running()||!!liveDebug.state().starting;
       try{if(!ready()){configEditor?.say('Starting Torque Debug on the robot, so Torque can read the motors…');void liveDebug.begin();const end=Date.now()+45000;while(!ready()&&Date.now()<end&&configureShown())await new Promise(r=>setTimeout(r,200));configEditor?.say('');
           if(!ready())throw Error(configureShown()?'Torque Debug did not start on the robot, so the motors were not checked. Open Setup → Debug to see why.':'The check stopped: Configure was left.');}
-        return await motorChecker.motorsOn(names,{...o,still:configureShown});}
+        return await motorChecker.motorsOn(names,{...o,presence:true,still:configureShown});}
       finally{liveDebug.release?.();if(!was&&!debugWanted()&&liveDebug.running())void liveDebug.stop();}}};
   function setupEditor(){if(configEditor||!setupRoot)return configEditor;const W=window.DeckWiring;configEditor=window.DeckConfigEditor.create({box:$('#rs-step-configure'),api:{save:(name,xml)=>editorVirtual?virtualSave(name,xml):setupSave(name,xml),virtual:()=>editorVirtual,savedText:()=>editorVirtual?'Saved the names, ports and hubs into this robot’s Setup. Nothing was sent to a real robot.':'',photo:tag=>api.devicePhoto(tag),names:()=>editorVirtual?[virtualName()]:setupRead?.configurations||[],pick:name=>editorVirtual?virtualOpen():void setupSwitch(name),pinout:o=>window.DeckPinoutView.show({...o,photo:native?tag=>api.devicePhoto(tag):null,save:api.savePinout}),usb:hubUsb,auto:()=>autoConfigure(),autoOff:()=>autoBusy||!setupConn,told:()=>autoTold,axon:axonTab,roleOf:sensorRoleOf,setRole:setSensorRole,portRole,setPortRole,setEncoderRole,setEncoderCable,cables:cablesOf,cablesDropped:name=>{cablesSaved(name);save();linksCal?.refresh();},unplaced:cfgUnplaced,motorCheck:motorCheckApi}});return configEditor;}
   // Configure → an I2C bus: an IMU marked as the robot's IMU, or a Pinpoint or OTOS as odometry + IMU (ui/sim-sensor-place.js).
