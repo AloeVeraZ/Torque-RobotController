@@ -2,8 +2,7 @@
    from above, square and whole, and the camera's own picture. Neither covers the other. fit() in the script chooses where
    they go and how big, for the room the window leaves, and sets the grid's columns, rows and areas on the element itself
    (they beat the shared .cal-elec2 grid) with the sizes as --fc-s (the field's side), --fc-cw and --fc-ch (the picture's).
-   Field setup puts the camera's picture over the field (data-fc-order=cam), so the real field and Torque's read one over
-   the other. Under 861 px wide everything is one column. The tags, the camera and the robot's trail are the accent once seen; what is
+   Every entry has the same arrangement, so moving between them moves nothing. Under 861 px wide everything is one column. The tags, the camera and the robot's trail are the accent once seen; what is
    not seen yet is muted and dashed. Sizes in the field picture are inches (its viewBox); in the camera's picture they are
    the camera's pixels. */
 @layer features {
@@ -15,7 +14,6 @@
 .fc > .fc-cam { grid-area: cam; }
 @media (max-width: 860px) {
   .fc.cal-elec2 { grid-template-columns: minmax(0, 1fr); grid-template-areas: "rail" "pane" "field" "cam"; }
-  .fc.cal-elec2[data-fc-order=cam] { grid-template-areas: "rail" "pane" "cam" "field"; }
 }
 
 /* The pane: one box of rows. ui/workspace.css (the system layer) draws .cal-card flat, so this wins over it with !important. */

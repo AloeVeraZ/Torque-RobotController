@@ -194,12 +194,9 @@
   //   beside: the pane over the camera's picture, the field to their right, as tall as the box allows;
   //   row: the pane, the field and the camera's picture side by side;
   //   stack: the field over the camera's picture, to the pane's right.
-  // camTop (Field setup): only one way, camtop, the camera's picture over the field to the pane's right.
   // → {mode, rail, field (side), camW, camH, paneW}, in whole pixels.
-  function fit(W,H,{rail=224,gap=16,aspect=16/9,paneMinW=280,paneMinH=260,camTop=false}={}){
+  function fit(W,H,{rail=224,gap=16,aspect=16/9,paneMinW=280,paneMinH=260}={}){
     const Wp=W-rail-2*gap,out=[];
-    if(camTop){const rem=W-rail-paneMinW-2*gap,s=Math.max(0,Math.min(rem,(H-gap)/(1+1/aspect)));
-      return {mode:'camtop',rail,field:Math.floor(s),camW:Math.floor(s),camH:Math.floor(Math.floor(s)/aspect),paneW:Math.floor(W-rail-2*gap-s)};}
     {const camMax=Math.max(0,H-paneMinH-gap)*aspect,s=Math.min(H,Math.max(Wp/2,Wp-camMax)),mid=Wp-s;
       if(mid>=paneMinW&&camMax>=160){const cw=Math.min(mid,camMax);out.push({mode:'beside',field:s,camW:cw,camH:cw/aspect,paneW:mid});}}
     {const rem=W-rail-paneMinW-3*gap;let s=Math.min(H,rem/2);const cw=Math.min(H*aspect,rem-s);s=Math.min(H,rem-cw);
@@ -272,15 +269,14 @@
     let laid='';
     function relayout(){
       const wide=typeof matchMedia!=='function'||matchMedia('(min-width: 861px)').matches,held=typeof matchMedia!=='function'||matchMedia('(min-width: 861px) and (min-height: 560px)').matches;
-      const aspect=size.w&&size.h?size.w/size.h:16/9,el=stage.style,camTop=view==='field';
-      if(stage.dataset.fcOrder!==(camTop?'cam':'field'))stage.dataset.fcOrder=camTop?'cam':'field';
+      const aspect=size.w&&size.h?size.w/size.h:16/9,el=stage.style;
       if(!wide){if(laid==='single')return;laid='single';stage.dataset.fcLayout='single';for(const k of ['gridTemplateColumns','gridTemplateRows','gridTemplateAreas'])el[k]='';for(const k of ['--fc-s','--fc-cw','--fc-ch'])el.removeProperty(k);el.setProperty('--fc-aspect',String(aspect));return;}
       const Wb=stage.clientWidth,Hb=held?stage.clientHeight:Math.max(320,(typeof innerHeight==='number'?innerHeight:800)-160);if(!(Wb>0&&Hb>0))return;
-      const f=fit(Wb,Hb,{rail:railFor(Wb),aspect,camTop}),key=JSON.stringify(f)+aspect;if(key===laid)return;laid=key;
+      const f=fit(Wb,Hb,{rail:railFor(Wb),aspect}),key=JSON.stringify(f)+aspect;if(key===laid)return;laid=key;
       stage.dataset.fcLayout=f.mode;el.setProperty('--fc-s',f.field+'px');el.setProperty('--fc-cw',f.camW+'px');el.setProperty('--fc-ch',f.camH+'px');el.setProperty('--fc-aspect',String(aspect));
       el.gridTemplateColumns=f.mode==='row'?`${f.rail}px minmax(0,1fr) ${f.field}px ${f.camW}px`:`${f.rail}px minmax(0,1fr) ${f.field}px`;
       el.gridTemplateRows=f.mode==='beside'?'minmax(0,1fr) auto':f.mode==='row'?'minmax(0,1fr)':'auto auto minmax(0,1fr)';
-      el.gridTemplateAreas=f.mode==='beside'?'"rail pane field" "rail cam field"':f.mode==='row'?'"rail pane field cam"':f.mode==='camtop'?'"rail pane cam" "rail pane field" "rail pane ."':'"rail pane field" "rail pane cam" "rail pane ."';}
+      el.gridTemplateAreas=f.mode==='beside'?'"rail pane field" "rail cam field"':f.mode==='row'?'"rail pane field cam"':'"rail pane field" "rail pane cam" "rail pane ."';}
     if(typeof ResizeObserver==='function')new ResizeObserver(()=>relayout()).observe(stage);
     if(typeof addEventListener==='function')addEventListener('resize',()=>{laid='';relayout();});
 

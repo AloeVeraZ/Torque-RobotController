@@ -53,11 +53,6 @@ test('where the pictures go: the arrangement with the biggest pictures, all insi
   assert.equal(F.fit(1000,1400,{rail:200}).mode,'stack');
   // A 4:3 camera keeps its shape.
   const four=F.fit(1232,519,{rail:224,aspect:4/3});assert.ok(Math.abs(four.camW/four.camH-4/3)<.02);
-  // Field setup: the camera's picture over the field to the pane's right, both as wide as the column and together as tall as
-  // the box, the pane keeping its room.
-  for(const [W,H] of [[1232,519],[1872,799],[976,301]]){const c=F.fit(W,H,{rail:F.railFor(W),camTop:true});
-    assert.equal(c.mode,'camtop');assert.equal(c.camW,c.field);assert.ok(c.camH+16+c.field<=H+1,`fits down: ${JSON.stringify(c)}`);
-    assert.ok(c.rail+c.paneW+c.field+32<=W+1&&c.paneW>=280,`fits across: ${JSON.stringify(c)}`);}
 });
 
 test('the words: corners as the drivers see them, the roles, and tags too small',()=>{

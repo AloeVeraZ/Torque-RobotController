@@ -10,7 +10,7 @@ const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real
 // it). Robot setup takes X (left) and Y (forward), the tag's mark following. On Watch the tracked robot (its tag 3 in left
 // and 2 in behind its centre) is within 1 in of where the simulated camera drew it. The poor camera says it reads no tags.
 // On every entry, at 1280 × 800, 1920 × 1080 and 1024 × 600, the whole field shows, square, and the camera's picture in its
-// own place, never over it; on Field setup the picture is over the field, and on the others both are bigger than before.
+// own place, never over it, both bigger than before, and every entry's two pictures in the same places at the same sizes.
 // Pictures of each entry in both themes go to DECK_SHOTS (or a field-camera folder in the temp folder).
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright [DECK_SHOTS=dir] node tests/field-camera-ui.cjs
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
@@ -90,9 +90,9 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
       assert.equal(await page.textContent('[data-fc-where]'),`Tag 3 is at red’s left, 1 at red’s right, 4 at blue’s left and 2 at blue’s right. Tag 0 is on the robot. ${told}`);
       assert.equal(await page.locator('.fc-top .fc-camera').count(),1);
       assert.deepEqual(await page.$$eval('.fc-top .fc-seat',l=>l.map(t=>t.textContent)),['Red’s left','Red’s right','Blue’s left','Blue’s right'],'each corner’s place is drawn on the field');
-      // The camera's picture sits over the field.
-      {const [c,f]=await page.evaluate(()=>['[data-fc-cam]','[data-fc-field]'].map(s=>{const b=document.querySelector(s).getBoundingClientRect();return {l:b.left,r:b.right,t:b.top,b:b.bottom};}));
-        assert.ok(c.b<=f.t+.5&&Math.abs(c.l-f.l)<1.5,`the camera's picture is over the field: ${JSON.stringify([c,f])}`);}
+      // The camera's picture and the field both show, side by side as on every entry, while the corners are checked.
+      {const [c,f]=await page.evaluate(()=>['[data-fc-cam]','[data-fc-field]'].map(s=>{const b=document.querySelector(s).getBoundingClientRect();return {l:b.left,r:b.right,t:b.top,b:b.bottom,w:b.width};}));
+        assert.ok(c.w>100&&f.w>100&&(c.r<=f.l+.5||f.r<=c.l+.5||c.b<=f.t+.5||f.b<=c.t+.5),`the camera's picture and the field both show, apart: ${JSON.stringify([c,f])}`);}
       if(placement==='side'||quality==='ordinary')assert.ok(await page.locator('.fc-result .notice.warn').count()>=1,'the small tags are said to be small');
       if(first){assert.equal(await page.textContent('.fc-ask'),'Is each tag on the corner shown? Compare the field picture with your real field.');
         assert.deepEqual(await page.$$eval('[data-fc=field-yes],[data-fc=field-no]',l=>l.map(b=>b.textContent)),['Yes, that’s right','No, fix it']);
@@ -146,10 +146,11 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.click('[data-fc-quality=ordinary]');
     // Every entry shows the whole field, square and on screen, and the camera's picture (with its frame rate) in its own
     // place, not over the field or the pane, with no sideways scrolling, both bigger than before this layout (the field was
-    // 327 px and 188 px across at 1280 × 800 and 1024 × 600, the picture as wide).
+    // 327 px and 188 px across at 1280 × 800 and 1024 × 600, the picture as wide), and every entry, Field setup included, with
+    // the same two picture boxes, so moving between them moves nothing on the right.
     assert.equal(await page.locator('[data-fc-swap]').count(),0,'nothing swaps the pictures');
     const BEFORE={'1280x800':327,'1024x600':188,'1920x1080':506};
-    for(const [width,height] of [[1280,800],[1920,1080],[1024,600]]){await page.setViewportSize({width,height});
+    for(const [width,height] of [[1280,800],[1920,1080],[1024,600]]){await page.setViewportSize({width,height});let same=null;
       for(const v of ['camera','setup','field','robot','auto','watch']){await page.click(`[data-fc-view=${v}]`);await wait(150);
         const g=await page.evaluate(()=>{const r=s=>{const b=document.querySelector(s).getBoundingClientRect();return {l:b.left,t:b.top,r:b.right,b:b.bottom,w:b.width,h:b.height};};
           return {field:r('[data-fc-field]'),cam:r('[data-fc-cam]'),pane:r('[data-fc-pane]'),fps:r('[data-fc-fps]'),vw:innerWidth,vh:innerHeight,sw:document.scrollingElement.scrollWidth,mode:document.querySelector('.fc').dataset.fcLayout};});
@@ -157,12 +158,13 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
         assert.ok(Math.abs(f.w-f.h)<1.5,`the field is square, ${at}`);
         for(const b of [f,c])assert.ok(b.l>=0&&b.t>=0&&b.r<=g.vw+.5&&b.b<=g.vh+.5,`fully on screen, ${at}`);
         assert.ok(apart(f,c),`the camera's picture does not cover the field, ${at}`);assert.ok(apart(p,c)&&apart(p,f),`nor the pane, ${at}`);
-        // Field setup trades size for the picture over the field; every other entry is bigger than before.
-        const was=BEFORE[`${width}x${height}`];if(v==='field')assert.ok(c.b<=f.t+.5,`the picture is over the field, ${at}`);else assert.ok(f.w>was*1.15&&c.w>was*1.15,`both are bigger than before (${was} px), ${at}`);
+        const was=BEFORE[`${width}x${height}`];assert.ok(f.w>was*1.15&&c.w>was*1.15,`both are bigger than before (${was} px), ${at}`);
+        const boxes=JSON.stringify([f,c].map(b=>[b.l,b.t,b.w,b.h].map(Math.round)).concat([g.mode]));
+        if(same===null)same={v,boxes};else assert.equal(boxes,same.boxes,`${v} has the same picture boxes as ${same.v} at ${width} × ${height}`);
         if(g.fps.w)assert.ok(g.fps.l>=c.l&&g.fps.r<=c.r&&g.fps.t>=c.t&&g.fps.b<=c.b,`the frame rate sits on the camera's picture, ${at}`);
         assert.ok(g.sw<=g.vw,`no sideways scrolling, ${at}`);
         if(v==='camera'||v==='field')console.log(`${v}: `+`${width} × ${height}: ${g.mode}, field ${Math.round(f.w)} px, picture ${Math.round(c.w)} × ${Math.round(c.h)} px, pane ${Math.round(p.w)} × ${Math.round(p.h)} px`);
-        if(width===1920)await page.screenshot({path:path.join(shots,`${v}-1920x1080.png`)});}
+        if(width===1920||width===1280&&(v==='field'||v==='robot'))await page.screenshot({path:path.join(shots,`${v}-${width}x${height}.png`)});}
       if(width===1024)await shoot('watch-1024x600');}
     await page.setViewportSize({width:1280,height:800});
     // Saved: the camera, its source and the layout.
