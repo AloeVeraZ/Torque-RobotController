@@ -599,7 +599,7 @@
         <div class="fc-result" data-fc-result>${res}</div>${check}<div class="fc-result">${said}${sizes}${mirrored}${notes}${cam&&!finding&&!asking?`<p class="hint">${esc(cameraWords(cam))}</p>`:''}</div>${live()}`;}
     // ---- Automatic calibration: drawn by DeckFieldAuto, once Field setup and Robot setup are done
     // Always open: before Field setup and Robot setup are done it says what is left. The camera checks the moves; the IMU
-    // alone (no camera) is Calibrate → IMU calibration, its own page, which this pane points to in one line.
+    // alone (no camera) is Calibrate → General chassis tuning, its own page, which this pane points to in one line.
     function autoPane(){
       if(!globalThis.DeckFieldAuto?.create)return `<h2>Automatic calibration</h2><p class="hint" data-fc-autosoon>Automatic calibration is coming.</p>`;
       return null;}

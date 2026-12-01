@@ -417,7 +417,7 @@
     // Once answered, one line in place of the question (until it is moved again).
     function keptHtml(a){const got=dirOf(a.name);if(!got||seen?.cause?.name===a.name)return '';
       const fwd=wheelOf(a.name)?'the wheel rolls forward':'it goes forward';
-      return `<p data-elec-dir-kept><i class="cal-elec-tick" aria-label="done">✓</i> ${got.reversed?`Torque runs this motor reversed, so ${fwd}.`:`${fwd[0].toUpperCase()}${fwd.slice(1)}.`}${got.by==='field camera'?' The field camera checked this.':''}</p>`;}
+      return `<p data-elec-dir-kept><i class="cal-elec-tick" aria-label="done">✓</i> ${got.reversed?`Torque runs this motor reversed, so ${fwd}.`:`${fwd[0].toUpperCase()}${fwd.slice(1)}.`}${got.by==='field camera'?' The field camera checked this.':got.by==='General chassis tuning'?' Checked by General chassis tuning.':''}</p>`;}
     // The drivetrains whose wheels are the photo's four (DeckImuLeft.photo marks one of them).
     const PHOTO_WHEELS=['backLeft','backRight','frontLeft','frontRight'];
     const photoFits=()=>{const k=slotsOf(chassis().type).map(s=>s.key).sort();return k.length===4&&k.every((x,i)=>x===PHOTO_WHEELS[i]);};

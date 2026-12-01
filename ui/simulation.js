@@ -352,13 +352,13 @@ public class MyAuto implements DeckAutonomous {
   // measured) are separate header tabs, each with its own steps. Setup's tools at the right of its steps set servos up and
   // look at the robot (the Axon and SWYFT Programmers, Servo Test, then Debug, Torque Debug's live readings, a tool for when
   // something needs a look: Calibrate reads the robot live by itself). Calibrate's bar is two labelled groups: Automatic
-  // calibration (IMU calibration, then Field camera) on the left, Manual calibration (Electronics, Mechanisms, Camera, numbered) on the right.
+  // calibration (General chassis tuning, then Field camera) on the left, Manual calibration (Electronics, Mechanisms, Camera, numbered) on the right.
   // The Simulated robot line shows on Calibrate and on Setup → Debug, the places that read a robot; Setup's other steps and
   // Simulate need no robot plugged in, so they say nothing about one.
   const sampleBanner='<p class="sample-banner" data-sample-banner role="status" hidden><b>Simulated robot</b><span>No Control Hub is connected, so Torque simulates this robot’s hubs from Setup. Nothing you do here reaches a real robot.</span></p>';
   const flowStep_=(id,flow,n,name,extra='')=>`<button type="button"${id?` id="${id}"`:''} data-flow="${flow}"${extra}><span class="flow-num" aria-hidden="true">${n}</span>${name}</button>`;
   const setupFlow=`<nav class="flow-steps setup-flow" aria-label="Setup steps"><div class="flow-groups"><div class="flow-group">${flowStep_('sim-setup-step-robot','robot',1,'Robot')}${flowArrow}${flowStep_('sim-setup-step-mechanisms','mechanisms',2,'Mechanisms')}${flowArrow}${flowStep_('sim-setup-step-controller','controller',2,'Chassis',' hidden')}${flowArrow}${flowStep_('','setup',3,'Hubs')}${flowArrow}${flowStep_('','configure',4,'Configure')}${flowArrow}${flowStep_('rs-tool-debug','debug',5,'Debug (optional)',' class="flow-debug"')}</div><div class="flow-group flow-tools"><button type="button" class="flow-axon flow-tool" data-flow="axon"><span class="flow-new">New</span>Axon Programmer</button><button type="button" class="flow-swyft flow-tool" data-flow="swyft">SWYFT Programmer</button><button type="button" class="flow-servotest flow-tool" data-flow="servotest">Servo Test</button></div></div></nav>`;
-  const calFlow=`<nav class="flow-steps cal-flow" aria-label="Calibrate steps"><div class="flow-groups"><div class="flow-set flow-auto" role="group" aria-labelledby="cal-kind-auto"><p class="flow-label" id="cal-kind-auto">Automatic calibration</p><div class="flow-group flow-tools"><button type="button" class="flow-imucal flow-tool" data-flow="imucal" data-cal-top="imucal" aria-controls="cal-panel-imucal">IMU calibration</button><button type="button" class="flow-fieldcam flow-tool" data-flow="fieldcam" data-cal-top="fieldcam" aria-controls="cal-panel-fieldcam">Field camera</button></div></div><div class="flow-set" role="group" aria-labelledby="cal-kind-manual"><p class="flow-label" id="cal-kind-manual">Manual calibration</p><div class="flow-group">${flowStep_('cal-tab-electronics','electronics',1,'Electronics',' role="tab" data-cal-tab="electronics" aria-controls="cal-panel-electronics"')}${flowArrow}${flowStep_('cal-tab-mechanisms','tune',2,'Mechanisms',' role="tab" data-cal-tab="mechanisms" aria-controls="cal-panel-mechanisms"')}${flowArrow}${flowStep_('cal-tab-camera','camera',3,'Camera',' role="tab" data-cal-top="camera" aria-controls="cal-panel-camera"')}</div></div></div></nav>${sampleBanner}`;
+  const calFlow=`<nav class="flow-steps cal-flow" aria-label="Calibrate steps"><div class="flow-groups"><div class="flow-set flow-auto" role="group" aria-labelledby="cal-kind-auto"><p class="flow-label" id="cal-kind-auto">Automatic calibration</p><div class="flow-group flow-tools"><button type="button" class="flow-imucal flow-tool" data-flow="imucal" data-cal-top="imucal" aria-controls="cal-panel-imucal">General chassis tuning</button><button type="button" class="flow-fieldcam flow-tool" data-flow="fieldcam" data-cal-top="fieldcam" aria-controls="cal-panel-fieldcam">Field camera</button></div></div><div class="flow-set" role="group" aria-labelledby="cal-kind-manual"><p class="flow-label" id="cal-kind-manual">Manual calibration</p><div class="flow-group">${flowStep_('cal-tab-electronics','electronics',1,'Electronics',' role="tab" data-cal-tab="electronics" aria-controls="cal-panel-electronics"')}${flowArrow}${flowStep_('cal-tab-mechanisms','tune',2,'Mechanisms',' role="tab" data-cal-tab="mechanisms" aria-controls="cal-panel-mechanisms"')}${flowArrow}${flowStep_('cal-tab-camera','camera',3,'Camera',' role="tab" data-cal-top="camera" aria-controls="cal-panel-camera"')}</div></div></div></nav>${sampleBanner}`;
   // Export (its own app view): everything that goes to the robot or into a file for it, in two steps, Autonomous and TeleOp.
   // Each has two sub-tabs (the same tab row as Calibrate → Camera's): the first sends it to the robot, Save to a file holds
   // its files. The line under the steps (#export-link, exportLink) says which robot those sends reach and how, found by
@@ -396,7 +396,7 @@ public class MyAuto implements DeckAutonomous {
   if(calRoot)calRoot.innerHTML=`<div class="cal-page">${calFlow}<div id="cal-gate" class="cal-gate" role="status" hidden><p class="hint ce-none"></p><ul id="cal-gate-items" class="cal-gate-items" hidden></ul><button id="cal-gate-sim" class="primary" type="button" hidden>Open Setup</button></div><div id="cal-debug-banner" class="notice cal-debug-banner" role="status" aria-live="polite" hidden><p data-banner-text></p><button type="button" class="secondary" data-banner-retry hidden>Try again</button></div>
     <p id="cal-told" class="rs-told" role="status" hidden></p>
     <div id="cal-panel-camera" role="tabpanel" aria-labelledby="cal-tab-camera" data-cal-top-panel="camera" hidden><div class="cal-elec2 cal-cam2"><aside class="sim-garage cal-elec-list" id="cal-cam-rail" aria-label="Cameras, and what to measure"></aside><section class="cal-card" id="cal-camera"></section></div></div>
-    <div id="cal-panel-imucal" role="tabpanel" data-cal-top-panel="imucal" aria-label="IMU calibration" hidden><section class="cal-card cal-imucal" id="cal-imucal" aria-label="IMU calibration"></section></div>
+    <div id="cal-panel-imucal" role="tabpanel" data-cal-top-panel="imucal" aria-label="General chassis tuning" hidden><section class="cal-card cal-imucal" id="cal-imucal" aria-label="General chassis tuning"></section></div>
     <div id="cal-panel-fieldcam" role="tabpanel" data-cal-top-panel="fieldcam" aria-label="Field camera" hidden><div id="cal-fieldcam" class="fc-host"></div></div>
     <div id="cal-panel-calibrate" role="tabpanel" aria-labelledby="cal-tab-calibrate" data-cal-top-panel="calibrate" hidden>
     <div id="cal-panel-electronics" role="tabpanel" aria-labelledby="cal-tab-electronics" data-cal-panel="electronics"><div id="cal-electronics"><div id="cal-links"></div></div></div>
@@ -1594,6 +1594,7 @@ public class MyAuto implements DeckAutonomous {
     // Setup's connection is declared further down this file: until that line has run, there is none to say.
     try{conn=setupConn;read=setupRead;}catch{conn=null;read=null;}
     if(!native||!api.robotLink)say='Sending to a robot needs the Torque app on a computer.';
+    else if(conn?.mm)say=`Connected to MotionModule (${conn.address}) over Wi-Fi.`;
     else if(conn){const byUsb=conn.host==='usb',name=read?.deviceName||(byUsb?(usb?.serial?`Control Hub ${usb.serial}`:'the Control Hub'):wifi?.name||wifi?.ssid||`the robot at ${conn.host}`);
       say=byUsb?`Connected to ${name} by USB cable.`:`Connected to ${name} over Wi-Fi.`;}
     // On the cable but not answering yet (still starting, or waiting to be allowed): what the cable says.
@@ -2268,10 +2269,18 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(out.devices.length&&!confirm(`${label} has ${out.devices.length===1?'1 device':`${out.devices.length} devices`} set up on it: ${out.devices.map(d=>d.name).join(', ')}. Remove the hub and ${out.devices.length===1?'it':'them'} from “${name}”?`))return;
     if(configEditor?.current()===name&&configEditor.dirty()&&!confirm(`Your changes to “${name}” in Configure are not saved. Discard them?`))return;
     await setupAct(`Removing ${label} from “${name}”. The robot restarts…`,async()=>{await api.robotLink('configure',{host:setupConn.host,name,xml:out.xml,replace:true});if(configEditor?.current()===name)configEditor.open(name,out.xml,setupRobot?.portals);});}
+  // A MotionModule robot is found over the network by its own API (src/motionmodule-link.cjs: the saved address, then
+  // motionmodule.local, then its hotspot's 10.42.0.1), never by a Control Hub's reads. Its connection's host is 'mm:<address>',
+  // which src/main.cjs sends to MotionModule's link only: Torque Debug's actions with it (liveDebug) drive it the same way.
+  let mmAsking=false;
+  async function mmWatch(){if(mmAsking||!api.motionModule)return;mmAsking=true;let r=null;try{r=await api.motionModule.find();}catch{}finally{mmAsking=false;}
+    if(project.controller!=='motionmodule')return;const conn=r?{id:r.host,host:r.host,mm:true,address:r.address,name:r.name||'MotionModule'}:null,had=setupConn;
+    if(!conn){setupConn=null;if(had)calRender();setupPlug('No MotionModule found. Join the Wi-Fi the MotionModule is on, or its own hotspot, with it switched on.',false);exportLink();return;}
+    setupConn=conn;if(had?.id!==conn.id)calRender();setupPlug(`Connected to MotionModule (${conn.address}) over Wi-Fi.`,true);exportLink();}
   // Each look: one at a time, and a change that came while asking asks again. Wi-Fi has nothing to push, so a timer keeps this going;
   // with the USB watch up, none of it runs ADB. Where the watch is down, a hub that stops answering gets one chance to come back.
   let hubAsking=false,hubAskAgain=false,hubNudged;
-  async function setupWatch(){const watched=()=>setupShown||calibrating||active||exporting;if(!watched()||setupBusy||!native||!api.robotLink)return;if(hubAsking){hubAskAgain=true;return;}hubAsking=true;let d;try{d=await api.robotLink('detect');}catch(e){d={usb:{found:false,message:e.message}};}finally{hubAsking=false;}
+  async function setupWatch(){const watched=()=>setupShown||calibrating||active||exporting;if(!watched()||setupBusy||!native||!api.robotLink)return;if(project.controller==='motionmodule')return mmWatch();if(hubAsking){hubAskAgain=true;return;}hubAsking=true;let d;try{d=await api.robotLink('detect');}catch(e){d={usb:{found:false,message:e.message}};}finally{hubAsking=false;}
     if(hubAskAgain){hubAskAgain=false;return setupWatch();}if(!watched()||setupBusy)return;
     // What the watch last pushed is newer than this answer.
     const usb=hubLive?.status??d.usb,pushing=hubLive?.usb||hubLive?.adb?.running;
@@ -2428,7 +2437,10 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     async run(names,o){const ready=()=>liveDebug.running()&&!!liveDebug.latest().manifest&&!!liveDebug.latest().frame,was=liveDebug.running()||!!liveDebug.state().starting;
       try{if(!ready()){configEditor?.say('Starting Torque Debug on the robot, so Torque can read the motors…');void liveDebug.begin();const end=Date.now()+45000;while(!ready()&&Date.now()<end&&configureShown())await new Promise(r=>setTimeout(r,200));configEditor?.say('');
           if(!ready())throw Error(configureShown()?'Torque Debug did not start on the robot, so the motors were not checked. Open Setup → Debug to see why.':'The check stopped: Configure was left.');}
-        return await motorChecker.motorsOn(names,{...o,presence:true,still:configureShown});}
+        const out=await motorChecker.motorsOn(names,{...o,presence:true,still:configureShown});
+        // A motor with nothing on its port: the Debug pop-up names it (ui/debug-prompt.js).
+        const off=(out||[]).find(r=>!r.stopped&&r.result==='off');if(off)window.DeckDebugPrompt?.show({part:off.name,kind:'motor',fault:'Torque read no current on its port, so nothing seems to be plugged in there.',check:'Check its power cable at both ends, and that it is in the port Setup → Configure says.'});
+        return out;}
       finally{liveDebug.release?.();if(!was&&!debugWanted()&&liveDebug.running())void liveDebug.stop();}}};
   function setupEditor(){if(configEditor||!setupRoot)return configEditor;const W=window.DeckWiring;configEditor=window.DeckConfigEditor.create({box:$('#rs-step-configure'),api:{save:(name,xml)=>editorVirtual?virtualSave(name,xml):setupSave(name,xml),virtual:()=>editorVirtual,savedText:()=>editorVirtual?'Saved the names, ports and hubs into this robot’s Setup. Nothing was sent to a real robot.':'',photo:tag=>api.devicePhoto(tag),names:()=>editorVirtual?[virtualName()]:setupRead?.configurations||[],pick:name=>editorVirtual?virtualOpen():void setupSwitch(name),pinout:o=>window.DeckPinoutView.show({...o,photo:native?tag=>api.devicePhoto(tag):null,save:api.savePinout}),usb:hubUsb,auto:()=>autoConfigure(),autoOff:()=>autoBusy||!setupConn,told:()=>autoTold,axon:axonTab,roleOf:sensorRoleOf,setRole:setSensorRole,portRole,setPortRole,setEncoderRole,setEncoderCable,cables:cablesOf,cablesDropped:name=>{cablesSaved(name);save();linksCal?.refresh();},unplaced:cfgUnplaced,motorCheck:motorCheckApi}});return configEditor;}
   // Configure → an I2C bus: an IMU marked as the robot's IMU, or a Pinpoint or OTOS as odometry + IMU (ui/sim-sensor-place.js).
@@ -2711,6 +2723,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // Setup → Debug opens: whether the robot has Torque Debug is asked again, and the USB lists are drawn (Calibrate's calSelect did this).
   function debugOpened(){if(!debugShown())return;liveDebug?.recheck?.();usbDevices?.refresh();usbLive?.refresh();debugGate();}
   const toDebug=()=>{flowChosen=true;flowStep='debug';flowMarks();setupRender();void api.page?.('setup');setTimeout(debugOpened,0);};
+  // The Debug pop-up's Open Setup → Debug (ui/debug-prompt.js): Setup → Debug, with the part it names outlined once its box is drawn.
+  window.DeckDebugPrompt?.host({open:async f=>{toDebug();return window.DeckDebugPrompt.flash($('#cal-debug'),f?.part);}});
   // Try again: at once, whatever was waiting.
   function debugRetry(){debugAuto.hold='';debugAuto.fails=0;debugAuto.retryAt=0;debugAuto.pressed=true;debugSay('');void debugAutoTick();}
   // It ended on the robot: the Driver Station (or a person at it) started another op mode or pressed Stop. That is theirs, so it
@@ -5287,7 +5301,7 @@ r.sensorPlace=sp;
   async function calibrateShow(){
     void detectLink();calSelect(calTop==='calibrate'?calTab:calTop);calRender();}
   function calTabs(attr,panel,key){for(const b of $$(`[data-${attr}]`)){const on=b.getAttribute(`data-${attr}`)===key;b.setAttribute('aria-selected',String(on));b.tabIndex=on?0:-1;}for(const p of $$(`[data-${panel}]`))p.hidden=p.getAttribute(`data-${panel}`)!==key;}
-  // IMU calibration and Field camera are the automatic steps, on the left; Electronics, Mechanisms and Camera the manual ones, on the right. Camera is the hub's camera, or the simulated webcam when it has none.
+  // General chassis tuning and Field camera are the automatic steps, on the left; Electronics, Mechanisms and Camera the manual ones, on the right. Camera is the hub's camera, or the simulated webcam when it has none.
   // What Auto-configure said goes with the first tab change.
   const camHere=()=>{const u=hubUsb();if(Array.isArray(u?.devices))return u.devices.some(r=>r.config==='webcam'||r.config==='limelight');return Array.isArray(u)&&u.some(d=>d.type==='WEBCAM');};
   function camTab(){const b=$('#cal-tab-camera');if(!b)return;const on=camHere()||camPicked,tabs=$('[data-cal-top-tabs]');if(tabs)tabs.hidden=true;const sim=$('#cal-sim-cam');if(sim)sim.hidden=camHere();if(!on&&calTop==='camera')calSelect('electronics');}
@@ -5454,16 +5468,22 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     routes:()=>project.layouts.map(l=>({id:l.id,name:l.name})),activeRoute:()=>L()?.id,pickRoute:id=>project.layouts.some(l=>l.id===id)?switchLayout(id):null,
     route:()=>{const l=L(),r=l.route;let actions=0;try{actions=r?exporter.actions(r).length:0;}catch{}
       return {name:l.name,paths:l.pins.length,actions,seconds:routeEstimate()?.time??null,stamp:routeStamp(r),problem:!r||r.unclear?.length?noRoute():'',report:lastReport&&project.practice.mode!=='teleop'?{title:lastReport.title,level:lastReport.level}:null};},
-    supported:()=>{if(project.controller==='motionmodule')return 'A MotionModule robot runs its autonomous from autonomous.py. Save it in Export → Autonomous → Save to a file, under Every file format.';
+    supported:()=>{if(project.controller==='motionmodule')return '';
       if(chassisCal?.needsImu?.())return 'Tune the IMU first: Calibrate → Mechanisms → the chassis → IMU tuning. The autonomous turns by what it finds.';
       try{window.DeckSimFtc.hardware(project.robot,project.sensors.localization,swerveNow());return '';}catch(e){return e.message;}},
     name:{get:()=>L().autoName||'',set:v=>{const l=L();if(v)l.autoName=v;else delete l.autoName;save();}},
     // Make this a Field camera run: Calibrate → Field camera compares this route's run with its plan from Simulate.
     fieldCamera:{get:()=>!!L().fieldCamera,set:v=>{const l=L();if(v)l.fieldCamera=true;else delete l.fieldCamera;save();}},
-    code:async()=>{await ready();const out=teamCode(L().route,true),named=(src,kind)=>(new RegExp(`@${kind}\\(name = "((?:\\\\.|[^"\\\\])*)"`).exec(src||'')||[])[1]?.replace(/\\(.)/g,'$1')||'';
+    code:async()=>{await ready();
+      // A MotionModule autonomous: autonomous.py and robot_actions.py, sent as the folder autonomous/<its name> (src/motionmodule-link.cjs deployAutonomous).
+      if(project.controller==='motionmodule'){const source=exportText('motionmodule'),actions=companion('motionmodule');return {files:{'autonomous.py':source,...(actions?{[actions.name]:actions.text}:{})},name:'autonomous.py',source,opMode:L().autoName||L().name,checkOpMode:''};}
+      const out=teamCode(L().route,true),named=(src,kind)=>(new RegExp(`@${kind}\\(name = "((?:\\\\.|[^"\\\\])*)"`).exec(src||'')||[])[1]?.replace(/\\(.)/g,'$1')||'';
       return {files:out.files,name:out.name,source:out.source,opMode:named(out.source,'Autonomous'),checkOpMode:named(out.check?.source,'TeleOp')};},
     // Live readings use the robot's one program slot: they are stopped first.
     send:async out=>{if(liveDebug?.running())await liveDebug.stop();const host=calHost();robotSending++;
+      // MotionModule: the folder goes on and its service restarts with it selected. Starting it stays on MotionModule's own Driver Station, which asks first.
+      if(setupConn?.mm)try{const r=await api.motionModule.sendAutonomous({host:setupConn.host,route:out.opMode,files:out.files});
+        return `On the MotionModule as ${r.id}. MotionModule restarted with it selected, which takes a few seconds. Start it from MotionModule’s own Driver Station in Drive, with the robot on a stand the first time.`;}finally{robotSending--;}
       try{const r=await api.robotLink('send',{host,files:out.files});if(!r?.built)throw Error(`the robot could not build it${r?.errors?.length?`: ${r.errors.slice(0,3).map(e=>`${e.file} line ${e.line}: ${e.message}`).join('; ')}`:'.'}`);
         // Over Wi-Fi, Drive has the autonomous picked when it next opens this robot (src/main.cjs select). The check TeleOp, sent beside it, tests each device first.
         let picked='';if(out.opMode&&host!=='usb')try{await api.robotLink('select',{host,opMode:out.opMode});picked=` In Drive, “${out.opMode}” is picked when you open this robot.`;}catch{}
@@ -5490,7 +5510,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     robot:()=>({length:project.robot.length,width:project.robot.width,heightIn:project.robot.heightIn}),plan:fieldPlan,
     fieldArt:()=>{try{return window.DeckFieldArt?.picture?.(L().field)||null;}catch{return null;}},
     toRun:async()=>{await api.page?.('simulation');selectTab('run');}}):null;
-  // Calibrate → Field camera → Automatic calibration and Calibrate → IMU calibration (ui/field-camera-auto.js): the chassis checks
+  // Calibrate → Field camera → Automatic calibration and Calibrate → General chassis tuning (ui/field-camera-auto.js): the chassis checks
   // of Electronics and Mechanisms, answered by the camera or by the IMU alone. It drives the robot over Torque Debug (liveDebug) with a robot connected, else Calibrate's
   // simulated robot, and writes what it found where Electronics and Mechanisms keep a person's answers: with no robot,
   // only the simulated robot's records (sampleCal, as Electronics does), never this setup's own.
@@ -5526,10 +5546,14 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
         // Which way the IMU counts a left turn as Torque knows it now (IMU only reads it so): Electronics' left turn, else the
         // hub axis Setup → Mechanisms has pointing up. {axis, sign}.
         const left=K.pinHeading(ch)?ch.pinLeft:ch.imuLeft,up=left&&!left.stale&&(left.sign===1||left.sign===-1)?{axis:left.axis==='heading'?'heading':left.axis||'Z',sign:left.sign,from:'left'}:K.pinHeading(ch)?{axis:'heading',sign:1,from:'setup'}:{...L.setupUp(ch.mount),from:'setup'};
-        return {names:Object.values(guess).filter(Boolean),guess,reversed,imu:K.hubHeading(ch)?ch.imu:K.pinHeading(ch)?ch.pinpoint:'',imuKind:K.pinHeading(ch)?'pinpoint':'hub',up};},
+        return {names:Object.values(guess).filter(Boolean),guess,reversed,imu:K.hubHeading(ch)?ch.imu:K.pinHeading(ch)?ch.pinpoint:'',imuKind:K.pinHeading(ch)?'pinpoint':'hub',up,mount:C.hubMounting(p.robot||{})};},
+      // General chassis tuning: inches a drive encoder tick (for X and Y), and on a real robot its turn tuning, IMU tuning's own
+      // tune job in Calibrate → Mechanisms (ui/sim-chassis-cal.js tune), with the left turn it measured kept first.
+      inPerTick:()=>{const t=window.DeckChassisCal.chassisOf(autoTarget(),C).driveTicksPerIn;return t>0?1/t:NaN;},
+      tuneTurn:left=>chassisCal?.tune?chassisCal.tune(left):{done:Promise.resolve({rounds:[],best:null,problem:'Calibrate → Mechanisms is not ready, so the turn was not tuned.'}),stop(){}},
       records:autoRecords,
       away:()=>document.visibilityState==='hidden'||!(calibrating&&(calTop==='fieldcam'||calTop==='imucal'))});
-    // Calibrate → IMU calibration: the same run, IMU only (ui/imu-drive-cal.js through DeckFieldAuto), on a page of its own with no camera.
+    // Calibrate → General chassis tuning: the same pane, IMU only (ui/chassis-tune.js and ui/imu-drive-cal.js through DeckFieldAuto), on a page of its own with no camera.
     const imuBox=$('#cal-imucal');if(imuBox)imuCal=window.DeckFieldAuto.create({box:imuBox,field:{fieldSize:144},mode:'imu',needDebug:on=>{if(imuCalDebug===!!on)return;imuCalDebug=!!on;void debugAutoTick();}});}
   // Calibrate → Mechanisms → IMU turn test (ui/sim-turn-test.js), the step after IMU tuning: run in Torque Debug by Mechanisms'
   // chassis (ui/sim-chassis-cal.js turnTest), the U line's test job, by the turning numbers IMU tuning found.
@@ -5663,7 +5687,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // The same rule as Configure's tick (DeckWiring.encoderCable): the robot's configuration's note, else what Setup has.
   function encoderNote(name){if(project.controller!=='ftc')return undefined;return window.DeckWiring.encoderCable(window.DeckWiring.state(project),name,wiringNotes(),sampleOn()?{}:cablesOf(cableConfig()));}
   const liveDebug=window.DeckLiveDebug&&calRoot?window.DeckLiveDebug.create({host:$('#cal-debug'),api,native,project:()=>project,encoder:encoderNote,alsoWanted:()=>debugWanted(),retry:()=>debugRetry(),holding:()=>!!debugAuto.hold||debugAway(),sample:()=>sampleOn()?sampleRobot():null,
-    link:()=>{const host=calHost(),wifi=link.wifi;return {host,label:host==='usb'?'the Control Hub on USB':`${wifi?.host===host&&(wifi.name||wifi.ssid)||'the robot'} (${host})`};},
+    link:()=>{const host=calHost(),wifi=link.wifi;if(setupConn?.mm)return {host,label:`MotionModule (${setupConn.address})`};return {host,label:host==='usb'?'the Control Hub on USB':`${wifi?.host===host&&(wifi.name||wifi.ssid)||'the robot'} (${host})`};},
     onChange:()=>{const m=liveDebug?.latest().manifest;if(m&&calHubHash()!==project.calibration.hub?.hash)calHubRead({source:'live',devices:(m.motors?.length||0)+(m.servos?.length||0)+(m.crservos?.length||0)+(m.digital?.length||0)+(m.touch?.length||0)+(m.analog?.length||0)+(m.i2c?.length||0)});else calRender();}}):null;
   // Torque Debug starting by itself (debugAutoTick): looked at every second on any page, and told whatever ends it on the robot
   // before Camera is, so a hold is in place before Camera's own link looks again.

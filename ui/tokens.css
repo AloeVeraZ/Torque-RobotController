@@ -249,6 +249,8 @@
 /* The DEV theme's cursor after the wordmark: on, then off, with no fade, as a terminal's does. */
 @keyframes caret-blink { 50% { opacity: 0; } }
 @keyframes ring-out { from { opacity: .7; scale: 1; } to { opacity: 0; scale: 2.6; } }
+/* A part being pointed at (Setup → Debug opened from a pop-up): an accent outline swells out from it and fades. */
+@keyframes flash-out { from { opacity: .9; scale: 1; } to { opacity: 0; scale: 1.08; } }
 @keyframes wheel-turn { 0%, 70% { rotate: 0deg; } 85% { rotate: -4deg; } 100% { rotate: 0deg; } }
 /* The Wi-Fi icon while joining: each part lights, holds, then goes out, one after another outward from the dot. */
 @keyframes wifi-seek { 0%, 100% { color: var(--wifi-off); } 12%, 50% { color: var(--text); } 70% { color: var(--wifi-off); } }

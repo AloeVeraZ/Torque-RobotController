@@ -24,8 +24,8 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);await page.setViewportSize({width:1280,height:800});
     const shoot=async name=>{for(const theme of ['light','dark']){await page.evaluate(t=>{document.documentElement.dataset.theme=t;},theme);await wait(250);await page.screenshot({path:path.join(shots,`${name}-${theme}.png`)});}await page.evaluate(()=>{delete document.documentElement.dataset.theme;});};
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');
-    // Automatic calibration, on the left of Calibrate's bar, is IMU calibration then Field camera: Debug is Setup's.
-    assert.deepEqual(await page.$$eval('#calibrate-view .flow-tools [data-flow]',l=>l.map(b=>b.textContent.replace(/^New/,''))),['IMU calibration','Field camera']);
+    // Automatic calibration, on the left of Calibrate's bar, is General chassis tuning then Field camera: Debug is Setup's.
+    assert.deepEqual(await page.$$eval('#calibrate-view .flow-tools [data-flow]',l=>l.map(b=>b.textContent.replace(/^New/,''))),['General chassis tuning','Field camera']);
     assert.equal(await page.$eval('#calibrate-view .flow-auto .flow-label',e=>e.textContent),'Automatic calibration');
     await page.click('[data-cal-top=fieldcam]');await page.waitForSelector('#cal-panel-fieldcam:not([hidden]) .fc-rail');
     assert.equal(await page.getAttribute('[data-cal-top=fieldcam]','data-here'),'');
@@ -33,11 +33,11 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     assert.deepEqual(await page.$$eval('.fc-rail .sim-garage-rail',l=>l.map(g=>[...g.querySelectorAll('[data-fc-view] b')].map(b=>b.textContent.replace('✓','').trim()))),[['Camera','Tag setup','Field setup','Robot setup'],['Automatic calibration','Watch']]);
     assert.equal(await page.getAttribute('[data-fc-src=sim]','aria-pressed'),'true','the simulated camera is the default');
     // Before setup, Automatic calibration opens and says what is left, with Start off. It is the camera's only: the IMU alone
-    // is Calibrate → IMU calibration, named in one line, with no switch here.
+    // is Calibrate → General chassis tuning, named in one line, with no switch here.
     assert.match(await page.textContent('[data-fc-view=auto]'),/Finish setup first/);
     await page.click('[data-fc-view=auto]');assert.equal(await page.locator('[data-fc-view=auto].locked').count(),0);
     await page.waitForSelector('[data-fc-auto]');assert.equal(await page.locator('[data-fc-auto] [data-fca-mode]').count(),0,'no IMU only switch');
-    assert.equal(await page.textContent('[data-fc-auto] [data-fca-imucal]'),'To find the motor directions with the IMU alone, with no camera, use Calibrate → IMU calibration.');
+    assert.equal(await page.textContent('[data-fc-auto] [data-fca-imucal]'),'To tune the chassis with the IMU alone, with no camera, use Calibrate → General chassis tuning.');
     assert.match(await page.textContent('[data-fc-auto]'),/Finish Field setup first\..*Finish Robot setup first\./s);assert.equal(await page.isDisabled('[data-fc-auto] [data-fca=start]'),true);
     await shoot('auto-before-setup');
     // Tag setup: the question first; No offers the two ways and the print files; One colour shows the five pieces with their

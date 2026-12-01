@@ -1056,4 +1056,9 @@
 /* Calibrate → Camera's two sub-tabs (ui/sim-camera.js), Export → Autonomous' and TeleOp's drawn the same way (ui/simulation.js), and Export → Autonomous' route picker (ui/sim-auto-tab.js). */
 #export-view [data-export-pane][hidden]{display:none}.cal-cam-tabs{margin:0 0 var(--space-3)}.cal-cam-tabs>button{white-space:nowrap}.cal-cam[hidden],.cal-cam-lens[hidden]{display:none}.cal-cam-lens{max-width:720px}
 .at-pick{max-width:360px;margin:0 0 var(--space-3)}.at-pick select{width:100%}
+/* Setup → Debug opened from a pop-up (ui/debug-prompt.js): the part it names keeps an accent outline for a moment, and a
+   second outline swells out from it twice. Under Reduce motion only the steady outline shows. */
+.debug-flash{position:relative;outline:2px solid var(--accent);outline-offset:2px}
+.debug-flash::after{content:'';position:absolute;inset:-2px;border:2px solid var(--accent);border-radius:inherit;pointer-events:none;animation:flash-out var(--dur-turn) ease-out 2}
+.debug-prompt{max-width:460px}
 }

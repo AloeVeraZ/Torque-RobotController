@@ -1,0 +1,124 @@
+'use strict';
+// Calibrate → General chassis tuning (ui/chassis-tune.js, run by ui/imu-drive-cal.js createRun with general: true): each
+// decision by itself, then whole runs on the simulated mecanum robot (ui/field-camera-auto.js createSimRobot) on a clock
+// that steps it, so they take no real time. Nothing here talks to a robot.
+const test=require('node:test'),assert=require('node:assert/strict');
+const CT=require('../ui/chassis-tune.js'),I=require('../ui/imu-drive-cal.js'),A=require('../ui/field-camera-auto.js'),L=require('../ui/sim-links.js'),T=require('../ui/sim-chassis-teleop.js');
+const K=require('../ui/sim-chassis-cal.js');
+const KEYS=['frontLeft','frontRight','backLeft','backRight'],NAMES=['lf','rf','lb','rb'],GUESS=Object.fromEntries(KEYS.map((k,i)=>[k,NAMES[i]]));
+
+test('the phases, in order',()=>{
+  assert.deepEqual(CT.PHASES.map(p=>p.id),['checks','wheels','hub','moves','turn','xy','results']);
+  assert.ok(CT.inOrder(['checks','wheels','hub']));assert.ok(!CT.inOrder(['checks','hub']));assert.ok(!CT.inOrder(['wheels']));});
+
+test('encoders: its own, another motor’s, none',()=>{
+  assert.deepEqual(CT.encoderFinding(NAMES,0,[0,0,0,0],[50,0,0,0]),{seen:'own',other:null});
+  assert.deepEqual(CT.encoderFinding(NAMES,0,[0,0,0,0],[0,0,60,2]),{seen:'other',other:'lb'});
+  assert.deepEqual(CT.encoderFinding(NAMES,0,[0,0,0,0],[3,0,0,0]),{seen:'none',other:null});
+  assert.equal(CT.encoderFinding(NAMES,0,[],[]).seen,'unknown');
+  const p=CT.encoderProblem('lf','Front left',{seen:'other',other:'lb'});assert.match(p.text,/The front left motor \(lf\) turned, but the encoder that counted is on the port of lb\./);assert.equal(p.fault.part,'lf');
+  assert.equal(CT.encoderProblem('lf','Front left',{seen:'none'}),null);});
+
+test('the IMU at rest: no reading, noisy, drifting, fine',()=>{
+  assert.match(CT.imuProblem({n:2}),/gives no reading/);assert.match(CT.imuProblem({n:20,sd:3,rate:0}),/wanders 3\.0°/);
+  assert.match(CT.imuProblem({n:20,sd:.1,rate:4}),/drifts 4\.0° a second/);assert.equal(CT.imuProblem({n:20,sd:.1,rate:.2}),null);});
+
+test('the hub axis that turned, and Setup’s facing against it',()=>{
+  assert.deepEqual(CT.pickAxis({X:1,Y:2,Z:40}),{axis:'Z',clear:true});assert.equal(CT.pickAxis({X:30,Y:20,Z:1}).clear,false);assert.equal(CT.pickAxis({X:0,Y:0,Z:3}).clear,false);
+  const w=CT.axisWatch('imu');w.feed({'i:imu:wx':0,'i:imu:wy':0,'i:imu:wz':10},0);w.feed({'i:imu:wx':0,'i:imu:wy':0,'i:imu:wz':10},1);w.feed({'i:imu:wx':0,'i:imu:wy':0,'i:imu:wz':-10},1.5);assert.equal(w.sums().Z,10,'size only: a turn back counts too');
+  assert.deepEqual(CT.hubCheck({axis:'Z',sign:1},{hubLogo:'up',hubUsb:'forward'},L),{agree:true,text:''});
+  const no=CT.hubCheck({axis:'Z',sign:-1},{hubLogo:'up',hubUsb:'forward'},L);assert.equal(no.agree,false);
+  assert.match(no.text,/^Setup → Mechanisms has the Control Hub with its logo facing up and its USB ports facing forward, but the robot’s turns say its logo faces down\. Torque used what it measured/);
+  assert.equal(CT.hubCheck({axis:'Y',sign:1},{hubLogo:'up',hubUsb:'forward'},L).agree,false);});
+
+test('front and back from a slide: one side, both sides, never',()=>{
+  assert.deepEqual(CT.swapSide(['a','b','c','d'],'left'),['c','b','a','d']);assert.deepEqual(CT.swapSide(['a','b','c','d'],'right'),['a','d','c','b']);
+  let s=CT.slideNext({},'right');assert.ok(s.done);
+  s=CT.slideNext({},'left');assert.deepEqual(s.swap,['left','right']);assert.ok(CT.slideNext(s.state,'right').done);
+  s=CT.slideNext({},'none');assert.deepEqual(s.swap,['left']);
+  const r=CT.slideNext(s.state,'none');assert.deepEqual(r.swap,['left','right'],'the left swap is undone and the right one tried');assert.deepEqual([r.state.left,r.state.right],[false,true]);
+  assert.ok(CT.slideNext(r.state,'none').fail);
+  // Why a slide tells it: on the kinematics, a front and back swap on one side turns a slide into the wheels fighting (no motion,
+  // no turn), and on both sides into a slide the other way.
+  const w=A.wheelsOf(),p=A.slotPowers({left:-1}),one=A.twistOf(w,{...p,frontLeft:p.backLeft,backLeft:p.frontLeft}),both=A.twistOf(w,{frontLeft:p.backLeft,backLeft:p.frontLeft,frontRight:p.backRight,backRight:p.frontRight});
+  assert.ok(Math.abs(one.vy)<1e-9&&Math.abs(one.w)<1e-9&&Math.abs(one.vx)<1e-9);assert.ok(both.vy>0&&Math.abs(both.w)<1e-9);});
+
+test('health: a sound chassis, a stiff wheel, a hungry motor, a pull to one side',()=>{
+  const m=(b,a=.5)=>({label:'x',breakaway:b,ampsAtRef:a,refPower:.2});
+  const sound=CT.healthScore({motors:I.motorHealth(NAMES.map((n,i)=>({name:n,label:['Front left','Front right','Back left','Back right'][i],breakaway:.3,amps:.5,ampsRef:.5}))).motors,straight:[{label:'Drive forward',dYaw:.5}],turnDeg:20,turn:{ok:true,worst:1,tolerance:2}});
+  assert.equal(sound.score,100);assert.equal(sound.grade,'good');assert.deepEqual(sound.reasons,[]);
+  const h=I.motorHealth([{name:'lf',label:'Front left',breakaway:.4,ampsRef:.5},{name:'rf',label:'Front right',breakaway:.4,ampsRef:.5},{name:'lb',label:'Back left',breakaway:.8,ampsRef:1.2},{name:'rb',label:'Back right',breakaway:.4,ampsRef:.5}]);
+  const bad=CT.healthScore({motors:h.motors,straight:[{label:'Drive forward',dYaw:-6}],turnDeg:20,turn:{ok:false}});
+  assert.equal(bad.score,56);assert.equal(bad.grade,'poor');
+  assert.match(bad.reasons[0],/^The back left wheel needs 80 % to start turning, 2\.0 times what the others need\. Something there rubs or binds/);
+  assert.ok(bad.reasons.some(r=>/The back left motor draws 2\.4 times the current of the others at 20 %\. That costs battery/.test(r)));
+  assert.ok(bad.reasons.some(r=>/^Drive forward turned the robot 6\.0° to the right\. One side pulls harder/.test(r)));
+  assert.deepEqual(bad.parts.map(p=>p.part),['lb']);assert.match(bad.still,/The robot still drives, and Torque tuned it/);
+  void m;});
+
+test('compensation: kS over the freest motor, balance slows the faster wheels, and 0 stays 0',()=>{
+  const h=I.motorHealth([{name:'lf',label:'Front left',breakaway:.4},{name:'rf',label:'Front right',breakaway:.3},{name:'lb',label:'Back left',breakaway:.8},{name:'rb',label:'Back right',breakaway:.3}]).motors;
+  const c=CT.compensation(h,{lf:1000,rf:900,lb:800,rb:1000});assert.deepEqual(c.kS,{lf:.1,rf:0,lb:.5,rb:0});assert.deepEqual(c.balance,{lf:.8,rf:.889,lb:1,rb:.8});
+  assert.deepEqual(CT.compensation(h,{lf:1000,rf:990,lb:1000,rb:1000}).balance,{lf:1,rf:1,lb:1,rb:1},'within 3 %: left even');
+  const motors=NAMES.map(name=>({name})),k=T.compOf(c,motors);assert.deepEqual(k.kS,[.1,0,.5,0]);
+  assert.deepEqual(T.compensate([0,0,0,0],k),[0,0,0,0]);
+  const out=T.compensate([.5,.5,.5,.5],k);assert.ok(Math.abs(out[0]-.5)<1e-9&&Math.abs(out[2]-1)<1e-9,`${out}`);// .5*.8+.1, .5*1+.5
+  assert.equal(T.compOf({kS:{lf:0},balance:{lf:1}},motors),null,'nothing to change: no compensation');
+  // The TeleOp's Java carries the same numbers, and leaves them out with no record.
+  const o={kind:'mecanum',motors:[{key:'robot.leftFront',name:'lf'},{key:'robot.rightFront',name:'rf'},{key:'robot.leftBack',name:'lb'},{key:'robot.rightBack',name:'rb'}],robot:{},imu:{name:'imu',scale:1},map:{}};
+  const with_=T.teleopOf({...o,comp:c}).source,without=T.teleopOf(o).source;
+  assert.match(with_,/static final double\[\] DRIVE_KS = \{0\.1, 0\.0, 0\.5, 0\.0\};/);assert.match(with_,/DRIVE_BALANCE = \{0\.8, 0\.889, 1\.0, 0\.8\}/);assert.match(with_,/Math\.signum\(p\) \* \(Math\.abs\(p\) \* DRIVE_BALANCE\[i\] \+ DRIVE_KS\[i\]\)/);
+  assert.doesNotMatch(without,/DRIVE_KS/);});
+
+test('X and Y from the encoders',()=>{
+  const tr=[];for(let k=0;k<=14;k++){const t=k*.05,v=1000*Math.min(1,t/.2);tr.push({t,pos:[0,1,2,3].map(i=>(i===1?-1:1)*(t<=.2?500*t*t/.2:100+1000*(t-.2)))});void v;}
+  const m=CT.motionOf(tr,[1,-1,1,1]);assert.ok(Math.abs(m.speed-1000)<1,`${m.speed}`);assert.ok(m.accel>2000&&m.accel<8000,`${m.accel}`);});
+
+test('the turn tuning’s record is IMU tuning’s standard profile',()=>{
+  const p=CT.turnProfile({mode:'standard',least:.12,tolerance:2,repeats:1,rounds:[],best:{power:.6,slowFrom:40,brake:.003,rate:90,coast:8,worst:1.1,seconds:3}},{at:'x'});
+  assert.deepEqual(p,{top:.6,least:.12,slowFrom:40,brake:.003,done:2,rate:90,coast:8,worst:1.1,seconds:3,repeats:1,rounds:[],at:'x',by:'General chassis tuning'});
+  assert.ok(K.imuDone({turnTune:{standard:p}}));assert.equal(CT.turnProfile({tolerance:2,rounds:[]}).none,true);});
+
+// ---------------------------------------------------------------- whole runs
+function clockOf(step){let t=0;return {now:()=>t,wait:async ms=>{const end=t+ms/1000;while(t<end-1e-9){const dt=Math.min(.01,end-t);step(dt);t+=dt;}}};}
+// The simulated mecanum robot with its faults (field-camera-auto's simTruth), a person who answers from where it really went,
+// and everything General chassis tuning is given in the app.
+function setup(faults,{setupUp={axis:'Z',sign:1},imu={}}={}){const truth=A.simTruth(GUESS,{},faults),wheels=A.wheelsOf();
+  const robot=A.createSimRobot({start:{x:500,y:500,heading:90},wheels,truth,imu:{sign:1,reads:.97,drift:.2,noise:.05,...imu},size:1000,half:1,friction:truth.friction});
+  const watch=CT.axisWatch('imu'),clock=clockOf(dt=>robot.step(dt)),link={send:l=>robot.send(l),running:()=>true,values:()=>robot.values()};
+  let from=null;const phases=[],asked=[];
+  const rel=()=>{const p=robot.pose(),h=from.heading*Math.PI/180;return {dx:Math.cos(h)*(p.x-from.x)+Math.sin(h)*(p.y-from.y),dy:-Math.sin(h)*(p.x-from.x)+Math.cos(h)*(p.y-from.y)};};
+  const run=I.createRun({general:true,link,clock,names:NAMES,kind:'mecanum',tune:CT,teleop:T,turnGains:K.turnGains,imuName:'imu',upAxis:setupUp.axis,
+    yaw:I.yawReader('hub','imu',setupUp),yawFor:axis=>I.yawReader('hub','imu',axis===setupUp.axis?setupUp:{axis,sign:1}),watch:(v,t)=>watch.feed(v,t),axisSums:watch.sums,
+    hub:({axis,flipped})=>{const sign=(axis===setupUp.axis?setupUp.sign:1)*(flipped?-1:1);return {axis,sign,...CT.hubCheck({axis,sign},{hubLogo:'up',hubUsb:'forward'},L)};},
+    inPerTick:.0237,phase:id=>phases.push(id),say:t=>{if(/^(Drive forward|Slide right)\.$/.test(t))from=robot.pose();},
+    ask:async q=>{asked.push(q);return rel().dx>0?'yes':'no';},
+    choose:async q=>{asked.push(q);const {dy}=rel();return dy<-1?'right':dy>1?'left':'none';}});
+  return {run,robot,phases,asked,truth};}
+
+test('a full run finds a left front/back swap, a reversed motor, an upside-down hub and a stiff wheel',async()=>{
+  const s=setup({reverse:['frontRight'],swap:['frontLeft','backLeft'],friction:{frontLeft:.3,frontRight:.3,backLeft:.75,backRight:.3}},{imu:{sign:-1}});
+  const r=await s.run.go();assert.ok(r.ok,r.text);
+  assert.deepEqual(s.phases,CT.PHASES.map(p=>p.id),'every phase, in order');assert.deepEqual(r.phases,s.phases);
+  // Which motor is really on which wheel, and which way round each one is.
+  assert.deepEqual(r.roles,{frontLeft:'lb',frontRight:'rf',backLeft:'lf',backRight:'rb'});assert.deepEqual(r.swaps,['left']);
+  for(const n of NAMES)assert.equal(r.signs[n],s.truth.signs[n],`${n} way round`);
+  assert.equal(r.imuFlipped,true);assert.equal(r.hub.agree,false);assert.match(r.hub.text,/its logo faces down/);
+  // The motor named lb is the stiff one, whatever wheel it was named for; it is now on the front left.
+  assert.equal(r.motors.lb.stiff,true);assert.equal(r.motors.lb.label,'Front left');
+  assert.ok(r.comp.kS.lb>=.3,`${JSON.stringify(r.comp)}`);assert.equal(r.health.parts[0].part,'lb');assert.ok(r.health.score<85);
+  assert.ok(r.turn.best,`turn tuning landed: ${JSON.stringify(r.turn)}`);
+  assert.ok(r.motion.forward.length===2&&r.motion.forward.every(x=>x.speed>0),JSON.stringify(r.motion));
+  assert.equal(s.asked.filter(q=>/front/.test(q)).length,2,'the front question, and again after the flip');});
+
+test('an encoder on another motor’s port stops the checks and names both',async()=>{
+  const s=setup({reverse:[]});const values=s.robot.values;s.robot.values=()=>{const v=values();const a=v['m:lf:pos'];v['m:lf:pos']=v['m:rb:pos'];v['m:rb:pos']=a;return v;};
+  const r=await s.run.go();assert.equal(r.ok,false);assert.match(r.text,/The front left motor \(lf\) turned, but the encoder that counted is on the port of rb\./);assert.equal(r.faults[0].part,'lf');assert.deepEqual(r.phases,['checks']);});
+
+test('the hub on its side in the robot, Setup says flat: the turns are read on the axis that turned',async()=>{
+  const s=setup({reverse:[]},{imu:{axis:'Y',sign:1}});const r=await s.run.go();assert.ok(r.ok,r.text);assert.equal(r.axis,'Y');assert.equal(r.hub.agree,false);assert.match(r.hub.text,/USB ports face up/);});
+
+test('the Debug pop-up names the part, what is wrong, and to check it by hand first',()=>{
+  const D=require('../ui/debug-prompt.js'),w=D.words({part:'rb',kind:'motor',fault:'It did not turn even at 85 %.',check:'Check its power cable.'});
+  assert.equal(w.title,'Check the motor rb');assert.deepEqual(w.lines,['It did not turn even at 85 %.','Check its power cable. Then run it by itself in Setup → Debug to see that it works.']);
+  assert.equal(D.words({part:'imu',kind:'sensor'}).title,'Check the sensor imu');});

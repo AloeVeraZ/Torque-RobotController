@@ -32,11 +32,13 @@
   // be swapped or reversed on purpose and an IMU that reads short, and the simulated camera draws the robot where it is.
   // A simulated camera never drives a real robot, and with the camera a real robot is only driven with a real camera (linkChoice).
   //
-  // IMU only (Calibrate → IMU calibration, its own page, made with mode 'imu'): the IMU method of ui/imu-drive-cal.js (DeckImuDriveCal) instead, through the
-  // same Torque Debug link: the IMU at rest, 16 short pulses, the clockwise pattern, forward from it, the checks, and one
-  // question, whether the robot drove toward its front. It finds which way each motor turns and which way the IMU counts, but
-  // not which motor is on which wheel (the names say that) and not the slides (the mecanum layout says those). Its only sends
-  // are DeckImuDriveCal's. With the camera, the IMU's still reading and the two IMU turns are checked by the same rules.
+  // IMU only (Calibrate → General chassis tuning, its own page, made with mode 'imu'): General chassis tuning
+  // (ui/chassis-tune.js, run by DeckImuDriveCal.createRun with general: true) instead, through the same Torque Debug link: the
+  // checks, which wheel is which (the IMU method of ui/imu-drive-cal.js, with a question about the front and one about a slide),
+  // the hub's facing, sample moves, turn tuning, X and Y, then the chassis health score and the compensation. Its only sends
+  // are DeckImuDriveCal's (and, on a real robot, IMU tuning's own U job through the host's tuneTurn). With the camera, the IMU's
+  // still reading and the two IMU turns are checked by the same rules.
+  // A run that stops on a part with something seriously wrong with it (faults) opens the Debug pop-up (ui/debug-prompt.js).
   //
   // Before either moves anything, every drive motor's current is checked (DeckImuDriveCal.motorsOn with the host's motorsOn,
   // ui/motor-check.js on the real robot; the simulated robot has none to check).
@@ -46,6 +48,12 @@
   const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   // The IMU method (ui/imu-drive-cal.js), loaded before this file in the app.
   const IMU=()=>globalThis.DeckImuDriveCal||(typeof require==='function'?require('./imu-drive-cal.js'):null);
+  // General chassis tuning's decisions (ui/chassis-tune.js), the TeleOp's drive law (compensation, the turn law) and IMU tuning's numbers.
+  const TUNE=()=>globalThis.DeckChassisTune||(typeof require==='function'?require('./chassis-tune.js'):null);
+  const TELEOP=()=>globalThis.DeckChassisTeleop||(typeof require==='function'?require('./sim-chassis-teleop.js'):null);
+  const CHASSIS=()=>globalThis.DeckChassisCal||(typeof require==='function'?require('./sim-chassis-cal.js'):null);
+  // The Debug pop-up for the first part a run found seriously wrong.
+  const promptDebug=faults=>{const f=(faults||[])[0];if(f&&globalThis.DeckDebugPrompt)globalThis.DeckDebugPrompt.show(f);};
 
   // ---------------------------------------------------------------- limits
   const LIMITS={
@@ -225,7 +233,7 @@
   // mode 'imu': only the drivetrain and an IMU (imu: its name) matter.
   function startProblems(o){
     if(o.drivetrain!=='mecanum')return [`Automatic calibration works only for mecanum robots for now. This robot is set up as ${o.drivetrain?`a ${o.drivetrain}`:'another drivetrain'} in Setup. Use Calibrate → Electronics and Calibrate → Mechanisms instead.`];
-    if(o.mode==='imu')return o.imu?[]:['IMU calibration needs the IMU the robot turns by. Setup has none: add the Control Hub’s IMU or a Pinpoint in Setup → Mechanisms.'];
+    if(o.mode==='imu')return o.imu?[]:['General chassis tuning needs the IMU the robot turns by. Setup has none: add the Control Hub’s IMU or a Pinpoint in Setup → Mechanisms.'];
     const out=[];if(!o.fieldReady)out.push('Finish Field setup first.');if(!o.robotReady)out.push('Finish Robot setup first.');
     if(o.fieldReady&&o.robotReady){if(!o.pose||tagLost(o.pose,o.now,o.lostS))out.push('The camera cannot see the robot’s tag. Put the robot on the field where the camera sees it.');
       else if(wallDistance(o.pose,o.size)<LIMITS.startWallIn)out.push(`Move the robot further from the walls: its middle has to be at least ${LIMITS.startWallIn} in from every wall.`);
@@ -381,13 +389,14 @@
         // Every drive motor draws current first. Its pulses can nudge the robot, so home is where it is once it is still again.
         say('Checking that every drive motor is on.');
         const on=await IMU().motorsOn(names,Object.fromEntries(SLOTS.map(s=>[o.guess?.[s.key],s.label]).filter(([n])=>n)),o.host);
-        if(!on.ok)return {ok:false,text:`${on.text} Nothing was changed.`,log};
+        if(!on.ok)return {ok:false,text:`${on.text} Nothing was changed.`,log,faults:(on.off||[]).map(n=>({part:n,kind:'motor',fault:'It draws no current.',check:'Check its power cable and that it is in the port Setup → Configure says.'}))};
         if(stopPressed)throw Object.assign(Error('Stopped.'),{end:true});
         const p=on.skipped?look():await settled(now());if(!p)return {ok:false,text:'The camera cannot see the robot’s tag.'};
         home={x:p.x,y:p.y,heading:p.heading};
         const still=o.imu?await imuStill():null;
         const s=await singles();health=IMU().motorHealth(s.climbed);
-        if(s.quiet.length)return {ok:false,text:`${s.quiet.map(n=>`The motor named ${n} made no motion, even at ${Math.round(LIMITS.maxPower*100)} %.`).join(' ')} It may be unplugged, on another port than Setup → Configure says, or its wheel jammed. Fix it and start again. Nothing was changed.`,log,...health};
+        if(s.quiet.length)return {ok:false,text:`${s.quiet.map(n=>`The motor named ${n} made no motion, even at ${Math.round(LIMITS.maxPower*100)} %.`).join(' ')} It may be unplugged, on another port than Setup → Configure says, or its wheel jammed. Fix it and start again. Nothing was changed.`,log,...health,
+          faults:s.quiet.map(n=>({part:n,kind:'motor',fault:`It made no motion, even at ${Math.round(LIMITS.maxPower*100)} %.`,check:'Check its power cable and port, and turn the wheel by hand to feel for anything jamming it.'}))};
         const fit=fitAssignment(wheels,names,s.obs,o.guess);assign={roles:fit.roles,signs:fit.signs};
         say('Driving back to where it started.');await goHome();
         const t=await together(s.obs,turnedTag(wheels,names,s.obs,o.guess,fit));
@@ -421,6 +430,7 @@
       if(was===undefined)lines.push({changed:true,text:`${s.label} motor (${name}) ${reversed?'runs reversed':'runs forward'}. Torque set it.`});
       else if(was!==reversed)lines.push({changed:true,text:`${s.label} motor (${name}) was ${was?'reversed when it should not be':'not reversed when it should be'}. Torque flipped it.`});
       else lines.push({changed:false,text:`${s.label} motor (${name}) already turned the right way.`});}
+    if(run.general)return {lines:[...lines,...generalLines(run,what)],wheels};
     if(run.mode==='imu'){
       // What the IMU could and could not say, plainly.
       lines.push({changed:false,text:'You saw it drive toward its front. Drive backward runs the same motors the other way. Neither move turned it.'});
@@ -442,6 +452,22 @@
     lines.push(...climbLines(run));
     return {lines,wheels};}
 
+  // General chassis tuning's own lines, after which motor is on which wheel and which way each one turns.
+  const SIDE_WORDS={left:'left',right:'right'};
+  function generalLines(run,what){const out=[],pc=p=>`${Math.round(p*100)} %`,lbl=n=>(run.motors?.[n]?.label||n).toLowerCase();
+    const sw=run.swaps||[];if(sw.length)out.push({changed:true,text:sw.length>1?'Slide right went left, so the front and back motors were swapped on both sides (or the rollers are mounted the other way round, which looks the same). Torque swapped them.':`The front and back motors on the ${SIDE_WORDS[sw[0]]} side were swapped: a slide made the wheels fight each other instead. Torque swapped them.`});
+    out.push({changed:false,text:'Drive forward, Drive backward, Slide left and Slide right all went the right way and hardly turned the robot.'});
+    out.push(run.hub?.agree===false?{changed:true,text:run.hub.text}:{changed:false,text:'The Control Hub faces the way Setup → Mechanisms says.'});
+    out.push(run.imuFlipped?{changed:true,text:`The ${what} counts turns the other way from ${run.upFrom==='left'?'the left turn kept in Calibrate → Electronics':'the hub’s facing in Setup → Mechanisms'}. Torque turned it round.`}:{changed:false,text:`The ${what} counts turns the right way round.`});
+    const t=run.turn;if(t?.best)out.push({changed:true,text:`Turn tuning: the robot turns at up to ${pc(t.best.power)}, starts slowing ${Math.round(t.best.slowFrom)}° before the angle it is turning to, and stopped within ${(+t.best.worst).toFixed(1)}°. Calibrate → Mechanisms → IMU tuning uses it.`});
+    else if(t)out.push({changed:false,text:`Turn tuning did not finish: ${t.problem||'no turn power stopped inside the tolerance'} Calibrate → Mechanisms → IMU tuning can try it again.`});
+    const xy=(list,word)=>(list||[]).filter(x=>Number.isFinite(x.speed)).map(x=>`${x.speed} ${run.motion.unit==='in'?'in':'ticks'} a second at ${pc(x.power)}`).join(' and ');
+    const f=xy(run.motion?.forward),r=xy(run.motion?.strafe);if(f||r)out.push({changed:true,text:`Measured from the drive encoders: forward ${f||'not measured'}, sideways ${r||'not measured'}. Simulate and the exports can use these.`});
+    const c=run.comp,more=Object.entries(c?.kS||{}).filter(([,v])=>v>0),slow=Object.entries(c?.balance||{}).filter(([,v])=>v<1);
+    if(more.length||slow.length)out.push({changed:true,text:`So the exported TeleOp drives straight and even, Torque ${[more.length?`gives ${more.map(([n,v])=>`the ${lbl(n)} motor ${pc(v)}`).join(' and ')} more power to start`:'',slow.length?`slows ${slow.map(([n,v])=>`the ${lbl(n)} motor to ${pc(v)}`).join(' and ')} of its power`:''].filter(Boolean).join(', and ')}.`});
+    out.push(...climbLines(run).filter(l=>!/^The .* wheel needs/.test(l.text)));
+    return out;}
+
   // ---------------------------------------------------------------- keeping what it found
   // Where a person's answers in Calibrate → Electronics and Mechanisms are kept, written as if the camera were that person.
   // project: the setup Electronics reads (with no robot, the simulated robot's: then sim is true and only its calibration is
@@ -462,7 +488,11 @@
     if(r.motors)elOf().breakaway=Object.fromEntries(Object.entries(r.motors).map(([n,m])=>[n,{...m,at,by}]));
     for(const w of r.wheels){if(!sim)use.setWheel(w.key,{reversed:!!w.reversed,enc:w.enc});else{const ch=calOf().chassis||(calOf().chassis={});ch.pods={...ch.pods,[w.key]:{...ch.pods?.[w.key],drive:true,enc:w.enc<0?-1:1}};}}
     // Mechanisms' together moves (after setWheel, which clears them), as its "Yes, all of them" keeps them.
-    const ch=calOf().chassis||(calOf().chassis={});ch.moves={...ch.moves};for(const [id,ok] of Object.entries(r.moves||{}))if(ok)ch.moves[id]=true;if(by==='field camera')ch.byCamera={at};else ch.byImu={at};
+    const ch=calOf().chassis||(calOf().chassis={});ch.moves={...ch.moves};for(const [id,ok] of Object.entries(r.moves||{}))if(ok)ch.moves[id]=true;if(by==='field camera')ch.byCamera={at};else if(by==='General chassis tuning')ch.byGeneral={at};else ch.byImu={at};
+    // General chassis tuning: its compensation (the exported TeleOp drives by it), X and Y, the health score and, on the
+    // simulated robot, the turn tuning (a real robot's is kept by IMU tuning itself, as it ran).
+    if(r.general){if(r.comp)ch.comp={...r.comp,at,by};if(r.motion)ch.motion={...r.motion,at,by};if(r.health)ch.health={score:r.health.score,grade:r.health.grade,reasons:r.health.reasons,at,by};
+      if(r.turn&&r.turnHere){const T=TUNE();ch.turnTune={...(ch.turnTune||{}),standard:T.turnProfile(r.turn,{at,by}),v2:true};for(const k of ['use','aggressive','checked','lastCheck','lastTest','testChecked','leftChanged','turnedRight','backwards'])delete ch.turnTune[k];}}
     // The heading: Electronics' left turn (which way it counts), then for the hub's IMU the scale Setup keeps and Setup's copy of
     // its way round. A Pinpoint's own scale is never changed here.
     if(r.imu?.ok&&r.imuName){const mount=C.hubMounting(project.robot||{}),cal=calOf();
@@ -470,7 +500,7 @@
       const scale=finite(r.imu.scale)?{scale:r.imu.scale}:{};
       const rec=r.imuKind==='pinpoint'?{name:r.imuName,kind:'pinpoint',axis:'heading',sign:r.imu.sign,...scale,turned:+Math.abs(r.imuTurn?.cam||0).toFixed(1),at,by}
         :(()=>{const d=(cal.hub?.readout||[]).find(x=>x?.name===r.imuName),where=L.hubWords(d);return {name:r.imuName,kind:'hub',axis:r.imuAxis||'Z',sign:r.imu.sign,...scale,turned:+Math.abs(r.imuTurn?.cam||0).toFixed(1),where,...(where==='Control Hub'?{mount:L.mountOf(mount)}:{}),at,by};})();
-      if(L.leftFlips(cal,rec,mount))L.leftChanged(cal);L.keepLeft(cal,rec);
+      if(L.leftFlips(cal,rec,mount)&&!r.general)L.leftChanged(cal);L.keepLeft(cal,rec);
       if(!sim&&r.imuKind!=='pinpoint'){if(r.imu.inRange&&finite(r.imu.scale)){const o={...project.robot.odometry};o.imu={...o.imu,scale:r.imu.scale};project.robot=C.robot({...project.robot,odometry:o},project.controller);}
         const left=K.leftSync(project,C);if(left&&left.reversed!==undefined)use.setImuReversed(left.reversed);}}}
   // Everything keepFound may change, exactly as it is (a part that is not there stays not there).
@@ -490,8 +520,10 @@
   // imu.drift (degrees a second) and imu.noise (degrees, one standard deviation, from a seeded generator) make it read like a real one.
   // friction: {name: power} below which that motor does not turn (bearings, rubbing, a tight bevel gear); above it the wheel
   // gets only what is left over. Each motor's current: more for more power, less as it turns freely.
+  // imu.axis: the hub axis that points up through the robot ('Z' unless given), and imu.sign which way: its turn rates
+  // (wx, wy, wz, as Torque Debug sends them) follow the robot's turn on that axis only, and its yaw only when that is Z.
   function createSimRobot({start,wheels,truth,imu={sign:1,reads:1},imuName='imu',top=60,size=144,half=9,friction={}}){
-    const p={x:start.x,y:start.y,heading:start.heading},power={},at={},roll={},enc={},amps={};let t=0,yaw=0,seed=12345;
+    const p={x:start.x,y:start.y,heading:start.heading},power={},at={},roll={},enc={},amps={},axis=['X','Y','Z'].includes(imu.axis)?imu.axis:'Z';let t=0,yaw=0,seed=12345,turnRate=0;
     const gauss=()=>{const u=()=>((seed=(seed*1664525+1013904223)>>>0)/4294967296);return Math.sqrt(-2*Math.log(u()+1e-12))*Math.cos(2*Math.PI*u());};
     const read=()=>wrap(yaw+(imu.drift||0)*t+(imu.noise?imu.noise*gauss():0));
     for(const n of Object.keys(truth.slots)){power[n]=0;enc[n]=0;}
@@ -504,9 +536,10 @@
       const v=twistOf(wheels,rolls),h=rad(p.heading),before={...p};
       p.x+=(Math.cos(h)*v.vx-Math.sin(h)*v.vy)*dt;p.y+=(Math.sin(h)*v.vx+Math.cos(h)*v.vy)*dt;p.heading=wrap(p.heading+deg(v.w)*dt);
       if(p.x<half||p.x>size-half||p.y<half||p.y>size-half){p.x=Math.max(half,Math.min(size-half,p.x));p.y=Math.max(half,Math.min(size-half,p.y));}
-      yaw=wrap(yaw+wrap(p.heading-before.heading)*imu.reads*(imu.sign===-1?-1:1));}
+      const dh=wrap(p.heading-before.heading);turnRate=dt>0?dh/dt:0;if(axis==='Z')yaw=wrap(yaw+dh*imu.reads*(imu.sign===-1?-1:1));}
+    const rateOn=a=>a===axis?turnRate*imu.reads*(imu.sign===-1?-1:1)+(imu.drift||0)+(imu.noise?imu.noise*gauss():0):(imu.noise?.1*imu.noise*gauss():0);
     // The heading sensor reads its turn both ways Torque Debug sends one: a hub IMU's yaw and a Pinpoint's heading h.
-    const values=()=>({...Object.fromEntries(Object.keys(enc).map(n=>[`m:${n}:pos`,Math.round(enc[n])])),...Object.fromEntries(Object.keys(enc).map(n=>[`m:${n}:amps`,amps[n]??.002])),[`i:${imuName}:yaw`]:read(),[`i:${imuName}:h`]:read()});
+    const values=()=>({...Object.fromEntries(Object.keys(enc).map(n=>[`m:${n}:pos`,Math.round(enc[n])])),...Object.fromEntries(Object.keys(enc).map(n=>[`m:${n}:amps`,amps[n]??.002])),[`i:${imuName}:yaw`]:read(),[`i:${imuName}:h`]:read(),[`i:${imuName}:wx`]:rateOn('X'),[`i:${imuName}:wy`]:rateOn('Y'),[`i:${imuName}:wz`]:rateOn('Z')});
     return {send,step,values,pose:()=>({...p}),time:()=>t};}
   // The simulated robot's mistakes, on top of what Calibrate keeps: reverse (slot keys whose motor is really the other way
   // round), swap ([slotKey, slotKey], or a list of such pairs: those motors really drive each other's wheel), imuReads, imuSign,
@@ -534,11 +567,11 @@
   const simPose=()=>sim?.robot?.pose()||null;
   function setSimFaults(f){simFaults={...SIM_DEFAULT,...(f||{})};sim=null;}
 
-  // mode: 'imu' (Calibrate → IMU calibration: IMU only, no camera) or 'camera' (Calibrate → Field camera → Automatic
+  // mode: 'imu' (Calibrate → General chassis tuning: IMU only, no camera) or 'camera' (Calibrate → Field camera → Automatic
   // calibration: the field camera, with the IMU's turns checked too). Each page is one of them, with no switch between.
   // needDebug(on), when given, is this pane's own (else the host's).
   function create({box,field={},mode:fixed='camera',needDebug:ownDebug=null}){
-    let shown=false,running=null,paused=null,said='',result=null,undoToken=null,undone=false,problem='',pane={refresh};
+    let shown=false,running=null,paused=null,said='',result=null,undoToken=null,undone=false,problem='',pane={refresh},phaseNow='',phasesDone=[];
     const H=()=>host||{};
     const nowS=()=>performance.now()/1000;
     const drivetrain=()=>H().drivetrain?.()||'mecanum';
@@ -550,30 +583,36 @@
       return startProblems({drivetrain:drivetrain(),fieldReady:!!field.fieldReady?.(),robotReady:!!field.robotReady?.(),pose:p&&p.seen!==false?p:null,now:nowS(),size:field.fieldSize||144,lostS:k==='sim'?LIMITS.simLostS:LIMITS.lostS,real:k==='robot',frameGap:frameGap()});}
     function choice(){return linkChoice({camera:H().camera?.()||'',robotConnected:!!H().robotConnected?.(),mode:mode()});}
 
+    // General chassis tuning's phases as a list, each ticked once it has passed.
+    const phaseList=()=>{const P=TUNE()?.PHASES||[];return `<ol class="cal-phase-list" data-fca-phases>${P.map(x=>{const done=phasesDone.includes(x.id)&&x.id!==phaseNow||result?.ok&&!running,now=x.id===phaseNow&&!!running;
+      return `<li data-phase="${x.id}" data-state="${done?'done':now?'now':'todo'}"${now?' aria-current="step"':''}>${done?'<i class="cal-elec-tick" aria-label="done">✓</i> ':''}${esc(x.label)}</li>`;}).join('')}</ol>`;};
     function paint(){if(!shown)return;
       const mec=drivetrain()==='mecanum',problems=checks(),pick=choice(),imuOnly=mode()==='imu';
-      const introImu=`<p data-fca-lead>Torque turns the robot in short pulses and reads the IMU to find which way each drive motor turns and which way the IMU counts. If a wheel is stiff, Torque raises its power a step at a time until it turns, up to ${Math.round(LIMITS.maxPower*100)} %, so the robot can move suddenly. Put the robot on the floor with about 3 ft clear all round it, and keep everyone back: it turns on the spot, so it can’t run on a stand.</p>
-        <p class="hint">It then drives forward and backward and asks you once whether the robot went toward its front. What it finds goes into Calibrate → Electronics and Mechanisms. The IMU cannot see a slide, or which motor is on which wheel, so Torque keeps the names in Setup → Configure and works the slides out from the mecanum layout. This works only for a mecanum robot. Stay next to it: Stop is on screen the whole time.</p>${pick.kind==='sim'?'<p class="hint" data-fca-sim>No robot is connected, so this runs on the simulated robot. Some of its motors are wired the wrong way on purpose, to show what Torque finds.</p>':''}`;
+      const introImu=`<p data-fca-lead>Torque moves the robot by itself to tune the whole chassis. It checks that every drive motor, encoder and the IMU work, finds which motor drives each wheel and which way it turns, checks the Control Hub’s facing, then tunes turning and measures how fast the robot drives forward and sideways. If a wheel is stiff, Torque raises its power a step at a time until it turns, up to ${Math.round(LIMITS.maxPower*100)} %, so the robot can move suddenly and hard. Put the robot on the floor with about 3 ft clear all round it, and keep everyone back.</p>
+        <p class="hint">Torque asks you which way the robot went twice, once after it drives forward and once after it slides. What it finds goes into Calibrate → Electronics and Mechanisms, with a health score for the chassis. This works only for a mecanum robot. Stay next to it: Stop is on screen the whole time.</p>${pick.kind==='sim'?'<p class="hint" data-fca-sim>No robot is connected, so this runs on the simulated robot. Some of its motors are wired the wrong way on purpose, to show what Torque finds.</p>':''}`;
       const intro=imuOnly?introImu:`<p>Torque drives the robot in short moves and watches it with the camera. If a wheel is stiff, Torque raises its power a step at a time until it moves, up to ${Math.round(LIMITS.maxPower*100)} %, so the robot can move suddenly. It finds which motor drives each wheel and which way each one turns, checks the robot drives forward, backward and slides both ways, and checks the IMU’s direction and scale. What it finds goes into Calibrate → Electronics and Mechanisms.</p>
-        <p>This works only for a mecanum robot. Keep everyone clear of the field, and start with the robot at least ${LIMITS.startWallIn} in from every wall. Stop is on screen the whole time.</p><p class="hint" data-fca-imucal>To find the motor directions with the IMU alone, with no camera, use Calibrate → IMU calibration.</p>${pick.kind==='sim'?'<p class="hint" data-fca-sim>No robot is connected, so this runs on the simulated robot in the middle of the field. Some of its motors are wired the wrong way on purpose, to show what Torque finds.</p>':''}`;
+        <p>This works only for a mecanum robot. Keep everyone clear of the field, and start with the robot at least ${LIMITS.startWallIn} in from every wall. Stop is on screen the whole time.</p><p class="hint" data-fca-imucal>To tune the chassis with the IMU alone, with no camera, use Calibrate → General chassis tuning.</p>${pick.kind==='sim'?'<p class="hint" data-fca-sim>No robot is connected, so this runs on the simulated robot in the middle of the field. Some of its motors are wired the wrong way on purpose, to show what Torque finds.</p>':''}`;
       let body='';
       // paused: {text, choices: [[answer, label]], resolve}: Continue after a stop, or Yes and No for a question. Stop is always there.
-      if(running)body=`<p role="status" data-fca-status>${esc(said||'Starting…')}</p>${paused?`<p class="notice warn" data-fca-paused>${esc(paused.text)}</p>`:''}
+      if(running)body=`${imuOnly?phaseList():''}<p role="status" data-fca-status>${esc(said||'Starting…')}</p>${paused?`<p class="notice warn" data-fca-paused>${esc(paused.text)}</p>`:''}
         <div class="button-row">${paused?paused.choices.map(([a,l],i)=>`<button type="button" class="${i?'secondary':'primary'}" data-fca-answer="${a}">${esc(l)}</button>`).join(''):''}<button type="button" class="${paused?'secondary':'primary'}" data-fca="stop">Stop</button></div>`;
-      else if(result?.ok&&!undone)body=`<h3>What Torque found</h3><ul class="fca-results" data-fca-results>${result.summary.lines.map(l=>`<li${l.changed?' data-changed':''}>${esc(l.text)}</li>`).join('')}</ul>
-        <p class="hint">${result.sim?'This was the simulated robot, so only the simulated robot’s checks changed.':result.mode==='imu'?'Calibrate → Electronics and Mechanisms show these checks as done.':'Calibrate → Electronics and Mechanisms show these checks as done by the field camera.'}</p>
+      else if(result?.ok&&!undone)body=`${result.general?phaseList()+healthHtml(result.health):''}<h3>What Torque found</h3><ul class="fca-results" data-fca-results>${result.summary.lines.map(l=>`<li${l.changed?' data-changed':''}>${esc(l.text)}</li>`).join('')}</ul>
+        <p class="hint">${result.sim?'This was the simulated robot, so only the simulated robot’s checks changed.':result.general?'Calibrate → Electronics and Mechanisms show these checks as done by General chassis tuning.':result.mode==='imu'?'Calibrate → Electronics and Mechanisms show these checks as done.':'Calibrate → Electronics and Mechanisms show these checks as done by the field camera.'}</p>
         <div class="button-row"><button type="button" class="secondary" data-fca="undo">Undo these changes</button><button type="button" class="secondary" data-fca="start">Run it again</button></div>`;
       else{const why=!mec?problems:[...problems,...(pick.refuse?[pick.refuse]:[])];
         body=`${result&&!result.ok?`<p class="notice ${result.stopped?'warn':'bad'}" data-fca-said>${esc(result.text)}</p>`:''}${undone?'<p class="hint" data-fca-said>The changes were undone.</p>':''}
           ${problem?`<p class="notice bad">${esc(problem)}</p>`:''}${why.map(t=>`<p class="notice warn" data-fca-problem>${esc(t)}</p>`).join('')}
-          ${mec?`<div class="button-row"><button type="button" class="primary" data-fca="start"${why.length?' disabled':''}>${imuOnly?'Start IMU calibration':'Start automatic calibration'}</button></div>`:''}`;}
-      box.innerHTML=`<h2>${imuOnly?'IMU calibration':'Automatic calibration'}</h2>${running||result?.ok&&!undone?'':intro}${body}`;}
+          ${result&&!result.ok&&result.faults?.length?`<div class="button-row"><button type="button" class="secondary" data-fca="debug">Check ${esc(result.faults[0].part)} in Setup → Debug</button></div>`:''}
+          ${mec?`<div class="button-row"><button type="button" class="primary" data-fca="start"${why.length?' disabled':''}>${imuOnly?'Start tuning':'Start automatic calibration'}</button></div>`:''}`;}
+      box.innerHTML=`<h2>${imuOnly?'General chassis tuning':'Automatic calibration'}</h2>${running||result?.ok&&!undone?'':intro}${body}`;}
+    // The chassis health score, its reasons, and that the robot still drives.
+    const healthHtml=h=>!h?'':`<h3>Chassis health</h3><p class="fca-health" data-fca-health data-grade="${esc(h.grade)}"><b class="reading">${h.score}</b> out of 100, ${esc(h.grade)}.</p>${h.reasons.length?`<ul class="fca-results" data-fca-health-reasons>${h.reasons.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}<p class="hint">${esc(h.still)}</p>`;
 
-    async function start(){if(running)return;problem='';result=null;undone=false;
+    async function start(){if(running)return;problem='';result=null;undone=false;phaseNow='';phasesDone=[];globalThis.DeckDebugPrompt?.close?.();
       const problems=checks(),pick=choice();if(problems.length||pick.refuse){paint();return;}
       const ch=H().chassis?.();if(!ch||ch.names.filter(Boolean).length!==4){problem='Torque needs four drive motors named in Setup → Configure.';paint();return;}
       const wheels=wheelsOf(H().wheels?.()),imuOnly=mode()==='imu';let link,clockWait=ms=>new Promise(r=>setTimeout(r,ms)),listen=null;
-      if(imuOnly&&!ch.imu){problem='IMU calibration needs the IMU the robot turns by, named in Setup → Configure.';paint();return;}
+      if(imuOnly&&!ch.imu){problem='General chassis tuning needs the IMU the robot turns by, named in Setup → Configure.';paint();return;}
       if(pick.kind==='sim'){
         if(!ensureSim()){problem='The simulated robot could not be set up: Setup needs four drive motors.';paint();return;}
         const listeners=new Set();let last=performance.now();
@@ -584,20 +623,41 @@
         link={running:()=>!!d.running(),send:l=>d.send(l),values:()=>d.values?.()||{}};listen=fn=>d.listen?.(fn)||(()=>{});}
       const pausing=text=>new Promise(resolve=>{paused={text,choices:[['continue','Continue']],resolve};paint();}),asking=text=>new Promise(resolve=>{paused={text,choices:[['yes','Yes'],['no','No']],resolve};paint();});
       const saying=t=>{said=t;const s=box.querySelector('[data-fca-status]');if(s)s.textContent=t;else paint();};
-      // IMU only: DeckImuDriveCal's run, its names in the wheels' order, its yaw read as Setup (or Electronics' left turn) has the IMU facing.
-      const run=imuOnly?IMU().createRun({link,clock:{now:nowS,wait:clockWait},names:SLOTS.map(s=>ch.guess[s.key]),kind:'mecanum',askFront:true,host:H(),
-          yaw:IMU().yawReader(ch.imuKind==='pinpoint'?'pinpoint':'hub',ch.imu,ch.up||{axis:'Z',sign:1}),away:()=>!shown||!!H().away?.(),say:saying,ask:asking})
+      const choosing=(text,choices)=>new Promise(resolve=>{paused={text,choices,resolve};paint();});
+      // General chassis tuning: everything it may write mid-run (a real robot's turn tuning keeps the left turn it measured
+      // first) is put back if the run does not finish, and Undo puts back everything from before Start.
+      const before=imuOnly?H().records?.snapshot?.()??null:null;let wrote=false,leftNow=null;
+      // IMU only: DeckImuDriveCal's General chassis tuning, its names in the wheels' order, its yaw read as Setup (or
+      // Electronics' left turn) has the IMU facing until the turns say which hub axis is up.
+      const pin=ch.imuKind==='pinpoint',up=ch.up||{axis:'Z',sign:1},watch=!pin?TUNE().axisWatch(ch.imu):null;
+      const hubSeen=({axis,flipped})=>{const sign=(axis===up.axis?up.sign:1)*(flipped?-1:1),at=new Date().toISOString();
+        leftNow=pin?{name:ch.imu,kind:'pinpoint',axis:'heading',sign,turned:45,at,by:'General chassis tuning'}:{name:ch.imu,kind:'hub',axis,sign,turned:45,where:'Control Hub',mount:globalThis.DeckLinks?.mountOf?.(ch.mount)||{logo:'up',usb:'forward'},at,by:'General chassis tuning'};
+        return pin||!globalThis.DeckLinks?{agree:true,text:'',axis,sign}:{axis,sign,...TUNE().hubCheck({axis,sign},ch.mount,globalThis.DeckLinks)};};
+      const run=imuOnly?IMU().createRun({general:true,tune:TUNE(),teleop:TELEOP(),turnGains:CHASSIS().turnGains,link,clock:{now:nowS,wait:clockWait},names:SLOTS.map(s=>ch.guess[s.key]),kind:'mecanum',host:H(),imuName:ch.imu,
+          yaw:IMU().yawReader(pin?'pinpoint':'hub',ch.imu,up),...(watch?{upAxis:up.axis,watch:(v,t)=>watch.feed(v,t),axisSums:watch.sums,yawFor:axis=>IMU().yawReader('hub',ch.imu,axis===up.axis?up:{axis,sign:1})}:{}),
+          hub:hubSeen,inPerTick:H().inPerTick?.()||NaN,phase:id=>{phaseNow=id;phasesDone.push(id);const l=box.querySelector('[data-fca-phases]');if(l)l.outerHTML=phaseList();},
+          // A real robot's turn is tuned only by IMU tuning's own job; without it the turn is left untuned, never tuned here.
+          tuneTurn:pick.kind==='robot'?()=>{if(!H().tuneTurn)return {done:Promise.resolve({rounds:[],best:null,problem:'Torque could not reach IMU tuning, so the turn was not tuned.'}),stop(){}};wrote=true;return H().tuneTurn(leftNow);}:null,
+          away:()=>!shown||!!H().away?.(),say:saying,ask:asking,choose:choosing})
         :createRun({link,field,host:H(),up:ch.up,clock:{now:nowS,wait:clockWait},lostS:pick.kind==='sim'?LIMITS.simLostS:LIMITS.lostS,wheels,names:ch.names,guess:ch.guess,imu:ch.imu,imuKind:ch.imuKind,size:field.fieldSize||144,listen,
         away:()=>!shown||!!H().away?.(),say:saying,pause:pausing,ask:asking});
       running=run;paint();
       let out;try{out=await run.go();}catch(e){out={ok:false,text:`Automatic calibration stopped: ${e?.message||e}. Nothing was changed.`};}
       finally{running=null;paused=null;if(sim?.timer){clearInterval(sim.timer);sim.timer=0;}}
-      if(out.ok&&imuOnly)out=imuFound(out,ch);
-      if(out.ok){const before={roles:ch.guess,reversed:ch.reversed};out.summary=summary(out,before);out.sim=pick.kind==='sim';
+      if(!out.ok&&wrote&&before!==null){try{H().records?.restore?.(before);}catch{}}
+      if(out.ok&&imuOnly)out=out.general?generalFound(out,ch,pick.kind==='sim'):imuFound(out,ch);
+      if(out.ok){const was={roles:ch.guess,reversed:ch.reversed};out.summary=summary(out,was);out.sim=pick.kind==='sim';
         // A write that fails part way is put back as it was, so nothing is half changed.
-        undoToken=H().records?.snapshot?.()??null;
+        undoToken=before??H().records?.snapshot?.()??null;
         try{H().records?.write?.({...out,wheels:out.summary.wheels,sim:out.sim,imuName:ch.imu,imuKind:ch.imuKind});}catch(e){try{H().records?.restore?.(undoToken);}catch{}undoToken=null;out={ok:false,text:`Torque could not keep what it found (${e?.message||e}), so nothing was changed.`};}}
-      result=out;paint();}
+      result=out;paint();if(!out.ok&&!out.stopped)promptDebug(out.faults);}
+    // General chassis tuning's answer in the shape the camera's has, so summary, keepFound, the records and Undo take it: the
+    // motors on the wheels the slide found, each one's way round, the IMU's left turn on the axis that turned (its sign from
+    // Setup's facing on Setup's own axis, turned over when the robot drove backward on the first forward), every move checked.
+    // turnHere: the turn was tuned here (the simulated robot), so keepFound keeps it; a real robot's IMU tuning kept its own.
+    function generalFound(r,ch,turnHere){const up=ch.up||{axis:'Z',sign:1},pin=ch.imuKind==='pinpoint',axis=pin?'heading':r.axis||up.axis||'Z',sign=(axis===up.axis?up.sign===-1?-1:1:1)*(r.imuFlipped?-1:1),turned=Math.abs((r.log||[]).find(x=>x.pattern===IMU().keyOf(r.R.map(v=>-v)))?.dYaw||0);
+      return {...r,mode:'imu',by:'General chassis tuning',upFrom:up.from||'setup',assign:{roles:{...r.roles},signs:{...r.signs}},moves:{forward:true,back:true,left:true,right:true,turn:true},
+        imu:{ok:true,sign,inRange:false},imuAxis:axis,imuKind:ch.imuKind||'hub',imuTurn:{cam:turned},turnHere};}
     // IMU only's answer in the shape the camera's has, so summary, keepFound, the records and Undo take it as they are:
     // the names' wheels kept, each motor's way round from forward, the IMU's way round on a left turn (its facing's sign,
     // turned over when the robot drove backward on the first forward), Drive forward and backward checked by the person.
@@ -608,6 +668,7 @@
     box.addEventListener('click',e=>{const ans=e.target.closest('[data-fca-answer]');if(ans&&paused){const p=paused;paused=null;paint();return p.resolve(ans.dataset.fcaAnswer);}
       const b=e.target.closest('[data-fca]');if(!b)return;const a=b.dataset.fca;
       if(a==='stop')return stopNow();
+      if(a==='debug')return promptDebug(result?.faults);
       if(a==='start')return void start();
       if(a==='undo'&&undoToken!==null){H().records?.restore?.(undoToken);undoToken=null;undone=true;result=null;paint();}});
     const away=()=>{if(document.visibilityState==='hidden')stopNow();};

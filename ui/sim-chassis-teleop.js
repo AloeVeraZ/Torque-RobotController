@@ -312,13 +312,17 @@
     return ({'left front':'forward - left - turn','right front':'forward + left + turn','left back':'forward + left - turn','right back':'forward - left + turn'})[`${side} ${front?'front':'back'}`];}
   const WHEELED={mecanum:'A mecanum drive: forward and back, sideways on its rollers, any diagonal between, and turning, all at once.',xdrive:'An X-drive: four omni wheels at 45°, so it goes any way like a mecanum (the same mix).',
     kiwi:'A kiwi drive: three omni wheels, each across its corner. Positive power on a wheel turns the robot to the left (counterclockwise from above).',tank:'A tank drive: both sides together drive it, one against the other turns it. It cannot go sideways.'};
-  function wheels(o,m){const ms=o.motors,kind=o.kind,tank=kind==='tank';
-    return [...head(o,[...COMMON,...(o.imu?.mount?.imports||[]),...(o.pinpoint?[pin.IMPORT]:[])]),`    static final String[] DRIVE = ${list(ms.map(x=>str(x.name)))};`,`    static final boolean[] DRIVE_REVERSED = ${list(ms.map(x=>String(!!x.reversed)))};`,`    static final double IMU_SCALE = ${dbl(o.imu?.scale||1)};`,'',...pin.constants(o),
+  // o.comp: {kS: {name}, balance: {name}} from General chassis tuning (calibration.chassis.comp), or nothing: then the code is as before.
+  function wheels(o,m){const ms=o.motors,kind=o.kind,tank=kind==='tank',comp=compOf(o.comp,ms);
+    return [...head(o,[...COMMON,...(o.imu?.mount?.imports||[]),...(o.pinpoint?[pin.IMPORT]:[])]),`    static final String[] DRIVE = ${list(ms.map(x=>str(x.name)))};`,`    static final boolean[] DRIVE_REVERSED = ${list(ms.map(x=>String(!!x.reversed)))};`,`    static final double IMU_SCALE = ${dbl(o.imu?.scale||1)};`,...(comp?[`    static final double[] DRIVE_KS = ${list(comp.kS.map(x=>dbl(x)))};`,`    static final double[] DRIVE_BALANCE = ${list(comp.balance.map(x=>dbl(x)))};`]:[]),'',...pin.constants(o),
       '    @Override public void runOpMode() {','        int n = DRIVE.length;','        DcMotor[] drive = new DcMotor[n];','        for (int i = 0; i < n; i++) {','            drive[i] = hardwareMap.get(DcMotor.class, DRIVE[i]);','            drive[i].setDirection(DRIVE_REVERSED[i] ? DcMotorSimple.Direction.REVERSE : DcMotorSimple.Direction.FORWARD);','            drive[i].setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);','        }',...imu(o),...pin.init(o),
       '        waitForStart();','        imu.resetYaw();',...(o.pinpoint?['        // The heading: each turn the Pinpoint measures, added up. While it does not answer (a loose cable), the Control Hub\'s IMU measures it.','        double heading = 0, lastYaw = imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS), lastPinpoint = Double.NaN;']:[]),
       '        while (opModeIsActive()) {',...sticks(tank?{...m,field:'no'}:m,o),
       `            // ${WHEELED[kind]||WHEELED.mecanum} Every motor is scaled together, so none is asked for more than full power.`,
-      `            double[] power = ${list(ms.map(x=>wheelMix(x.key,kind)))};`,'            double top = 1;','            for (double p : power) top = Math.max(top, Math.abs(p));','            for (int i = 0; i < n; i++) drive[i].setPower(power[i] / top);',
+      `            double[] power = ${list(ms.map(x=>wheelMix(x.key,kind)))};`,'            double top = 1;','            for (double p : power) top = Math.max(top, Math.abs(p));',
+      ...(comp?['            // General chassis tuning measured this chassis: each wheel starts with the rest (DRIVE_KS) and the faster wheels','            // slow to the slowest one\'s speed (DRIVE_BALANCE), so it drives straight and even. Then scaled again so none is over full power.',
+        '            double most = 1;','            for (int i = 0; i < n; i++) {','                double p = power[i] / top;','                power[i] = Math.abs(p) < 0.02 ? 0 : Math.signum(p) * (Math.abs(p) * DRIVE_BALANCE[i] + DRIVE_KS[i]);','                most = Math.max(most, Math.abs(power[i]));','            }','            top = most;']:[]),
+      '            for (int i = 0; i < n; i++) drive[i].setPower(power[i] / top);',
       '            telemetry.addData("Heading", "%.1f", Math.toDegrees(heading));','            telemetry.update();','        }','    }','}',''].join('\n');}
   // ---- the turn test --------------------------------------------------------------------------------------------------
   // Calibrate → Mechanisms → IMU turn test turns the robot to each of these angles in turn, slowing into each, by the numbers the code turns by. It
@@ -410,6 +414,15 @@
   // kind as wheels takes it (true, for a tank, still works).
   function wheelPowers(motors,cmd,kind='mecanum'){if(kind===true)kind='tank';if(kind===false)kind='mecanum';const side=k=>/right/i.test(k)?'right':'left',front=k=>/front/i.test(k),f=cmd.forward,l=kind==='tank'?0:cmd.left,t=cmd.turn;
     const power=motors.map(x=>kind==='tank'?(side(x.key)==='left'?f-t:f+t):kind==='kiwi'?(front(x.key)&&!/left|right/i.test(x.key)?l+t:side(x.key)==='left'?-KIWI*f-.5*l+t:KIWI*f-.5*l+t):({'left front':f-l-t,'right front':f+l+t,'left back':f+l-t,'right back':f-l+t})[`${side(x.key)} ${front(x.key)?'front':'back'}`]),top=Math.max(1,...power.map(Math.abs));return power.map(v=>v/top);}
+  // General chassis tuning's compensation for the motors in order [{name}]: {kS: [..], balance: [..]}, or null when it
+  // changes nothing (no record, every kS 0 and every balance 1). comp: {kS: {name: power}, balance: {name: factor}}.
+  function compOf(comp,motors){if(!comp||!Array.isArray(motors))return null;const num=(v,d,lo,hi)=>Number.isFinite(+v)?Math.min(hi,Math.max(lo,+v)):d;
+    const kS=motors.map(x=>num(comp.kS?.[x.name],0,0,.6)),balance=motors.map(x=>num(comp.balance?.[x.name],1,.5,1));
+    return kS.some(x=>x>0)||balance.some(x=>x!==1)?{kS,balance}:null;}
+  // What the TeleOp does with each wheel's power once wheelPowers has mixed it (the Java above is these steps): each power
+  // times its balance plus its kS, a power under 0.02 left at 0, then all scaled together so none is over full power.
+  // powers: wheelPowers' answer; comp: compOf's. No comp: the powers as they are.
+  function compensate(powers,comp){if(!comp)return powers.slice();const out=powers.map((p,i)=>Math.abs(p)<.02?0:Math.sign(p)*(Math.abs(p)*(comp.balance[i]??1)+(comp.kS[i]||0))),top=Math.max(1,...out.map(Math.abs));return out.map(v=>v/top);}
   // o: {kind:'swerve'|'mecanum'|'xdrive'|'kiwi'|'tank', pods|motors, robot:{hubLogo, hubUsb}, imu:{name, scale}, tolerance, map, config, date,
   //   pinpoint: {name, scale} for a Pinpoint alone, whose heading the wheels' TeleOp and the IMU turn test read (pin above)}.
   // Returns {file, opMode, source}, or {error} saying what is not calibrated yet or not written for.
@@ -421,6 +434,6 @@
     if(Object.hasOwn(WHEELED,o.kind)){const need=o.kind==='kiwi'?3:o.kind==='tank'?2:4;if((o.motors||[]).length<need)return {error:`This chassis needs ${need} drive motors, but Setup has ${(o.motors||[]).length}.`};return done(wheels(o,{...m,lock:'none'}));}
     if(/^diffSwerve/.test(o.kind||''))return {error:'A differential swerve needs its own calibration (each module’s angle from its two motors) before Torque can write its TeleOp: that is not built yet.'};
     return {error:'Torque writes this TeleOp for swerve, mecanum, X-drive, kiwi and tank chassis.'};}
-  const api={TURN_TEST,teleopOf,turnLineOf,turnResultOf,turnLadder,turnKept,TURN_TUNE,turnStep,turnState,TURN_LAW,mapOf,MAP,DEFAULT,NAME,OP_MODE,FULL_NAME:'TorqueTeleOp',FULL_OP_MODE:'Torque TeleOp',BUTTONS,AXES,MODES,USES,usesOf,modesFor,mechOf,mechMap,mechCode,mechStep,clashes,chassisButtons,chassisParts,partsOf,command,swerveDrive,swerveParts,wheelPowers,wrapDeg,WHEELED,steerClass:()=>STEER_CLASS.slice()};
+  const api={TURN_TEST,teleopOf,turnLineOf,turnResultOf,turnLadder,turnKept,TURN_TUNE,turnStep,turnState,TURN_LAW,mapOf,MAP,DEFAULT,NAME,OP_MODE,FULL_NAME:'TorqueTeleOp',FULL_OP_MODE:'Torque TeleOp',BUTTONS,AXES,MODES,USES,usesOf,modesFor,mechOf,mechMap,mechCode,mechStep,clashes,chassisButtons,chassisParts,partsOf,command,swerveDrive,swerveParts,wheelPowers,compOf,compensate,wrapDeg,WHEELED,steerClass:()=>STEER_CLASS.slice()};
   if(typeof module==='object'&&module.exports)module.exports=api;else root.DeckChassisTeleop=api;
 })(typeof globalThis==='object'?globalThis:this);

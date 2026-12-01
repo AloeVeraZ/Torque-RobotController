@@ -15,11 +15,12 @@ function imuOf({sign=1,drift=.3,noise=.05,seed=7}={}){const r=rng(seed);let t=0;
 
 // A mecanum robot (field-camera-auto's simulated robot, real kinematics) with hidden motor signs: hidden[i] = 1 when positive
 // power rolls wheel i forward.
-// friction: {name: power} below which that motor does not turn (a stiff chassis).
+// friction: {name: power} below which that motor does not turn (a stiff chassis). Its IMU is the yaw alone (its own sign, drift
+// and noise), so the robot's own turn rates are left out.
 function mecanum(hidden,imuOpts,friction={}){const wheels=A.wheelsOf(),slots=Object.fromEntries(NAMES.map((n,i)=>[n,SLOT_KEYS[i]])),signs=Object.fromEntries(NAMES.map((n,i)=>[n,hidden[i]]));
   const robot=A.createSimRobot({start:{x:72,y:72,heading:90},wheels,truth:{slots,signs},imu:{sign:1,reads:1},size:1000,half:1,friction}),imu=imuOf(imuOpts);
   const clock=clockOf(dt=>{robot.step(dt);imu.step(dt);});
-  return {robot,clock,link:{send:l=>robot.send(l),running:()=>true,values:()=>{const v=robot.values();return {...v,'i:imu:yaw':imu.read(v['i:imu:yaw'])};}},pose:()=>robot.pose()};}
+  return {robot,clock,link:{send:l=>robot.send(l),running:()=>true,values:()=>{const {'i:imu:wx':_x,'i:imu:wy':_y,'i:imu:wz':_z,...v}=robot.values();return {...v,'i:imu:yaw':imu.read(v['i:imu:yaw'])};}},pose:()=>robot.pose()};}
 // A tank robot: each side's two wheels push it forward and turn it; a turn scrubs, so it turns less than it drives. Yaw only,
 // plus where it is, so a person can say whether it drove toward its front.
 function tank(hidden,{gain=1,lag=.1,weights=[1,1,1,1],friction=[0,0,0,0],...imuOpts}={}){const power={},at={},roll=[0,0,0,0],p={x:0,y:0,h:0},imu=imuOf(imuOpts);let t=0,yaw=0;
