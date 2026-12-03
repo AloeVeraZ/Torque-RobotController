@@ -38,7 +38,12 @@
     if(kind==='localizer')return h(localizer);
     if(kind==='foresight'){
       const m=pedroHardware()?.measured(project),driveRef=['encoders','gyro'].includes(loc)?driveCalibration(project):null;
-      return h([drive,localizer,r.massLb,r.driveAmps,driveRef?.at,m?.drivetrain?.at,m?.localizer?.at]);
+      const parts=[drive,localizer,r.massLb,r.driveAmps,driveRef?.at,m?.drivetrain?.at,m?.localizer?.at];
+      if(!m?.localizer&&project.calibration?.chassis?.odometryChecks?.applied){
+        const api=globalThis.DeckChassisOdometry||(typeof require==='function'?require('./chassis-odometry.js'):null);
+        const accepted=api?.applied(project);if(accepted)parts.push(accepted);
+      }
+      return h(parts);
     }
     return fail('Unknown calibration dependency.');
   }
@@ -216,12 +221,13 @@
       samples.push({t:f.t,counts,heading});lastAt=performance.now();
     });
     end=debug.onEnd(cancel);
+    const pulse={seconds:.5,power:.25};
     const done=(async()=>{
       try{
         const started=performance.now();
         while(!canceled&&!samples.length&&performance.now()-started<500)await new Promise(resolve=>setTimeout(resolve,20));
         if(canceled||!samples.length||away()||!sameRobot())return fail('Live readings stopped before the reference move.');
-        const result=await run.sample(pattern,.5,.25);
+        const result=await run.sample(pattern,pulse.seconds,pulse.power);
         if(!result.ok||canceled||!sameRobot()||away()||performance.now()-lastAt>500||hardware!==dependency(project,'drive'))
           return fail(result.text||'The reference move stopped. Start it again.');
         complete=true;off();return true;
@@ -229,7 +235,7 @@
     })();
     return {cancel,done,finish(reference){
       if(!complete||canceled||!sameRobot()||away()){cancel();return fail('This reference move did not finish on the connected robot.');}
-      detach();complete=false;return driveTrial(project,{axis,source,hardware,samples,method:'powered',reference});
+      detach();complete=false;return {...driveTrial(project,{axis,source,hardware,samples,method:'powered',reference}),pulse};
     }};
   }
   // Video and Debug arrive on separate clocks. Pair stationary windows by renderer time at both ends.
@@ -276,7 +282,8 @@
       if(!mean||ratios.some(x=>Math.abs(x/mean-1)>.1))return fail('Opposite-direction distances disagree. Repeat the '+axis+' reference.');
       result[axis+'InchesPerTick']=mean;
     }
-    result.trials=trials.map(({axis,kind,inches,ticks,camera})=>({axis,kind,inches,ticks,...(camera?{camera}:{})}));
+    result.trials=trials.map(({axis,kind,inches,ticks,camera,pulse})=>({axis,kind,inches,ticks,...(camera?{camera}:{}),
+      ...(kind==='marks'&&pulse?.seconds===.5&&pulse.power===.25?{pulse:{seconds:.5,power:.25}}:{})}));
     const ch=project.calibration.chassis,key=source==='simulation'?'simDriveReference':'driveReference';
     ch[key+'Before']=ch[key]||false;ch[key]=result;return result;
   }

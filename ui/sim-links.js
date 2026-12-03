@@ -48,6 +48,20 @@
       else if(kind==='touch')sensors.push({key:`d:${name}`,name,label:`${name} · touch`,kind,words:['is released','is pressed'],min:.5});
       else for(const [k,what,words,min] of I2C[kind]||[])sensors.push({key:`i:${name}:${k}`,name,label:`${name} · ${what}`,kind,words,min,angle:k==='yaw'||k==='h'});}
     return {actuators,sensors};}
+  function electronicsReadings(readout,evidence){
+    if(!evidence?.manifest||!evidence.frame)return null;
+    const {manifest,frame,values={}}=evidence;
+    const seen=devices([],manifest),pending=[],read=[],configured=[];
+    for(const {name,kind} of readout){
+      if(seen.actuators.some(a=>a.name===name&&a.kind===kind)){configured.push(name);continue;}
+      const sensors=seen.sensors.filter(s=>s.name===name&&s.kind===kind);
+      const i=manifest.i2c?.findIndex(d=>d.n===name&&d.k===kind)??-1;
+      const absent=i>=0&&([0,-1].includes(frame.on?.[i])||!Object.keys(frame.i?.[i]?.v||{}).length);
+      if(absent||!sensors.some(s=>Number.isFinite(values[s.key])))pending.push(name);
+      else read.push(name);
+    }
+    return {read,configured,pending};
+  }
   const wordsOf=(s,dir)=>dir===0?'stays the same':s?.words?.[dir>0?0:1]||(dir>0?'goes up':'goes down');
   const dirWords=(kind,dir)=>kind==='piece'?'goes in':kind==='servo'?(dir>0?'moves toward 1':'moves toward 0'):(dir>0?'gets positive power':'gets negative power');
   const causeWords=c=>dirWords(c.kind,c.dir);
@@ -291,7 +305,7 @@
     return {encoders:enc.some(v=>v===false)?false:names.length>0&&enc.every(v=>v===true)?true:undefined,
       fused:moved.some(v=>v===true)?true:(!!read&&!pins.length)||(moved.length>0&&moved.every(v=>v===false))?false:undefined,
       wheels:(drive||[]).length>0&&drive.every(d=>!!pods[d.key]?.drive),noPinpoint:!!read&&!pins.length};}
-  const api={needsLinks,imuTitle,sensingOf,staleChassis,hereLinks,devices,sentence,judge,changes,configured,resultText,missing,wordsOf,newId,progress,slotsOf,guessChassis,chassisLinks,plan,fromDebug,wordsIn,simDevices,byHand,handCheck,statusWords,aloneWords,BY_HAND,PIECE,leftTurn,setupUp,headingSign,liveSign,leftOf,keepLeft,leftWords,hubWords,staleIn,mountOf,leftFlips,leftChanged,LEFT_MIN};
+  const api={electronicsReadings,needsLinks,imuTitle,sensingOf,staleChassis,hereLinks,devices,sentence,judge,changes,configured,resultText,missing,wordsOf,newId,progress,slotsOf,guessChassis,chassisLinks,plan,fromDebug,wordsIn,simDevices,byHand,handCheck,statusWords,aloneWords,BY_HAND,PIECE,leftTurn,setupUp,headingSign,liveSign,leftOf,keepLeft,leftWords,hubWords,staleIn,mountOf,leftFlips,leftChanged,LEFT_MIN};
   if(typeof module==='object'&&module.exports){module.exports=api;return;}
 
   // ---- the panel ----
@@ -327,7 +341,7 @@
     const turnsBy=()=>{const K=globalThis.DeckChassisCal,c=K?.chassisOf?.(p(),globalThis.DeckSimConfig);if(!c)return '';return K.pinHeading(c)?c.pinpoint:K.hubHeading(c)?c.imu:'';};
     const links=()=>Array.isArray(cal().links)?cal().links:[];
     const encoderOf=name=>opts.encoder?.(name);
-    const live=()=>!!debug?.running?.();
+    const live=()=>!!debug?.running?.()&&!opts.blocked?.();
     // What Torque Debug is doing, or what went wrong, is said once for every tab, in Calibrate's banner (simulation.js debugBanner).
     const undo=[],redo=[],snap=()=>JSON.stringify({links:links(),electronics:el()});
     const edit=fn=>{const was=snap();fn();if(snap()!==was){undo.push(was);if(undo.length>100)undo.shift();redo.length=0;}opts.save();paint();};
@@ -518,6 +532,22 @@
     function autoZero(d){const on=live(),end=debug?.state?.()?.ended?.at;if(!on){liveWas=false;zeroed=false;return;}
       // Only while Electronics shows: Debug and Camera share the live readings and send nothing but their own.
       if(liveWas&&end===endWas||busy||checking||!box?.offsetParent)return;if(zeroAll(d)){liveWas=true;endWas=end;}}
+    let guideDevice='',guideDone=false;
+    function guideNext(){
+      if(!checking&&!busy){
+        const d=devs(),all=rows(d,progress(links(),d,el(),encoderOf,mountNow()));
+        picked=(all.find(x=>!x.done)||all[0])?.name||CHASSIS;seen=null;
+        guideDevice='';guideDone=false;
+      }
+      paint();
+    }
+    function guideHtml(){
+      if(!opts.guided?.())return '';
+      const r=electronicsReadings(read(),opts.evidence?.());
+      const line=(label,names)=>names.length?'<p>'+label+' '+esc(names.join(', '))+'.</p>':'';
+      return '<section><h2>Electronics check</h2>'+(r?line('Sending readings:',r.read)+line('Actuator ports to confirm:',r.configured)+line('No matching reading:',r.pending):
+        '<p>Connect the Control Hub for live readings.</p>')+'<p class="hint">Follow the device checks below to confirm what each port moves or senses.</p></section>';
+    }
     function paint(){if(!box)return;if(pressing){pending=true;return;}const d=devs(),list=links(),e=el(),pr=(autoZero(d),progress(list,d,e,encoderOf,mountNow()));
       let html;
       if(d.actuators.length)autoChassis(d);
@@ -527,9 +557,17 @@
       if(!d.actuators.length&&!d.sensors.length)html=`<section class="cal-card"><h2>Electronics calibration</h2><p class="hint">Nothing to check yet. Read your robot’s configuration in Setup → Hubs, and every motor, servo and sensor in it shows up here.</p></section>`;
       else{const all=rows(d,pr),two=needsLinks(chassis(),d),ok=picked===CHASSIS||picked===LINKS&&two||picked.startsWith(SCAN_IMU)&&scanImus(d).some(h=>SCAN_IMU+h.hub===picked)||all.some(x=>x.name===picked);
         if(!ok)picked=picked===LINKS?CHASSIS:wheelsDone(d,all)?(all.find(x=>!x.done)||all[0])?.name||CHASSIS:CHASSIS;
+        if(opts.guided?.()&&!checking&&!busy){
+          const current=all.find(x=>x.name===picked);
+          if(current?.done&&guideDevice===picked&&!guideDone){
+            const next=all.find(x=>!x.done);
+            if(next){picked=next.name;seen=null;}
+          }
+          guideDevice=picked;guideDone=!!all.find(x=>x.name===picked)?.done;
+        }
         const at=e.zeroedAt&&zeroed?new Date(e.zeroedAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'',doneTiles=all.filter(x=>x.done).length;
         html=`<div class="cal-elec2"><aside class="sim-garage cal-elec-list" aria-label="The robot’s configuration"><div class="cal-elec-listhead"><b>${esc(opts.config?.()||'Configuration')}</b><span class="rs-pill${doneTiles===all.length?' ok':''}">${doneTiles} of ${all.length} done</span></div>${listHtml(d,pr)}</aside>
-          <div class="cal-elec-main"><section class="cal-card cal-links"><div class="cal-elec-zero"><p data-elec-zero-said>${!live()?'Put the robot on a stand with its wheels off the ground.':zeroed?`Zeroed at ${esc(at)}.`:'Live readings are on.'}</p>
+          <div class="cal-elec-main"><section class="cal-card cal-links">${guideHtml()}<div class="cal-elec-zero"><p data-elec-zero-said>${!live()?'Put the robot on a stand with its wheels off the ground.':zeroed?`Zeroed at ${esc(at)}.`:'Live readings are on.'}</p>
             ${live()?zeroed?`<button type="button" class="secondary" data-elec-zero${busy||checking?' disabled':''}>Zero again</button>`:'':''}</div>
             ${picked===CHASSIS?wheelsHtml(d,pr):picked===LINKS?linksHtml(d):picked.startsWith(SCAN_IMU)?scanImuHtml(picked.slice(SCAN_IMU.length)):picked?deviceHtml(d,pr):''}</section></div></div>`;}
       if(box.dataset.html===html){drawBoard();return;}const focus=document.activeElement,fset=focus?.dataset?.elecSet,fpick=focus?.dataset?.elecPick;
@@ -663,7 +701,7 @@
       if(b.hasAttribute('data-link-check'))void check(l);});
     // Each device's check, for Calibrate → Mechanisms → Control Hub: done, and what it was seen to do.
     const status=()=>{const d=devs();return rows(d,progress(links(),d,el(),encoderOf,mountNow())).map(x=>({name:x.name,kind:x.kind,done:!!x.done,what:x.what||''}));};
-    return {refresh:paint,status,check:id=>{const l=byId(id);return l?check(l):Promise.resolve();}};}
+    return {refresh:paint,guideNext,busy:()=>!!busy||!!checking,status,check:id=>{const l=byId(id);return l?check(l):Promise.resolve();}};}
   // The left turn's pop-up lives with the rest of the left turn (ui/sim-imu-left.js); IMU tuning opens it from here as before.
   root.DeckLinks={...api,create,settingsOf,leftDialog:o=>root.DeckImuLeft.leftDialog(o)};
 })(typeof globalThis==='object'?globalThis:this);

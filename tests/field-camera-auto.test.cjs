@@ -307,3 +307,46 @@ test('one guided hub turn runs the signed relative check when the tuned profile 
   assert.ok(result.best);assert.deepEqual(result.relative.turns.map(x=>x.peak),[46,-46]);
   assert.equal(sub,null);
 });
+
+test('odometry-only uses one held lease, can be stopped at a prompt, and never writes a baseline',async()=>{
+  const box={innerHTML:'',querySelector:()=>null,addEventListener:()=>{}};
+  let lease=false,commit=0,baseWrites=0,waitForAnswer=false;
+  const adapter={running:()=>true,latest:()=>({manifest:{}}),values:()=>({}),listen:()=>()=>{},send(){assert.fail('a manual odometry check must not command the motors');}};
+  const manifest={};adapter.latest=()=>({manifest});
+  A.host({robotConnected:()=>true,simulationSelected:()=>false,chassis:()=>({names:[],guess:{}}),debug:adapter,
+    startUse:()=>{assert.equal(lease,false);lease=true;return ()=>{lease=false;};},
+    records:{snapshot:()=>({existing:true}),write:()=>{baseWrites++;}},
+    runOdometry:async ({ids,base,current,ask,pulse})=>{
+      assert.equal(lease,true);assert.equal(base,null);assert.equal(current(),true);assert.equal(pulse,undefined);
+      assert.deepEqual(ids,['odo-heading']);
+      if(waitForAnswer){const answer=await ask({phase:'start',text:'Place against a mark.'});assert.equal(answer,null);return {ok:false,text:'Cancelled.'};}
+      return {ok:true,text:'Odometry checked.',checks:[{axis:'heading',observed:90,reference:90,unit:'degrees',agrees:true}]};
+    },
+    commitOdometry:(result,apply)=>{assert.equal(lease,true);assert.equal(apply,false);assert.equal(result.checks[0].observed,90);commit++;return true;}});
+  const pane=A.create({box,mode:'imu'});
+  try{
+    pane.shown(true);
+    const okay=await pane.start({checks:[],odometry:['odo-heading']});
+    assert.equal(okay.ok,true);assert.equal(okay.partial,true);assert.match(box.innerHTML,/90 degrees from the marks/);
+    assert.equal(commit,1);assert.equal(baseWrites,0);assert.equal(lease,false);
+    waitForAnswer=true;
+    const running=pane.start({checks:[],odometry:['odo-heading']});
+    await Promise.resolve();assert.equal(pane.state().paused,true);pane.stop();
+    const stopped=await running;
+    assert.equal(stopped.ok,false);assert.equal(stopped.stopped,true);assert.equal(commit,1);assert.equal(baseWrites,0);assert.equal(lease,false);
+  }finally{pane.shown(false);A.host(null);}
+});
+
+test('powered odometry is offered only for axes with comparable measured travel in both directions',()=>{
+  const wheels=Object.fromEntries(A.SLOTS.map(({key},i)=>[key,{name:NAMES[i],driveSign:1}]));
+  const mark=(axis,inches)=>({axis,inches,kind:'marks',pulse:{seconds:.5,power:.25}});
+  const reference={source:'measured',trials:[mark('forward',10),mark('forward',-8),mark('strafe',15),mark('strafe',-4)]};
+  assert.deepEqual(A.odometryPulsePlan(reference,wheels,wheels),{forward:{seconds:.5,power:.25}});
+  assert.deepEqual(A.odometryPulsePlan({...reference,source:'simulation'},wheels,wheels),{});
+  for(const changes of [{pulse:undefined},{kind:'field-camera'},{pulse:{seconds:.5,power:.5}}]){
+    const trials=[{...reference.trials[0],...changes},...reference.trials.slice(1)];
+    assert.deepEqual(A.odometryPulsePlan({...reference,trials},wheels,wheels),{});
+  }
+  const reversed={...wheels,frontLeft:{...wheels.frontLeft,driveSign:-1}};
+  assert.deepEqual(A.odometryPulsePlan(reference,reversed,wheels),{});
+});

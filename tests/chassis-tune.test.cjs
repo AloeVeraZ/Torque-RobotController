@@ -182,3 +182,36 @@ test('drive reference uses one bounded hub pulse and rejects interruption before
     else assert.equal(r.stopped,true);
   }
 });
+
+test('selected chassis checks leave independent probes and unselected results out',async()=>{
+  const lines=[];
+  const only=setup({reverse:[]},{more:{checks:['imu-still'],link:{send:l=>lines.push(l),values:()=>({'i:imu:yaw':0}),running:()=>true},
+    motorsOn(){assert.fail('a passive IMU check must not check motor current');}}});
+  const still=await only.run.go();assert.equal(still.ok,true,still.text);
+  assert.deepEqual(still.checks,['imu-still']);assert.equal(still.partial,true);
+  assert.equal(still.checkResults['imu-still'],'completed');assert.equal(still.checkResults['motor-encoder'],'skipped');
+  assert.deepEqual(lines,[]);assert.deepEqual(only.phases,['checks','results']);
+  assert.equal(still.evidence.heading.still.rate,0);
+
+  const m=setup({reverse:[]},{more:{checks:['motor-encoder','imu-still']}});
+  const motors=await m.run.go();assert.equal(motors.ok,true,motors.text);
+  assert.equal(motors.checkResults['motor-encoder'],'completed');assert.equal(motors.evidence.encoders.lf.status,'observed');
+  assert.equal(motors.evidence.wheels,undefined);assert.deepEqual(m.asked,[]);
+  assert.equal(m.said.some(s=>s.includes('of 16')),false);
+
+  const d=setup({reverse:[]},{more:{checks:['encoder-speed','directions','motor-encoder','imu-still'],
+    tuneTurn(){assert.fail('the turn check was deselected');}}});
+  const speed=await d.run.go();assert.equal(speed.ok,true,speed.text);
+  assert.equal(speed.checkResults['encoder-speed'],'completed');assert.equal(speed.checkResults.turn,'skipped');
+  assert.equal(speed.evidence.heading.tuned,undefined);assert.equal(speed.turn,undefined);
+  assert.deepEqual(d.phases,['checks','wheels','hub','xy','results']);
+  assert.equal(d.asked.length,2);
+});
+
+test('invalid selected dependencies do not acquire or send motor commands',async()=>{
+  const lines=[];
+  const s=setup({}, {more:{checks:['turn'],link:{send:l=>lines.push(l),running:()=>true,values:()=>({'i:imu:yaw':0})}}});
+  const result=await s.run.go();
+  assert.equal(result.ok,false);assert.match(result.text,/Drive directions and IMU orientation/);
+  assert.deepEqual(lines,[]);
+});

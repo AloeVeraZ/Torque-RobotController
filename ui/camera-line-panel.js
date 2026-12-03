@@ -12,11 +12,17 @@
     const connectionHome=connectionNotice&&document.createComment('Calibration connection status');
     if(connectionHome)connectionNotice.before(connectionHome);
     let view='tags',key='',settings={},visible=false,timer=null,trial=null,frozen=null,clicks=[],suggested=null,mode='live',msg='';
+    let guidedSetup=false,guideArmed=false;
     let recordVideo=false;
     const field=()=>camera.state().st;
     const storeKey=()=>host.source()==='simulation'?'simPracticeLine':'practiceLine';
     const recs=()=>host.savedResults().filter(r=>r.id==='camera-'+view);
-    function sync(){const k=host.targetKey();if(k===key)return;stop();key=k;frozen=null;clicks=[];suggested=null;msg='';recordVideo=false;const previous=host.store()[storeKey()];settings={...defaults,...(previous&&!previous.course?{course:'custom'}:{}),...previous};}
+    function sync(){const k=host.targetKey();if(k===key)return;stop();key=k;frozen=null;clicks=[];suggested=null;msg='';recordVideo=false;
+      camera.syncTarget?.();camera.endGuide?.();guideArmed=false;
+      const wasGuided=guidedSetup;
+      guidedSetup=camera.setupProgress?.()?.complete===false;
+      if(guidedSetup)view='setup';else if(wasGuided)view='tags';
+      const previous=host.store()[storeKey()];settings={...defaults,...(previous&&!previous.course?{course:'custom'}:{}),...previous};}
     function candidateTrials(){
       const A=root.DeckAutoCalibration,project=host.project(),hardware=A.dependency(project,'drive'),stamp=host.fieldKey();
       const trials=host.savedResults().filter(r=>r.source==='control-hub'&&r.outcome!=='stopped'&&r.hardware===hardware&&r.reference?.dependency===stamp&&r.reference?.knownAt===field().knownPose?.at)
@@ -28,16 +34,26 @@
     }
     function save(){host.store()[storeKey()]={...settings};host.save();}
     function stop(){trial?.cancel();}
-    function hide(){if(connectionNotice&&connectionHome)connectionHome.after(connectionNotice);visible=false;stop();clearInterval(timer);timer=null;camera?.setLineMode(false);host.needDebug(false);}
-    function show(enabled){const slot=setup.querySelector('[data-fc-nav-slot]');
+    function hide(){if(connectionNotice&&connectionHome)connectionHome.after(connectionNotice);visible=false;stop();clearInterval(timer);timer=null;
+      guideArmed=false;camera.endGuide?.();camera.setLineMode(false);host.needDebug(false);}
+    function show(enabled){if(enabled){sync();if(!visible&&mode==='live'&&camera.setupProgress?.()?.complete===false){view='setup';guidedSetup=true;}}
+      const slot=setup.querySelector('[data-fc-nav-slot]');
       if(enabled&&view==='setup'&&slot){slot.append(nav);if(connectionNotice)slot.append(connectionNotice);}
       else{box.before(nav);if(connectionNotice&&connectionHome)connectionHome.after(connectionNotice);}
       visible=enabled;nav.hidden=!enabled;box.hidden=!enabled||view==='setup';setup.hidden=enabled&&view!=='setup';
       clearInterval(timer);timer=null;if(!enabled){hide();return;}
-      sync();camera.setLineMode(view!=='setup');host.needDebug(view!=='setup'&&mode==='live'&&host.source()==='control-hub');
+      camera.setLineMode(view!=='setup');host.needDebug(view!=='setup'&&mode==='live'&&host.source()==='control-hub'&&!camera.setupProgress?.()?.demo);
       for(const b of nav.querySelectorAll('[data-line-view]'))b.setAttribute('aria-pressed',String(b.dataset.lineView===(view==='tape'?'tags':view)));
-      if(view!=='setup'){draw();timer=setInterval(()=>{if(host.targetKey()!==key){sync();draw();}update();},250);}}
-    function pick(v){if(trial)stop();view=v;frozen=null;clicks=[];suggested=null;msg='';show(true);}
+      if(view==='setup'&&guidedSetup&&!guideArmed){
+        guideArmed=true;const setupKey=key;
+        camera.guideSetup?.(()=>{if(visible&&view==='setup'&&host.targetKey()===setupKey){mode='live';pick('tags');}});
+        if(view!=='setup')return;
+      }
+      if(view!=='setup')draw();
+      timer=setInterval(()=>{if(host.targetKey()!==key)return show(true);update();},250);
+    }
+    function pick(v,guide=v==='setup'&&camera.setupProgress?.()?.complete===false){
+      if(trial)stop();camera.endGuide?.();guideArmed=false;guidedSetup=guide;view=v;frozen=null;clicks=[];suggested=null;msg='';show(true);}
     nav.addEventListener('click',e=>{const v=e.target.closest('[data-line-view]')?.dataset.lineView;if(v)pick(v);});
     function opts(){const fc=field(),rb=fc.robotSize?.footprint||camera.dimensions(),tag=fc.tags.robot;
       const outer=root.DeckSimConfig.footprint(host.project().robot);
@@ -69,11 +85,11 @@
       return guided()?engine().guidedLanes(opts(),p,settings.length,runOpts):[lane()];
     }
     function draw(){
-      const replay=mode==='recording',rec=R().available(field(),host.fieldKey());
+      const replay=mode==='recording',rec=R().available(field(),host.fieldKey()),demo=camera.setupProgress?.()?.demo;
       const optionsOpen=box.querySelector('[data-lane-options]')?.open;
       const canVideo=!!host.saveCameraVideo&&camera.lineVideo?.available();
       box.innerHTML=`<div class="lane-overview"><div><h2>Field motion check</h2>
-        <p>Place four AprilTags around the field and one on the robot. The camera measures how far the robot drives, how straight it travels and where it stops.</p>
+        <p>${demo?'Preview the drive and strafe lanes on the simulated field.':'The camera measures how far the robot drives, how straight it travels and where it stops.'}</p>
         <p data-lane-ready></p><div class="button-row">
         ${replay?btn('score','Score recorded leg',true):btn('start','Run motion check',true)+btn('stop','Stop')}
         ${btn('setup','Set up field camera',!reference())}</div><p role="status" data-lane-status></p></div>
@@ -130,7 +146,7 @@
         checkInputs();
         plan=trial?.plan||lanes(guided()&&!pose?{x:72,y:72,heading:0}:pose);
         example=guided()&&!pose;
-        if(!ref)throw Error('Set up the camera and check its position against a measured field mark.');
+        if(!ref)throw Error(camera.setupProgress?.()?.demo?'Connect a real field camera to measure motion on the robot.':'Set up the camera and check its position against a measured field mark.');
         if(mode==='recording'){
           if(!R().available(field(),host.fieldKey()))throw Error('Record a tracked run in Watch first.');
         }else if(!trial){
@@ -264,7 +280,8 @@
     box.addEventListener('click',async e=>{const a=e.target.closest('[data-lane-act]')?.dataset.laneAct;if(!a)return;
       try{if(a==='stop'){stop();return;}if(trial)return;
         if(a==='start'){await start();return;}
-        if(a==='setup'||a==='watch'){pick('setup');camera.setupView(a==='watch'?'watch':'camera');return;}
+        if(a==='setup'){pick('setup');if(!guidedSetup)camera.setupView('camera');return;}
+        if(a==='watch'){pick('setup',false);camera.setupView('watch');return;}
         if(a==='use-pose'){const p=camera.linePose();if(!p)throw Error('Wait for a registered camera pose.');const d=engine().measure(engine().lane({...opts(),start:{x:60,y:72},end:{x:72,y:72}}),p).datum;
           settings.x=+d.x.toFixed(2);settings.y=+d.y.toFixed(2);settings.bearing=((p.heading+({forward:0,reverse:180,left:90,right:-90}[settings.motion])+540)%360)-180;save();draw();}
         if(a==='accept-scales'||a==='undo-scales'){if(host.source()==='simulation')throw Error('Choose the physical robot profile.');

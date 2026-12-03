@@ -10,6 +10,16 @@ const READOUT=[{name:'leftFront',kind:'motor',tag:'goBILDA5202SeriesMotor',hub:'
   {name:'rightFront',kind:'motor',hub:'control',port:2},{name:'rightBack',kind:'motor',hub:'control',port:3},{name:'imu',kind:'imu',hub:'control',bus:0}];
 const still={'m:leftFront:pos':0,'m:leftBack:pos':0,'m:rightFront:pos':0,'m:rightBack:pos':0,'i:imu:yaw':179.5};
 
+test('guided electronics separates live sensors, configured actuator ports and absent readings',()=>{
+  const manifest={motors:['leftFront'],i2c:[{n:'imu',k:'imu'}]};
+  const names=READOUT.filter(x=>x.kind==='motor').map(x=>x.name);
+  const evidence={manifest,frame:{on:[1],i:[{v:{yaw:0}}]},values:{'i:imu:yaw':0}};
+  assert.equal(L.electronicsReadings(READOUT,null),null);
+  assert.deepEqual(L.electronicsReadings(READOUT,evidence),{configured:names.slice(0,1),read:['imu'],pending:names.slice(1)});
+  evidence.frame.on[0]=0;
+  assert.deepEqual(L.electronicsReadings(READOUT,evidence).pending,[...names.slice(1),'imu']);
+});
+
 test('a drivetrain read from the hub gives its motors, their encoders and the IMU, and nothing of Lunala',()=>{
   const d=L.devices(READOUT,null);
   assert.deepEqual(d.actuators.map(a=>a.name),['leftFront','leftBack','rightFront','rightBack']);

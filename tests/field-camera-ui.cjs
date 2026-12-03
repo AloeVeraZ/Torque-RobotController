@@ -25,15 +25,15 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     const shoot=async name=>{for(const theme of ['light','dark']){await page.evaluate(t=>{document.documentElement.dataset.theme=t;},theme);await wait(250);await page.screenshot({path:path.join(shots,`${name}-${theme}.png`)});}await page.evaluate(()=>{delete document.documentElement.dataset.theme;});};
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');
     // Automatic calibration, on the left of Calibrate's bar, is General chassis tuning then Field camera: Debug is Setup's.
-    assert.deepEqual(await page.$$eval('#calibrate-view .flow-tools [data-flow]',l=>l.map(b=>b.textContent.replace(/^New/,''))),['Robot hardware','Field camera']);
+    assert.deepEqual(await page.$$eval('#calibrate-view .flow-tools [data-flow]',l=>l.map(b=>b.textContent.replace(/^New/,''))),['Robot','Field']);
     assert.equal(await page.$eval('#calibrate-view .flow-auto .flow-label',e=>e.textContent),'Automatic calibration');
-    await page.click('[data-cal-top=fieldcam]');await page.click('[data-line-view=setup]');await page.waitForSelector('#cal-panel-fieldcam:not([hidden]) .fc-rail');
+    await page.click('[data-cal-top=fieldcam]');await page.waitForSelector('#cal-panel-fieldcam:not([hidden]) .fc-rail');
     assert.equal(await page.getAttribute('[data-cal-top=fieldcam]','data-here'),'');
     assert.deepEqual(await page.$$eval('.fc-rail > h3',l=>l.map(h=>h.textContent)),['Setup','Calibrate'],'two groups, as Mechanisms draws them');
     assert.deepEqual(await page.$$eval('.fc-rail .sim-garage-rail',l=>l.map(g=>[...g.querySelectorAll('[data-fc-view] b')].map(b=>b.textContent.replace('✓','').trim()))),[['Camera','Tag setup','Field setup','Robot setup'],['Automatic calibration','Watch']]);
-    assert.equal(await page.getAttribute('[data-fc-src=sim]','aria-pressed'),'true','the simulated camera is the default');
+    assert.equal(await page.getAttribute('[data-fc-src=sim]','aria-pressed'),'false','the simulated camera requires a choice');
     assert.equal(await page.locator('[data-fc-place=middle]').isVisible(),false);
-    await page.click('[data-fc-go=field]');assert.equal(await page.getAttribute('[data-fc-view=field]','aria-pressed'),'true');
+    await page.click('[data-fc-src=sim]');assert.equal(await page.getAttribute('[data-fc-view=field]','aria-pressed'),'true');
     // Before setup, Automatic calibration opens and says what is left, with Start off. It is the camera's only: the IMU alone
     // is Calibrate → General chassis tuning, named in one line, with no switch here.
     assert.match(await page.textContent('[data-fc-view=auto]'),/Finish setup first/);
@@ -112,7 +112,8 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
         else{await page.waitForSelector(`.fc-over [data-fc-pick="${RED_LEFT}"]`);await page.click(`.fc-over [data-fc-pick="${RED_LEFT}"] polygon`,{force:true});}
         await page.waitForFunction(()=>/You pressed the tag at red’s left\./.test(document.querySelector('[data-fc-where]')?.textContent||''),null,{timeout:30000});
         assert.ok((await page.textContent('[data-fc-where]')).includes('Tag 3 is at red’s left, 1 at red’s right'));
-        await page.click('[data-fc=field-yes]');}
+        await page.click('[data-fc=field-yes]');
+        if(first)await page.click('[data-fc-view=field]');}
       await page.waitForSelector('[data-fc-checked]');assert.match(await page.textContent('[data-fc-view=field]'),/Checked/);
       assert.equal(await page.locator('[data-fc-view=field].done').count(),1);
       if(first){await shoot('field-checked');
@@ -135,7 +136,10 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
         const mark1=await markAt();assert.ok(mark1[0]<mark0[0]-5&&mark1[1]>mark0[1]+3,`the tag's mark moves left and back: ${mark0} → ${mark1}`);
         await shoot('robot');
         await page.click('[data-fc=robot-done]');assert.match(await page.textContent('[data-fc-view=robot]'),/Tag 0 at X 3\.0, Y -2\.0 in/);assert.equal(await page.locator('[data-fc-view=robot].done').count(),1);
-        await page.click('[data-fc-go=watch]');assert.equal(await page.getAttribute('[data-fc-view=watch]','aria-pressed'),'true');
+        assert.equal(await page.getAttribute('[data-fc-view=watch]','aria-pressed'),'true');
+        await page.click('[data-fc=demo-reference]');
+        await page.getByRole('heading',{name:'Field motion check'}).waitFor();
+        await page.click('[data-line-view=setup]');
         await page.click('[data-fc-view=auto]');assert.equal(await page.locator('[data-fc-view=auto].locked').count(),0,'unlocked once both are done');
         const has=await page.evaluate(()=>!!window.DeckFieldAuto?.create);
         if(has)assert.equal(await page.locator('[data-fc-pane] > [data-fc-auto]').count(),1,'DeckFieldAuto draws the pane');
@@ -190,7 +194,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     // After a restart (a reload goes through the saved project's clean-up) the field is still found and Watch tracks at once.
     await page.reload();await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');
     await page.click('[data-cal-top=fieldcam]');await page.click('[data-line-view=setup]');await page.waitForSelector('#cal-panel-fieldcam:not([hidden]) .fc-rail');
-    assert.match(await page.textContent('[data-fc-view=field]'),/Checked/);assert.equal(await page.getAttribute('[data-fc-place=middle]','aria-pressed'),'true');
+    assert.match(await page.textContent('[data-fc-view=field]'),/Checked/);await page.click('[data-fc-view=camera]');assert.equal(await page.getAttribute('[data-fc-place=middle]','aria-pressed'),'true');
     assert.match(await page.textContent('[data-fc-view=setup]'),/Printed/);assert.match(await page.textContent('[data-fc-view=robot]'),/Tag 0 at X 3\.0, Y -2\.0 in/);
     assert.equal(await page.locator('[data-fc-view=auto].locked').count(),0,'Automatic calibration stays open after a restart');
     {const back=await page.evaluate(()=>{const p=JSON.parse(localStorage.getItem('deck-simulation-project-v2'));const s=p.setups.find(x=>x.id===p.setupId);return (s?.data||p).calibration?.fieldCamera||p.calibration?.fieldCamera;});

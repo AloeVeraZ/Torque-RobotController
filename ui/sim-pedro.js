@@ -455,13 +455,13 @@ public class ${o.opMode} extends LinearOpMode {
   }
   // What an export can and cannot promise. "verified" items are checked by Deck's own pipeline.
   // noStarter: why no DeckStarterConstants.java was written for the robot's sensing (starterNeeds), said under Pedro setup.
-  function checklist({mechanisms,actions,drivetrain='mecanum',noStarter='',drive=false,measuredTuning,measuredHardware}){
+  function checklist({mechanisms,actions,drivetrain='mecanum',noStarter='',drive=false,measuredTuning,measuredHardware,measuredOdometry}){
     return [
       {status:'verified',label:'Compiles',detail:`Torque's export check compiles this generator's output against FTC SDK ${SDK_VERSION} and Pedro Pathing ${PEDRO_VERSION} (tools/simulation/check-ftc-sdk.cjs).`},
       drivetrain==='mecanum'?{status:'verified',label:'Runs with Pedro’s Follower',detail:`Torque’s development tests run this generator’s output with Pedro Pathing ${PEDRO_VERSION}’s own Follower, Mecanum drivetrain and Pinpoint, OTOS and odometry-pod localizers on the virtual Control Hub (tests/sim-pedro-runtime.test.cjs).`}
         :{status:'physical',label:'Runs with Pedro’s Follower',detail:`Torque’s tests run this output with Pedro’s Follower on mecanum robots only, not with ${drivetrain}. Check the first runs on your robot at low speed.`},
       {status:'verified',label:'Path geometry',detail:'Coordinates, curves and headings are the ones the planner checked for clearance; unit tests compare them.'},
-      {status:'team',label:'Pedro setup',detail:`pedro/Constants.java must build your Follower: drive motor names and directions, localizer and its offsets. ${noStarter?`Torque wrote no DeckStarterConstants.java for this robot. ${noStarter}`:drive?'DeckStarterConstants.java uses your measured forward and strafe scales with the four drive encoders and the hub IMU. Use DeckStarterConstants.localizer(h) in your Pedro setup.':measuredHardware||measuredTuning?'DeckStarterConstants.java contains your accepted Pedro AutoTune results. Return DeckStarterConstants.create(h) from Constants.create to use the generated setup.':'DeckStarterConstants.java (written beside it for mecanum robots with odometry pods, a Pinpoint with its two pods, or an OTOS) holds estimated starting values: return DeckStarterConstants.create(h) from Constants.create while you tune.'}`},
+      {status:'team',label:'Pedro setup',detail:`pedro/Constants.java must build your Follower: drive motor names and directions, localizer and its offsets. ${noStarter?`Torque wrote no DeckStarterConstants.java for this robot. ${noStarter}`:drive?'DeckStarterConstants.java uses your measured forward and strafe scales with the four drive encoders and the hub IMU. Use DeckStarterConstants.localizer(h) in your Pedro setup.':measuredOdometry?'DeckStarterConstants.java uses the accepted General chassis tuning odometry settings. Return DeckStarterConstants.create(h) from Constants.create to use the generated setup.':measuredHardware||measuredTuning?'DeckStarterConstants.java contains your accepted Pedro AutoTune results. Return DeckStarterConstants.create(h) from Constants.create to use the generated setup.':'DeckStarterConstants.java (written beside it for mecanum robots with odometry pods, a Pinpoint with its two pods, or an OTOS) holds estimated starting values: return DeckStarterConstants.create(h) from Constants.create while you tune.'}`},
       {status:'calibration',label:'Tuning',detail:measuredTuning?'Foresight values came from your robot’s completed Pedro AutoTune run. Check them using the Quickstart’s Tests on your robot.':`${drive?'The Foresight values are simulation estimates. ':''}Run the Quickstart tuners on your robot to measure Foresight and check how it follows paths.`},
       {status:'team',label:'Starting pose',detail:'Place the robot exactly at START before INIT; the localizer is set to it at START.'},
       {status:'team',label:'Actions',detail:actions.length?(mechanisms?'Mechanisms.java drives the intake/shooter set up in Torque; check device names and directions. Other actions need code in RobotActions.java.':'Write the code for each action in RobotActions.java; until then they finish at once.'):'No actions in this route.'},
@@ -476,7 +476,7 @@ public class ${o.opMode} extends LinearOpMode {
     // A mecanum robot whose sensing Pedro's localizers cannot use gets no starter constants, and the checklist says why.
     const drive=hasDriveCalibration(hardware,driveCalibration),noStarter=hardware&&constants===QUICKSTART_CONSTANTS&&hardware.drive?.kind==='mecanum'?starterNeeds(hardware,driveCalibration):'';
     let starter=null;if(hardware&&(tuning||measuredTuning)&&constants===QUICKSTART_CONSTANTS){try{starter=starterConstants({hardware,tuning,measuredTuning,driveCalibration,measuredHardware});}catch{}}
-    const startH=finite(layout.start.heading)?layout.start.heading:route.heading||0,through=throughs(legs,startH),check=checklist({mechanisms:mech,actions:list,drivetrain:robot?.drivetrain||'mecanum',noStarter,drive:!!starter&&drive,measuredTuning:!!starter&&measuredTuning,measuredHardware:!!starter&&(measuredHardware?.drivetrain||measuredHardware?.localizer)});
+    const startH=finite(layout.start.heading)?layout.start.heading:route.heading||0,through=throughs(legs,startH),check=checklist({mechanisms:mech,actions:list,drivetrain:robot?.drivetrain||'mecanum',noStarter,drive:!!starter&&drive,measuredTuning:!!starter&&measuredTuning,measuredHardware:!!starter&&(measuredHardware?.drivetrain||measuredHardware?.localizer),measuredOdometry:!!starter&&hardware?.measuredOdometry});
     const o={route,layout,legs,through,exporter,packageName,className,paths:nm.paths,opMode:nm.opMode,mechanisms:mech,constants,checklist:check,defaultPower};
     const {parts,sensorSpecs}=ftc.exportParts?ftc.exportParts({robot,localization,mechanisms,kinematics}):{parts:{list:[]},sensorSpecs:[]};
     const shared={packageName,className,layoutName:layout.name,setupName,exporter,mechanisms:mech,kinematics,parts,sensorSpecs,sequences:exporter.sequences?.(route)||[],poseImport:'com.pedropathing.math.Pose'};
@@ -504,7 +504,9 @@ public class ${o.opMode} extends LinearOpMode {
   }
   // What the robot needs before Pedro can find where it is, in words: '' when its sensing has a Pedro localizer.
   const ADD_ODOMETRY='Setup → Mechanisms → + Add to Chassis → Odometry & IMU';
-  function starterNeeds(hardware,driveCalibration){if((Object.hasOwn(STARTER_LOCALIZERS,hardware?.localization)&&hardware.localization!=='drive')||hasDriveCalibration(hardware,driveCalibration))return '';
+  function starterNeeds(hardware,driveCalibration){
+    if(hardware?.pedroUnequalParallelScales)return 'The two measured parallel pod scales differ. Torque autonomous uses both. Pedro’s stock three-wheel localizer has one forward scale. Keep your team’s Constants.java and use a localizer that supports both scales.';
+    if((Object.hasOwn(STARTER_LOCALIZERS,hardware?.localization)&&hardware.localization!=='drive')||hasDriveCalibration(hardware,driveCalibration))return '';
     return `Pedro Pathing needs position feedback. Measure forward and strafe travel with four working drive encoders, or add a Pinpoint with two pods, a SparkFun OTOS, or two or three odometry pods in ${ADD_ODOMETRY}.`;}
   function driveLocalizer(hardware,cal,imuOrientation){
     const names=DRIVE_WHEELS.map(key=>javaString(cal.motors[key].name)).join(', '),signs=DRIVE_WHEELS.map(key=>cal.motors[key].sign).join(', ');
@@ -702,7 +704,7 @@ import com.qualcomm.robotcore.hardware.HardwareMap;${pinpoint||loc==='optical'?'
 /**
  * ${measured?'Foresight measurements from the robot’s completed Pedro AutoTune run.':'STARTING VALUES for Foresight, estimated from the simulated robot. Run Pedro AutoTune on the robot to measure them.'}
  * Pedro Pathing ${PEDRO_VERSION}, mecanum with ${threeWithoutImu?'three odometry pods':STARTER_LOCALIZERS[loc]}.
- * ${drive?'Drive encoder scales came from measured forward and sideways travel.':measuredLocalizer?'Localizer settings came from the completed Pedro hardware procedure.':'Check the sensor mounting and odometry on the robot.'}
+ * ${drive?'Drive encoder scales came from measured forward and sideways travel.':measuredLocalizer?'Localizer settings came from the completed Pedro hardware procedure.':hardware.measuredOdometry?'Odometry settings came from marked travel in General chassis tuning.':'Check the sensor mounting and odometry on the robot.'}
  * To use it: in pedro/Constants.java, return ${className}.create(h);
  */
 public class ${className} {

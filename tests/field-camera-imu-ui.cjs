@@ -29,10 +29,11 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.click('#cal-gate-sim');
     await page.click('[data-cal-top=imucal]');
     assert.equal(await page.getAttribute('[data-cal-top=imucal]','data-here'),'');
-    assert.equal((await page.textContent('[data-cal-top=imucal]')).trim(),'Robot hardware');
+    assert.equal((await page.textContent('[data-cal-top=imucal]')).trim(),'Robot');
     assert.equal((await page.textContent('[data-hardware-general]')).trim(),'Run');
     assert.equal(await page.locator('[data-hardware-diagnostics]').getAttribute('open'),null);
-    assert.ok(await page.locator('[data-hardware-option="fused"]').isDisabled());
+    const odometry=page.locator('[data-hardware-group="odo"]');
+    if(await odometry.isEnabled())await odometry.uncheck();
     const shots=process.env.DECK_SHOTS;if(shots){fs.mkdirSync(shots,{recursive:true});await page.locator('#calibrate-view nav.cal-flow').screenshot({path:path.join(shots,'calibrate-bar.png')});await page.screenshot({path:path.join(shots,'robot-hardware-page.png')});}
     const pane=()=>page.textContent('#cal-imucal'),P='#cal-panel-imucal ';
     // One run, answering both questions from where the simulated robot went since the move it is asked about began.

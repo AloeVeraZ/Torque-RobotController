@@ -36,6 +36,22 @@
   const finite=Number.isFinite;
   const wrap=d=>((d+180)%360+360)%360-180;
   const SLOTS=[{key:'frontLeft',label:'Front left',side:1},{key:'frontRight',label:'Front right',side:-1},{key:'backLeft',label:'Back left',side:1},{key:'backRight',label:'Back right',side:-1}];
+  const CHECKS=[
+    {id:'imu-still',label:'IMU at rest',requires:[]},
+    {id:'motor-encoder',label:'Motor and encoder response',requires:['imu-still']},
+    {id:'directions',label:'Drive directions and IMU orientation',requires:['motor-encoder']},
+    {id:'sample-moves',label:'Forward, reverse, and sideways motion',requires:['directions']},
+    {id:'turn',label:'Turn tuning',requires:['directions']},
+    {id:'encoder-speed',label:'Drive encoder speed and balance',requires:['directions']}
+  ];
+  function normalizeChecks(requested=CHECKS.map(c=>c.id),{allowEmpty=false}={}){
+    if(!Array.isArray(requested)||requested.some(id=>!CHECKS.some(c=>c.id===id)))return {checks:[],problem:'A selected chassis check is unavailable.'};
+    const checks=CHECKS.filter(c=>requested.includes(c.id)).map(c=>c.id);
+    if(!checks.length&&!allowEmpty)return {checks,problem:'Select at least one chassis check.'};
+    const missing=CHECKS.find(c=>checks.includes(c.id)&&c.requires.some(id=>!checks.includes(id)));
+    const prerequisite=missing?.requires.find(id=>!checks.includes(id));
+    return {checks,problem:missing?`Select ${CHECKS.find(c=>c.id===prerequisite).label} before running ${missing.label}.`:''};
+  }
 
   const LIMITS={
     power:.25,        // the least each motor gets in the measured pulses
@@ -227,7 +243,8 @@
     // before every line, so a Stop part way through sends nothing more).
     function sendPowers(pattern,power){if(!armed||stopPressed)return false;const p=powersOf(pattern,power);names.forEach((n,i)=>armed&&!stopPressed&&link.send(`M\t${n}\t${Math.max(-LIMITS.maxPower,Math.min(LIMITS.maxPower,p[i])).toFixed(3)}`));return true;}
     // Everything stops (Torque Debug's X).
-    function sendStop(){armed=false;link.send('X');}
+    let poweredRun=!o.general;
+    function sendStop(){armed=false;if(poweredRun)link.send('X');}
     function stop(){stopPressed=true;sendStop();turning?.stop?.();}
 
     const sensorPrefix=`i:${o.imuName}:`;
@@ -420,21 +437,33 @@
         await pulse([1,1,1,1],r.ran,sent.map(x=>-x));}
       return out;}
 
-    async function general(){const CT=o.tune,phases=[];let health=null,still0=null;
+    async function general(checks,checkResults){const CT=o.tune,phases=[];let health=null,still0=null;
       const enter=id=>{phases.push(id);t0=now();o.phase?.(id);};
-      const fail=(text,faults=[],extra={})=>({ok:false,text:`${text} Nothing was changed.`,faults,phases,log,...(health||{}),...extra});
+      let activeCheck='imu-still';
+      const begin=id=>{activeCheck=id;checkResults[id]='running';};
+      const finish=(status='completed')=>{checkResults[activeCheck]=status;};
+      const evidence=()=>({heading:{axis:o.upAxis||axisNow,still:still0},encoders:encoderEvidence});
+      const fail=(text,faults=[],extra={})=>{
+        finish(/^Stopped/.test(text)?'stopped':'failed');
+        return {ok:false,stopped:/^Stopped/.test(text),text:`${text} Nothing was changed.`,faults,phases,log,evidence:evidence(),...(health||{}),...extra};
+      };
+      const limited=()=>{enter('results');say('');return {ok:true,general:true,phases,log,evidence:evidence(),...(health||{})};};
       const label=i=>SLOTS[i].label,motorFault=(name,fault,check)=>({part:name,kind:'motor',fault,check});
+      const enc={},turners=[],encoderSigns={},encoderEvidence={};
       // ---- 1. Checks
-      enter('checks');say('Checking that every drive motor is on.');
+      begin('imu-still');enter('checks');
+      say('Reading the IMU with the robot still.');still=await readStill();still0=still;
+      const ip=CT.imuProblem(still,{noisyDeg:LIMITS.noisyDeg});if(ip)return fail(ip,[{part:o.imuName||'imu',kind:'sensor',fault:ip,check:'Check that the hub is screwed down flat and that the IMU is in the robot’s configuration.'}]);
+      finish();
+      if(!checks.includes('motor-encoder'))return limited();
+      begin('motor-encoder');say('Checking that every drive motor is on.');
       if(o.boundedPulse&&names.some(n=>link.values?.()?.[`m:${n}:cut`]))
         return fail('A motor is still stopped by the current limit. Check that the wheels turn freely in Setup → Debug.');
       const stillChecking=()=>!stopPressed&&!o.away?.()&&link.running();
       const on=await (o.motorsOn?o.motorsOn(names,stillChecking):motorsOn(names,Object.fromEntries(names.map((n,i)=>[n,label(i)])),o.host,stillChecking));
       if(!on.ok)return fail(on.text,(on.off||[]).map(n=>motorFault(n,'It draws no current.','Check its power cable and that it is in the port Setup → Configure says.')));
-      if(!on.skipped)await clock.wait(LIMITS.settleS*2000);
-      say('Reading the IMU with the robot still.');still=await readStill();still0=still;
-      const ip=CT.imuProblem(still,{noisyDeg:LIMITS.noisyDeg});if(ip)return fail(ip,[{part:o.imuName||'imu',kind:'sensor',fault:ip,check:'Check that the hub is screwed down flat and that the IMU is in the robot’s configuration.'}]);
-      start=look();startT=now();const enc={},turners=[],encoderSigns={},encoderEvidence={};
+      if(!on.skipped)await settle(LIMITS.settleS*2);
+      start=look();startT=now();
       const observeEncoder=(i,r,min)=>{const name=names[i],a=driveTicks(r.e0),b=driveTicks(r.e1),finding=CT.encoderFinding(names,i,a,b,min);
         if(finding.seen==='own')encoderSigns[name]=Math.sign(b[i]-a[i]);return finding;};
       for(let i=0;i<4;i++){const pat=[0,0,0,0];pat[i]=1;say(o.noEncoders?`Checking the ${label(i).toLowerCase()} motor.`:`Checking the ${label(i).toLowerCase()} motor’s encoder.`);
@@ -456,6 +485,9 @@
         encoderEvidence[m.name]=f.seen==='own'?{role:'drive',status:'observed',sign:encoderSigns[m.name]}:{role,status:'unavailable'};
       }
       await useAxis();
+      finish();
+      if(!checks.includes('directions'))return limited();
+      begin('directions');
       const P=drivePowers(climbed.map(m=>m.breakaway)),T=pulseFor(Math.max(...P)),drive=Object.fromEntries(names.map((n,i)=>[n,P[i]]));
       const rows=[];let n=0;
       for(const [a,b] of PAIRS){for(const p of [a,b]){n++;say(`Test pulse ${n} of 16.`);const r=await pulse(p,T,P);rows.push({pattern:p,dYaw:r.dYaw,power:P,ran:r.ran});}await trim(rows);}
@@ -486,52 +518,75 @@
       climbed.forEach(m=>{m.label=SLOTS[names.indexOf(m.name)].label;});health=motorHealth(climbed);
       // ---- 3. Hub placement
       enter('hub');say('Comparing the hub’s facing with Setup → Mechanisms.');const hub=o.hub?.({axis:axisNow,flipped:flip})||{text:''};
+      const turns={cw:flip?ccw.map(x=>-x):cw,ccw:flip?cw.map(x=>-x):ccw};
+      const direction=validate(turns,still,sel);if(!direction.ok)return fail(direction.problems.join(' '));
+      finish();
       // ---- 4. Sample moves
-      enter('moves');
-      const podTravel=Object.fromEntries(names.filter(n=>encoderRole(n)==='pod').map(n=>[n,[]]));
-      for(const [id,lbl,pat] of [['forward','Drive forward',d.forward],['reverse','Drive backward',d.reverse],['left','Slide left',d.left],['right','Slide right',d.right]]){if(!pat)continue;const r=await move(id,lbl,pat);
-        straight.push({id,label:lbl,dYaw:r.dYaw*(flip?-1:1)});
-        names.forEach((n,i)=>{if(podTravel[n]&&finite(r.e0[i])&&finite(r.e1[i]))podTravel[n].push(Math.abs(r.e1[i]-r.e0[i]));});}
-      for(const [name,travel] of Object.entries(podTravel)){
-        const counted=travel.some(t=>t>=LIMITS.encTicks);
-        encoderEvidence[name]={role:'pod',status:counted?'observed':travel.length>=4?'no-counts':'unavailable'};
+      if(checks.includes('sample-moves')){
+        begin('sample-moves');enter('moves');
+        const podTravel=Object.fromEntries(names.filter(n=>encoderRole(n)==='pod').map(n=>[n,[]]));
+        for(const [id,lbl,pat] of [['forward','Drive forward',d.forward],['reverse','Drive backward',d.reverse],['left','Slide left',d.left],['right','Slide right',d.right]]){if(!pat)continue;const r=await move(id,lbl,pat);
+          straight.push({id,label:lbl,dYaw:r.dYaw*(flip?-1:1)});
+          names.forEach((n,i)=>{if(podTravel[n]&&finite(r.e0[i])&&finite(r.e1[i]))podTravel[n].push(Math.abs(r.e1[i]-r.e0[i]));});}
+        for(const [name,travel] of Object.entries(podTravel)){
+          const counted=travel.some(t=>t>=LIMITS.encTicks);
+          encoderEvidence[name]={role:'pod',status:counted?'observed':travel.length>=4?'no-counts':'unavailable'};
+        }
+        await trim(turners2);
       }
-      await trim(turners2);
-      const val=validate({cw:flip?ccw.map(x=>-x):cw,ccw:flip?cw.map(x=>-x):ccw,straight},still,sel);
+      const val=validate({...turns,straight},still,sel);
       if(!val.ok)return fail(val.problems.join(' '));
+      if(checks.includes('sample-moves'))finish();
       // ---- 5. Turn tuning
-      enter('turn');let comp=CT.compensation(health.motors),turnRes=null;
-      if(o.tuneTurn){say('Tuning the turn in Torque Debug.');const job=o.tuneTurn({names:names.slice(),powers:d.ccw,axis:axisNow,sign:flip?-1:1});turning=job;
-        try{turnRes=await job.done;}finally{turning=null;}if(stopPressed||turnRes?.interrupted)throw end(turnRes?.problem||'Stopped.');
-        t0=now();start=null;trace=[];if(o.yawFor)yawFn=o.yawFor(axisNow);
-        const until=now()+LIMITS.capS;while(look()===null&&now()<until)await clock.wait(20);
-        start=look();const w=why(null,0);if(w)throw end(w);}
-      else turnRes=await turnTwin(d,comp,flip?-1:1,Math.min(...climbed.map(m=>m.breakaway)));
-      await trim(turners2);
+      let comp=CT.compensation(health.motors),turnRes=null;
+      if(checks.includes('turn')){
+        begin('turn');enter('turn');
+        if(o.tuneTurn){say('Tuning the turn in Torque Debug.');const job=o.tuneTurn({names:names.slice(),powers:d.ccw,axis:axisNow,sign:flip?-1:1});turning=job;
+          try{turnRes=await job.done;}finally{turning=null;}if(stopPressed||turnRes?.interrupted)throw end(turnRes?.problem||'Stopped.');
+          t0=now();start=null;trace=[];if(o.yawFor)yawFn=o.yawFor(axisNow);
+          const until=now()+LIMITS.capS;while(look()===null&&now()<until)await clock.wait(20);
+          start=look();const w=why(null,0);if(w)throw end(w);}
+        else turnRes=await turnTwin(d,comp,flip?-1:1,Math.min(...climbed.map(m=>m.breakaway)));
+        await trim(turners2);
+        finish(turnRes?.best&&(!turnRes.relative||turnRes.relative.turns.length===2&&turnRes.relative.turns.every(t=>t.settled))?'completed':'incomplete');
+      }
       // ---- 6. X and Y
-      enter('xy');const driveCount=Object.values(encoderEvidence).filter(e=>e.role==='drive'&&e.status==='observed').length;
-      if(driveCount<4)say(o.noEncoders?'This robot has no drive encoders, so Torque cannot measure its X and Y speed.':'Torque needs all four drive encoders for the X and Y encoder estimates.');
-      const mot=driveCount<4?{forward:[],strafe:[],speeds:null}:await motion(d,comp,Math.min(...climbed.map(m=>m.breakaway)));
-      comp=CT.compensation(health.motors,mot.speeds);await trim(turners2);
+      let mot=null;
+      if(checks.includes('encoder-speed')){
+        begin('encoder-speed');enter('xy');const driveCount=Object.values(encoderEvidence).filter(e=>e.role==='drive'&&e.status==='observed').length;
+        if(driveCount<4)say(o.noEncoders?'This robot has no drive encoders, so Torque cannot measure its X and Y speed.':'Torque needs all four drive encoders for the X and Y encoder estimates.');
+        mot=driveCount<4?{forward:[],strafe:[],speeds:null}:await motion(d,comp,Math.min(...climbed.map(m=>m.breakaway)));
+        comp=CT.compensation(health.motors,mot.speeds);await trim(turners2);
+        finish(driveCount<4?'unavailable':'completed');
+      }
       // ---- 7. Results
       enter('results');say('');
       const turnDeg=[...cw.map(x=>-x),...ccw].reduce((a,b)=>a+Math.abs(b),0)/Math.max(1,cw.length+ccw.length);
       const score=CT.healthScore({motors:health.motors,straight,turnDeg,turn:turnRes?{ok:!!turnRes.best,worst:turnRes.best?.worst??turnRes.rounds?.at(-1)?.worst,tolerance:turnRes.tolerance}:null});
-      const evidence={encoders:encoderEvidence,wheels:Object.fromEntries(SLOTS.map((s,i)=>[s.key,{name:names[i],driveSign:d.signs[i],movedBy:health.motors[names[i]].movedBy}])),
-        heading:{axis:axisNow,still:still0,turns:{clockwise:flip?ccw.map(x=>-x):cw,counterClockwise:flip?cw.map(x=>-x):ccw},tuned:!!turnRes?.best},
+      const measured={encoders:encoderEvidence,wheels:Object.fromEntries(SLOTS.map((s,i)=>[s.key,{name:names[i],driveSign:d.signs[i],movedBy:health.motors[names[i]].movedBy}])),
+        heading:{axis:axisNow,still:still0,turns:{clockwise:turns.cw,counterClockwise:turns.ccw},...(checks.includes('turn')?{tuned:!!turnRes?.best}:{})},
         translation:{forward:'confirmed',right:'confirmed',wheelCorners:swaps.length&&o.confirmWheels?'confirmed':'configured',endpoint:null},scoring:'unknown'};
       return {ok:true,general:true,method:'full',R:d.cw,F:d.forward,signs:Object.fromEntries(names.map((nm,i)=>[nm,d.signs[i]])),names:names.slice(),
         roles:Object.fromEntries(SLOTS.map((s,i)=>[s.key,names[i]])),swaps,slides:slide.tries||0,imuFlipped:flip,front:true,axis:axisNow,hub,
         confidence:val.confidence,level:val.level,reasons:val.reasons,problems:val.problems,still:still0,rows,enc:fwdEnc,encoders:enc,select:sel,log,drive,...health,
-        health:score,comp,evidence,motion:{forward:mot.forward,strafe:mot.strafe,unit:finite(o.inPerTick)&&o.inPerTick>0?'in':'ticks',source:o.sim?'simulation':'wheel-encoder-estimate'},turn:turnRes,straight,phases};}
+        health:score,comp,evidence:measured,...(mot?{motion:{forward:mot.forward,strafe:mot.strafe,unit:finite(o.inPerTick)&&o.inPerTick>0?'in':'ticks',source:o.sim?'simulation':'wheel-encoder-estimate'}}:{}),...(turnRes?{turn:turnRes}:{}),straight,phases};}
     async function runGeneral(){t0=now();
+      const {checks,problem}=normalizeChecks(o.checks),partial=checks.length!==CHECKS.length;
+      const checkResults=Object.fromEntries(CHECKS.map(c=>[c.id,checks.includes(c.id)?'not-run':'skipped']));
+      const scope={checks,checkResults,partial};
+      if(problem)return {ok:false,text:problem,...scope};
+      poweredRun=checks.includes('motor-encoder');
       const off=o.listen?.(frame);
-      try{return await general();}
-      catch(e){sendStop();if(e?.end)return {ok:false,stopped:/^Stopped/.test(e.message),text:`${e.message} Nothing was changed.`,log};throw e;}
+      try{return {...await general(checks,checkResults),...scope};}
+      catch(e){if(e?.end){
+        const stopped=/^Stopped/.test(e.message),active=checks.find(id=>checkResults[id]==='running');
+        if(active)checkResults[active]=stopped?'stopped':'failed';
+        return {ok:false,stopped,text:`${e.message} Nothing was changed.`,log,...scope};
+      }throw e;}
       finally{off?.();sendStop();}}
-    async function sample(pattern,seconds,power){t0=now();const off=o.listen?.(frame);
+    async function sample(pattern,seconds,power){t0=now();poweredRun=true;const off=o.listen?.(frame);
       try{
-        if(!o.boundedPulse||!o.listen||names.length!==4||!Array.isArray(pattern)||pattern.length!==4||!pattern.every(p=>[-1,0,1].includes(p))||
+        if(!(o.boundedPulse||o.sim)||!o.listen||names.length!==4||!Array.isArray(pattern)||pattern.length!==4||!pattern.every(p=>[-1,0,1].includes(p))||
           !finite(seconds)||seconds<.02||seconds>.5||!finite(power)||power<=0||power>LIMITS.maxPower)throw end('The chassis pulse settings are invalid.');
         still=await readStill();const problem=o.tune?.imuProblem?.(still)||(!finite(still.sd)||still.sd>LIMITS.noisyDeg||Math.abs(still.rate)>2?'Keep the robot still until it has a steady heading reading.':'');
         if(problem)throw end(problem);
@@ -568,5 +623,5 @@
       return {ok:true,rec:o.measure(samples)};}
     finally{off?.();sendStop();}}
 
-  return {LIMITS,SLOTS,PAIRS,PATTERNS,SINGLES,keyOf,climbLevels,pulseFor,settleFor,motorHealth,drivePowers,samePower,stillOf,threshold,corrected,fitK,select,derive,flipped,validate,yawReader,motorsOn,createRun,leftTurnRun};
+  return {LIMITS,SLOTS,CHECKS,normalizeChecks,PAIRS,PATTERNS,SINGLES,keyOf,climbLevels,pulseFor,settleFor,motorHealth,drivePowers,samePower,stillOf,threshold,corrected,fitK,select,derive,flipped,validate,yawReader,motorsOn,createRun,leftTurnRun};
 });

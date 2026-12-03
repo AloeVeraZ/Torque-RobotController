@@ -121,6 +121,30 @@
         note(label+' scale',scale,'in/tick');note(label+' offset',offset,'in');
       }
     }
+    const odometryCal=globalThis.DeckChassisOdometry||(typeof require==='function'?require('./chassis-odometry.js'):null);
+    const odometry=odometryCal?.applied(project);
+    if(!localizer&&odometry?.kind==='pinpoint'&&h.pinpointMount){
+      h.measuredOdometry=true;
+      h.pinpointMount.ticksPerMm=odometry.settings.ticksPerMm;
+      h.pinpointMount.customResolution=true;
+      note('Pinpoint resolution',h.pinpointMount.ticksPerMm,'ticks/mm');
+    }else if(!localizer&&odometry?.kind==='pods'&&h.pods.length){
+      const W=globalThis.DeckWiring||require('./sim-wiring.js'),rows=W.state(project).rows;
+      h.measuredOdometry=true;
+      h.measuredPodEncoders=true;
+      for(const pod of h.pods){
+        const row=rows.find(r=>r.role==='pod'&&r.key==='robot.'+pod.key),settings=odometry.settings[pod.key];
+        pod.name=odometryCal.counterName(row)||pod.name;
+        if(!settings)continue;
+        pod.reversed=settings.reversed;
+        pod.inchesPerTick=settings.scale/POD_TICKS_PER_INCH;
+        pod.ticksPerInch=1/pod.inchesPerTick;
+        note(pod.name+' direction',pod.reversed?'Reverse':'Forward');
+        note(pod.name+' scale',pod.inchesPerTick,'in/tick');
+      }
+      const parallel=h.pods.filter(p=>p.axis==='forward');
+      if(parallel.length===2&&parallel[0].ticksPerInch!==parallel[1].ticksPerInch)h.pedroUnequalParallelScales=true;
+    }
     h.usedCalibration=used;
     return h;
   }

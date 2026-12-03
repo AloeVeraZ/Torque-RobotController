@@ -58,7 +58,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
     await page.addInitScript(p=>localStorage.setItem('deck-simulation-project-v2',p),withGeneral);
     await page.reload();await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForSelector('#rs-configs .rs-config [data-cfg=edit]',{state:'attached'});
-    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('#calibrate-view [data-flow=electronics]');
+    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('[data-cal-top=imucal]');await page.click('[data-robot-section=electronics]');
     await soon('Calibrate opens',async()=>await page.locator('#cal-gate').isHidden());await soon('Torque Debug started by Calibrate',async()=>(await app.evaluate(()=>global.__starts||0))>0,20000);
     await page.evaluate(()=>document.querySelector('#rs-tool-debug').click()).then(()=>page.waitForFunction(()=>state.page==='setup'&&!document.querySelector('#rs-step-debug').hidden));await soon('the gate opens',()=>page.locator('#rs-debug-gate').isHidden());
     const send=m=>app.evaluate(({BrowserWindow},x)=>{for(const w of BrowserWindow.getAllWindows())w.webContents.send('robot-link-debug',x);},m);
@@ -71,21 +71,28 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
       const imu={yaw:heading,pitch:0,roll:0,wx:0,wy:0,wz:rate},pin={x:0,y:0,h:heading,ex:pods,ey:pods};
       await send({frame:{t:t+=40,loop:6,v:13,m:MOTORS.map(()=>[0,0,0,0,0]),s:[],c:[],d:[],touch:[],l:[],a:[],i:[{age:10,v:imu},{age:10,v:{...imu}},{age:10,v:pin}],on:[1,1,1],b:[]}}).catch(()=>{});await wait(40);}})();
     await soon('frames drawn',async()=>/robot clock/.test(await page.textContent('[data-debug-stats]')));
-    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('#cal-tab-electronics');await page.waitForSelector('#cal-links [data-elec-pick]');
+    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('[data-cal-top=imucal]');await page.click('[data-robot-section=electronics]');await page.waitForSelector('#cal-links [data-elec-pick]');
     assert.ok(await page.locator('#cal-gate-sim').isHidden(),'the live FTC hub stays the calibration target');
     assert.ok(await page.locator('#calibrate-view [data-sample-banner]').isHidden());
     assert.equal(await page.locator('#cal-imucal [data-fca-sim]').count(),0);
-    await page.click('[data-cal-top=imucal]');await page.click('[data-hardware-general]');
-    const specialist=page.locator('#cal-imucal [data-fca-procedure=fused]');
-    await soon('the live Pinpoint is offered after General tuning',()=>specialist.isVisible());
+    await page.click('[data-cal-top=imucal]');
+    const advanced=page.locator('#cal-hardware-tests [data-hardware-advanced]'),pickProcedure=advanced.locator('[data-hardware-procedure]');
+    const openAdvanced=async id=>{
+      await advanced.waitFor();
+      if(await advanced.getAttribute('open')===null)await advanced.locator('summary').click();
+      await pickProcedure.selectOption(id);
+      return advanced.locator(`[data-hardware-optional="${id}"]`);
+    };
+    const specialist=()=>openAdvanced('fused');
+    await soon('the live Pinpoint can be selected in Advanced',async()=>await (await specialist()).isEnabled());
     const sentBefore=await app.evaluate(()=>global.__driveCommands||0);
-    await specialist.click();
+    await (await specialist()).click();
     const procedure=page.getByRole('dialog',{name:'Pinpoint',exact:true});
     assert.ok(await procedure.getByRole('button',{name:'Release robot for AutoTune'}).isEnabled());
     assert.equal(await procedure.locator('[data-import=localizer]').count(),1);
     await procedure.getByRole('button',{name:'Close',exact:true}).click();
     assert.equal(await app.evaluate(()=>global.__driveCommands||0),sentBefore,'opening the live Pinpoint procedure only shows instructions');
-    await page.click('#cal-tab-electronics');
+    await page.click('[data-cal-top=imucal]');await page.click('[data-robot-section=electronics]');
     const pick=name=>page.click(`[data-elec-pick="${name}"]`);
     for(const name of ['imu','imu2','pinpoint'])assert.equal(await page.locator(`[data-elec-pick="${name}"]`).count(),1,`a tile for ${name}`);
     // Under IMUs, in order: the Control Hub's, the Expansion Hub's, then the Pinpoint, each by where it is. The one the robot turns by
@@ -182,12 +189,13 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
     await app.evaluate(()=>{global.__wifi=true;});
     await page.reload();await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForSelector('#rs-configs .rs-config [data-cfg=edit]',{state:'attached'});
-    await page.evaluate(()=>window.deck.page('calibrate'));await page.click('[data-cal-top=imucal]');await page.click('[data-hardware-general]');
+    await page.evaluate(()=>window.deck.page('calibrate'));await page.click('[data-cal-top=imucal]');
     await soon('Debug starts for the Wi-Fi calibration',async()=>await page.getAttribute('#cal-debug','data-debug-run')==='running',20000);
-    await send({manifest:MAN});await soon('Wi-Fi Pinpoint procedure',()=>specialist.isVisible());
-    const advanced=id=>page.locator(`#cal-imucal [data-fca-procedure="${id}"]`),resume=page.locator('#cal-imucal [data-fca="resume"]');
-    assert.equal(await advanced('foresight').count(),0);assert.equal(await advanced('tests').count(),0);
-    await specialist.click();run=false;await procedure.locator('[data-proc=release]').click();
+    await send({manifest:MAN});await soon('Wi-Fi Pinpoint procedure',async()=>await (await specialist()).isEnabled());
+    const resume=page.locator('#cal-hardware-tests [data-hardware-resume]');
+    // The independent Tests procedure is available. Importing a matching localizer is still required for Foresight.
+    assert.ok(await (await openAdvanced('foresight')).isDisabled());
+    await (await specialist()).click();run=false;await procedure.locator('[data-proc=release]').click();
     await soon('Debug releases the robot for Quickstart',()=>procedure.locator('[data-handoff]').isVisible());
     assert.equal(await procedure.locator('[data-tuner-url]').inputValue(),'http://127.0.0.1:10158/');
     const starts=await app.evaluate(()=>global.__starts);
@@ -199,19 +207,20 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
     });`);
     await procedure.locator('[data-proc-confirm]').check();await procedure.locator('[data-proc=save-import]').click();
     assert.match(await procedure.locator('[data-proc-status]').innerText(),/Saved/);await procedure.locator('[data-proc=close]').click();
-    await advanced('foresight').click();const foresight=page.getByRole('dialog',{name:'Pedro Foresight',exact:true});
+    await (await openAdvanced('foresight')).click();const foresight=page.getByRole('dialog',{name:'Pedro Foresight',exact:true});
     assert.ok(await foresight.locator('[data-proc=save-import]').isDisabled());
     await foresight.locator('[data-proc=begin-foresight]').click();assert.ok(await foresight.locator('[data-proc=save-import]').isEnabled());
-    await foresight.locator('[data-proc=close]').click();await advanced('tests').click();
+    await foresight.locator('[data-proc=close]').click();await (await openAdvanced('tests')).click();
     const tests=page.getByRole('dialog',{name:'Pedro Tests',exact:true});await tests.getByText('Record a route endpoint',{exact:true}).click();
     assert.match(await tests.innerText(),/Camera scoring route/);assert.match(await tests.locator('[data-observed=leg]').innerText(),/goal \(60, 24\)/);
     await tests.locator('[data-proc=save-endpoint]').click();
     const saved=await page.evaluate(()=>{const p=JSON.parse(localStorage.getItem('deck-simulation-project-v2'));return {active:p.active,endpoint:p.calibration.chassis.endpoints.at(-1)};});
     assert.notEqual(saved.active,'camera-route');assert.equal(saved.endpoint.routeId,'camera-route');assert.equal(saved.endpoint.goal.x,60);
-    await tests.locator('[data-proc=close]').click();await specialist.click();await procedure.locator('[data-import=localizer] summary').click();
+    await tests.locator('[data-proc=close]').click();await (await specialist()).click();await procedure.locator('[data-import=localizer] summary').click();
     await procedure.locator('[data-proc=undo-import]').click();await procedure.locator('[data-proc=close]').click();
-    await advanced('foresight').waitFor({state:'detached'});assert.equal(await advanced('tests').count(),0);
+    assert.ok(await (await openAdvanced('foresight')).isDisabled());
     assert.ok(await resume.isVisible());assert.equal(await app.evaluate(()=>global.__starts),starts,'no Debug restart between tuner steps');
+    await resume.click();await soon('Debug restarts after explicit resume',async()=>(await app.evaluate(()=>global.__starts))>starts);
     assert.deepEqual(errors,[]);console.log('imu-left-ui: ok');
   }finally{run=false;await app.close().catch(()=>{});}
 })().catch(e=>{console.error(e);process.exit(1);});

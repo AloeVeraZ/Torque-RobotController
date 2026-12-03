@@ -169,21 +169,20 @@
 @layer features {
   [data-fc-nav-slot] #cal-line-nav { display: grid; grid-template-columns: 1fr; width: 100%; }
   #cal-line-nav { margin-block-end: var(--gap, 12px); flex-wrap: wrap; }
-  #cal-hardware-tests { display: grid; grid-template-columns: minmax(16rem, .9fr) minmax(0, 1.5fr); align-items: start; gap: clamp(var(--space-4), 4vw, 4rem); }
-  .hardware-basics p { max-inline-size: 48ch; }
-  .hardware-includes { padding-inline-start: 1.2em; margin-block: var(--space-3); }
-  .hardware-includes li + li { margin-block-start: var(--space-1); }
-  @media (max-width: 800px) { #cal-hardware-tests { grid-template-columns: 1fr; } }
+  #cal-robot-nav { flex-wrap: wrap; align-self: start; margin-block-end: var(--space-3); }
+  #cal-robot-nav > button { flex: 0 1 auto; }
+  #cal-hardware-tests { display: block; max-inline-size: 55rem; }
+  #cal-hardware-tests > h2 { margin-block: 0 var(--space-2); }
+  .hardware-group { padding-block: var(--space-3); border-block-end: 1px solid var(--line); }
+  .hardware-master { margin: 0; }
+  .hardware-master:has(input:disabled) b { color: var(--muted); }
+  .hardware-group > details, .hardware-group > p { margin: var(--space-1) 0 0; margin-inline-start: 2rem; }
+  .hardware-group .check-row { padding-block: var(--space-1); }
+  .hardware-group small { display: block; }
+  #cal-hardware-tests > .button-row { margin-block: var(--space-3); }
+  #cal-hardware-tests > details { padding-block: var(--space-2); }
   #cal-line-panel { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
   #cal-line-nav { flex-shrink: 0; }
-  #cal-hardware-tests [data-hardware-options] {
-    display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 15rem),1fr));
-    column-gap: var(--space-3); margin-block: 0 var(--space-2); padding: 0; border: 0;
-  }
-  #cal-hardware-tests [data-hardware-options] legend { font-size: var(--text-lg); font-weight: 600; }
-  #cal-hardware-tests [data-hardware-optional-row] { margin: 0; padding-block: var(--space-2); border-block-end: 1px solid var(--line); }
-  #cal-hardware-tests [data-ready=false] { cursor: default; }
-  #cal-hardware-tests [data-ready=false] b { color: var(--muted); }
   #cal-hardware-tests [data-hardware-diagnostics] { margin-block-start: var(--space-4); border-block-start: 1px solid var(--line); padding-block-start: var(--space-3); }
   #cal-hardware-tests [data-hardware-diagnostics] > label { display: grid; margin-block: var(--space-3); gap: var(--space-1); }
   #cal-hardware-tests [data-hardware-row] label { display: grid; gap: var(--space-1); max-inline-size: 25ch; }

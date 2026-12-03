@@ -4,16 +4,15 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright');
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 
 function fixture(){
-  const S=DeckFieldSolve,R=DeckFieldCalibrationReference,F=DeckFieldCamera,width=640,height=480;
+  const S=DeckFieldSolve,F=DeckFieldCamera,width=640,height=480;
   const optical=S.lookAt({position:[72,72,144],target:[72,72,0],f:400,width,height});
   const box=document.createElement('main');box.id='capture-fixture';
-  box.style.cssText='position:fixed;inset:0;z-index:100001;background:var(--bg)';
+  box.style.cssText='position:fixed;inset:0;overflow:auto;z-index:100001;background:var(--bg)';
   document.body.append(box);
   const proof={x:72,y:72,heading:0};
   const rc=window.cameraCaptureFixture={saved:[],tracks:[],poses:0};
   rc.st=F.settings({source:{kind:'pi',pi:'127.0.0.1'},setup:{fieldOk:true,robotSet:true},
     camera:{source:'pi:127.0.0.1',at:'2026-12-03T00:00:00.000Z',cam:optical},tags:{corners:{ids:[1,2,3,4],turns:[0,0,0,0]},robot:{id:5}}});
-  rc.st.knownPose=R.register(rc.st,'fixture-ref',proof,[.1,.25,.4].map(t=>({t,...proof})),.45);
   const layout=F.layoutOf(rc.st,12),tag=S.tagFromRobot(proof,layout.robot);
   const dets=[...layout.corners,{...tag,id:layout.robot.id}].map(t=>{
     const corners=S.tagCorners(t).map(p=>S.project(optical,p));
@@ -59,7 +58,7 @@ function fixture(){
       }finally{URL.revokeObjectURL(url);}
     }});
   rc.camera.field.onPose(()=>rc.poses++);
-  rc.camera.shown(true);rc.camera.setupView('watch');
+  rc.camera.shown(true);rc.camera.guideSetup(()=>{rc.complete=true;});
 }
 
 (async()=>{
@@ -70,7 +69,15 @@ function fixture(){
     await page.waitForFunction(()=>window.DeckFieldCamera&&window.DeckFieldSolve&&window.DeckFieldCalibrationReference&&window.DeckFieldCameraVideo);
     await page.evaluate(fixture);
     const pane=page.locator('#capture-fixture'),opt=pane.locator('[data-fc-video-optin]'),record=pane.locator('[data-fc="record"]');
-    await page.waitForFunction(()=>cameraCaptureFixture.poses>=5);
+    await pane.getByText('Step 4 of 4 · Check a measured field mark',{exact:true}).waitFor();
+    await page.waitForFunction(()=>cameraCaptureFixture.poses>=12);
+    for(const [axis,value] of [['x','82'],['y','72'],['heading','0']])await pane.locator(`[data-fc-reference=${axis}]`).fill(value);
+    await pane.locator('[data-fc=reference-check]').click();
+    assert.match(await pane.locator('[data-fc-reference-result]').innerText(),/field marks disagree/);
+    assert.equal(await page.evaluate(()=>!!cameraCaptureFixture.complete),false);
+    await pane.locator('[data-fc-reference=x]').fill('72');
+    await pane.locator('[data-fc=reference-check]').click();
+    assert.equal(await page.evaluate(()=>cameraCaptureFixture.complete),true);
     assert.equal(await opt.isChecked(),false);
     await record.click();
     const first=await page.evaluate(()=>cameraCaptureFixture.poses);
