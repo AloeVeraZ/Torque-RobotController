@@ -10,7 +10,7 @@
 // then frames 25 times a second in Torque Debug's shape, and Torque Debug's command lines (M, S, E, X, P). MotionModule has no
 // encoders and no current sensing, so a motor's pos, vel and amps are null and its read count never goes up: Setup's motor
 // check (ui/motor-check.js) answers Couldn't tell. The built-in IMU is an I2C device named imu, read as Torque Debug reads a
-// Control Hub's: yaw left positive in degrees, wx/wy/wz in degrees a second.
+// Control Hub's: yaw left positive in degrees, wx/wy/wz in degrees a second, gx/gy/gz its acceleration in g.
 //
 // Safety: every power is limited to 85 % (and to MotionModule's own 50 % when its bench test has to be used instead of
 // Torque's program); POST /api/stop goes on every way a run ends (stopped, lost, time, a failed command), and when /api/status
@@ -18,7 +18,25 @@
 // Torque goes quiet, so held powers are sent again every 100 ms; and nothing is sent unless a page asked for it.
 //
 // Test runs (DECK_HEADLESS=1, or DECK_NO_MOTIONMODULE=1 from tests/no-robot.cjs) reach only this computer's own addresses.
-const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),net=require('node:net'),dns=require('node:dns');
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),net=require('node:net'),dns=require('node:dns'),http=require('node:http');
+
+// ---- requests: node:http rather than fetch
+// fetch (undici) sets each socket's type of service before every request. When MotionModule restarts (a deploy, a program
+// switch) the connections it kept open are reset, and on macOS setting that on a reset socket fails with EINVAL, thrown where
+// nothing can catch it: Electron then stops the whole app behind a "JavaScript error in the main process" box. node:http sets
+// nothing on its sockets, so a reset connection is only a request that failed, which the client already handles. Each client
+// keeps its connections open (agent) so the 25-a-second status poll costs no new connection each time. Same answer as fetch
+// for what the client reads: {ok, status, text(), arrayBuffer()}; a timeout rejects with the signal's TimeoutError, anything
+// else with .cause.code. A FormData body is encoded as fetch would (multipart, with its boundary).
+async function httpFetch(url,{method='GET',headers={},body,signal,agent=false}={}){
+  let data=body,head={...headers};if(body instanceof FormData){const enc=new Response(body);data=Buffer.from(await enc.arrayBuffer());head['Content-Type']=enc.headers.get('content-type');}
+  if(typeof data==='string')data=Buffer.from(data,'utf8');if(data)head['Content-Length']=String(data.length);
+  return new Promise((resolve,reject)=>{if(signal?.aborted)return reject(signal.reason);
+    const req=http.request(url,{method,headers:head,agent},res=>{const parts=[];res.on('data',c=>parts.push(c));res.on('error',reject);
+      res.on('end',()=>{signal?.removeEventListener('abort',stop);const buf=Buffer.concat(parts);resolve({ok:res.statusCode>=200&&res.statusCode<300,status:res.statusCode,text:async()=>buf.toString('utf8'),arrayBuffer:async()=>buf.buffer.slice(buf.byteOffset,buf.byteOffset+buf.length)});});});
+    const stop=()=>{req.destroy();reject(signal.reason);};signal?.addEventListener('abort',stop,{once:true});
+    req.on('error',e=>{signal?.removeEventListener('abort',stop);if(signal?.aborted)return reject(signal.reason);const err=Error(e.message);err.cause=e;reject(err);});
+    req.end(data);});}
 
 const MAX_POWER=0.85,TEST_POWER=0.5,OWN_NAME='Torque',OWN_ID='teleop/Torque';
 const DEFAULT_HOSTS=['motionmodule.local','10.42.0.1'];
@@ -40,35 +58,45 @@ function loopback(name){const n=name.replace(/^\[|\]$/g,'');return n==='localhos
 // fetch: injectable for tests. timeout: ms a request may take before it counts as failed.
 // A .local name is looked up once (mDNS can take seconds on some systems, longer than a command may) and its address used
 // until a request fails; lookup: injectable for tests.
-function client(host,{fetch=globalThis.fetch,timeout=1500,lookup=name=>dns.promises.lookup(name,{family:4}).then(r=>r.address)}={}){host=checkHost(host);let token=null,tokenAsk=null,ip=null,ipAsk=null;
+function client(host,{fetch=null,timeout=1500,lookup=name=>dns.promises.lookup(name,{family:4}).then(r=>r.address)}={}){host=checkHost(host);let token=null,tokenAsk=null,ip=null,ipAsk=null;
+  const agent=fetch?null:new http.Agent({keepAlive:true,maxSockets:6});fetch||=(url,o)=>httpFetch(url,{...o,agent});
   const local=/\.local(:\d+)?$/i.test(host),port=/:(\d+)$/.exec(host)?.[1];
   async function base(){if(!local)return `http://${host}`;if(!ip)ip=await (ipAsk||=Promise.race([lookup(host.replace(/:\d+$/,'')),delay(5000).then(()=>null)]).catch(()=>null).finally(()=>{ipAsk=null;}));
     return ip?`http://${ip}${port?':'+port:''}`:`http://${host}`;}
-  async function call(method,route,{body,form,auth=false,ms=timeout,text=false}={},again=true){
+  async function call(method,route,{body,form,auth=false,ms=timeout,text=false,raw=false,still=null}={},again=true){
     const headers={};if(body!==undefined)headers['Content-Type']='application/json';if(auth)headers['X-MotionModule-Token']=await readToken();
-    let r;try{r=await fetch(await base()+route,{method,headers,body:form||(body!==undefined?JSON.stringify(body):undefined),signal:AbortSignal.timeout(ms)});}
+    let r;try{const url=await base()+route;if(still&&!still())return null;
+      r=await fetch(url,{method,headers,body:form||(body!==undefined?JSON.stringify(body):undefined),signal:AbortSignal.timeout(ms)});}
     catch(e){if(e?.name!=='TimeoutError')ip=null;const err=Error(e?.name==='TimeoutError'||e?.name==='AbortError'?`MotionModule did not answer ${route} in time.`:`Could not reach MotionModule (${e?.cause?.code||e?.message||e}).`);err.code='UNREACHABLE';throw err;}
     // A 403 on a command is an old token (the service restarted): read it once more and try again.
-    if(r.status===403&&auth&&again){token=null;return call(method,route,{body,form,auth,ms,text},false);}
-    const raw=await r.text();if(text&&r.ok)return raw;let data=null;try{data=JSON.parse(raw);}catch{}
+    if(r.status===403&&auth&&again){token=null;return call(method,route,{body,form,auth,ms,text,raw,still},false);}
+    if(raw&&r.ok)return Buffer.from(await r.arrayBuffer());
+    const said=await r.text();if(text&&r.ok)return said;let data=null;try{data=JSON.parse(said);}catch{}
     if(!r.ok||data?.ok===false){const err=Error(data?.error||`MotionModule answered ${r.status} to ${route}.`);err.status=r.status;err.code=r.status===423?'LOADING':r.status===503?'UNAVAILABLE':'REFUSED';throw err;}
     return data;}
   function readToken(){if(token)return Promise.resolve(token);return tokenAsk||=(async()=>{try{const page=await call('GET','/',{text:true});const m=/dashboardToken\s*=\s*"([^"]+)"/.exec(page);
       if(!m)throw Error('MotionModule’s page did not give Torque a session. Update MotionModule.');return token=m[1];}finally{tokenAsk=null;}})();}
   return {host,
-    get:(route,o)=>call('GET',route,o),post:(route,body,o={})=>call('POST',route,{body,auth:true,...o}),
+    get:(route,o)=>call('GET',route,o),
+    // A file, as bytes (GET /api/projects/download needs the token, as a command does).
+    bytes:(route,o={})=>call('GET',route,{raw:true,...o}),post:(route,body,o={})=>call('POST',route,{body,auth:true,...o}),
     // POST /api/stop needs no token, so it works even when the token is stale.
     stop:(ms=1000)=>call('POST','/api/stop',{body:{},ms}),
     deploy:(form,o={})=>call('POST','/api/projects/deploy',{form,auth:true,ms:30000,...o}),
+    // The address a .local name was found at, once a request has looked it up.
+    address:async()=>{const b=await base();return b.replace(/^http:\/\//,'').replace(/:\d+$/,'');},
     token:()=>readToken(),forget(){token=null;}};}
 
 // ---- finding it
 // The saved address first, then motionmodule.local, then the address it has on its own hotspot. Answers with the first that
 // says it is a MotionModule: {host, name, project, version}, or null.
-async function find({saved='',fetch=globalThis.fetch,timeout=1200}={}){
-  for(const host of [...new Set([saved,...DEFAULT_HOSTS].filter(Boolean))]){
-    try{const c=client(host,{fetch,timeout});const h=await c.get('/healthz');if(h?.ok!==true)continue;const s=await c.get('/api/status');if(!s?.robot)continue;
-      return {host,name:s.system?.hostname||'MotionModule',project:s.system?.active_project||'',version:s.system?.version||''};}catch{}}
+async function find({address='',saved='',fetch=null,timeout=1200}={}){
+  const hosts=address?[checkHost(address)]:new Set([saved,...DEFAULT_HOSTS].filter(Boolean));
+  for(const host of hosts){
+    // A look only: no connection is kept open after it.
+    try{const c=client(host,{fetch:fetch||((u,o)=>httpFetch(u,o)),timeout});const h=await c.get('/healthz');if(h?.ok!==true)continue;const s=await c.get('/api/status');if(!s?.robot)continue;
+      // ip: the address it answered at (a .local name looked up), for Setup's line.
+      return {host,ip:await c.address().catch(()=>''),name:s.system?.hostname||'MotionModule',project:s.system?.active_project||'',version:s.system?.version||''};}catch{}}
   return null;}
 
 // ---- /api/status as Torque Debug's manifest and frames
@@ -81,10 +109,10 @@ function manifestOf(robot,{imuName='imu'}={}){const r=robot||{};
     i2c:r.imu?[{n:imuName,k:'imu'}]:[],hubs:[],
     mm:{motors:Object.fromEntries(motors.map(([ch,n])=>[n,ch])),servos:Object.fromEntries(servos.map(([b,c,n])=>[n,[b,c]]))}};}
 // t: ms since the run began, as Torque Debug counts it.
-function frameOf(robot,manifest,t){const r=robot||{},imu=r.imu,g=Array.isArray(imu?.gyro_dps)?imu.gyro_dps:[],num=v=>finite(v)?v:null;
+function frameOf(robot,manifest,t){const r=robot||{},imu=r.imu,g=Array.isArray(imu?.gyro_dps)?imu.gyro_dps:[],acc=Array.isArray(imu?.acceleration_g)?imu.acceleration_g:[],num=v=>finite(v)?v:null;
   const m=manifest.motors.map(n=>{const p=r.motors?.[manifest.mm.motors[n]];return [null,null,finite(p)?p:0,null,0,0];});
   const s=manifest.servos.map(n=>{const [b,c]=manifest.mm.servos[n],cmd=r.servo_commands?.[`${b}:${c}`],v=cmd&&finite(cmd.value)?cmd.unit==='°'||cmd.unit==='deg'||cmd.unit==='degrees'?cmd.value/180:null:null;return [v,cmd?1:0,0];});
-  const i=manifest.i2c.length?[{age:0,v:imu?.connected===false?null:{yaw:num(imu?.yaw),pitch:num(imu?.pitch),roll:num(imu?.roll),wx:num(g[0]),wy:num(g[1]),wz:num(imu?.rate)??num(g[2])}}]:[];
+  const i=manifest.i2c.length?[{age:0,v:imu?.connected===false?null:{yaw:num(imu?.yaw),pitch:num(imu?.pitch),roll:num(imu?.roll),wx:num(g[0]),wy:num(g[1]),wz:num(imu?.rate)??num(g[2]),gx:num(acc[0]),gy:num(acc[1]),gz:num(acc[2])}}]:[];
   return {t,loop:null,v:null,m,s,c:[],d:[],touch:[],l:[],a:[],i,on:manifest.i2c.length?[imu?.connected===false?0:1]:[]};}
 
 // ---- a Torque Debug line, read
@@ -99,16 +127,43 @@ function parseLine(line){if(typeof line!=='string'||!line||line.length>400||/[\r
 // mode: 'own' (Torque's program is selected: each motor through /api/drive/control, 85 %) or 'test' (MotionModule's bench
 // test, /api/motors/test, 50 %). Same answer as robot-link.cjs runDebug: {ended, send, camera, stop, abandon}, ended
 // resolving with stopped | lost | time | ended, or rejecting when it could not start.
-function runDebug(host,{onManifest=()=>{},onFrame=()=>{},mode='own',imuName='imu',fetch=globalThis.fetch,pollMs=40,holdMs=100,servoHoldMs=1000,lostMs=1000,commandMs=400,limit=60*60e3,now=()=>Date.now(),c=null}={}){
+function runDebug(host,{onManifest=()=>{},onFrame=()=>{},mode='own',imuName='imu',fetch=null,pollMs=40,holdMs=100,servoHoldMs=1000,lostMs=1000,commandMs=400,limit=60*60e3,now=()=>Date.now(),c=null}={}){
   c||=client(host,{fetch});const cap=mode==='own'?MAX_POWER:TEST_POWER;
-  let finish=()=>{},over=false,manifest=null,manifestKey='',wake=null;const held=new Map(),sent=new Map(),servos=new Map();let lastFeed=0,servoFed=0,failures=0,restop=false,busy=false;
-  const done=new Promise(r=>{finish=why=>{if(over)return;over=true;held.clear();servos.clear();wake?.();r(why);};});
+  let finish=()=>{},over=false,manifest=null,manifestKey='',wake=null,pulse=null;const held=new Map(),sent=new Map(),servos=new Map();let lastFeed=0,servoFed=0,failures=0,restop=false,busy=false;
+  const done=new Promise(r=>{finish=why=>{if(over)return;over=true;pulse?.cancel();held.clear();servos.clear();wake?.();r(why);};});
   // The pump sleeps until its next beat, a new command (wake) or the end; the poll until its next beat or the end.
   const nap=ms=>Promise.race([delay(ms),done,new Promise(r=>{wake=r;})]),rest=ms=>Promise.race([delay(ms),done]);
   const motor=n=>manifest?.mm.motors[n],servo=n=>manifest?.mm.servos[n];
-  async function setMotor(name,power){const ch=motor(name);if(ch===undefined)return;const p=Math.max(-cap,Math.min(cap,power));
-    if(mode==='own')await c.post('/api/drive/control',{name:`m${ch}`,value:p},{ms:commandMs});
-    else await c.post('/api/motors/test',{channel:ch,power:p,confirmed:true},{ms:commandMs});}
+  async function setChannel(ch,power,still=null){const p=Math.max(-cap,Math.min(cap,power));
+    if(mode==='own')return c.post('/api/drive/control',{name:`m${ch}`,value:p},{ms:commandMs,still});
+    return c.post('/api/motors/test',{channel:ch,power:p,confirmed:true},{ms:commandMs,still});}
+  async function setMotor(name,power){const ch=motor(name);if(ch!==undefined)await setChannel(ch,power);}
+  // Spin owns its cutoff here. A suspended renderer cannot extend it. The zero goes immediately, then
+  // again after any power request that was already in flight and could have arrived after the first zero.
+  function spin(name,power){
+    if(over||pulse||busy||restop||!manifest?.motors.includes(name)||!finite(power)||power<=0||power>MAX_POWER||
+      [...held.values(),...sent.values()].some(v=>v!==0))return false;
+    const channel=motor(name),end=performance.now()+700;
+    let wakeSpin,brake=null,inFlight=false,repeatZero=false,cancelled=false,drove=false;
+    const stopped=new Promise(r=>{wakeSpin=r;});
+    const still=()=>!brake&&!over&&performance.now()<end;
+    const zero=()=>setChannel(channel,0).then(()=>true,()=>false);
+    function cut(){if(brake)return;repeatZero=inFlight;brake=zero();wakeSpin();}
+    const task={channel,cancel(){cancelled=true;cut();}};pulse=task;
+    const timer=setTimeout(cut,700);
+    task.done=(async()=>{
+      try{while(still()){
+        inFlight=true;const reply=await setChannel(channel,power,still);inFlight=false;
+        if(reply!==null)drove=true;
+        if(still())await Promise.race([delay(holdMs),stopped]);
+      }}catch{cancelled=true;}
+      finally{cut();clearTimeout(timer);}
+      let ok=await brake;if(repeatZero)ok=await zero();
+      if(!ok){held.clear();servos.clear();sent.clear();await c.stop().catch(()=>{});}
+      pulse=null;return ok&&drove&&!cancelled;
+    })();
+    return task.done;
+  }
   async function setServo(name,pos){const at=servo(name);if(!at)return;await c.post('/api/servos/set',{board:at[0],channel:at[1],angle:Math.max(0,Math.min(1,pos))*180,confirmed:true},{ms:commandMs});}
   // The motors: what changed goes at once; while any is held off zero, all of them again every holdMs (MotionModule's
   // watchdog stops every motor after 500 ms with nothing new). One batch at a time, so nothing overtakes a newer command.
@@ -124,7 +179,7 @@ function runDebug(host,{onManifest=()=>{},onFrame=()=>{},mode='own',imuName='imu
       try{busy=true;await Promise.all([...batch.map(([n,p])=>setMotor(n,p).then(()=>sent.set(n,p))),...servoBatch.map(([n,p])=>setServo(n,p))]);
         if(batch.length)lastFeed=now();if(servoBatch.length)servoFed=now();failures=0;}
       // A command that failed stops everything: nothing is left half done. Three in a row, and the link is lost.
-      catch(e){busy=false;if(over)break;held.clear();servos.clear();sent.clear();await c.stop().catch(()=>{});if(++failures>=3){finish('lost');break;}await nap(holdMs);}
+      catch(e){busy=false;if(over)break;pulse?.cancel();held.clear();servos.clear();sent.clear();await c.stop().catch(()=>{});if(++failures>=3){finish('lost');break;}await nap(holdMs);}
       finally{busy=false;}}}
   async function poll(){let lastOk=now();const start=now();
     while(!over){const at=now();
@@ -139,15 +194,16 @@ function runDebug(host,{onManifest=()=>{},onFrame=()=>{},mode='own',imuName='imu
     // First answer, or it did not start.
     let first;try{first=await c.get('/api/status',{ms:3000});}catch(e){over=true;throw Error(`MotionModule did not answer (${e.message})`);}
     manifest=manifestOf(first?.robot,{imuName});manifestKey=JSON.stringify([manifest.motors,manifest.servos,manifest.i2c]);onManifest(manifest);
-    const loops=[poll(),pump()];const why=await done;await Promise.allSettled(loops);return why;})()
+    const loops=[poll(),pump()];const why=await done;await Promise.allSettled(loops);await pulse?.done;return why;})()
     // However it ends, the robot is told to stop (POST /api/stop needs no token), and once more if the first did not answer.
     .finally(async()=>{held.clear();servos.clear();for(let i=0;i<2;i++){try{await c.stop(1000);break;}catch{}}});
   ended.catch(()=>{});
-  return {ended,mode,
+  return {ended,mode,spin,
     send(line){const cmd=parseLine(line);if(!cmd||over||!manifest)return false;
       if(cmd.k==='P')return true;
-      if(cmd.k==='X'){held.clear();servos.clear();sent.clear();if(busy)restop=true;void c.stop().catch(()=>{});wake?.();return true;}
-      if(cmd.k==='M'){if(motor(cmd.name)===undefined)return false;held.set(cmd.name,Math.max(-cap,Math.min(cap,cmd.value)));wake?.();return true;}
+      if(cmd.k==='X'){pulse?.cancel();held.clear();servos.clear();sent.clear();if(busy)restop=true;void c.stop().catch(()=>{});wake?.();return true;}
+      if(cmd.k==='M'){if(!manifest.motors.includes(cmd.name)||pulse&&cmd.value!==0)return false;
+        if(pulse&&motor(cmd.name)===pulse.channel)pulse.cancel();held.set(cmd.name,Math.max(-cap,Math.min(cap,cmd.value)));wake?.();return true;}
       if(cmd.k==='S'){if(!servo(cmd.name))return false;servos.set(cmd.name,cmd.value);servoFed=0;wake?.();return true;}
       if(cmd.k==='E'){const at=servo(cmd.name);if(!at)return false;if(!cmd.value){servos.delete(cmd.name);void c.post('/api/servos/release',{board:at[0],channel:at[1]},{ms:commandMs}).catch(()=>{});}return true;}
       return false;},
@@ -184,6 +240,7 @@ async function untilBack(c,{was='',ms=60000,pause=500}={}){const end=Date.now()+
     try{if((await c.get('/healthz',{ms:2000}))?.ok!==true)continue;c.forget();const t=await c.token();if(was&&t===was)continue;const p=await programs(c);if(!p.loading)return p;}catch{}}
   throw Error(`MotionModule did not come back within ${Math.round(ms/1000)} s after the restart. Check that it is switched on, then try again.`);}
 // multipart form for /api/projects/deploy: files, paths, project_name.
+// A file is text or bytes (a folder read back from the robot goes back exactly as it came).
 function deployForm(name,files){const form=new FormData();for(const [p,text] of Object.entries(files)){form.append('files',new Blob([text],{type:'text/plain'}),p.split('/').pop());form.append('paths',p);}form.append('project_name',name);return form;}
 // Puts teleop/Torque on the robot (MotionModule activates it and restarts its service), keeping what was selected before.
 // remember(previous): called first with the team's program, so it is never lost.
@@ -225,4 +282,57 @@ async function deployAutonomous(c,{route,files,mine=[],wait=60000}={}){const nam
   for(const [f,text] of Object.entries(files))if(/^[\w.-]+\.(py|md|txt)$/.test(f)&&typeof text==='string')all[`${name}/${f}`]=text;
   const was=await c.token();await c.deploy(deployForm(name,all));const after=await untilBack(c,{was,ms:wait});return {name,id,active:after.active===id};}
 
-module.exports={MAX_POWER,TEST_POWER,OWN_NAME,OWN_ID,DEFAULT_HOSTS,checkHost,loopback,client,find,manifestOf,frameOf,parseLine,runDebug,ownStamp,ownFiles,ownCurrent,activeStamp,programs,deployOwn,select,selectOwn,selectBack,untilBack,deployForm,autoName,autoWrapper,deployAutonomous};
+// ---- Setup → MotionModule and Setup → Configure
+// What Setup shows: the software, the program in use, the IMU, every motor channel with its GPIOs (read-only: MotionModule
+// locks its wiring) and the servo boards, with hardware.py read as Torque edits it (src/motionmodule-hardware.cjs). GETs only.
+const HW=require('./motionmodule-hardware.cjs');
+async function info(c,previous){const [s,cfg,file,p]=await Promise.all([c.get('/api/status'),c.get('/api/config'),c.get('/api/hardware-file',{text:true}),programs(c).catch(()=>null)]);
+  const robot=s?.robot||{},sys=s?.system||{},imu=robot.imu||null;let hardware=null,problem='';try{hardware=HW.parse(file);}catch(e){problem=e.message;}
+  const rows=Array.isArray(cfg?.bench_motors)?cfg.bench_motors:Array.isArray(cfg?.motors)?cfg.motors:[];
+  const motors=rows.map(r=>({channel:r.motor,name:r.name,inverted:!!r.inverted,forwardGpio:r.in1_bcm,reverseGpio:r.in2_bcm,driver:r.driver,output:r.output})).filter(m=>Number.isInteger(m.channel)).sort((a,b)=>a.channel-b.channel);
+  const sv=cfg?.servos||{};
+  const active=p?.active||sys.active_project||'',teamProgram=active===OWN_ID?(previous?.program!==OWN_ID&&p?.list.includes(previous?.program)?previous.program:''):active;
+  return {version:sys.version||'',hostname:sys.hostname||'',active,torqueActive:active===OWN_ID,teamProgram,canDeploy:!!p?.available&&!p.loading,
+    imu:imu?{chip:imu.chip||'',name:imu.name||'',connected:imu.connected!==false,calibrated:imu.calibrated===true,detail:imu.detail||''}:null,
+    motors,servos:{enabled:sv.enabled!==false,boards:(robot.servo_boards||[]).map(b=>({index:b.index,address:b.address,available:b.available!==false,error:b.error||b.fault||''})),
+      addresses:sv.addresses||[],minPulse:sv.minimum_pulse_us??null,maxPulse:sv.maximum_pulse_us??null,frequency:sv.frequency_hz??null,channels:(sv.outputs||[]).map(o=>({board:o.board,channel:o.channel,name:o.name}))},
+    hardwareSource:cfg?.hardware_file?.source||'',hardwareText:typeof file==='string'?file:'',hardware:hardware&&{motors:hardware.motors,servos:hardware.servos},problem};}
+// The edited hardware.py, from the one the robot uses now: for the team to deploy themselves when Torque cannot.
+function hardwareEdited(file,edits){return HW.edit(file,edits);}
+// Setup → Configure → Save: the team's program folder goes back on with only hardware.py changed.
+// 1. Torque's own program may be the one selected (Setup → Debug selects it): the team's (previous) is selected first, so
+//    what is read is the team's own folder. With none known, nothing happens and the caller offers the file instead.
+// 2. GET /api/projects/download gives that folder. Every file in it has to be one deploy takes back (deployable), or nothing
+//    is sent: a file left out would be lost, since a deploy replaces the folder (MotionModule keeps the old one as a backup).
+// 3. hardware.py is edited as text (HW.edit: names and inverted only, GPIOs checked unchanged). A name the program's own code
+//    still uses is refused: renaming it would stop the program loading.
+// 4. POST /api/projects/deploy with the folder's own name, every other file byte for byte; MotionModule checks it, keeps the
+//    old folder under backups, selects it and restarts. -> {program, changed, files, renamed}
+async function saveHardware(c,{edits,previous,expectedProgram,expectedHardware,wait=60000,select:pick=select}={}){let p=await programs(c);
+  const stale=()=>Error('The selected program or hardware.py changed. Open Setup → MotionModule, press Check again, then review your changes in Configure.');
+  const checkProgram=state=>{if(state.loading||state.active!==expectedProgram||!state.list.includes(expectedProgram))throw stale();};
+  if(!p.available){const e=Error('This MotionModule cannot take a program folder from Torque. Save hardware.py to a file instead, and put it on from MotionModule’s own page.');e.code='NO_DEPLOY';throw e;}
+  if(p.active===OWN_ID){if(!previous?.program||previous.program===OWN_ID||!p.list.includes(previous.program)){const e=Error('Torque’s own program is selected on the MotionModule, and Torque does not know which program is yours. Select your program on MotionModule’s own page, then press Save again.');e.code='NO_PROGRAM';throw e;}
+    if(p.loading||previous.program!==expectedProgram||typeof expectedHardware!=='string')throw stale();
+    await pick(c,previous.program);p=await programs(c);}
+  if(!p.active||p.active===OWN_ID){const e=Error('MotionModule has no program of yours selected, so there is no folder to save hardware.py into.');e.code='NO_PROGRAM';throw e;}
+  checkProgram(p);if(typeof expectedHardware!=='string')throw stale();
+  const files=HW.readZip(await c.bytes('/api/projects/download',{auth:true,ms:30000})),{root,problems}=HW.deployable(files);
+  if(problems.length){const e=Error(`Torque did not send ${p.active} back, because MotionModule would not take all of it: ${problems.join(' ')} Save hardware.py to a file instead.`);e.code='CANT_RESEND';throw e;}
+  if(root!==expectedProgram.split('/')[1]||!files[`${root}/robot.py`])throw stale();
+  const at=`${root}/hardware.py`,live=await c.get('/api/hardware-file',{text:true});
+  const old=files[at]?new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(files[at]):live;
+  // Python's hardware-file endpoint reads text with universal newlines. Edit the original ZIP bytes' line endings.
+  const normalized=text=>text.replace(/\r\n?/g,'\n');
+  if(normalized(old)!==normalized(expectedHardware)||normalized(live)!==normalized(expectedHardware))throw stale();
+  const next=HW.edit(old,edits);
+  const gone=HW.renamed(old,next),used=HW.stillUsed(files,gone.map(g=>g.old),[at]);
+  if(used.length){const e=Error(`Nothing was saved. ${[...new Set(used.map(u=>u.name))].map(n=>`“${n}”`).join(' and ')} ${used.length>1?'are':'is'} still used in ${[...new Set(used.map(u=>u.file.split('/').slice(1).join('/')))].join(' and ')}, so the program would not start with the new name. Change the name in your code first, or keep the name.`);e.code='IN_USE';throw e;}
+  if(next===old)return {program:p.active,changed:false,files:Object.keys(files).length,renamed:[]};
+  const out={...files,[at]:Buffer.from(next,'utf8')},was=await c.token();
+  checkProgram(await programs(c));
+  await c.deploy(deployForm(root,out));const after=await untilBack(c,{was,ms:wait});
+  if(after.active!==expectedProgram)throw Error(`MotionModule restarted with ${after.active||'no program'} selected. Check ${expectedProgram} on MotionModule’s page before driving.`);
+  return {program:expectedProgram,changed:true,files:Object.keys(out).length,renamed:gone};}
+
+module.exports={httpFetch,MAX_POWER,TEST_POWER,OWN_NAME,OWN_ID,DEFAULT_HOSTS,checkHost,loopback,client,find,manifestOf,frameOf,parseLine,runDebug,ownStamp,ownFiles,ownCurrent,activeStamp,programs,deployOwn,select,selectOwn,selectBack,untilBack,deployForm,autoName,autoWrapper,deployAutonomous,info,hardwareEdited,saveHardware};

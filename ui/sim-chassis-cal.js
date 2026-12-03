@@ -36,12 +36,12 @@
     return {name,kind,axis:up.axis,sign:(rev?-1:1)*up.sign,where:LK().hubWords(d),mount:LK().mountOf(mount),from:'tuning',at};}
   // Everything the chassis needs, from the setup: names as the robot's configuration calls them.
   // project: the setup; C: DeckSimConfig; cpr: drive encoder counts a motor turn.
-  function chassisOf(project,C,{cpr=537.7}={}){
+  function chassisOf(project,C,{cpr=537.7,motorNames={}}={}){
     const r=project.robot||{},dev=k=>r.devices?.[k]?.name||k,type=r.drivetrain||'mecanum',drive=C?.drives?.[type]||{name:type},loc=project.sensors?.localization||'encoders',odo=C?.centredOdometry?C.centredOdometry(r):C?.odometryOf?C.odometryOf(r):{pods:{},pinpoint:{},otos:{},imu:{scale:1}};
     // The pods' places are from the point the robot turns about (DeckSimConfig.turnCentre): a turn rolls each pod by its distance from it.
     // A motor with no direction set yet turns as the exports and the simulated hub turn it: a mecanum or tank robot's left
     // side reversed (ui/sim-ftc.js), anything else forward.
-    const sided=type==='mecanum'||type==='tank'||type==='tank2',motors=driveKeys(type).map(k=>({key:k,name:dev(k),reversed:typeof r.devices?.[k]?.reversed==='boolean'?r.devices[k].reversed:sided&&/left/i.test(k)}));
+    const sided=type==='mecanum'||type==='tank'||type==='tank2',motors=driveKeys(type).map(k=>({key:k,name:motorNames[k]??dev(k),reversed:typeof r.devices?.[k]?.reversed==='boolean'?r.devices[k].reversed:sided&&/left/i.test(k)}));
     const pods=({odometry:['par','perp'],odometry3:['par_left','par_right','perp']}[loc]||[]).map(k=>({key:k,name:dev(k),...odo.pods[k]}));
     const wheelIn=(r.wheelDiameterMm||104)/MM,alone=!!C?.pinpointAlone?.(r,loc,project.controller);
     // The left turn of the sensor the robot turns by, and what it makes of each heading: imuSign the Control Hub IMU's yaw as
@@ -394,10 +394,13 @@
   const f=(v,d=1)=>Number.isFinite(v)?(+v).toFixed(d):'—';
   // opts: box, debug (running, start, values, listen, send), project(), save(), C (DeckSimConfig), devices() (DeckLinks.devices), cpr(), toElectronics(), toSimulate(),
   // steerEncoders() (each steering servo's absolute encoder), setSteerZero(zero), setReversed(driveKey, on), config()
+  // A MotionModule robot (opts.motionModule()): what only a Control Hub's Torque Debug can run says so, and what to use instead.
+  const MM_SAID={imu:'IMU tuning runs as a job of Torque Debug on a Control Hub, so it cannot run on a MotionModule. Use Calibrate → General chassis tuning instead, IMU only, with the robot on the floor.',
+    roll:'This counts drive encoder ticks, and a MotionModule has no encoders, so it cannot run here. Torque uses the motor’s and the wheel’s own numbers.'};
   function create(opts){
     const {box,debug}=opts,p=()=>opts.project(),rec=()=>{const c=p().calibration||(p().calibration={});return c.chassis||(c.chassis={});};
     let tuneWait=null,autoTurn=null,tuneRun=null,waitLive=null,leftOpen=null,testAsk=null,testSaid='',tuneN=0,imuSaid='',turnRun=null,codeSending=false,codeSaid='',seenAt=0,track=null,trail=[],pose=null,off=null,queued=false,rollFrom=null,ready='',runs=new Map(),taps=new Map(),told='',sending=false,sent='',spotSaid='';
-    const ch=()=>chassisOf(p(),opts.C,{cpr:opts.cpr?.()||537.7});
+    const ch=()=>chassisOf(p(),opts.C,{cpr:opts.cpr?.()||537.7,motorNames:opts.motionModule?.()?opts.motionRoles?.():undefined});
     const mapNow=()=>({...(rec().map||{}),field:p().robot?.driveStyle==='field'?'yes':'no'});
     const live=()=>!!debug?.running?.();
     const links=()=>(p().calibration?.links||[]);
@@ -415,8 +418,9 @@
     // motors, their encoders, odometry) is Setup's choice, and the IMU and the odometry are checked by themselves.
     function states(c,devs){const r=rec(),gone=missing(c,devs),steer=steerOf(c),pods=podsOf(c,steer),pr=r.pods||{},podOk=q=>{const x=pr[q.key]||{};return !!x.drive&&(!q.steer||((q.steer.motor||tuned(x))&&!!x.left&&!!x.right));};
       const together=pods.every(q=>!!pr[q.key]?.drive)&&togetherMoves(c).every(m=>!!r.moves?.[m.id]);
-      const list=gone.length?[['gone',false]]:[...(steer.length?[['steer',!!r.steer],...pods.map(q=>['pod:'+q.key,podOk(q)])]:[]),['wheels',together],...(imuTuned(c)&&!c.swerve?[['imu',imuDone(r)]]:[])];
-      let open=true,podsOpen=true;const s=list.map(([id,ok,extra])=>{const pod=id.startsWith('pod:'),state=!(pod?podsOpen:open)?'locked':ok?'pass':extra?'optional':'todo';if(!ok&&!extra){open=false;if(!pod)podsOpen=false;}return {id,state,...(extra?{extra:true}:{})};});return {gone,s,steer,pods};}
+      const module=!!opts.motionModule?.(),list=gone.length?[['gone',false]]:[...(steer.length?[['steer',!!r.steer],...pods.map(q=>['pod:'+q.key,podOk(q)])]:[]),['wheels',together],...(!module&&imuTuned(c)&&!c.swerve?[['imu',imuDone(r)]]:[])];
+      if(module&&c.type==='mecanum')list.push(['imu',imuDone(r),true]);
+      let open=true,podsOpen=true;const s=list.map(([id,ok,extra])=>{const pod=id.startsWith('pod:'),state=extra?(ok?'pass':'optional'):!(pod?podsOpen:open)?'locked':ok?'pass':'todo';if(!ok&&!extra){open=false;if(!pod)podsOpen=false;}return {id,state,...(extra?{extra:true}:{})};});return {gone,s,steer,pods};}
     const pill=s=>`<span class="rs-pill ${s==='pass'?'ok':s==='locked'||s==='optional'?'':'warn'}">${s==='pass'?'Done':s==='locked'?'Locked':s==='optional'?'Optional':'To do'}</span>`;
     function field(){const P=pose,W=144,trailPts=trail.map(q=>`${f(-q.y,2)},${f(-q.x,2)}`).join(' ');
       const grid=Array.from({length:7},(_,i)=>-72+i*24).map(g=>`<line x1="${g}" y1="-72" x2="${g}" y2="72"/><line x1="-72" y1="${g}" x2="72" y2="${g}"/>`).join('');
@@ -426,10 +430,10 @@
     function syncLeft(){const r=leftSync(p(),opts.C);if(r.reversed!==undefined)opts.setImuReversed?.(r.reversed);if(r.changed||r.reversed!==undefined)setTimeout(()=>opts.save(),0);}
     function paint(){if(!box)return;syncLeft();const c=ch(),devs=opts.devices(),{gone,s,steer,pods}=states(c,devs),r=rec(),what=measures(c),moving=!!track?.zeroed,now=debug?.values?.()||{};if(live())follow();
       // IMU tuning's head is its name and that it is required (and Done once it is); the other steps, their number and state.
-      const step=(n,title,state,body,id)=>`<li class="cal-chassis-step" data-chassis-step="${n}" data-state="${state}"><div class="cal-hub-head">${id==='imu'?`<div class="cal-step-title"><h4>${esc(title)}</h4><span class="tag" data-chassis-required>Required</span></div>${state==='pass'?pill(state):''}`:`<h4>${n} · ${esc(title)}</h4>${pill(state)}`}</div>${state==='locked'?'<p class="hint">Finish the step above first.</p>':body}</li>`;
+      const step=(n,title,state,body,id)=>`<li class="cal-chassis-step" data-chassis-step="${n}" data-state="${state}"><div class="cal-hub-head">${id==='imu'?`<div class="cal-step-title"><h4>${esc(title)}</h4>${opts.motionModule?.()?'':'<span class="tag" data-chassis-required>Required</span>'}</div>${state==='pass'?pill(state):''}`:`<h4>${n} · ${esc(title)}</h4>${pill(state)}`}</div>${state==='locked'?'<p class="hint">Finish the step above first.</p>':body}</li>`;
       // Which part of the robot each missing name is, in words, so the fix is plain: a drive module, the IMU, a pod.
       const role=n=>{const m=c.motors.find(x=>x.name===n);if(m)return c.swerve?`${podName(m.key)} module’s drive motor`:`${podName(m.key)} wheel’s motor`;const q=c.pods.find(x=>x.name===n);if(q)return `${podName(q.key).replace(/^Par/,'Parallel').replace(/^Perp/,'Perpendicular')} odometry pod`;return n===c.imu?'IMU':n===c.pinpoint?'Pinpoint':n===c.otos?'OTOS':'Device';};
-      const bGone=`<p class="cal-sense-note bad">Setup uses names for these that the Control Hub’s configuration doesn’t have, so Torque can’t drive or read them:</p><ul class="cal-gone-list">${gone.map(n=>`<li><b>${esc(role(n))}</b>: Setup calls it <code>${esc(n)}</code>, but the hub has nothing by that name.</li>`).join('')}</ul><p class="hint">Calibrate → Mechanisms → Control Hub shows each part next to what the robot’s configuration has. If the robot does not have a part, take it out of Setup → Mechanisms. If it has it under another name, open Calibrate → Electronics → Setup and pick the real motor, servo and encoder for each part. Setup then takes those names. If this robot is not a ${esc(c.name.split(' · ')[0])} with ${esc(c.locName)}, change the drivetrain or position sensing in Setup instead.</p><div class="button-row"><button type="button" class="primary" data-chassis="to-elec">Match them in Electronics</button><button type="button" class="secondary" data-chassis="to-sim">Change it in Setup</button></div>`;
+      const bGone=opts.motionModule?.()?`<p class="hint">MotionModule has no live entry for ${gone.map(esc).join(', ')}. Check its channels in Setup → MotionModule and the drive wheel assignments in Setup → Configure.</p>`:`<p class="cal-sense-note bad">Setup uses names for these that the Control Hub’s configuration doesn’t have, so Torque can’t drive or read them:</p><ul class="cal-gone-list">${gone.map(n=>`<li><b>${esc(role(n))}</b>: Setup calls it <code>${esc(n)}</code>, but the hub has nothing by that name.</li>`).join('')}</ul><p class="hint">Calibrate → Mechanisms → Control Hub shows each part next to what the robot’s configuration has. If the robot does not have a part, take it out of Setup → Mechanisms. If it has it under another name, open Calibrate → Electronics → Setup and pick the real motor, servo and encoder for each part. Setup then takes those names. If this robot is not a ${esc(c.name.split(' · ')[0])} with ${esc(c.locName)}, change the drivetrain or position sensing in Setup instead.</p><div class="button-row"><button type="button" class="primary" data-chassis="to-elec">Match them in Electronics</button><button type="button" class="secondary" data-chassis="to-sim">Change it in Setup</button></div>`;
       // One check on one pod or wheel: Torque moves it, then asks what it did. order: the check before it has passed.
       const check=(q,kind,title,how,go,order)=>{const x=(r.pods||{})[q.key]||{},run=runs.get(q.key),done=kind==='tune'?tuned(x):!!x[kind],on=run&&run.kind===kind,other=kind==='left'?'right':'left',can=live()&&!run&&order;
         const body=on&&run.phase==='moving'?`<div class="button-row"><span class="hint" data-chassis-doing data-pod="${esc(q.key)}">${esc(run.note||'Moving…')}</span><button type="button" class="secondary" data-chassis="stop" data-pod="${esc(q.key)}">Stop</button></div>`
@@ -520,7 +524,7 @@
         ${tele.error?`<p class="cal-sense-note bad">${esc(tele.error)}</p>`:s.every(x=>x.state==='pass')?'':'<p class="cal-note">Some checks above aren’t done yet, so the TeleOp uses Torque’s guesses for what they would set.</p>'}
         <div class="button-row"><button type="button" class="primary" data-chassis="send"${tele.error||sending?' disabled':''}>${sending?'Sending…':'Send to the robot'}</button>${sent?`<span class="hint" role="status">${esc(sent)}</span>`:''}</div>
         ${tele.source?`<details class="usb-facts"><summary>See the code</summary><pre class="cal-cam-code cal-chassis-code">${esc(tele.source)}</pre></details>`:''}</li>`;
-      const podOf=id=>pods.find(q=>'pod:'+q.key===id),title=id=>({gone:'A name in Setup is not on the Control Hub',steer:'Point the wheels straight',wheels:'All wheels together',imu:'IMU tuning',roll:'How far it rolls',field:'Where it is on the field'})[id]||`${podOf(id).label} pod`,body=id=>({gone:bGone,steer:bSteer,wheels:bWheels,imu:bImu,roll:bRoll,field:b3})[id]??bPod(podOf(id));
+      const podOf=id=>pods.find(q=>'pod:'+q.key===id),title=id=>({gone:opts.motionModule?.()?'A name in Setup is missing on MotionModule':'A name in Setup is not on the Control Hub',steer:'Point the wheels straight',wheels:'All wheels together',imu:'IMU tuning',roll:'How far it rolls',field:'Where it is on the field'})[id]||`${podOf(id).label} pod`,body=id=>(opts.motionModule?.()&&MM_SAID[id]?`<p class="hint" data-chassis-mm="${id}">${esc(MM_SAID[id])}</p>`:null)??({gone:bGone,steer:bSteer,wheels:bWheels,imu:bImu,roll:bRoll,field:b3})[id]??bPod(podOf(id));
       const html=`<section class="cal-card cal-chassis"><div class="cal-hub-head"><h2>Chassis</h2>${s.filter(x=>!x.extra).every(x=>x.state==='pass')?`<span class="rs-pill ok">${s.every(x=>x.state==='pass')?'Calibrated':'Good to use'}</span>`:''}</div><ol class="cal-chassis-steps">${s.map((x,i)=>step(i+1,title(x.id),x.state,x.state==='locked'?'':body(x.id),x.id)).join('')}${gone.length?'':bCode+bDrive}</ol></section>`;
       if(box.dataset.html!==html){const focus=document.activeElement?.id;box.dataset.html=html;box.innerHTML=html;if(focus)document.getElementById(focus)?.focus();}
       livePaint();}
@@ -842,6 +846,7 @@
     // the right way round. A hub whose facing in Setup → Mechanisms is about another axis is not tuned (the U line would read
     // that axis). The only send is runTurn's U line (and X to stop). -> {done: Promise<turnResultOf's shape, or {problem}>, stop()}
     function tuneForGeneral(left){const no=problem=>({done:Promise.resolve({rounds:[],best:null,problem}),stop(){}});
+      if(opts.motionModule?.())return no(MM_SAID.imu);
       if(tuneRun||tuneWait)return no('IMU tuning is already running.');
       if(left){const cal=p().calibration||(p().calibration={});globalThis.DeckLinks.keepLeft(cal,left);syncLeft();}
       const c=ch();if(hubHeading(c)&&c.imuFacing)return no('Torque did not tune the turn, because the hub’s facing in Setup → Mechanisms is about another axis than the robot turns about. Change it in Setup → Mechanisms, then run General chassis tuning again.');
@@ -854,6 +859,6 @@
       teleopInput:()=>{const c=ch();return c?teleopIn(c,steerOf(c)):null;},turn:()=>{const c=ch(),t=turnOf(rec());return c?.pinpointImu&&c.pinpointSign<0?{...t,backwards:true}:t;},map:()=>globalThis.DeckChassisTeleop.mapOf(mapNow()),setMap,swerve:()=>!!ch()?.swerve,values:()=>JSON.parse(JSON.stringify(rec())),busy:()=>runs.size>0||!!tuneRun,
       // The turn test, for Calibrate → Mechanisms → IMU turn test: run in Torque Debug (the U line's test job), then the team says whether it faced each way.
       turnTest:{state:()=>{const prof=turnProfiles(rec()),run=tuneRun?.job==='test'?tuneRun:null;return {live:live(),pinpoint:!!pinHeading(ch()),busy:!run&&(runs.size>0||!!tuneRun),running:run?{state:run.state,rows:run.rows.slice(),h:run.h}:null,ask:testAsk,said:testSaid,last:prof.lastTest||null,checked:prof.testChecked||null};},
-        run:()=>runTurn('test'),stop:()=>{if(tuneRun?.job!=='test')return;send('X');endTurn('Stopped.');},answer:yes=>answerTest(!!yes),start:()=>debug?.start?.()},needsImu:()=>{const c=ch();return !!c&&imuTuned(c)&&!c.swerve&&!imuDone(rec());}};}
+        run:()=>runTurn('test'),stop:()=>{if(tuneRun?.job!=='test')return;send('X');endTurn('Stopped.');},answer:yes=>answerTest(!!yes),start:()=>debug?.start?.()},needsImu:()=>{const c=ch();return !opts.motionModule?.()&&!!c&&imuTuned(c)&&!c.swerve&&!imuDone(rec());}};}
   root.DeckChassisCal={...api,create};
 })(typeof globalThis==='object'?globalThis:this);

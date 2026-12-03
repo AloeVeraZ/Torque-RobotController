@@ -34,13 +34,14 @@
     if(md.kind==='axonFeedback')return `${fix((1-v/span)*360,1)}°`;
     if(md.kind==='potentiometer'){/* REV: V = 445.5·(θ−270)/(θ²−270θ−36450), solved for θ (non-linear) */const a=v,b=-270*v-445.5,c=-36450*v+445.5*270;const d=b*b-4*a*c;if(!a||d<0)return '';return `${fix((-b-Math.sqrt(d))/(2*a),1)}° (REV curve)`;}
     if(md.degrees)return `${fix(v/span*md.degrees,1)}°`;return '';}
-  function create({host,api,native,project,link,retry=()=>{},holding=()=>false,onChange=()=>{},onSensing=()=>{},encoder=()=>undefined,alsoWanted=()=>false,sample=()=>null}){
+  function create({host,api,native,project,link,retry=()=>{},holding=()=>false,onChange=()=>{},onSensing=()=>{},encoder=()=>undefined,alsoWanted=()=>false,sample=()=>null,mm={}}){
     // flowing: from the robot's first line until it ends, readings are on their way.
     let flowing=false;
     let manifest=null,frame=null,frames=[],running=false,starting=false,plot=new Set(),edges={},seen={},pulse=null,lastPaint=0,paintQueued=false;
     // auto: Calibrate → Camera started this run by itself. Anything but the camera's own settings means someone is working with the outputs, so from then on it is theirs and nothing takes it away.
     let auto=false,problemText='';
-    const send=line=>{if(!native||!running)return Promise.resolve(false);if(auto&&!/^[VDKW]\t/.test(line)){auto=false;void api.robotLink('debug-claim').catch(()=>{});}return api.robotLink('debug-send',{line}).catch(()=>false);};
+    const claim=()=>{if(auto){auto=false;void api.robotLink('debug-claim').catch(()=>{});}};
+    const send=line=>{if(!native||!running)return Promise.resolve(false);if(!/^[VDKW]\t/.test(line))claim();return api.robotLink('debug-send',{line}).catch(()=>false);};
     const listeners=new Set(),cameraListeners=new Set(),endListeners=new Set();
     // Why live debug last ended and when (performance.now()), for a page that has to tell a lost connection from a restart.
     let lastEnd=null;
@@ -76,7 +77,8 @@
     const reading=d=>{const v=values();return d.kind==='motor'?v[`m:${d.name}:pos`]:d.kind==='analog'?v[`a:${d.name}`]:d.kind==='digital'||d.kind==='touch'?v[`d:${d.name}`]:undefined;};
     const answering=d=>['servo','crservo'].includes(d.kind)||reading(d)!==undefined;
     function markWorking(d){if(checkRun?.markName===d.name)checkRun.mark();const r=reading(d);checkSet(d.name,'pass',`Marked as working.${r===undefined?'':` It answers, reading ${typeof r==='number'&&d.kind==='analog'?`${r.toFixed(2)} V`:String(r)}.`}`);}
-    function checkPaint(){cablePaint();const list=devices();q('[data-check]').hidden=!manifest;q('[data-check-all]').disabled=!running||!!checkRun||cableBusy();q('[data-check-markall]').disabled=!running||!list.some(d=>checks.get(d.name)?.state!=='pass'&&answering(d));
+    function checkPaint(){cablePaint();const list=devices();q('[data-check]').hidden=!manifest;
+      for(const el of host.querySelectorAll('[data-check]>.cal-run-battery,[data-check-all],[data-check-markall]'))el.hidden=manifest?.controller==='motionmodule';q('[data-check-all]').disabled=!running||!!checkRun||cableBusy();q('[data-check-markall]').disabled=!running||!list.some(d=>checks.get(d.name)?.state!=='pass'&&answering(d));
       for(const d of list){const row=host.querySelector(`[data-check-row="${CSS.escape(d.name)}"]`);if(!row)continue;const c=checks.get(d.name)||{state:'idle',text:''},act=row.querySelector('[data-check-act]'),bad=d.kind==='servo'&&C().problem(settingsOf('servo',d.name));row.dataset.state=c.state;row.closest('.cal-port').dataset.checkState=c.state;row.querySelector('[data-check-text]').textContent=c.text;
         const html=c.state==='ask'?'<button type="button" class="primary" data-check-answer="yes">Yes</button><button type="button" class="secondary" data-check-answer="no">No</button>':`${c.state==='running'&&checkRun?.markName!==d.name?'':`<button type="button" class="secondary" data-check-one="${esc(d.name)}"${!running||checkRun||cableBusy()||bad?' disabled':''}>Check</button>`}${c.state==='pass'?'':`<button type="button" class="secondary" data-check-mark="${esc(d.name)}"${!running||!answering(d)?' disabled':''} title="${answering(d)?'It is there and answering. Mark it as working without checking it.':'It has no reading yet, so it is not answering.'}">Mark as working</button>`}`;if(act.dataset.drawn!==html){act.dataset.drawn=html;act.innerHTML=html;}}}
     const checkSet=(name,state,text)=>{checks.set(name,{state,text});keepChecks();checkPaint();};
@@ -153,6 +155,54 @@
     q('[data-check-markall]').onclick=()=>{for(const d of devices())if(checks.get(d.name)?.state!=='pass'&&answering(d)&&!(checkRun&&checks.get(d.name)?.state==='running'&&checkRun.markName!==d.name))markWorking(d);};
     q('[data-debug-hubs]').addEventListener('click',e=>{const a=e.target.closest('[data-check-answer]');if(a){const done=checkRun?.answer;if(checkRun)checkRun.answer=null;done?.(a.dataset.checkAnswer==='yes');return;}const k=e.target.closest('[data-check-mark]');if(k){const d=devices().find(x=>x.name===k.dataset.checkMark);if(d)markWorking(d);return;}const c=e.target.closest('[data-cable-one],[data-cable-all],[data-cable-stop],[data-cable-retry]');if(c){if(c.dataset.cableStop!==undefined)cableStop();else if(c.dataset.cableRetry!==undefined)void cableList([c.dataset.cableRetry],null,MC().RETRY_POWER);else if(c.dataset.cableOne!==undefined)void cableList([c.dataset.cableOne]);else void cableList(c.dataset.cableAll.split('\n').filter(Boolean),c.dataset.cableGroup);return;}const b=e.target.closest('[data-check-one]');if(b){const d=devices().find(x=>x.name===b.dataset.checkOne);if(d)void checkList([d]);}});
     // ---- layout: the wiring's ports, with the robot's devices on them
+    // ---- A MotionModule (manifest.controller 'motionmodule', src/motionmodule-link.cjs): no hubs, encoders or current. Its IMU
+    // reads yaw, turn rate, pitch, roll and acceleration; each motor channel has a hold-to-run slider (at most 85 %, as the
+    // link allows) and Spin: a short pulse at the power set beside it (30 % at first, at most 85 %), then a question, which
+    // wheel turned and which way. The answer is only shown here, with what to change in Setup → Configure if it disagrees
+    // (mm.roleOf, mm.toConfigure from simulation.js). Debug itself changes nothing. Servos are on their board's channels.
+    const mmPower=new Map(),mmAnswers=new Map();let mmSpin=null;
+    const MM_WHEELS=()=>(typeof mm.wheels==='function'?mm.wheels():null)||[{key:'frontLeft',label:'Front left'},{key:'frontRight',label:'Front right'},{key:'backLeft',label:'Back left'},{key:'backRight',label:'Back right'}];
+    const mmPct=name=>mmPower.get(name)??30;
+    function mmCards(m,tile){const imu=(m.i2c||[])[0],n=x=>esc(x),ch=name=>m.mm?.motors?.[name];
+      const iv=(label,k)=>`<div><dt>${label}</dt><dd data-live="iv:${n(imu.n)}:${k}" data-plot-key="i:${n(imu.n)}:${k}">—</dd></div>`;
+      const imuCard=imu?`<section class="cal-hub" data-mm-imu><h3>IMU</h3><dl class="cal-stats">${iv('Yaw °','yaw')}${iv('Turn rate °/s','wz')}${iv('Pitch °','pitch')}${iv('Roll °','roll')}${iv('Accel X g','gx')}${iv('Accel Y g','gy')}${iv('Accel Z g','gz')}</dl></section>`:'<section class="cal-hub"><h3>IMU</h3><p class="hint">MotionModule says its IMU is not connected.</p></section>';
+      const motor=name=>{const id=n(name),p=mmPct(name);return `<div class="cal-port" data-port="motor:${id}" data-device="${id}"><div class="cal-port-head"><span class="cal-port-num">${n(ch(name)??'')}</span><span class="cal-port-who"><b>${id}</b><small>Motor</small></span></div>
+        <div class="cal-spin"><input type="range" min="-0.85" max="0.85" step="0.01" value="0" data-hold="M" data-name="${id}" aria-label="Hold to run ${id}: left is reverse, right is forward"><div class="cal-spin-scale"><span>Reverse</span><output data-live="sp:${id}:M">0%</output><span>Forward</span></div></div>
+        <div class="cal-port-set cal-mm-spin"><label>Spin power<input type="range" min="5" max="85" step="5" value="${p}" data-mm-power="${id}" aria-label="${id}: power for Spin"></label><output data-mm-power-out="${id}">${p} %</output><button type="button" class="secondary" data-mm-spin="${id}">Spin</button></div>
+        <div class="cal-mm-ask" data-mm-ask="${id}" role="status">${mmAskHtml(name)}</div></div>`;};
+      const servos=(m.servos||[]).map(name=>{const at=m.mm?.servos?.[name];return tile('servo',name,at?`${at[0]}:${at[1]}`:'');}).join('');
+      return `${imuCard}<section class="cal-hub" data-mm-motors><h3>Motors</h3><p class="hint">Spin runs a motor forward for a moment at its Spin power. Then say which wheel turned and which way. MotionModule has no encoders, so Torque asks you instead of measuring it.</p><div class="cal-ports">${(m.motors||[]).map(motor).join('')}</div></section>${servos?`<section class="cal-hub" data-mm-servos><h3>Servos</h3><div class="cal-ports">${servos}</div></section>`:''}`;}
+    // What the Spin question shows now: nothing, running, which wheel, which way, or the answer with what to change.
+    function mmAskHtml(name){const a=mmAnswers.get(name),id=esc(name);if(!a)return '';
+      if(a.stage==='running')return `<p>Running ${id} forward at ${a.pct} %…</p>`;
+      if(a.stage==='stopped')return '<p>Spin stopped before the check finished.</p>';
+      if(a.stage==='wheel')return `<p>Which wheel turned, and which way?</p><div class="button-row">${MM_WHEELS().map(w=>`<button type="button" class="secondary" data-mm-wheel="${esc(w.key)}" data-mm-for="${id}">${esc(w.label)}</button>`).join('')}<button type="button" class="secondary" data-mm-wheel="none" data-mm-for="${id}">Didn’t turn</button></div>`;
+      if(a.stage==='way'){const w=MM_WHEELS().find(x=>x.key===a.wheel);return `<p>Did the ${esc(w?.label.toLowerCase()||'')} wheel turn forward or backward, as if driving the robot?</p><div class="button-row"><button type="button" class="secondary" data-mm-way="1" data-mm-for="${id}">Forward</button><button type="button" class="secondary" data-mm-way="-1" data-mm-for="${id}">Backward</button></div>`;}
+      return `<p class="${a.ok?'':'cal-debug-warn'}">${esc(a.text)}</p>${a.ok?'':`<button type="button" class="secondary" data-mm-configure>Open Configure</button>`}`;}
+    function mmAskPaint(name){const box=host.querySelector(`[data-mm-ask="${CSS.escape(name)}"]`);if(box)box.innerHTML=mmAskHtml(name);for(const b of host.querySelectorAll('[data-mm-spin]'))b.disabled=!running||!!mmSpin;for(const s of host.querySelectorAll('[data-mm-motors] [data-hold]'))s.disabled=!!mmSpin;}
+    // The answer, said against what Setup → Configure has: which wheel this motor is (Robot uses it as) and that forward power
+    // drives it forward (MotionModule applies Reversed itself, so a right Reversed makes every wheel go forward).
+    function mmVerdict(name,wheel,way){const c=manifest?.mm?.motors?.[name],at=`channel ${c} (${name})`,role=mm.roleOf?.(name)||null,said=MM_WHEELS().find(x=>x.key===wheel)?.label.toLowerCase();
+      if(wheel==='none')return {ok:false,text:`Nothing turned. Check the motor’s wires on ${at} and that its wheel turns freely. If it still does not turn, try a higher Spin power.`};
+      const out=[];
+      if(!role)out.push(`Setup → Configure does not say which wheel ${at} drives. In Setup → Configure, set Robot uses it as on ${at} to ${said} drive.`);
+      else if(role.key!==wheel)out.push(`Setup → Configure has ${at} as the ${role.label.toLowerCase()} wheel, but the ${said} wheel turned. In Setup → Configure, set Robot uses it as on ${at} to ${said} drive.`);
+      if(way<0)out.push(`It turned backward at a forward power. In Setup → Configure, change Reversed on ${at}, then press Save.`);
+      return out.length?{ok:false,text:out.join(' ')}:{ok:true,text:`That matches Setup → Configure: ${at} drives the ${said} wheel forward.`};}
+    function mmSpinStop(){if(!mmSpin)return;const {name}=mmSpin;mmSpin=null;mmAnswers.delete(name);mmAskPaint(name);}
+    async function mmSpinRun(name){if(mmSpin||held||!native||!running)return;
+      const pct=mmPct(name),spin={name};mmSpin=spin;mmAnswers.set(name,{stage:'running',pct});mmAskPaint(name);claim();
+      const ok=await api.robotLink('debug-mm-spin',{name,power:pct/100}).catch(()=>false);
+      if(mmSpin!==spin)return;
+      if(!host.offsetParent||document.hidden){mmSpinStop();return;}
+      mmSpin=null;mmAnswers.set(name,{stage:ok?'wheel':'stopped'});mmAskPaint(name);}
+    host.addEventListener('click',e=>{const t=e.target.closest?.('[data-mm-spin],[data-mm-wheel],[data-mm-way],[data-mm-configure]');if(!t)return;
+      if(t.dataset.mmSpin!==undefined){void mmSpinRun(t.dataset.mmSpin);return;}
+      if(t.dataset.mmConfigure!==undefined){mm.toConfigure?.();return;}
+      const name=t.dataset.mmFor;if(t.dataset.mmWheel!==undefined){if(t.dataset.mmWheel==='none')mmAnswers.set(name,mmVerdict(name,'none',0));else mmAnswers.set(name,{stage:'way',wheel:t.dataset.mmWheel});}
+      else{const a=mmAnswers.get(name);mmAnswers.set(name,mmVerdict(name,a?.wheel,+t.dataset.mmWay));}
+      mmAskPaint(name);});
+    host.addEventListener('input',e=>{const el=e.target;if(el.dataset?.mmPower===undefined)return;const v=Math.min(85,Math.max(5,Math.round(+el.value/5)*5));mmPower.set(el.dataset.mmPower,v);const o=host.querySelector(`[data-mm-power-out="${CSS.escape(el.dataset.mmPower)}"]`);if(o)o.textContent=`${v} %`;});
     function rows(){try{return W().state(project()).rows;}catch{return [];}}
     function layout(){
       // With no robot, a sample's boxes show, to look at: {manifest, readout}. Nothing reads or drives them.
@@ -175,6 +225,7 @@
         return box(`<span class="rs-pill warn" data-live="a:${n}:plug" hidden></span><meter min="0" max="${esc(m.analog.find(a=>a.n===name)?.max||3.3)}" data-live="a:${n}:bar"></meter><dl class="cal-stats">${stat('Volts',`a:${name}`)}${stat('Range seen',`a:${name}:seen`,1)}<div><dt>Full range</dt><dd>0–${fix(m.analog.find(a=>a.n===name)?.max||3.3)} V</dd></div>${row&&D.SENSOR_MODELS[row.model]?stat('Means',`a:${name}:means`,1):''}</dl>`);};
       // I2C devices set themselves up, so each bus only says whether what is configured on it answers the hub, and what else does.
       const onBus=(name,label)=>{const seen=(m.i2c||[]).find(x=>x.n===name);return `<div class="cal-bus-device" data-device="${esc(name)}"><span class="cal-port-who"><b>${esc(name)}</b>${label?`<small>${esc(label)}</small>`:''}</span>${seen?`<span class="rs-pill" data-live="ib:${esc(name)}">${flowing?'Checking…':I2C_IDLE}</span><dl class="cal-stats" data-live="il:${esc(name)}" hidden></dl>${live.light.includes(name)?`<button type="button" class="cal-switch" role="switch" aria-checked="false" aria-label="${esc(name)}" data-light="${esc(name)}" data-live="l:${esc(name)}"><span class="cal-switch-track"><i></i></span><span data-switch-word>Off</span></button>`:''}`:'<span class="rs-pill">In the configuration</span>'}</div>`;};
+      if(m.controller==='motionmodule'){q('[data-debug-hubs]').innerHTML=mmCards(m,tile);q('[data-debug-tools]').hidden=true;for(const k of plot)host.querySelector(`[data-plot-key="${CSS.escape(k)}"]`)?.classList.add('plotted');paint(true);return;}
       const hubAt=hub=>hub==='control'?173:wiring.hubs[hub]?.address,buses=(hub,on)=>{if(D.hubSpec(hub)?.i2c===0)return '';const row=b=>{const here=on.filter(d=>d.bus===b);return `<div class="cal-port cal-bus" data-bus="${esc(hub)}:${b}"><div class="cal-port-head"><span class="cal-port-num">${b}</span><span class="cal-port-who"><b>Bus ${b}</b>${here.length?'':'<small>Nothing configured</small>'}</span></div>${here.map(d=>{used.add(`i2c:${d.name}`);return onBus(d.name,typeName(d.tag));}).join('')}<span class="rs-pill warn" data-live="ix:${hubAt(hub)}:${b}" hidden></span></div>`;};return `<div class="cal-port-group"><h4>I2C buses</h4><div class="cal-buses">${[0,1,2,3].map(row).join('')}</div></div>`;};
       {const withMotors=new Set(read.filter(d=>familyOf(d)==='motor').map(d=>d.hub));cablePorts=new Map(read.filter(d=>familyOf(d)==='motor').map(d=>[d.name,`${withMotors.size>1?`${D.hubName(d.hub,wiring)} `:''}port ${d.port}`]));}
       const order=D.hubIds(wiring),hubs=[...new Set(['control',...read.filter(d=>d.hub).map(d=>d.hub)])].sort((x,y)=>(order.indexOf(x)+1||99)-(order.indexOf(y)+1||99));
@@ -202,7 +253,7 @@
       return out;}
     // Nothing is drawn while this panel is hidden, and readings can come 50 times a second. What it missed is drawn as it shows again (below), from what event kept.
     let paintMissed=false;
-    if(typeof ResizeObserver==='function')new ResizeObserver(()=>{if(paintMissed&&host.offsetParent)paint(true);}).observe(host);
+    if(typeof ResizeObserver==='function')new ResizeObserver(()=>{if(mmSpin&&!host.offsetParent)stopAll();if(paintMissed&&host.offsetParent)paint(true);}).observe(host);
     // Nothing is running, so nothing here is being asked: the buses say so, and what could only come from the robot goes away.
     function idlePaint(){const box=q('[data-debug-hubs]');box.toggleAttribute('data-idle',true);for(const el of box.querySelectorAll('[data-live^="ib:"]')){el.textContent=I2C_IDLE;el.className='rs-pill';}for(const el of box.querySelectorAll('[data-live^="ix:"],[data-live^="ax:"],[data-live^="il:"],[data-live$=":plug"]'))el.hidden=true;const v=q('[data-live="bat:v"]'),bar=q('[data-live="bat:v:bar"]');v.textContent='—';bar.value=8;}
     function paint(force){
@@ -211,7 +262,7 @@
       const now=performance.now();if(!force&&now-lastPaint<66){if(!paintQueued){paintQueued=true;requestAnimationFrame(()=>{paintQueued=false;paint(true);});}return;}lastPaint=now;
       q('[data-debug-hubs]').toggleAttribute('data-idle',false);
       const f=frame,m=manifest;if(!f||!m)return;const D=H(),byName=new Map(rows().map(r=>[r.name,r])),v=values(f);
-      q('[data-debug-stats]').textContent=`Loop ${fix(f.loop,1)} ms · battery ${fix(f.v,2)} V · robot clock ${fix(f.t/1000,1)} s${f.q?` · step test on ${f.q.actuator}: target ${fix(f.q.target,1)}, error ${fix(f.q.error,1)}, power ${fix(f.q.out,2)}`:''}`;
+      if(m.controller==='motionmodule')q('[data-debug-stats]').textContent=`Robot clock ${fix(f.t/1000,1)} s`;else q('[data-debug-stats]').textContent=`Loop ${fix(f.loop,1)} ms · battery ${fix(f.v,2)} V · robot clock ${fix(f.t/1000,1)} s${f.q?` · step test on ${f.q.actuator}: target ${fix(f.q.target,1)}, error ${fix(f.q.error,1)}, power ${fix(f.q.out,2)}`:''}`;
       for(const el of host.querySelectorAll('[data-live]')){const key=el.dataset.live,[kind,name,field]=key.split(':');
         if(kind==='m'){const row=byName.get(name),cpr=D.MODELS[row?.model]?.cpr;
           if(field==='rpm')el.textContent=cpr&&finite(v[`m:${name}:vel`])?fix(v[`m:${name}:vel`]/cpr*60,0):'—';else if(field==='cut')el.textContent=v[`m:${name}:cut`]?'The hub cut its power because it drew too much current. Move its slider to run it again.':'';
@@ -251,7 +302,7 @@
           if(counted.length||told.length)sensed(x=>{for(const n of counted)x.motors[n]=true;for(const [n,on] of told)x.i2c[n].on=on;return x;});}
         if(pulse)pulse.frames.push(frame);for(const fn of listeners)fn(frame,v);paint(false);return;}
       // Whatever was held is let go: a slider still pressed when the link drops must not send its power again when it is back.
-      if(e.ended||e.error){lastEnd={why:e.error?'error':e.ended,at:performance.now()};checkStop();zeroHolds();dialing=null;flowing=false;paint(true);running=false;starting=false;auto=false;status(e.error?e.error:{stopped:'Stopped',ended:'Torque Debug stopped on the robot',lost:'Lost the robot connection',time:'Stopped after an hour'}[e.ended]||'Stopped',e.error?'error':'');for(const fn of endListeners)fn(e);buttons();checkPaint();onChange();
+      if(e.ended||e.error){mmSpinStop();lastEnd={why:e.error?'error':e.ended,at:performance.now()};checkStop();zeroHolds();dialing=null;flowing=false;paint(true);running=false;starting=false;auto=false;status(e.error?e.error:{stopped:'Stopped',ended:'Torque Debug stopped on the robot',lost:'Lost the robot connection',time:'Stopped after an hour'}[e.ended]||'Stopped',e.error?'error':'');for(const fn of endListeners)fn(e);buttons();checkPaint();onChange();
         if(e.error&&NOT_BUILT.test(e.error)&&!rebuilt&&!lastAuto){rebuilt=true;void buildAndStart(false);}}}
     // lastAuto: the start that failed was one nobody pressed (Camera's, Calibrate's). Those are run by who asked for them, who try again their own way, so only a pressed start is built and started again here.
     let rebuilt=false,lastAuto=false;
@@ -274,7 +325,7 @@
     // Asks the robot whether its copy is this version, without starting anything: on the tab, and when the hub comes back.
     async function recheck(){if(!native||asking||running||starting||installing)return;asking=true;try{const c=await api.robotLink('debug-current',{host:link().host,noStart:true});onRobot=!!c?.current;}catch{}finally{asking=false;buttons();}}
     // The Control Hub left the cable: what was on its way to it will only fail, in words about ports and sockets, so that is not shown.
-    let unplugs=0,installing=false;function unplugged(){unplugs++;flowing=false;paint(true);if(!starting&&!installing)return;starting=false;status('Lost the robot connection','');buttons();checkPaint();onChange();}
+    let unplugs=0,installing=false;function unplugged(){mmSpinStop();unplugs++;flowing=false;paint(true);if(!starting&&!installing)return;starting=false;status('Lost the robot connection','');buttons();checkPaint();onChange();}
     const NOT_BUILT=/has no Torque Debug op mode|has no op mode/,NOT_UP=/Robot Controller app on this Control Hub is not answering/;
     async function start(){
       if(!native)return status('Live debug needs the installed app.','error');if(running||starting)return stop();if(going||installing)return;
@@ -287,7 +338,7 @@
         try{await begin();}catch(e){if(built||!NOT_BUILT.test(e.message))throw e;built=true;starting=false;buttons();const ok=await install(to);if(was!==unplugs||!ok)return;opMode=lastBuild?.opMode;starting=true;buttons();await begin();}
         if(was===unplugs)running=true;}
       catch(e){if(was===unplugs)status(e.message,'error');}finally{going=false;starting=false;buttons();checkPaint();onChange();}}
-    async function stop(){checkStop();zeroHolds();await api.robotLink('debug-stop').catch(()=>{});flowing=false;paint(true);running=false;auto=false;buttons();checkPaint();onChange();}
+    async function stop(){mmSpinStop();checkStop();zeroHolds();await api.robotLink('debug-stop').catch(()=>{});flowing=false;paint(true);running=false;auto=false;buttons();checkPaint();onChange();}
     // Calibrate → Camera's way in, with nobody pressing anything: the robot's copy is asked about first and built only if it is not this one, so it builds once and not on every visit. The same install and the same start as the buttons here.
     // noStart: nobody pressed anything, so the Robot Controller app is not started (unless wake). build: build whatever the robot's copy says. mayBuild: whether a build may happen on this try at all. still: whether it is still wanted, before a build and again once it is done.
     // Answers {started}, {built:false, problem}, {cantBuild}, {error}, or {left}.
@@ -320,8 +371,9 @@
     q('[data-debug-retry]').onclick=()=>{problemText='';buttons();retry();};
     // STOP: everything off, whatever is going on. Space does the same anywhere on this tab, as it stops an op mode on a Driver Station.
     function zeroHolds(){releasedAt=performance.now();for(const s of host.querySelectorAll('[data-hold]')){s.value=0;spinFill(s);}held=null;}
-    function stopAll(){const told=!!checkRun;checkStop();cableStop();zeroHolds();for(const c of host.querySelectorAll('[data-enable]'))c.checked=false;if(!told)void send('X');}
+    function stopAll(){const told=!!checkRun;dialing=null;checkStop();cableStop();mmSpinStop();zeroHolds();for(const c of host.querySelectorAll('[data-enable]'))c.checked=false;if(!told)void send('X');}
     q('[data-debug-stopall]').onclick=stopAll;
+    document.addEventListener('visibilitychange',()=>{if(mmSpin&&document.hidden)stopAll();});
     document.addEventListener('keydown',e=>{if(e.code!=='Space'||e.repeat||!running||!host.offsetParent||e.target?.matches?.('textarea,[contenteditable],input:not([type]),input[type=text]'))return;e.preventDefault();e.stopPropagation();stopAll();},true);
     // lastBuild: what the last install answered, for run: {opMode} or {problem}. An error on the way, such as the crash guard's, is thrown again for run to say.
     let lastBuild=null;

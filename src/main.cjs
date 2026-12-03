@@ -661,7 +661,7 @@ const mmSwitch=new OwnSwitch({grace:Number(process.env.TORQUE_OWN_GRACE_MS)||300
   off:async host=>{const at=mmOf(host);if(!at)return {changed:false};return mmLink.selectBack(mmClient(at),mmRecord(at).previous);},
   log:line=>netWatch?.log(`Torque on MotionModule: ${line}`)});
 // One at a time: a deploy or a select is never overlapped by another, or by the start of a live link.
-async function mmJob(fn){if(mmBusy)await mmBusy.catch(()=>{});const job=fn(),done=()=>{if(mmBusy===job)mmBusy=null;};mmBusy=job;job.then(done,done);return job;}
+async function mmJob(fn){while(mmBusy)await mmBusy.catch(()=>{});const job=fn(),done=()=>{if(mmBusy===job)mmBusy=null;};mmBusy=job;job.then(done,done);return job;}
 async function mmAction(action,host,data){const c=mmClient(host),key='mm:'+host;
   if(action==='rc-start')return true;
   if(action==='debug-current'){if(robotDebug?.mm)return {current:true,opMode:mmLink.OWN_NAME};mmSwitch.use('debug',key);await mmSwitch.idle();
@@ -690,7 +690,23 @@ async function mmAction(action,host,data){const c=mmClient(host),key='mm:'+host;
 async function mmLeave(){const key=mmSwitch.hosts.get('debug'),at=mmOf(key);if(!at)return;mmSwitch.cancel('debug');try{await mmLink.selectBack(mmClient(at),mmRecord(at).previous);}catch{}}
 // Setup's look for the robot, and Export → Autonomous → Send to robot.
 handle('motionmodule',async(action,data)=>{
-  if(action==='find'){const saved=process.env.DECK_MOTIONMODULE_HOST||mmStore().saved;const r=await mmLink.find({saved});if(!r)return null;if(r.host!==mmStore().saved)mmKeep(all=>{all.saved=r.host;});return {...r,host:'mm:'+r.host,address:r.host};}
+  // An address entered in Setup is an exact target. Automatic discovery also checks the usual addresses.
+  if(action==='find'){
+    const address=data?.address||'',previous=mmStore().saved,saved=process.env.DECK_MOTIONMODULE_HOST||previous;
+    const r=await mmLink.find({address,saved});if(!r)return null;
+    if(r.host!==previous&&(address||mmStore().saved===previous))mmKeep(all=>{all.saved=r.host;});
+    return {...r,host:'mm:'+r.host,address:r.host};}
+  // Setup → MotionModule and Configure: what it is and its hardware.py, read with GETs only.
+  if(action==='info'){const host=mmOf(data?.host);if(!host)throw Error('No MotionModule is connected.');return mmLink.info(mmClient(host),mmRecord(host).previous);}
+  // Setup → Configure → Save: Torque's live link and program give way, then the team's folder goes back on with the edited
+  // hardware.py (mmLink.saveHardware), one job at a time with every other send.
+  if(action==='save-hardware'){const host=mmOf(data?.host);if(!host)throw Error('No MotionModule is connected.');
+    await debugStop();mmSwitch.cancel('debug');
+    return mmJob(()=>mmLink.saveHardware(mmClient(host),{edits:data?.edits||{},expectedProgram:data?.expectedProgram,expectedHardware:data?.expectedHardware,previous:mmRecord(host).previous}));}
+  // Or the edited hardware.py as a file, for the team to put on from MotionModule's own page.
+  if(action==='hardware-file'){const host=mmOf(data?.host);if(!host)throw Error('No MotionModule is connected.');const text=mmLink.hardwareEdited(data?.expectedHardware,data?.edits||{});
+    if(process.env.DECK_HEADLESS==='1'&&process.env.DECK_TEST_SAVE_DIR){const file=path.join(process.env.DECK_TEST_SAVE_DIR,'hardware.py');fs.writeFileSync(file,text);return file;}
+    const r=await dialog.showSaveDialog(win,{title:'Save hardware.py',defaultPath:path.join(app.getPath('documents'),'hardware.py'),filters:[{name:'Python',extensions:['py']}]});if(r.canceled||!r.filePath)return null;fs.writeFileSync(r.filePath,text);return r.filePath;}
   if(action==='send-auto'){const host=mmOf(data?.host);if(!host)throw Error('No MotionModule is connected.');
     // Torque's live link and program give way first: the folder goes on, and MotionModule restarts with it selected.
     await debugStop();mmSwitch.cancel('debug');
@@ -781,6 +797,7 @@ async function robotLinkAction(action,data){
   if(action==='net-log'){netWatch?.log(String(data?.line||'').slice(0,300));return true;}
   if(action==='check-press')return !!robotCheck?.press(String(data?.button||''));
   if(action==='debug-camera')return !!robotDebug?.camera(data?.on===true);
+  if(action==='debug-mm-spin')return robotDebug?.mm&&state.page==='setup'?robotDebug.spin(data?.name,data?.power):false;
   if(action==='debug-send')return !!robotDebug?.send(String(data?.line||''));
   if(action==='debug-stop'){await debugStop();return true;}
   // Calibrate → Camera runs it by itself, and that gives way to anything a student asks of the robot, until something has driven an output (debug-claim).

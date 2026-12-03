@@ -3,7 +3,8 @@
 Like the Pi's service (motion_module.dashboard.serve): a workspace with robots/teleop/Mecanum (MotionModule's own sample),
 the active link, program selection without a restart (module_factory), and a deploy that activates the folder and restarts
 the service, which here makes a new app with a new token on the same address. Prints {"url": ...} once it listens.
-GET /__test_state: the active program, the outputs of the module in use now, and whether real hardware was opened.
+GET /__test_state: the active program, the outputs of the module in use now, whether real hardware was opened, the active
+folder's files and the backups a deploy kept.
 """
 import json
 import logging
@@ -12,6 +13,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
@@ -50,6 +52,7 @@ def make_module(folder):
 
 
 port = 0
+first_restart_delay = float(os.environ.get("DECK_TEST_MM_FIRST_RESTART_SECONDS", "0"))
 while True:
     restart = threading.Event()
     project_path = (workspace / "active").resolve() / "robot.py"
@@ -64,7 +67,9 @@ while True:
         active = app.config["ACTIVE_MODULE"]
         return jsonify({"outputs": active.motor_values, "hardware": any(m.hardware for m in modules),
                         "active": (workspace / "active").resolve().relative_to(workspace / "robots").as_posix(),
-                        "programs": sorted(p.relative_to(workspace / "robots").as_posix() for p in (workspace / "robots").glob("*/*") if p.is_dir() and not p.name.startswith("."))})
+                        "programs": sorted(p.relative_to(workspace / "robots").as_posix() for p in (workspace / "robots").glob("*/*") if p.is_dir() and not p.name.startswith(".")),
+                        "files": {f.name: f.read_text(encoding="utf-8") for f in sorted((workspace / "active").resolve().iterdir()) if f.is_file() and f.suffix in (".py", ".md")},
+                        "backups": sorted(p.name for p in (workspace / "backups").glob("*")) if (workspace / "backups").is_dir() else []})
 
     # 127.0.0.2 where the system has it (Windows, Linux); macOS has only 127.0.0.1 without an alias.
     if not port:
@@ -91,3 +96,6 @@ while True:
         app.config["UPDATE_CHECKER"].close()
         app.config["CAMERA_MANAGER"].close()
         app.config["ACTIVE_MODULE"].close()
+    if first_restart_delay:
+        time.sleep(first_restart_delay)
+        first_restart_delay = 0

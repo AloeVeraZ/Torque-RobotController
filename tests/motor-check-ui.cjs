@@ -69,6 +69,8 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<Robot type
     assert.deepEqual(await page.$$eval(`${cfg} .ce-check-result`,l=>l.map(x=>x.dataset.state)),['ok','ok','ok','fix']);
     await page.screenshot({path:path.join(root,'test-results','motor-check.png')}).catch(()=>{});
     await soon('Torque Debug given back to Setup',async()=>await app.evaluate(()=>global.__claim)===false,3000);
+    const fault=page.locator('dialog[open][data-debug-prompt="lift"]');
+    assert.match(await fault.innerText(),/Check the motor lift/);await fault.getByRole('button',{name:'Close',exact:true}).click();
     // C. Away and back: still there. A new name is a change to save: the check is off until Save, and that motor's result goes.
     await motors();assert.equal(await page.textContent(`${cfg} .ce-check-result`),'Plugged in');
     await page.fill(`${cfg} #ce-name-0`,'drive');await page.press(`${cfg} #ce-name-0`,'Tab');await soon('the check waits for Save',()=>page.isDisabled(`${cfg} [data-ce-motors-check]`));

@@ -20,7 +20,7 @@ const soon=async(what,fn,ms=15000)=>{const end=Date.now()+ms;while(Date.now()<en
     await app.evaluate(({BrowserWindow})=>{for(const w of BrowserWindow.getAllWindows())w.webContents.setBackgroundThrottling(false);});
     // The guard reached the app: a real MotionModule's name is refused.
     assert.equal(await app.evaluate(()=>process.env.DECK_NO_MOTIONMODULE),'1');
-    // Setup → Robot: a MotionModule robot ("Other robot").
+    // Setup → Robot: a MotionModule robot.
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');await page.click('#setup-view [data-flow=robot]');
     await page.evaluate(()=>document.querySelector('.sim-big-toggle [data-controller=motionmodule]').click());await page.waitForFunction(()=>document.querySelector('.sim-big-toggle [data-controller=motionmodule]').getAttribute('aria-pressed')==='true');
     const found=await page.evaluate(()=>window.deck.motionModule.find());assert.equal(found.host,'mm:'+host);

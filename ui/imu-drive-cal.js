@@ -405,7 +405,7 @@
       say('Reading the IMU with the robot still.');still=await readStill();still0=still;
       const ip=CT.imuProblem(still,{noisyDeg:LIMITS.noisyDeg});if(ip)return fail(ip,[{part:o.imuName||'imu',kind:'sensor',fault:ip,check:'Check that the hub is screwed down flat and that the IMU is in the robot’s configuration.'}]);
       start=look();startT=now();const enc={},turners=[];
-      for(let i=0;i<4;i++){const pat=[0,0,0,0];pat[i]=1;say(`Checking the ${label(i).toLowerCase()} motor’s encoder.`);
+      for(let i=0;i<4;i++){const pat=[0,0,0,0];pat[i]=1;say(o.noEncoders?`Checking the ${label(i).toLowerCase()} motor.`:`Checking the ${label(i).toLowerCase()} motor’s encoder.`);
         const r=await pulse(pat,LIMITS.pulseS,LIMITS.climbFrom,{climb:true}),f=CT.encoderFinding(names,i,r.e0,r.e1);enc[names[i]]=f;
         const bad=CT.encoderProblem(names[i],label(i),f);if(bad)return fail(bad.text,[bad.fault]);
         if(r.moved){turners.push({pattern:pat,dYaw:r.dYaw,power:LIMITS.climbFrom,ran:r.ran});const b=await pulse(neg(pat),r.ran,LIMITS.climbFrom);turners.push({pattern:neg(pat),dYaw:b.dYaw,power:LIMITS.climbFrom,ran:b.ran});}}
@@ -416,8 +416,9 @@
       const dead=climbed.filter(m=>!finite(m.breakaway));
       if(dead.length)return fail(`${dead.map(m=>`The ${m.label.toLowerCase()} motor (${m.name}) did not turn even at ${pct(LIMITS.maxPower)}.`).join(' ')} Check ${dead.length>1?'their power cables, and that nothing jams the wheels':'its power cable, and that nothing jams the wheel'}.`,dead.map(m=>motorFault(m.name,`It did not turn even at ${pct(LIMITS.maxPower)}.`,'Check its power cable, and turn the wheel by hand to feel for anything jamming it.')));
       // A motor whose encoder did not count at the check's low power: the climb's pulse that turned it has to have moved its own
-      // encoder (a few ticks will do, when the IMU saw it turn first), and never another motor's alone.
-      for(const m of climbed){if(enc[m.name]?.seen==='own'||m.by==='encoder')continue;const i=names.indexOf(m.name);
+      // encoder (a few ticks will do, when the IMU saw it turn first), and never another motor's alone. A robot with no
+      // drive encoders (o.noEncoders: a MotionModule) has nothing to count, so the IMU alone says each motor turned.
+      for(const m of climbed){if(o.noEncoders||enc[m.name]?.seen==='own'||m.by==='encoder')continue;const i=names.indexOf(m.name);
         if(CT.encoderFinding(names,i,m.e0,m.e1,3).seen==='own')continue;const f=CT.encoderFinding(names,i,m.e0,m.e1),bad=f.seen==='other'?CT.encoderProblem(m.name,m.label,f):CT.encoderDead(m.name,m.label);
         return fail(bad.text,[bad.fault]);}
       await useAxis();
@@ -461,7 +462,7 @@
       else turnRes=await turnTwin(d,comp,flip?-1:1,Math.min(...climbed.map(m=>m.breakaway)));
       await trim(turners2);
       // ---- 6. X and Y
-      enter('xy');const mot=await motion(d,comp,Math.min(...climbed.map(m=>m.breakaway)));comp=CT.compensation(health.motors,mot.speeds);await trim(turners2);
+      enter('xy');if(o.noEncoders)say('This robot has no drive encoders, so Torque cannot measure its X and Y speed.');const mot=o.noEncoders?{forward:[],strafe:[],speeds:null}:await motion(d,comp,Math.min(...climbed.map(m=>m.breakaway)));comp=CT.compensation(health.motors,mot.speeds);await trim(turners2);
       // ---- 7. Results
       enter('results');say('');
       const turnDeg=[...cw.map(x=>-x),...ccw].reduce((a,b)=>a+Math.abs(b),0)/Math.max(1,cw.length+ccw.length);

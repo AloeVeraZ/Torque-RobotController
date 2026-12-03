@@ -83,18 +83,18 @@ test('the turn tuning’s record is IMU tuning’s standard profile',()=>{
 function clockOf(step){let t=0;return {now:()=>t,wait:async ms=>{const end=t+ms/1000;while(t<end-1e-9){const dt=Math.min(.01,end-t);step(dt);t+=dt;}}};}
 // The simulated mecanum robot with its faults (field-camera-auto's simTruth), a person who answers from where it really went,
 // and everything General chassis tuning is given in the app.
-function setup(faults,{setupUp={axis:'Z',sign:1},imu={}}={}){const truth=A.simTruth(GUESS,{},faults),wheels=A.wheelsOf();
+function setup(faults,{setupUp={axis:'Z',sign:1},imu={},more={}}={}){const truth=A.simTruth(GUESS,{},faults),wheels=A.wheelsOf();
   const robot=A.createSimRobot({start:{x:500,y:500,heading:90},wheels,truth,imu:{sign:1,reads:.97,drift:.2,noise:.05,...imu},size:1000,half:1,friction:truth.friction});
   const watch=CT.axisWatch('imu'),clock=clockOf(dt=>robot.step(dt)),link={send:l=>robot.send(l),running:()=>true,values:()=>robot.values()};
-  let from=null;const phases=[],asked=[];
+  let from=null;const phases=[],asked=[],said=[];
   const rel=()=>{const p=robot.pose(),h=from.heading*Math.PI/180;return {dx:Math.cos(h)*(p.x-from.x)+Math.sin(h)*(p.y-from.y),dy:-Math.sin(h)*(p.x-from.x)+Math.cos(h)*(p.y-from.y)};};
   const run=I.createRun({general:true,link,clock,names:NAMES,kind:'mecanum',tune:CT,teleop:T,turnGains:K.turnGains,imuName:'imu',upAxis:setupUp.axis,
     yaw:I.yawReader('hub','imu',setupUp),yawFor:axis=>I.yawReader('hub','imu',axis===setupUp.axis?setupUp:{axis,sign:1}),watch:(v,t)=>watch.feed(v,t),axisSums:watch.sums,
     hub:({axis,flipped})=>{const sign=(axis===setupUp.axis?setupUp.sign:1)*(flipped?-1:1);return {axis,sign,...CT.hubCheck({axis,sign},{hubLogo:'up',hubUsb:'forward'},L)};},
-    inPerTick:.0237,phase:id=>phases.push(id),say:t=>{if(/^(Drive forward|Slide right)\.$/.test(t))from=robot.pose();},
+    inPerTick:.0237,phase:id=>phases.push(id),say:t=>{said.push(t);if(/^(Drive forward|Slide right)\.$/.test(t))from=robot.pose();},
     ask:async q=>{asked.push(q);return rel().dx>0?'yes':'no';},
-    choose:async q=>{asked.push(q);const {dy}=rel();return dy<-1?'right':dy>1?'left':'none';}});
-  return {run,robot,phases,asked,truth};}
+    choose:async q=>{asked.push(q);const {dy}=rel();return dy<-1?'right':dy>1?'left':'none';},...more});
+  return {run,robot,phases,asked,truth,said};}
 
 test('a full run finds a left front/back swap, a reversed motor, an upside-down hub and a stiff wheel',async()=>{
   const s=setup({reverse:['frontRight'],swap:['frontLeft','backLeft'],friction:{frontLeft:.3,frontRight:.3,backLeft:.75,backRight:.3}},{imu:{sign:-1}});
@@ -122,3 +122,10 @@ test('the Debug pop-up names the part, what is wrong, and to check it by hand fi
   const D=require('../ui/debug-prompt.js'),w=D.words({part:'rb',kind:'motor',fault:'It did not turn even at 85 %.',check:'Check its power cable.'});
   assert.equal(w.title,'Check the motor rb');assert.deepEqual(w.lines,['It did not turn even at 85 %.','Check its power cable. Then run it by itself in Setup → Debug to see that it works.']);
   assert.equal(D.words({part:'imu',kind:'sensor'}).title,'Check the sensor imu');});
+
+test('a robot with no drive encoders (a MotionModule): every check from the IMU alone, the turn tuned from it, and no X and Y speed',async()=>{
+  const s=setup({reverse:['frontRight']},{more:{noEncoders:true,inPerTick:NaN}}),said=s.said;const values=s.robot.values;
+  s.robot.values=()=>{const v=values();for(const k of Object.keys(v))if(/^m:.*:pos$/.test(k))v[k]=null;return v;};
+  const r=await s.run.go();assert.ok(r.ok,r.text);assert.equal(r.signs.rf,s.truth.signs.rf,'the reversed motor is found');
+  assert.ok(r.turn.best,`turn tuned from the IMU: ${JSON.stringify(r.turn)}`);assert.deepEqual([r.motion.forward,r.motion.strafe],[[],[]]);
+  assert.ok(said.includes('This robot has no drive encoders, so Torque cannot measure its X and Y speed.'));assert.ok(!said.some(t=>/encoder\.$/.test(t)&&/^Checking/.test(t)),'no encoder check is said');});

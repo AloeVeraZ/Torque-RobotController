@@ -54,6 +54,12 @@ test('test runs never reach a real MotionModule', ()=>{const was=process.env.DEC
   try{assert.throws(()=>MM.checkHost('motionmodule.local'),/never reach/);assert.throws(()=>MM.checkHost('10.42.0.1'),/never reach/);assert.equal(MM.checkHost('127.0.0.2:5000'),'127.0.0.2:5000');}
   finally{if(was===undefined)delete process.env.DECK_NO_MOTIONMODULE;else process.env.DECK_NO_MOTIONMODULE=was;}});
 
+test('an explicit address only checks that MotionModule',async()=>{
+  const tried=[];
+  const fetch=async url=>{tried.push(new URL(url).host);return new Response('{}',{status:404});};
+  assert.equal(await MM.find({address:'127.0.0.8',saved:'127.0.0.9',fetch}),null);
+  assert.deepEqual(tried,['127.0.0.8']);});
+
 test('a command after a restart reads the new token once and goes through', async()=>{const mm=fakeModule(),c=MM.client('127.0.0.9',{fetch:mm.fetch});
   await c.post('/api/drive/control',{name:'m1',value:0.2});mm.token='t9';await c.post('/api/drive/control',{name:'m1',value:0.3});
   const tries=mm.requests.filter(r=>r.route==='/api/drive/control');assert.deepEqual(tries.map(r=>r.token),['t1','t1','t9']);assert.equal(mm.motors[1],0.3);
@@ -75,6 +81,41 @@ test('a command still on its way when X comes is stopped again before anything a
   const run=MM.runDebug('127.0.0.9',{fetch:mm.fetch,pollMs:10,onManifest:m=>manifest=m});while(!manifest)await delay(5);
   mm.slow=80;run.send('M\tfront_left\t0.3');await delay(10);run.send('X');run.send('M\trear_left\t0.2');await delay(300);
   assert.equal(mm.motors[1]??0,0,'the late front_left command was stopped');assert.equal(mm.motors[2],0.2,'what came after X still goes');run.stop();await run.ended;});
+
+test('Spin stops its own channel at 700 ms without a renderer stop and leaves the other controls alone',{timeout:3000},async t=>{
+  const mm=fakeModule();let ready;const connected=new Promise(r=>{ready=r;});
+  const run=MM.runDebug('127.0.0.9',{fetch:mm.fetch,onManifest:ready});t.after(async()=>{run.stop();await run.ended;});await connected;
+  assert.equal(run.spin('constructor',0.3),false);assert.equal(run.spin('front_left',NaN),false);
+  assert.equal(run.spin('front_left',0.86),false);
+  run.send('M\trear_left\t0.2');assert.equal(run.spin('front_left',0.4),false);
+  run.send('M\trear_left\t0');await delay(30);
+  const since=performance.now(),spin=run.spin('front_left',0.4);assert.equal(run.spin('rear_left',0.4),false);
+  assert.equal(run.send('M\tfront_left\t0.7'),false);assert.equal(run.send('M\trear_left\t0.7'),false);
+  await delay(120);assert.equal(mm.motors[1],0.4);
+  assert.equal(await spin,true);assert.ok(performance.now()-since>=650&&performance.now()-since<1300,'the main process cut the 700 ms pulse');assert.equal(mm.motors[1],0);assert.equal(mm.stops,0,'a normal pulse releases only its own channel');
+  const drives=()=>mm.requests.filter(r=>r.route==='/api/drive/control'&&r.json.name==='m1').map(r=>r.json.value);
+  const powers=drives();assert.ok(powers.filter(p=>p===0.4).length>=2);assert.equal(powers.at(-1),0);
+  await delay(150);assert.deepEqual(drives(),powers,'no more positive commands after expiry');
+});
+
+test('STOP cancels Spin, even with a late power write or a slow token lookup',{timeout:3000},async t=>{
+  const mm=fakeModule();let notifyPower,gatePower,gateToken;
+  const started=new Promise(r=>{notifyPower=r;}),late=new Promise(r=>{gatePower=r;});
+  const token=new Promise(r=>{gateToken=r;});let slowToken=true;
+  const fetch=async(url,o)=>{
+    const route=new URL(url).pathname;
+    if(route==='/'&&slowToken)await token;
+    if(route==='/api/drive/control'&&JSON.parse(o.body).value>0){notifyPower();await late;}
+    return mm.fetch(url,o);
+  };
+  let ready;const connected=new Promise(r=>{ready=r;}),run=MM.runDebug('127.0.0.9',{fetch,onManifest:ready});
+  t.after(async()=>{gateToken();gatePower();run.stop();await run.ended;});await connected;
+  const blocked=run.spin('front_left',0.3);run.send('X');gateToken();slowToken=false;
+  assert.equal(await blocked,false);assert.ok(!mm.requests.some(r=>r.route==='/api/drive/control'&&r.json.value>0),'no power posted after token lookup');
+  const spin=run.spin('front_left',0.3);await started;run.send('X');await delay(10);
+  assert.equal(mm.motors[1]??0,0);gatePower();assert.equal(await spin,false);
+  assert.equal(mm.motors[1]??0,0,'a stale power write is followed by another zero');
+});
 
 test('the bench test is limited to 50 %', async()=>{const mm=fakeModule();let manifest=null;const run=MM.runDebug('127.0.0.9',{fetch:mm.fetch,mode:'test',pollMs:10,onManifest:m=>manifest=m});
   while(!manifest)await delay(5);run.send('M\tfront_left\t-0.9');await delay(30);
