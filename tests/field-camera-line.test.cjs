@@ -16,6 +16,91 @@ test('the guided motion check shares one rotated home and chooses directions wit
   assert.throws(()=>L.guidedLanes(options,pose(0,3,3,90),12,trial),/middle of the field/);
 });
 
+test('the simulated standard check scores the same lane directions and both turn targets without robot evidence',()=>{
+  const home=pose(0,72,72,171),options={datum:{kind:'roof',forward:4,left:-2},uncertainty:9};
+  const trialOptions=l=>({motion:l.motion,power:.25,seconds:.2,pulses:2,repeats:1});
+  const result=L.simulateStandard({options,pose:home,length:12,trialOptions});
+  const plan=L.guidedLanes({...options,uncertainty:0},home,12,trialOptions);
+  assert.deepEqual(result.plan,plan);
+  assert.equal(result.outcome,'within-tolerance');
+  assert.equal(result.synthetic,true);
+  assert.equal(result.source,'simulation');
+  assert.deepEqual(result.legs.map(x=>x.motion),['forward','reverse','left','right']);
+  result.legs.forEach((x,i)=>same(x.travel,i%2===0?12:-12));
+  assert.deepEqual(result.turns.map(x=>[x.target,x.final]),[[45,45],[-45,-45]]);
+  assert.ok(result.turns.every(t=>t.outcome==='within-tolerance'&&t.settled));
+  assert.ok(result.trace.every((p,i)=>i===0||p.t>result.trace[i-1].t));
+  assert.equal(result.driveTrials,undefined);
+  assert.equal(L.simulateStandard({turnDegrees:null}).turns.length,0);
+  const tight=L.simulateStandard({pose:pose(0,20,72,90),options:{footprint:{front:16,rear:16,half:3}},length:12});
+  assert.equal(tight.legs.length,4);assert.deepEqual(tight.turns,[]);
+  assert.match(tight.turnsSkipped,/not enough clear space/);
+});
+
+test('camera turn scoring unwraps heading and retains signed peak and endpoint with uncertainty',()=>{
+  const trace=[170,175,-175,-142,-147,-147,-147,-147,-147,-147].map((heading,i)=>pose(i*.1,72,72,heading));
+  const left=L.scoreTurn(trace,45,{source:'control-hub',uncertainty:2,tolerance:3});
+  assert.deepEqual([left.peak,left.final,left.error,left.overshoot,left.undershoot,left.outcome],[48,43,-2,3,2,'uncertain']);
+  const right=L.scoreTurn(trace.map(p=>({...p,heading:-p.heading})),-45,{source:'control-hub',tolerance:1});
+  assert.deepEqual([right.peak,right.final,right.error,right.overshoot,right.undershoot,right.outcome],[-48,-43,2,3,2,'miss']);
+});
+
+function turnFixture(fault){
+  const A=require('../ui/auto-calibration.js'),C=require('../ui/sim-config.js');
+  const keys=['frontLeft','frontRight','backLeft','backRight'],motors=['fl','fr','bl','br'];
+  const home=pose(0,72,72,170),ch={imu:'imu',imuKind:'hub',mount:{hubLogo:'up',hubUsb:'forward'},up:{axis:'Z',sign:1}};
+  const project={controller:'ftc',robot:C.robot({drivetrain:'mecanum'},'ftc'),sensors:{localization:'encoders'},calibration:{chassis:{}}};
+  project.calibration.chassis.byGeneral={source:'control-hub',hardware:A.dependency(project,'drive'),
+    turnProfile:{top:.65,least:.08,slowFrom:45,brake:.001,done:3},
+    evidence:{heading:{name:'imu',axis:'Z'},wheels:Object.fromEntries(keys.map((k,i)=>[k,{name:motors[i],driveSign:i%2===0?1:-1}]))}};
+  const lanes=L.guidedLanes({},home,8,l=>({motion:l.motion,power:.25,seconds:.2}));
+  const manifest={motors,i2c:[{n:'imu',k:'imu'}],relativeTurn:true},lines=[],listeners=new Set(),poses=new Set();
+  let now=0,frame=null,view=home,began=null,id,sequence=0,running=true,job;
+  const onboard={tolerance:3,turns:[{target:45,peak:49,final:45,settled:true,seconds:1.1},{target:-45,peak:-45,final:-45,settled:true,seconds:1.1}]};
+  const camera={pose:()=>view,ready:()=>true,onPose(fn){poses.add(fn);return ()=>poses.delete(fn);}};
+  const values=cut=>Object.fromEntries(motors.flatMap(n=>[[`m:${n}:cut`,cut],[`m:${n}:amps`,.4],[`m:${n}:power`,0]]).concat([['i:imu:age',0],['i:imu:yaw',170]]));
+  const debug={running:()=>running,latest:()=>({manifest,frame}),listen(fn){listeners.add(fn);return ()=>listeners.delete(fn);},
+    send(line){lines.push(line);if(line.startsWith('U\t')){began=now;id=Number(line.split('\t')[2]);}return Promise.resolve(true);}};
+  const clock={now:()=>now,async wait(ms){
+    now+=ms/1000;const t=began===null?-1:now-began;
+    const angle=t<1.2?Math.min(45,Math.max(0,90*(t-.1))):Math.max(0,45-90*Math.max(0,t-1.3));
+    const tt=t<0?undefined:{id,fin:t>=2.2,h:angle,state:t<1.2?'Turning left':'Turning right',result:t>=2.2?JSON.stringify(onboard):null};
+    frame={t:now*1000,on:[1],m:motors.map(()=>[0,0,0,.4,0,++sequence]),tt};
+    for(const fn of listeners)fn(frame,values(fault==='current'&&t>.17?1:0));
+    if(fault==='cancel'&&t>.17)job.cancel();
+    if(fault==='disconnect'&&t>.17)running=false;
+    if(fault!=='camera'||t<.17){
+      view=pose(now,fault==='translation'&&t>.17?76:72,72,((170+angle+540)%360)-180);
+      for(const fn of poses)fn(view);
+    }
+  }};
+  return {home,project,ch,debug,camera,lanes,clock,lines,attach(j){job=j;}};
+}
+
+test('live field turns use one bounded Torque Debug job and score two independently tracked segments',async()=>{
+  const fake=turnFixture(),run=L.hubTurns({...fake,uncertainty:1});
+  assert.equal(run.available,true,run.reason);
+  const result=await run.start().done;
+  assert.equal(result.ok,true,result.reason);
+  assert.deepEqual(result.turns.map(t=>[t.target,Math.round(t.final),t.outcome]),[[45,45,'within-tolerance'],[-45,-45,'within-tolerance']]);
+  assert.equal(result.turns[0].onboard.peak,49);
+  assert.deepEqual(fake.lines.map(line=>line.split('\t').slice(0,2)),[['U','angles-auto'],['X']]);
+  assert.equal(Number(fake.lines[0].split('\t')[4]),.45);
+  assert.throws(run.start,/already ran/);
+});
+
+test('the live turn check skips an unverified controller and stops on stale pose, current, drift, cancellation or disconnect',async()=>{
+  const missing=turnFixture();delete missing.project.calibration.chassis.byGeneral.turnProfile;
+  assert.match(L.hubTurns(missing).reason,/accept a measured turn profile/);assert.deepEqual(missing.lines,[]);
+  for(const fault of ['camera','current','translation','cancel','disconnect']){
+    const fake=turnFixture(fault),run=L.hubTurns(fake),job=run.start();fake.attach(job);
+    const result=await job.done;
+    assert.equal(result.stopped,true,`${fault}: ${result.reason}`);assert.deepEqual(result.turns,[]);
+    // A lost session cannot receive X. Torque Debug's existing link watchdog stops the hub job in that case.
+    assert.deepEqual(fake.lines.map(line=>line.split('\t')[0]),fault==='disconnect'?['U']:['U','X']);
+  }
+});
+
 test('floor reprojection preserves stripe centers and projected width for a tilted, distorted camera',()=>{
   const camera=S.lookAt({position:[86,61,126],target:[68,76,0],f:850,width:1440,height:1080,k1:-.08,k2:.007});
   const project=({x,y})=>S.project(camera,[x,y,0]);

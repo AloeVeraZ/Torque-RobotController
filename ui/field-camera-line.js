@@ -1,7 +1,7 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.DeckFieldCameraLine=api;})(globalThis,()=>{
   'use strict';
   const finite=Number.isFinite,rad=Math.PI/180;
-  const LIMITS=Object.freeze({home:24,wall:3,heading:12,side:5,fresh:.4,power:.35,seconds:.5,pulses:3,repeats:3,run:55,settle:.9});
+  const LIMITS=Object.freeze({home:24,wall:3,heading:12,side:5,fresh:.4,power:.35,seconds:.5,pulses:3,repeats:3,run:55,settle:.9,turnDrift:3});
   const motions={forward:[0,1,0],reverse:[180,-1,0],left:[90,0,1],right:[-90,0,-1]};
   const inverse={forward:'reverse',reverse:'forward',left:'right',right:'left'};
   const wrap=d=>((d%360)+540)%360-180;
@@ -234,6 +234,65 @@
     return {...result,signedFinalError,peakOvershoot,finalShortfall:Math.max(0,-signedFinalError),crossing,settleTime,outcome,uncertainty:l.uncertainty};
   }
 
+  function scoreTurn(samples,target,{source='recording',tolerance=5,uncertainty=0}={}){
+    if(!sourceOk(source)||!finite(target)||!target||Math.abs(target)>150||!finite(tolerance)||tolerance<=0||!finite(uncertainty)||uncertainty<0)
+      return fail('Enter a signed turn target and valid angular tolerances.');
+    const trace=traceOf(samples),first=trace[0],last=trace.at(-1),direction=Math.sign(target);
+    let heading=first.heading,final=0,peak=0;
+    const angles=trace.map(p=>{final+=wrap(p.heading-heading);heading=p.heading;peak=Math.max(peak,direction*final);return final;});
+    const isSettled=settled(trace),error=final-target;
+    const drift=Math.max(...trace.map(p=>length(sub(p,first))));
+    const moving=trace.findLastIndex((p,i)=>length(sub(p,last))>.5||Math.abs(angles[i]-final)>3);
+    const angle=assessment(Math.abs(error),tolerance,uncertainty);
+    return {source,direction,target,peak:peak*direction,final,error,overshoot:Math.max(0,peak-Math.abs(target)),
+      undershoot:Math.max(0,-direction*error),drift,settled:isSettled,tolerance,uncertainty,
+      startedAt:first.t,endedAt:last.t,seconds:last.t-first.t,settleTime:isSettled?trace[moving+1].t-first.t:null,
+      outcome:angle==='miss'?'miss':!isSettled?'unsettled':angle};
+  }
+
+  function turnClearance(l,origin,home){
+    const radius=Math.hypot(Math.max(l.footprint.front,l.footprint.rear),l.footprint.half);
+    const {minX,maxX,minY,maxY}=l.bounds;
+    const wallSpace=Math.min(origin.x-minX,maxX-origin.x,origin.y-minY,maxY-origin.y);
+    return wallSpace>=radius+LIMITS.wall+LIMITS.turnDrift&&length(sub(origin,home))<=LIMITS.home-LIMITS.turnDrift;
+  }
+  const turnClearanceProblem='There is not enough clear space for the chassis to turn in place.';
+
+  function simulateStandard({options={},pose:home={x:72,y:72,heading:0},length:inches=8,
+    trialOptions=l=>({motion:l.motion,power:.25,seconds:.4,pulses:1,repeats:1}),turnDegrees=45}={}){
+    if(turnDegrees!==null&&(!finite(turnDegrees)||turnDegrees<20||turnDegrees>90))return fail('Choose a simulated turn from 20° to 90°.');
+    const source='simulation',plan=guidedLanes({...options,uncertainty:0},home,inches,trialOptions);
+    const legs=[],turns=[],trace=[];
+    function motion(from,to,seconds){
+      const count=Math.max(6,Math.ceil(seconds/.1)),start=trace.at(-1)?.t??0;
+      const samples=Array.from({length:count+1},(_,i)=>{
+        const t=i/count,k=t*t*(3-2*t);
+        return {...smooth(from,to,k),heading:wrap(from.heading+wrap(to.heading-from.heading)*k),t:start+t*seconds};
+      });
+      for(let i=1;i<=5;i++)samples.push({...samples[count],t:start+seconds+i*.1});
+      trace.push(...(trace.length?samples.slice(1):samples));
+      return samples;
+    }
+    const lanes=plan.map((l,i)=>{
+      const {power,seconds,pulses,repeats}=preview(l,trialOptions(l),home),end={...add(home,scale(l.unit,l.distance)),heading:home.heading};
+      const commanded={power,seconds,pulses};
+      for(let repeat=1;repeat<=repeats;repeat++)for(const direction of [1,-1]){
+        const samples=motion(direction===1?home:end,direction===1?end:home,seconds*pulses);
+        legs.push({...score(l,samples,{source,direction}),repeat,motion:direction===1?l.motion:inverse[l.motion],commanded,lane:i});
+      }
+      return {target:{start:l.start,end:l.end,stripes:l.targets.map(({center,width})=>({center,width})),footprint:l.footprint},
+        settings:{...commanded,repeats,motion:l.motion,bearing:Math.atan2(l.unit.y,l.unit.x)/rad,datum:l.datum}};
+    });
+    const turnsSkipped=turnDegrees!==null&&!turnClearance(plan[0],home,home)?turnClearanceProblem:null;
+    if(turnDegrees!==null&&!turnsSkipped){
+      const turned={...home,heading:wrap(home.heading+turnDegrees)};
+      turns.push(scoreTurn(motion(home,turned,.8),turnDegrees,{source}),scoreTurn(motion(turned,home,.8),-turnDegrees,{source}));
+    }
+    const scores=[...legs,...turns];
+    return {ok:true,source,synthetic:true,outcome:scores.some(s=>s.outcome==='miss')?'miss':
+      scores.every(s=>s.outcome==='within-tolerance')?'within-tolerance':'uncertain',plan,lanes,legs,turns,trace,...(turnsSkipped?{turnsSkipped}:{})};
+  }
+
   const realClock={now:()=>performance.now()/1000,wait:ms=>new Promise(resolve=>setTimeout(resolve,ms))};
   function hubDrive({debug,names,signs,imuName,imuKind='hub',yaw,clock=realClock}){
     const manifest=debug?.latest?.()?.manifest;
@@ -287,6 +346,151 @@
         try{const result=await attempt.sample(pattern,seconds,power);return problem?{ok:false,stopped:true,text:problem}:result;}
         finally{off?.();current=null;}
       }};
+  }
+
+  function hubTurns({project,ch,debug,camera,lanes,home,away=()=>false,clock=realClock,onProgress,angle=45,uncertainty=0}){
+    const skip=reason=>({available:false,reason});
+    const manifest=debug?.latest?.()?.manifest;
+    if(manifest?.relativeTurn!==true||!debug.running())return skip('The Control Hub needs Torque Debug with relative turns.');
+    const A=globalThis.DeckAutoCalibration||require('./auto-calibration.js');
+    const L=globalThis.DeckLinks||require('./sim-links.js');
+    const T=globalThis.DeckChassisTeleop||require('./sim-chassis-teleop.js');
+    const I=globalThis.DeckImuDriveCal||require('./imu-drive-cal.js');
+    const record=project?.calibration?.chassis?.byGeneral,profile=record?.turnProfile,heading=record?.evidence?.heading;
+    const accepted=()=>record===project?.calibration?.chassis?.byGeneral&&record.hardware===A.dependency(project,'drive');
+    if(record?.source!=='control-hub'||!accepted()||!profile||
+       ![profile.top,profile.least,profile.slowFrom,profile.brake,profile.done].every(finite)||
+       profile.top<.1||profile.top>1||profile.least<.02||profile.least>.3||profile.slowFrom<10||profile.slowFrom>180||
+       profile.brake<0||profile.brake>.02||profile.done<.5||profile.done>10)
+      return skip('Run General chassis tuning and accept a measured turn profile first.');
+    const imu=ch?.imu,up=ch?.up,mount=ch?.mount,expected=L.setupUp(mount);
+    const sensorIndex=manifest.i2c?.findIndex(d=>d.k==='imu'&&d.n===imu);
+    if(ch?.imuKind!=='hub'||!(sensorIndex>=0)||heading?.name!==imu||heading?.axis!==up?.axis||
+      !mount||expected.axis!==up?.axis||![-1,1].includes(up.sign)||/[\t\r\n]/.test(imu))
+      return skip('Confirm the Control Hub IMU’s mounting and turn direction in General chassis tuning.');
+    const wheels=['frontLeft','frontRight','backLeft','backRight'].map(k=>record.evidence?.wheels?.[k]);
+    if(!wheels.every(w=>w?.name&&manifest.motors?.includes(w.name)&&!/[\t\r\n]/.test(w.name)&&[-1,1].includes(w.driveSign))||
+      new Set(wheels.map(w=>w.name)).size!==4)return skip('Confirm all four drive motor directions before turning.');
+    const l=lanes?.[0];
+    if(!l||!pose(home)||!camera?.pose||!camera?.onPose||!camera?.ready||!finite(angle)||angle<20||angle>90||!finite(uncertainty)||uncertainty<0)
+      return skip('Relative turns need a registered camera, a clear lane and an angle from 20° to 90°.');
+    const runLink=()=>debug.running()&&debug.latest()?.manifest===manifest;
+    const ports=wheels.map(w=>manifest.motors.indexOf(w.name));
+    let started=false;
+    return {available:true,angle,start(){
+      if(started)throw Error('This turn check already ran.');
+      started=true;
+      const id=Math.floor(Math.random()*1e8),job=T.turnLineOf({job:'check',id,tolerance:profile.done,
+        turn:{...profile,top:Math.min(.45,profile.top)},heading:{kind:'hub',name:imu},
+        mount:mount.quaternion?{quaternion:mount.quaternion}:{logo:mount.hubLogo,usb:mount.hubUsb},scale:expected.sign*up.sign,
+        motors:wheels.map((w,i)=>({name:w.name,power:w.driveSign*(i%2?1:-1)}))});
+      const line=job.line?.replace(/^U\tcheck\t/,'U\tangles-auto\t')+'\t'+angle;
+      const begun=clock.now(),readYaw=I.yawReader('hub',imu,up),trace=[],segments=[[],[]];
+      let origin,last,frameT=-Infinity,frameAt=-Infinity,phase=-1,reply,imuReady=false,stopped='',armed=false,ended=false,stopSent;
+      const reads=wheels.map(()=>({count:0,at:-Infinity}));
+      const stopOutputs=()=>{
+        if(armed&&!stopSent&&runLink())stopSent=Promise.resolve().then(()=>runLink()?debug.send('X'):false).catch(()=>false);
+      };
+      const stop=reason=>{
+        if(ended)return;
+        stopped||=reason;
+        stopOutputs();
+      };
+      const cancel=()=>stop('Stopped by the operator.');
+      const fresh=()=>clock.now()-frameAt<=I.LIMITS.capS&&reads.every(r=>clock.now()-r.at<=I.LIMITS.capS);
+      const check=()=>{
+        const now=clock.now();
+        if(stopped)throw Error(stopped);
+        if(away()||!runLink()||!accepted())throw Error('Stopped because tracking, connection or calibration changed.');
+        if(camera.ready()!==true||!last||now-last.t>LIMITS.fresh||now-last.t<-.1)throw Error('Stopped because the camera lost a trusted robot pose.');
+        if(armed&&!fresh())throw Error('Stopped because live drive motor current readings paused.');
+        if(now-begun>16)throw Error('Stopped because the relative turn timed out.');
+      };
+      const observe=p=>{
+        if(stopped||ended)return;
+        if(!pose(p)||!finite(p.t)||p.seen===false||p.trusted===false)return stop('Stopped because the camera lost a trusted robot pose.');
+        if(last&&(p.t<last.t||p.t-last.t>LIMITS.fresh||Math.abs(wrap(p.heading-last.heading))>=90))
+          return stop('Stopped because the camera pose jumped or its readings paused.');
+        if(last?.t===p.t)return;
+        if(length(sub(p,home))>LIMITS.home||length(sub(p,origin))>LIMITS.turnDrift||measure(l,p).clearance<LIMITS.wall)
+          return stop('Stopped outside the turn’s translation or wall limits.');
+        if(phase>=0){
+          const start=segments[phase][0],turned=start?wrap(p.heading-start.heading):0;
+          if(Math.abs(turned)>150||turned*(phase===0?1:-1)<-20)return stop('Stopped because the robot turned too far or the wrong way.');
+        }
+        last={t:p.t,x:p.x,y:p.y,heading:p.heading};trace.push(last);
+        if(phase>=0)segments[phase].push(last);
+      };
+      const frame=(f,v)=>{
+        if(stopped||ended)return;
+        if(!runLink()||!finite(f?.t)||f.t<frameT)return stop('Stopped because Torque Debug telemetry restarted.');
+        if(f.t===frameT)return;
+        frameT=f.t;frameAt=clock.now();
+        for(const [i,port] of ports.entries()){
+          const name=wheels[i].name,count=f.m?.[port]?.[5];
+          if(v?.[`m:${name}:cut`]!==0||!finite(v[`m:${name}:amps`])||!armed&&v[`m:${name}:power`]!==0)
+            return stop('Stopped because a drive motor is busy, lost current telemetry or tripped its current limit.');
+          if(Number.isSafeInteger(count)&&count>reads[i].count)reads[i]={count,at:frameAt};
+        }
+        if([0,-1].includes(f.on?.[sensorIndex]))return stop('Stopped because the Control Hub IMU stopped responding.');
+        const age=v?.[`i:${imu}:age`];
+        if(!armed)imuReady=finite(age)&&age<=I.LIMITS.capS*1000&&finite(readYaw(v,f.t/1000));
+        const tt=f.tt;
+        if(!armed||tt?.id!==id)return;
+        if(!finite(tt.h))return stop('Stopped because Torque Debug lost the turn’s heading.');
+        if(tt.fin){reply=tt;return;}
+        const at=tt.state==='Turning left'?0:tt.state==='Turning right'?1:-1;
+        if(at>phase){phase=at;if(last)segments[phase].push(last);onProgress?.({direction:phase===0?1:-1,target:phase===0?angle:-angle,stage:'turning'});}
+      };
+      const done=(async()=>{
+        let offPose,offDebug,offEnd;
+        try{
+          if(job.error)throw Error(job.error);
+          origin=camera.pose();
+          if(!pose(origin))throw Error('Wait for a fresh registered robot pose before turning.');
+          if(!turnClearance(l,origin,home))throw Error(turnClearanceProblem);
+          observe(origin);check();
+          offPose=camera.onPose(observe);offDebug=debug.listen(frame);offEnd=debug.onEnd?.(()=>stop('Stopped because Torque Debug disconnected.'));
+          while(!fresh()||!imuReady){check();if(clock.now()-begun>.8)throw Error('Wait for fresh motor current and Control Hub IMU readings.');await clock.wait(20);}
+          check();armed=true;
+          let command;
+          Promise.resolve(debug.send(line)).then(ok=>{command=ok!==false;},()=>{command=false;});
+          const sent=clock.now();
+          while(!reply){
+            check();
+            if(command===false||phase<0&&clock.now()-sent>1.5)throw Error('Torque Debug did not start the relative turn.');
+            await clock.wait(20);
+          }
+          check();
+          if(!reply.result)throw Error((reply.state||'Torque Debug did not finish the relative turn.').replace(/^problem: /,''));
+          const raw=JSON.parse(reply.result),onboard=raw.turns;
+          if(!Array.isArray(onboard)||onboard.length!==2||!onboard.every((t,i)=>t?.target===(i===0?angle:-angle)&&
+            [t.peak,t.final,t.seconds].every(finite)&&typeof t.settled==='boolean'))throw Error('Torque Debug did not return both relative turns.');
+          const settleBy=clock.now()+.35;
+          while(clock.now()<settleBy){check();await clock.wait(20);}
+          check();
+          const turns=segments.map((samples,i)=>{
+            const measured=scoreTurn(samples,onboard[i].target,{source:'control-hub',tolerance:profile.done,uncertainty});
+            return {...measured,outcome:measured.outcome==='unsettled'?'uncertain':measured.outcome,onboard:onboard[i]};
+          });
+          return {ok:true,source:'control-hub',turns,trace};
+        }catch(e){stop(e.message);return {ok:false,stopped:true,reason:stopped,source:'control-hub',turns:[],trace};}
+        finally{
+          offPose?.();offDebug?.();offEnd?.();
+          stopOutputs();
+          if(stopSent){
+            let timer;
+            try{
+              const sent=await Promise.race([stopSent,new Promise(resolve=>{timer=setTimeout(()=>resolve(false),300);})]);
+              if(stopped&&sent===false&&runLink()&&debug.stop)await debug.stop();
+            }catch{/* A disconnected hub stops through Torque Debug’s watchdog. */}
+            finally{clearTimeout(timer);}
+          }
+          ended=true;
+        }
+      })();
+      return {cancel,done};
+    }};
   }
 
   function run({lane:l,camera,drive,source,motion,power,seconds,pulses,repeats,away=()=>false,onProgress,clock=realClock}){
@@ -394,5 +598,5 @@
     return {cancel,done};
   }
 
-  return {LIMITS,lane,guidedLanes,fromPixels,suggestStripe,measure,preview,score,hubDrive,run};
+  return {LIMITS,lane,guidedLanes,fromPixels,suggestStripe,measure,preview,score,scoreTurn,simulateStandard,hubDrive,hubTurns,run};
 });

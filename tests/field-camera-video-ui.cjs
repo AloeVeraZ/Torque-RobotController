@@ -58,7 +58,7 @@ function fixture(){
       }finally{URL.revokeObjectURL(url);}
     }});
   rc.camera.field.onPose(()=>rc.poses++);
-  rc.camera.shown(true);rc.camera.guideSetup(()=>{rc.complete=true;});
+  rc.camera.shown(true);rc.camera.guideSetup(()=>{rc.complete=true;rc.camera.endGuide();rc.camera.setupView('watch');});
 }
 
 (async()=>{
@@ -69,7 +69,7 @@ function fixture(){
     await page.waitForFunction(()=>window.DeckFieldCamera&&window.DeckFieldSolve&&window.DeckFieldCalibrationReference&&window.DeckFieldCameraVideo);
     await page.evaluate(fixture);
     const pane=page.locator('#capture-fixture'),opt=pane.locator('[data-fc-video-optin]'),record=pane.locator('[data-fc="record"]');
-    await pane.getByText('Step 3 of 3 · Check a measured field mark',{exact:true}).waitFor();
+    await pane.getByText('Step 4 of 4 · Check a measured field mark',{exact:true}).waitFor();
     await page.waitForFunction(()=>cameraCaptureFixture.poses>=12);
     for(const [axis,value] of [['x','82'],['y','72'],['heading','0']])await pane.locator(`[data-fc-reference=${axis}]`).fill(value);
     await pane.locator('[data-fc=reference-check]').click();

@@ -38,7 +38,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await robotSub('electronics').click();assert.equal(await robotSub('electronics').getAttribute('aria-pressed'),'true');
     await robotSub('chassis').click();assert.equal(await robotSub('chassis').getAttribute('aria-pressed'),'true');
     // The physical setup has a Pi camera. Trying the simulated camera must preserve its source and tag settings.
-    await field.click();await page.click('[data-line-view=setup]');await page.click('[data-fc-view=camera]');await page.click('[data-fc-src=pi]');
+    await field.click();await page.click('[data-line-view=setup]');await page.click('[data-fc-src=pi]');
     const cameraSettings=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.fieldCamera);
     const originalCamera=await cameraSettings();assert.equal(originalCamera.source.kind,'pi');
     await page.click('#cal-gate-sim');await page.click('[data-fc-src=sim]');

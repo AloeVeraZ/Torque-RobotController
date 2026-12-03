@@ -24,22 +24,30 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.evaluate(()=>{const s=document.querySelector('#sim-localization');s.value='encoders';s.dispatchEvent(new Event('change'));});
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('#cal-gate-sim');
     const fieldView=id=>page.locator(`#cal-line-nav [data-line-view="${id}"]`).click();
-    const openAuto=async()=>{await fieldView('tags');await page.click('[data-fc-view=auto]');};
+    const editStage=async id=>{
+      await fieldView('setup');const edit=page.locator('details[data-fc-extra=setup-edit]');
+      if(await edit.getAttribute('open')===null)await edit.locator('summary').click();
+      await edit.locator(`[data-fc-edit=${id}]`).click();
+    };
+    const openAuto=async()=>{
+      await fieldView('tags');const settings=page.locator('[data-lane-options]');
+      if(await settings.getAttribute('open')===null)await settings.locator('summary').click();
+      await settings.locator('[data-fc-view=auto]').click();
+    };
     await page.click('[data-cal-top=fieldcam]');await fieldView('setup');
     // Setup: printed tags, the simulated camera above the middle, the field found and checked, the robot's tag measured.
     if(await page.locator('[data-fc-src=sim]').getAttribute('aria-pressed')!=='true')await page.click('[data-fc-src=sim]');
-    await fieldView('field');
     await page.click('[data-fc-view=setup]');
     // Keep the tags large enough to measure heading while the real detector runs on 1080p frames.
     await page.click('.fc-fixed summary');await page.click('[data-fc=unlock]');await page.fill('[data-fc-size]','128');await page.locator('[data-fc-size]').blur();
     await page.click('[data-fc-printed=yes]');
-    await fieldView('setup');await page.click('[data-fc-extra=sim] summary');await page.click('[data-fc-place=middle]');await page.click('[data-fc-quality=ordinary]');
+    await editStage('camera');await page.click('[data-fc-extra=sim] summary');await page.click('[data-fc-place=middle]');await page.click('[data-fc-quality=ordinary]');
     await page.waitForFunction(()=>/^Torque sees all 5 tags\./.test(document.querySelector('[data-fc-camsay]')?.textContent||''),null,{timeout:30000});
-    await fieldView('field');await page.click('[data-fc=find]');
+    await editStage('field');await page.click('[data-fc=find]');
     await page.waitForFunction(()=>!!document.querySelector('.fc-result .fc-quality')||!!document.querySelector('[data-fc-red]'),null,{timeout:30000});
-    if(await page.locator('[data-fc=field-yes]').count())await page.click('[data-fc=field-yes]');
-    await page.waitForSelector('[data-fc-checked]');
-    await fieldView('robot');await page.click('[data-fc=robot-done]');
+    if(await page.locator('[data-fc-red="3"]').isVisible())await page.click('[data-fc-red="3"]');
+    await page.click('[data-fc=field-yes]');
+    await page.click('[data-fc=robot-done]');await page.click('[data-fc=demo-reference]');
     // The simulated robot's mistakes, before its pane opens. It is a stiff chassis too: the motor named for the back left wheel
     // turns only at 75 %, the others at 30 %.
     await page.evaluate(()=>window.DeckFieldAuto.simFaults({reverse:['frontRight','backLeft'],swap:['frontLeft','backRight'],imuReads:.96,imuSign:1,friction:{frontLeft:.3,frontRight:.3,backLeft:.75,backRight:.3}}));

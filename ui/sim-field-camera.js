@@ -413,7 +413,7 @@
       if(!d){if(rec.miss(at)==='stopped')recorded();return;}
       const p=S().robotPose(d,cam,L);if(!p)return;const pose={x:p.x,y:p.y,heading:wrap(p.heading)};
       track.pose=pose;track.seenAt=at;track.trail.push({t:at,...pose});while(track.trail.length>600)track.trail.shift();
-      const key=(view==='watch'||lineMode)&&st.source.kind!=='sim'?referenceKey():null;
+      const key=(view==='watch'||view==='reference'||lineMode)&&st.source.kind!=='sim'?referenceKey():null;
       const trusted=key&&p.errPx<=3&&reference()?.aligned(S(),cam,L,r.dets);
       if(key!==referenceFrames.key)referenceFrames={key,samples:[]};
       if(trusted){
@@ -578,8 +578,17 @@
     const numIn=(id,attr,v,{min,max,step=.25,ph=''}={})=>`<input id="${id}" type="number" ${attr} value="${v??''}"${min!==undefined?` min="${min}"`:''}${max!==undefined?` max="${max}"`:''} step="${step}"${ph?` placeholder="${esc(ph)}"`:''}>`;
     const live=()=>`<p class="hint" role="status" data-fc-camsay>${esc(cameraSays())}</p><p class="notice warn" data-fc-sizesay hidden></p><p class="hint" data-fc-mirrorsay hidden></p>`;
     const next=(view,label)=>`<div class="button-row"><button type="button" class="primary" data-fc-go="${view}">${label}</button></div>`;
-    const pageHeading=title=>`<h2>${esc(title)}</h2>${guideProgress()}`;
+    const pageHeading=title=>`<h2${guideDone?' tabindex="-1"':''}>${esc(title)}</h2>${guideProgress()}`;
     const extra=(key,label,html)=>`<details class="fc-how" data-fc-extra="${key}"><summary>${label}</summary>${html}</details>`;
+    const editPages={camera:'Camera source',field:'Field and tag',robot:'Roof tag',reference:'Independent field mark'};
+    function editSetup(){
+      const choices=Object.entries(editPages).map(([id,label])=>`<button type="button" class="secondary" data-fc-edit="${id}"${view===id?' aria-current="step"':''}>${label}</button>`);
+      return extra('setup-edit','Edit setup',`<div class="button-row">${choices.join('')}</div>`);
+    }
+    function setupCompletePane(){
+      return `${pageHeading('Setup complete')}<p>${st.source.kind==='sim'?'The demo camera is ready.':'The field corners, roof tag and independent field mark are checked.'}</p>
+        <div class="button-row"><button type="button" class="primary" data-fc="open-check">Open Check</button></div>`;
+    }
     function cameraPane(){const k=st.source.kind;let body='';
       const choices=seg('fc-src',{local:'This computer',pi:'Raspberry Pi',sim:'Simulated camera'},st.cameraChoiceMade?k:null,'Camera source');
       if(!st.cameraChoiceMade)return `${pageHeading('Camera setup')}<p>Choose the camera that can see your practice field, or open the simulated camera to try the setup.</p>${choices}`;
@@ -592,7 +601,7 @@
         ${piState.error?`<p class="notice bad">${esc(piState.error)}</p>`:piState.said?`<p class="hint">${esc(piState.said)}</p>`:''}
         ${can?extra('pi','Picture settings',field('fc-pires','Resolution',seg('fc-pires',Object.fromEntries(Object.entries(PI_RES).map(([key,v])=>[key,`${v.width} × ${v.height}`])),cur,'Picture the Pi sends',piState.busy?' disabled':''))):''}${piSaid?`<p class="hint" role="status">${esc(piSaid)}</p>`:''}
         ${extra('pi-help','How to set up a Raspberry Pi',`<p class="hint">Save the Pi files, copy the folder to a Raspberry Pi 4 or 5 with a USB webcam, and run <code>sudo ./install.sh</code> in it. The installer prints the Pi’s address.</p><div class="button-row"><button type="button" class="secondary" data-fc="pi-files"${o.native?'':' disabled'}>Save the Pi files…</button></div>`)}`;}
-      return `${pageHeading('Camera setup')}${choices}${k==='sim'?'<p>This camera shows a simulated field and robot.</p>':body}${live()}${cameraConnected()?next('field',guideDone?'Find field corners':'Open Field and tag'):''}${k==='sim'?body:''}`;}
+      return `${pageHeading('Camera setup')}${choices}${k==='sim'?'<p>This camera shows a simulated field and robot.</p>':body}${live()}${cameraConnected()?next('field',guideDone&&!fieldReady()?'Find field corners':'Open Field and tag'):''}${k==='sim'?body:''}`;}
     // ---- Tag setup: are the tags printed; if not, the print files, and for one colour how to tape the tags on
     // A piece as it will look printed in one colour with its paper tag taped on: the block (theme ink) and the tag (black and
     // white, as printed). Corner pieces are drawn as the README lays them: one arm right, one towards you, the tag at the
@@ -650,8 +659,10 @@
     function robotPane(){const t=st.tags.robot,rb=dims(),r=rid();
       const found=r===null?`<p class="notice warn">Find the field to identify the tag on your robot.</p>`:`<p class="hint">Check that tag ${r} is on your robot.</p>`;
       const size=rb.missing.length?`<p class="notice warn">Setup has no ${listWords(rb.missing)} for the robot yet, so Torque guesses ${listWords(rb.missing.map(k=>`${r0(rb[k])} in`))}. Set ${rb.missing.length>1?'them':'it'} in Setup → Robot.</p>`:'';
-      const ready=robotReady(),checked=!!reference()?.registered(st,referenceKey());
-      const done=ready?next('watch',st.source.kind==='sim'||checked?'Open Watch':'Check the independent field mark'):
+      const ready=robotReady(),progress=guideDone&&setupProgress();
+      const done=ready?progress&&!progress.complete
+        ?next(progress.next,progress.next==='reference'?'Check the independent field mark':'Resume setup')
+        :next('watch',st.source.kind==='sim'||reference()?.registered(st,referenceKey())?'Open Watch':'Check the independent field mark'):
         r===null?next('field','Open Field and tag'):`<div class="button-row"><button type="button" class="primary" data-fc="robot-done">Confirm roof tag</button></div>`;
       return `${pageHeading('Robot')}${found}
         <p class="hint fc-measure">From midway between the wheels, measure how far left (X) and forward (Y) the tag sits. Use negative values for right or back.</p>
@@ -693,19 +704,19 @@
       if(autoBox.parentNode!==pane||pane.childNodes.length!==1){pane.replaceChildren(autoBox);}
       if(!autoShown){autoShown=true;try{autoInst?.shown?.(true);}catch{}}else try{autoInst?.refresh?.();}catch{}}
     function hideAuto(){if(autoShown){autoShown=false;try{autoInst?.shown?.(false);}catch{}}}
-    function referencePane(){
+    function referencePane(inSetup=false){
       const R=reference(),key=referenceKey();
       if(!R||!key||st.source.kind==='sim')return '';
       const registered=R.registered(st,key),available=R.available(st,key);
       const number=(name,label)=>`<label>${label}<input type="number" step="any" inputmode="decimal" data-fc-reference="${name}"></label>`;
-      return `<h3 class="cal-group-title">Field reference</h3>
-        ${registered?'<p>Independent field mark checked. Use Start recording and Stop to keep the camera readings.</p>':''}
+      return `${inSetup?'':'<h3 class="cal-group-title">Field reference</h3>'}
+        ${registered?`<p>Independent field mark checked.${inSetup?'':' Use Start recording and Stop to keep the camera readings.'}</p>`:''}
         <details><summary>Check an independent field mark</summary>
           <p>Place the robot with its center and heading on marks you measured independently. Enter the pose from the marks while the robot holds still.</p>
           ${number('x','X (in)')}${number('y','Y (in)')}${number('heading','Heading (°)')}
           <div class="button-row"><button type="button" class="${guideDone&&!registered?'primary':'secondary'}" data-fc="reference-check">${guideDone&&!registered?'Check field mark':'Check pose'}</button></div>
         </details>
-        ${available?`<details><summary>Measure a recorded move</summary>
+        ${available&&!inSetup?`<details><summary>Measure a recorded move</summary>
           <p>Choose the elapsed seconds at the still start and end of the same move in the ${r1(available.seconds)} s recording. Forward, left and counterclockwise are positive.</p>
           ${number('from','Start time (s)')}${number('to','End time (s)')}
           <div class="button-row"><button type="button" class="secondary" data-fc="reference-measure">Measure travel and turn</button></div>
@@ -717,7 +728,7 @@
       try{
         if(action==='reference-check'){
           st.knownPose=R.register(st,key,{x:value('x'),y:value('y'),heading:value('heading')},referenceFrames.key===key?referenceFrames.samples:[],time());
-          save();referenceSaid='The measured field mark agrees with the camera pose.';advanceGuide();render();
+          save();referenceSaid='The measured field mark agrees with the camera pose.';advanceGuide(true);render();
         }else{
           const measured=R.travel(st,key,value('from'),value('to'));
           referenceSaid=`Forward ${r1(measured.forwardIn)} in · Left ${r1(measured.leftIn)} in · Turn ${r1(measured.turnDegrees)}°.`;
@@ -725,14 +736,15 @@
       }catch(e){referenceSaid=e.message;}
       const message=pane.querySelector('[data-fc-reference-result]');if(message)message.textContent=referenceSaid;
     }
+    function setupReferencePane(){
+      if(!fieldReady()||!robotReady())return `${pageHeading('Field reference')}<p>Confirm the field corners and the roof tag before checking an independent mark.</p>`;
+      const confirm=st.source.kind==='sim'
+        ?'<p>The demo has a known field position. Use it to simulate the field check.</p><div class="button-row"><button type="button" class="primary" data-fc="demo-reference">Use demo reference</button></div>'
+        :referencePane(true);
+      return `${pageHeading('Field reference')}${confirm}`;
+    }
     function watchPane(){const cam=cameraNow(),plan=o.plan?.()||{};
       if(!cam)return `${pageHeading('Watch')}<p class="hint">Check the field corners first, so Torque knows where the field is.</p><div class="button-row"><button type="button" class="primary" data-fc-go="field">Open Field and tag</button></div>`;
-      if(guideDone&&setupProgress().next==='watch'){
-        const confirm=st.source.kind==='sim'
-          ?'<p>The demo has a known field position. Use it to preview the motion check.</p><div class="button-row"><button type="button" class="primary" data-fc="demo-reference">Use demo reference</button></div>'
-          :referencePane();
-        return `${pageHeading('Robot')}${confirm}`;
-      }
       const r=(k,label,unit)=>`<div class="fc-reading"><dt>${label}</dt><dd><span class="reading" data-fc-read="${k}">–</span> <small>${unit}</small></dd></div>`;
       const what=plan.samples?`The run is compared with “${esc(plan.name||'the route')}” from Simulate.`:plan.ticked&&!plan.active?`“${esc(plan.name)}” is the Field camera run. Open it in Simulate → Run &amp; review and run it there, so Torque has its plan to compare with.`
         :`Run “${esc(plan.name||'the route')}” in Simulate → Run &amp; review first, so Torque has its plan to compare with.`;
@@ -751,16 +763,17 @@
     let renderQueued=false,paneHtml='';const renderSoon=()=>{if(renderQueued)return;renderQueued=true;queueMicrotask(()=>{renderQueued=false;render();});};
     function render(){if(!shown)return;
       const changed=rail.dataset.page!==view;
+      const focusHeading=changed&&guideDone&&pane.contains(document.activeElement);
       if(changed){
         pane.scrollTop=0;
         if(!box.hidden)box.closest('#cal-field-content')?.scrollTo(0,0);
         rail.dataset.page=view;
         for(const b of rail.querySelectorAll('[data-fc-fallback]'))b.setAttribute('aria-pressed',String(b.dataset.fcFallback===(view==='setup'?'field':view)));
-        box.dispatchEvent(new Event('field-camera-view'));
       }
-      const content=view==='camera'?cameraPane():view==='setup'?setupPane():view==='field'?fieldPane():view==='robot'?robotPane():view==='auto'?autoPane():watchPane();
+      const content=view==='camera'?cameraPane():view==='setup'?setupPane():view==='field'?fieldPane():view==='robot'?robotPane():
+        view==='reference'?setupReferencePane():view==='complete'?setupCompletePane():view==='auto'?autoPane():watchPane();
       const tagTools=view==='field'?'<div class="button-row"><button type="button" class="text-button" data-fc-view="setup">Tag printing and sizes</button></div>':'';
-      const html=content===null?null:content+tagTools;
+      const html=content===null?null:content+tagTools+(guideDone?editSetup():'');
       if(html===null){paneHtml='';showAuto();}
       else{hideAuto();
         // Typing is not interrupted: while a box in the pane has focus it is left as it is, and drawn again once focus leaves it.
@@ -771,8 +784,9 @@
           paneHtml=html;pane.innerHTML=html;
           for(const d of pane.querySelectorAll('details[data-fc-extra]'))d.open=open.has(d.dataset.fcExtra);
           const referenceDetails=pane.querySelector('[data-fc-reference]')?.closest('details');
-          if(referenceDetails)referenceDetails.open=checking?.open??!reference()?.registered(st,referenceKey());
+          if(referenceDetails)referenceDetails.open=(!changed?checking?.open:undefined)??(view==='reference'||!reference()?.registered(st,referenceKey()));
           const referenceResult=pane.querySelector('[data-fc-reference-result]');if(referenceResult)referenceResult.textContent=referenceSaid;
+          if(focusHeading)pane.querySelector('h2')?.focus({preventScroll:true});
         }}
       // A mirrored camera's own picture is shown turned back, as its tags are read.
       video.classList.toggle('fc-flip',st.source.kind==='local'&&st.source.mirrored);
@@ -782,7 +796,10 @@
     function makeFiles(kind){makeSaid='';
       const tags=[{id:st.make.robot,role:'robot'},...st.make.corners.slice(0,4).map(id=>({id,role:'corner'}))];
       void Promise.resolve(o.native?.makeFiles?.({kind,sizeMm:st.tags.sizeMm,tags})).then(r=>{makeSaid=r?.folder?`Saved ${r.files?.length||'the'} files to ${r.folder}.`:'';render();},x=>{makeSaid=`They were not saved: ${x?.message||x}`;render();});}
-    box.addEventListener('click',e=>{const t=e.target.closest?.('[data-fc-fallback],[data-fc-view],[data-fc-src],[data-fc-place],[data-fc-quality],[data-fc-fit],[data-fc-pires],[data-fc-printed],[data-fc-kind],[data-fc-red],[data-fc-pick],.fc-piece.pick[data-fc-tag],[data-fc],[data-fc-go]');if(!t)return;
+    box.addEventListener('click',e=>{const t=e.target.closest?.('[data-fc-fallback],[data-fc-view],[data-fc-src],[data-fc-place],[data-fc-quality],[data-fc-fit],[data-fc-pires],[data-fc-printed],[data-fc-kind],[data-fc-red],[data-fc-pick],.fc-piece.pick[data-fc-tag],[data-fc],[data-fc-go],[data-fc-edit]');if(!t)return;
+      if(t.dataset.fcEdit&&Object.hasOwn(editPages,t.dataset.fcEdit)){
+        setView(t.dataset.fcEdit);drawField();return render();
+      }
       if(t.dataset.fcFallback||t.dataset.fcView||t.dataset.fcGo){const v=t.dataset.fcFallback||t.dataset.fcView||t.dataset.fcGo;if(v==='run')return void o.toRun?.();const was=view;setView(v);if(was==='field'||v==='field'||was==='robot'||v==='robot')drawField();return render();}
       if(t.dataset.fcSrc){if(st.cameraChoiceMade&&t.dataset.fcSrc===st.source.kind)return;switchSource(t.dataset.fcSrc);return;}
       if(t.dataset.fcPlace){if(t.dataset.fcPlace===st.source.placement)return;st.source.placement=t.dataset.fcPlace;save();resetPicture();drawField();return render();}
@@ -793,9 +810,10 @@
       if(t.dataset.fcKind){st.setup.kind=t.dataset.fcKind==='one'?'one':'two';makeSaid='';save();return render();}
       const red=t.dataset.fcRed??t.dataset.fcPick??(t.matches('.fc-piece.pick')?t.dataset.fcTag:undefined);if(red!==undefined)return redLeft(Number(red));
       const a=t.dataset.fc;
-      if(a==='resume-guide'){advanceGuide();return render();}
+      if(a==='resume-guide'){advanceGuide();drawField();return render();}
+      if(a==='open-check'){advanceGuide(true);return render();}
       if(a==='demo-reference'&&st.source.kind==='sim'&&fieldReady()&&robotReady()){
-        st.demoReference=demoKey();save();advanceGuide();return render();}
+        st.demoReference=demoKey();save();advanceGuide(true);return render();}
       if(a==='find'){if(!st.cameraChoiceMade){setView('camera');return render();}return startFind();}
       if(a==='survey'){
         const points=[0,1,2,3].map(i=>Object.fromEntries(['x','y','z','yaw'].map(k=>[k,pane.querySelector(`[data-survey="${i}-${k}"]`).valueAsNumber])));
@@ -891,25 +909,33 @@
       const todo=!st.cameraChoiceMade||!cameraNow()&&!cameraConnected()?['camera',1,'Choose a camera']
         :!fieldReady()?['field',2,'Check the field corners']
         :!robotReady()?['robot',3,'Check the roof tag']
-        :!referenceChecked?['watch',3,demo?'Use the demo reference':'Check a measured field mark']:null;
-      return {next:todo?.[0],step:todo?.[1],label:todo?.[2],total:3,complete:!todo,demo};
+        :!referenceChecked?['reference',4,demo?'Use the demo reference':'Check a measured field mark']:null;
+      return {next:todo?.[0],step:todo?.[1],label:todo?.[2],total:4,complete:!todo,demo};
     }
-    function advanceGuide(){
+    function advanceGuide(finish=false){
       if(!guideDone)return;
       const p=setupProgress();
-      if(p.complete){const done=guideDone;guideDone=null;done(p);return;}
-      if(view!==p.next)setView(p.next);
+      const next=p.next||'complete';
+      if(view!==next)setView(next);
+      if(finish&&p.complete)guideDone(p);
     }
-    function guideSetup(done,page){guideDone=done;if(page)setView(page);else advanceGuide();drawField();render();}
+    function guideSetup(done,page){
+      guideDone=done;
+      const editor=pane.querySelector('[data-fc-extra="setup-edit"]');
+      if(editor)editor.open=false;
+      if(page)setView(page);else advanceGuide();
+      drawField();render();
+    }
     function guideProgress(){
       if(!guideDone)return '';
       const p=setupProgress();
-      if(p.complete)return '';
+      if(p.complete)return view==='complete'?'':'<button type="button" class="text-button" data-fc="resume-guide">Back to setup summary</button>';
       const wayForward=view==='camera'&&p.next==='field'&&cameraConnected();
       return `<p class="hint" data-fc-guide role="status">Step ${p.step} of ${p.total} · ${p.label}</p>${view!==p.next&&!wayForward?'<button type="button" class="text-button" data-fc="resume-guide">Resume setup</button>':''}`;
     }
     function setLineMode(on){
-      if(lineMode!==on){if(on&&rec.manual)stopWatch(false);cancelCameraVideo();}
+      if(lineMode===on)return;
+      if(on&&rec.manual)stopWatch(false);cancelCameraVideo();
       lineMode=on;linePose=null;if(on&&view==='auto'){view='camera';hideAuto();render();}}
     function shownFn(on){on=!!on;if(on===shown)return;shown=on;if(!on)hideAuto();if(on){loadTagPic();laid='';st=settings(o.store.get());if(st.recording&&!compare){const run=unpack(st.recording.samples);if(run.length)compareNow(run);}piState={on:false,busy:false,said:'',error:''};drawField();render();}sync();}
     function syncTarget(){const next=o.store.key?.();if(next===target)return;

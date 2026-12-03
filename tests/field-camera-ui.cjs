@@ -1,8 +1,8 @@
 'use strict';
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Calibrate → Field camera in the real app with no robot, on the Simulated camera: Off to one side and Above the middle on a
-// good camera, then an ordinary one, then a poor one. Camera setup, Field and tag, Robot and Motion check share one navigation row.
-// Automatic calibration opens from Motion check, but its Start is off, with a sentence,
+// good camera, then an ordinary one, then a poor one. Setup guides through the stages and lets the team revisit them.
+// Automatic calibration opens from Check, but its Start is off, with a sentence,
 // until Field setup and Robot setup are done. Tag setup asks whether the tags are printed and, for one colour, shows the pieces and the
 // steps. Each time: all 5 tags are seen and their roles named, Find the field works out which tag is where and tells red
 // from blue by the simulated field's colours with no press, succeeds with a quality line, and asks the team to check the
@@ -24,9 +24,17 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);await page.setViewportSize({width:1280,height:800});
     const shoot=async name=>{for(const theme of ['light','dark']){await page.evaluate(t=>{document.documentElement.dataset.theme=t;},theme);await wait(250);await page.screenshot({path:path.join(shots,`${name}-${theme}.png`)});}await page.evaluate(()=>{delete document.documentElement.dataset.theme;});};
     const go=async view=>{
-      await page.click(`[data-line-view=${{camera:'setup',setup:'field',field:'field',robot:'robot',watch:'robot',auto:'tags'}[view]}]`);
-      if(['setup','auto'].includes(view))await page.locator(`[data-fc-view=${view}]:visible`).click();
-      if(view==='watch')await page.click('[data-fc-go=watch]');
+      if(view==='auto'||view==='watch'){
+        await page.click('[data-line-view=tags]');
+        const settings=page.locator('[data-lane-options]');
+        if(await settings.getAttribute('open')===null)await settings.locator('summary').click();
+        await settings.locator(`[data-fc-view=${view}]`).click();return;
+      }
+      await page.click('[data-line-view=setup]');
+      const edit=page.locator('details[data-fc-extra=setup-edit]');
+      if(await edit.getAttribute('open')===null)await edit.locator('summary').click();
+      await edit.locator(`[data-fc-edit=${view==='setup'?'field':view}]`).click();
+      if(view==='setup')await page.locator('[data-fc-view=setup]:visible').click();
     };
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');
     // Automatic calibration, on the left of Calibrate's bar, is General chassis tuning then Field camera: Debug is Setup's.
@@ -34,10 +42,10 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     assert.equal(await page.$eval('#calibrate-view .flow-auto .flow-label',e=>e.textContent),'Automatic calibration');
     await page.click('[data-cal-top=fieldcam]');await page.waitForSelector('#cal-panel-fieldcam:not([hidden]) #cal-line-nav');
     assert.equal(await page.getAttribute('[data-cal-top=fieldcam]','data-here'),'');
-    assert.deepEqual(await page.$$eval('#cal-line-nav [data-line-view]',l=>l.map(b=>b.dataset.lineView)),['setup','field','robot','tags']);
+    assert.deepEqual(await page.locator('#cal-line-nav [data-line-view]').allTextContents(),['Setup','Check']);
     assert.equal(await page.getAttribute('[data-fc-src=sim]','aria-pressed'),'false','the simulated camera requires a choice');
     assert.equal(await page.locator('[data-fc-place=middle]').isVisible(),false);
-    await page.click('[data-fc-src=sim]');assert.equal(await page.getAttribute('[data-line-view=field]','aria-pressed'),'true');
+    await page.click('[data-fc-src=sim]');await page.locator('[data-fc=find]').waitFor();
     // Before setup, Automatic calibration opens and says what is left, with Start off. It is the camera's only: the IMU alone
     // is Calibrate → General chassis tuning, named in one line, with no switch here.
     await go('auto');
@@ -65,7 +73,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     assert.match(await page.textContent('[data-fc-pane]'),/One colour is not recommended: paper curls and shines/);
     await shoot('setup-one');
     await page.click('[data-fc-printed=yes]');
-    assert.equal(await page.getAttribute('[data-line-view=field]','aria-pressed'),'true','Yes goes straight on to Field setup');
+    await page.locator('[data-fc=find]').waitFor();
     // Field setup before Find the field: the roles as the camera sees them, no question yet, the picture over the field.
     await page.waitForFunction(()=>/^Torque sees tag 0 on the robot and tags 1, 2, 3 and 4 round the field\.$/.test(document.querySelector('[data-fc-roles]')?.textContent||''),null,{timeout:30000});
     assert.equal(await page.locator('[data-fc=field-yes]').count(),0,'nothing to check before the field is found');
@@ -135,7 +143,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
         await shoot('robot');
         await page.click('[data-fc=robot-done]');
         await page.click('[data-fc=demo-reference]');
-        await page.getByRole('heading',{name:'Field motion check'}).waitFor();
+        await page.getByRole('heading',{name:'Field check',exact:true}).waitFor();
         await go('auto');
         const has=await page.evaluate(()=>!!window.DeckFieldAuto?.create);
         if(has)assert.equal(await page.locator('[data-fc-pane] > [data-fc-auto]').count(),1,'DeckFieldAuto draws the pane');
