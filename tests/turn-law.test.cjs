@@ -208,3 +208,22 @@ public class Pulse {
     execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Pulse'],{stdio:'pipe'});
   }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('bounded relative turns report the signed peak, final angle and settlement in both directions',t=>{
+  const dir=javaDir(t);if(!dir)return;
+  try{
+    const data=SIM.replace('      u.run();','      u.testAngle = 45; u.automatic = true; u.top = .4; u.least = .20; u.scale = s.sign; u.run();');
+    fs.writeFileSync(path.join(dir,'Sim.java'),data);compile(dir,['Sim.java']);
+    const lines=execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Sim','angles-auto:1','angles-auto:-1'],{encoding:'utf8'}).trim().split('\n');
+    for(const line of lines){
+      const result=JSON.parse(line);
+      assert.deepEqual(result.turns.map(t=>t.target),[45,-45]);
+      for(const turn of result.turns){
+        assert.equal(Math.sign(turn.peak),Math.sign(turn.target));
+        assert.ok(Math.abs(turn.peak)>=Math.abs(turn.final));
+        assert.equal(typeof turn.settled,'boolean');
+        assert.ok(turn.seconds>0&&turn.seconds<8);
+      }
+    }
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});

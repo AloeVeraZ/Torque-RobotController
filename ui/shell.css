@@ -184,11 +184,11 @@
   .saved-actions > :first-child { margin-right: 6px; }
   .saved-row :is(.edit, .delete) { min-height: var(--h-lg); padding-inline: 8px; font-size: var(--text-md); }
   .saved-row.open { background: var(--ok-bg); }
-  /* No robots yet: what a robot looks like to Torque, and what to do. */
+  /* A face for an empty library. Search results still explain how to find a saved robot. */
   .connect-empty { display: flex; align-items: center; gap: 20px; padding: 20px 4px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); animation: rise-in var(--dur-3) var(--ease-out) both; }
-  .connect-empty-art { flex: none; width: 120px; height: 96px; fill: none; stroke: var(--line-strong); stroke-width: 1.6; stroke-linejoin: round; }
-  .connect-empty-art .wheel { stroke: var(--accent); animation: wheel-turn 3.2s var(--ease) infinite; transform-box: fill-box; transform-origin: center; }
-  .connect-empty-art .wheel:nth-of-type(2), .connect-empty-art .wheel:nth-of-type(3) { animation-delay: .4s; }
+  .connect-empty:has(.connect-empty-art:not([hidden])) { justify-content: center; align-items: center; }
+  .connect-empty-art { flex: none; width: 60px; height: 60px; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .connect-empty-art circle { fill: var(--muted); stroke: none; }
   .connect-empty p { display: grid; gap: 4px; margin: 0; }
   .connect-empty b { font-size: var(--text-lg); }
   .connect-empty span { color: var(--muted); }
@@ -200,7 +200,7 @@
   .network-binding { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0 0; color: var(--quiet); font-size: var(--text-sm); }
   .network-binding > :first-child { flex-shrink: 0; }
   .network-binding strong { color: var(--text); font-weight: 500; text-align: right; overflow-wrap: anywhere; }
-  #robot-address-toggle { margin-top: 4px; }
+  #robot-options { margin-top: 12px; }
   .robot-discovery { margin: 20px 0 0; padding: 16px 0 0; border-top: 1px solid var(--line); }
   .robot-discovery h3 { margin: 0 0 4px; }
   #discovery-results { display: grid; gap: 8px; }

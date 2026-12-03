@@ -165,3 +165,53 @@
 .fc-over.picking .fc-out.pick polygon { fill: var(--accent); fill-opacity: .15; stroke-width: 4; }
 .fc-over.picking .fc-out.pick:hover polygon { fill-opacity: .4; }
 }
+
+@layer features {
+  [data-fc-nav-slot] #cal-line-nav { display: grid; grid-template-columns: 1fr; width: 100%; }
+  #cal-line-nav { margin-block-end: var(--gap, 12px); flex-wrap: wrap; }
+  #cal-hardware-tests { display: grid; grid-template-columns: minmax(16rem, .9fr) minmax(0, 1.5fr); align-items: start; gap: clamp(var(--space-4), 4vw, 4rem); }
+  .hardware-basics p { max-inline-size: 48ch; }
+  .hardware-includes { padding-inline-start: 1.2em; margin-block: var(--space-3); }
+  .hardware-includes li + li { margin-block-start: var(--space-1); }
+  @media (max-width: 800px) { #cal-hardware-tests { grid-template-columns: 1fr; } }
+  #cal-line-panel { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  #cal-line-nav { flex-shrink: 0; }
+  #cal-hardware-tests [data-hardware-options] {
+    display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 15rem),1fr));
+    column-gap: var(--space-3); margin-block: 0 var(--space-2); padding: 0; border: 0;
+  }
+  #cal-hardware-tests [data-hardware-options] legend { font-size: var(--text-lg); font-weight: 600; }
+  #cal-hardware-tests [data-hardware-optional-row] { margin: 0; padding-block: var(--space-2); border-block-end: 1px solid var(--line); }
+  #cal-hardware-tests [data-ready=false] { cursor: default; }
+  #cal-hardware-tests [data-ready=false] b { color: var(--muted); }
+  #cal-hardware-tests [data-hardware-diagnostics] { margin-block-start: var(--space-4); border-block-start: 1px solid var(--line); padding-block-start: var(--space-3); }
+  #cal-hardware-tests [data-hardware-diagnostics] > label { display: grid; margin-block: var(--space-3); gap: var(--space-1); }
+  #cal-hardware-tests [data-hardware-row] label { display: grid; gap: var(--space-1); max-inline-size: 25ch; }
+  #cal-line-panel .proc-fields, #cal-hardware-tests .proc-fields, #cal-fieldcam .proc-fields {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .7rem; margin-block: .7rem;
+  }
+  #cal-line-panel .proc-fields label, #cal-fieldcam .proc-fields label { display: grid; gap: .2rem; min-width: 0; }
+
+  .cal-page[data-auto] > #cal-gate { flex-flow: row wrap; align-items: center; justify-content: space-between; padding-block: var(--space-2); }
+  .cal-page[data-auto] #cal-gate > .ce-none { padding: 0; margin: 0; min-height: 0; }
+  .cal-page[data-auto] #cal-gate > .button-row { margin: 0; }
+  #cal-line-panel { max-inline-size: 76rem; }
+  #cal-line-panel .lane-overview { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(8rem, .7fr); align-items: center; gap: var(--space-4); }
+  #cal-line-panel h2 { margin-block: 0 var(--space-2); }
+  #cal-line-panel .lane-overview p { max-inline-size: 56ch; }
+  #cal-line-panel .cal-lane-preview { text-align: center; margin: 0; }
+  #cal-line-panel .cal-lane-preview svg { width: min(100%, 14rem); height: auto; color: var(--muted); }
+  #cal-line-panel figcaption { font-size: var(--text-sm); color: var(--muted); }
+  #cal-line-panel > details, #cal-auto-values > details { margin-block-start: var(--space-3); padding-block: var(--space-2); border-block-start: 1px solid var(--line); }
+  #cal-line-panel [data-lane-history] { margin-block-start: var(--space-2); }
+  @media (max-width: 600px) { #cal-line-panel .lane-overview { grid-template-columns: 1fr; } }
+
+.cal-lane-preview .lane-grid { stroke: var(--line-strong); stroke-width: .5; fill: none; }
+  .cal-lane-preview .lane-tag { fill: var(--text); }
+  .cal-lane-preview rect, .cal-lane-preview polygon { fill: var(--surface); stroke: currentColor; stroke-width: .7; }
+  .cal-lane-preview line { stroke: var(--accent); stroke-width: 1.5; }
+  .cal-lane-preview circle { fill: var(--accent); }
+  #cal-line-panel .lane-photo { width: min(100%, 48rem); height: auto; cursor: crosshair; }
+  #cal-auto-values th, #cal-auto-values td { text-align: start; padding: .4rem; overflow-wrap: anywhere; }
+  #cal-auto-values { margin-block: .8rem; }
+}

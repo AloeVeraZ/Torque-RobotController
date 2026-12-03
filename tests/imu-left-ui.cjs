@@ -75,7 +75,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
     assert.ok(await page.locator('#cal-gate-sim').isHidden(),'the live FTC hub stays the calibration target');
     assert.ok(await page.locator('#calibrate-view [data-sample-banner]').isHidden());
     assert.equal(await page.locator('#cal-imucal [data-fca-sim]').count(),0);
-    await page.click('[data-cal-top=imucal]');
+    await page.click('[data-cal-top=imucal]');await page.click('[data-hardware-general]');
     const specialist=page.locator('#cal-imucal [data-fca-procedure=fused]');
     await soon('the live Pinpoint is offered after General tuning',()=>specialist.isVisible());
     const sentBefore=await app.evaluate(()=>global.__driveCommands||0);
@@ -182,7 +182,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
     await app.evaluate(()=>{global.__wifi=true;});
     await page.reload();await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForSelector('#rs-configs .rs-config [data-cfg=edit]',{state:'attached'});
-    await page.evaluate(()=>window.deck.page('calibrate'));await page.click('[data-cal-top=imucal]');
+    await page.evaluate(()=>window.deck.page('calibrate'));await page.click('[data-cal-top=imucal]');await page.click('[data-hardware-general]');
     await soon('Debug starts for the Wi-Fi calibration',async()=>await page.getAttribute('#cal-debug','data-debug-run')==='running',20000);
     await send({manifest:MAN});await soon('Wi-Fi Pinpoint procedure',()=>specialist.isVisible());
     const advanced=id=>page.locator(`#cal-imucal [data-fca-procedure="${id}"]`),resume=page.locator('#cal-imucal [data-fca="resume"]');

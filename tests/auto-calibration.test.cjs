@@ -112,3 +112,55 @@ test('a virtual Debug pulse measures powered strafe, and a broken link invalidat
     assert.equal(p.calibration.chassis.driveReference,undefined);assert.equal(listeners.size,0);
   }finally{clearInterval(timer);}
 });
+
+test('the individual hardware list exposes ready localizers before General and explains blocked rows',()=>{
+  const p=project('optical');
+  const options={individual:true};
+  const online=A.plan(p,live(p),options).steps;
+  const row=(list,id)=>list.find(step=>step.id===id);
+  assert.ok(row(online,'mecanum'));
+  assert.equal(row(online,'mecanum').blocked,undefined);
+  assert.equal(row(online,'optical').blocked,undefined);
+  assert.equal(row(online,'tests').blocked,undefined);
+  assert.match(row(online,'drive-reference').blocked,/Verify the four drive encoder/);
+  assert.match(row(online,'foresight').blocked,/localizer/);
+  const offline=A.plan(p,undefined,options).steps;
+  assert.match(row(offline,'optical').blocked,/Connect the Control Hub/);
+  assert.equal(row(offline,'fused'),undefined);
+  assert.deepEqual(A.plan(p,live(p)).steps.map(s=>s.id),['general']);
+});
+
+test('registered camera travel recovers independent axes from synchronized stationary wheel readings and survives reload',()=>{
+  const p=project(),S=require('../ui/field-camera-solve.js'),FC=require('../ui/sim-field-camera.js');
+  const R=require('../ui/field-calibration-reference.js'),History=require('../ui/calibration-history.js');
+  general(p);
+  const camera=p.calibration.fieldCamera=FC.settings({source:{kind:'local',deviceId:'test'},camera:{source:'local:test',
+    cam:S.lookAt({position:[73,69,150],target:[72,72,0],width:860,height:640,f:700})},
+    setup:{fieldOk:true,robotSet:true},tags:{corners:{ids:[1,2,3,4],turns:[0,0,0,0]},robot:{id:5}}});
+  const dep=A.dependency(p,'field-camera'),pose={x:60,y:60,heading:90},ref={dependency:dep};
+  camera.knownPose=R.register(camera,dep,pose,[.05,.15,.35,.45].map(t=>({...pose,t})),.5);
+  const measured=[];
+  for(const [motion,axis,inches] of [['forward','forward',12],['reverse','forward',-12],['left','strafe',6],['right','strafe',-6]]){
+    const trace=[],readings=[];
+    for(let i=0;i<=30;i++){
+      const t=i/20,fraction=Math.max(0,Math.min(1,(i-9)/12)),d=inches*fraction;
+      const row={t,x:pose.x-(axis==='strafe'?d:0),y:pose.y+(axis==='forward'?d:0),heading:pose.heading};
+      trace.push(row);
+      const ticks=Math.round(Math.sign(inches)*160*fraction);
+      readings.push({t:t+.002,counts:(axis==='strafe'?[-1,-1,1,1]:[1,-1,1,-1]).map(v=>v*ticks)});
+    }
+    const leg={trace,motion,evidence:{settled:true}};
+    assert.equal(A.cameraDriveTrial(p,leg,readings,ref,2),null,'uncertainty too large for travel');
+    assert.equal(A.cameraDriveTrial(p,leg,readings.map(r=>({...r,t:r.t+4})),ref,.1),null,'unsynchronized sensors');
+    const trial=A.cameraDriveTrial(p,leg,readings,ref,.1);assert.ok(trial);
+    assert.equal(trial.axis,axis);assert.ok(Math.abs(trial.inches-inches)<1e-8);measured.push(trial);
+    History.append(p,'camera-tags',{outcome:'miss',driveTrials:[trial],trace},'control-hub');
+  }
+  A.acceptDrive(p,measured);
+  p.calibration=T.sanitize(JSON.parse(JSON.stringify(p.calibration)));
+  assert.equal(p.calibration.runs.length,4);assert.equal(p.calibration.runs[2].trace.length,31);
+  assert.equal(A.driveCalibration(p).forwardInchesPerTick,.075);
+  assert.equal(A.driveCalibration(p).strafeInchesPerTick,.0375);
+  p.calibration.fieldCamera.tags.robot.yaw=50;
+  assert.equal(A.driveCalibration(p),null);assert.equal(p.calibration.runs[0].outcome,'miss');
+});

@@ -20,17 +20,19 @@
     return roles;
   }
   function dependency(project,kind){
+    if(kind==='field-camera'){
+      const c=project.calibration?.fieldCamera,r=project.robot||{};
+      // Project sanitization omits null object properties. Restore the optional corner label for a stable registration key.
+      const tags=c?.tags?.corners?{...c.tags,corners:{...c.tags.corners,how:c.tags.corners.how??null}}:c?.tags;
+      const data=[project.setupId,c?.source,c?.camera?.at,c?.setup,tags,c?.camera?.cam,r.heightIn,c?.robotSize?.height];
+      return tune().hash(JSON.stringify(data,(_k,v)=>finite(v)?+v.toPrecision(8):v));
+    }
     const r=project.robot||{},st=wiring().state(project),roles=encoderRoles(project),loc=project.sensors?.localization;
     const device=x=>[x.key,x.name,x.via,x.hub,x.port,x.bus,x.model,r.devices?.[x.key.replace(/^robot\./,'')]?.reversed];
     const drive=[project.setupId,project.controller,r.drivetrain,r.wheelDiameterMm,r.driveRpm,r.wheelPos,config().hubMounting(r),
       r.sensorPlace?.imu,r.odometry?.imu,st.rows.filter(x=>x.role==='drive').map(x=>st.wiring.devices[x.key]?.ratio),st.rows.filter(x=>['drive','imu'].includes(x.role)).map(device),roles];
     const h=value=>tune().hash(value);
     if(kind==='drive')return h(drive);
-    if(kind==='field-camera'){
-      const c=project.calibration?.fieldCamera;
-      const data=[project.setupId,c?.source,c?.camera?.at,c?.setup,c?.tags,c?.camera?.cam,r.heightIn,c?.robotSize?.height];
-      return h(JSON.stringify(data,(_k,v)=>finite(v)?+v.toPrecision(8):v));
-    }
     const od=config().centredOdometry(r),localizer=[loc,...st.rows.filter(x=>['pod','pinpoint','otos'].includes(x.role)||x.kind==='octoquad').map(device),
       loc==='fused'?[od.pinpoint,r.sensorPlace?.pinpoint]:loc==='optical'?[od.otos,r.sensorPlace?.otos]:loc==='odometry'||loc==='odometry3'?od.pods:null];
     if(kind==='localizer')return h(localizer);
@@ -57,13 +59,36 @@
     odometry:['Two dead wheels and IMU','Confirm the forward and strafe counter ports. Measure signed travel, check the hub mounting and turn about the chassis center.'],
     odometry3:['Three dead wheels','Confirm the left, right and strafe counter ports. Measure both axes and turn about the chassis center. Use the IMU procedure when heading comes from the hub.']
   };
-  function plan(project,live={}){
+  const mecanumStep=['mecanum','Mecanum drivetrain','In the Quickstart Mecanum procedure, confirm the four hardware names and wheel directions. Save its generated drivetrain configuration.'];
+  const referenceStep=['drive-reference','Measure drive encoder travel','Mark the start, drive a short distance forward, back, left and right, and measure the signed travel for each move.'];
+  const foresightStep=['foresight','Pedro Foresight','Run Mecanum, the matching localizer and Foresight on the Control Hub. Save the complete generated Foresight configuration.'];
+  const testsStep=['tests','Pedro Tests','Use Localization, then run hold, line and curve checks. Record the actual endpoint and the scoring mechanism outcome.'];
+  function plan(project,live={}, {individual=false}={}){
     const steps=[],faults=[],add=(id,title,detail)=>steps.push({id,title,detail});
     if(project.controller!=='ftc'||project.robot?.drivetrain!=='mecanum')return {steps,faults};
     add('general','General chassis tuning','Check the four drive motors and heading. Watch one forward move and one slide to identify their directions.');
     const {manifest,frame,values={},source}=live;
-    if(!manifest||!frame||!['control-hub','simulation'].includes(source))return {steps,faults};
     const st=wiring().state(project),loc=project.sensors?.localization;
+    const which=localizerSteps[loc],liveHub=!!manifest&&!!frame&&source==='control-hub';
+    const finish=({driveReady=false,xy=false}={})=>{
+      if(!individual)return {steps,faults};
+      const offline='Connect the Control Hub and wait for live Torque Debug readings.';
+      const blocked=(args,reason)=>{if(!steps.some(s=>s.id===args[0])){
+        add(...args);steps.at(-1).blocked=liveHub?reason:offline;
+      }};
+      blocked(mecanumStep,'Configure all four drive motors and check that they appear in the live configuration.');
+      blocked(referenceStep,'Verify the four drive encoder channels and wheel directions in General chassis tuning.');
+      if(which)blocked([loc,...which],faults.find(s=>/pod|Pinpoint|OTOS/.test(s))||'Check the configured localizer and its live readings.');
+      if(st.rows.some(r=>r.kind==='octoquad'))blocked(['octoquad','OctoQuad MK2','Use the OctoQuadFTC driver and the Quickstart OctoQuad tuner.'],
+        'Check the OctoQuad driver and the two assigned pod channels.');
+      if(st.rows.some(r=>r.role==='pinpoint')&&loc!=='fused')blocked(['pinpoint-heading','Pinpoint heading','Check the heading sign and drift on a counted turn.'],
+        'Check that the configured Pinpoint is supplying live heading.');
+      const waiting=driveReady&&xy?'Save the matching localizer configuration before the Foresight handoff.':
+        'This procedure needs four live drive motors and a configured position source.';
+      blocked(foresightStep,waiting);blocked(testsStep,waiting);
+      return {steps,faults};
+    };
+    if(individual&&!liveHub||!manifest||!frame||!['control-hub','simulation'].includes(source))return finish();
     const mnames=manifest.motors||[],devices=manifest.i2c||[];
     const responding=d=>{const i=devices.indexOf(d);return i>=0 && frame.on?.[i]!==0 && frame.on?.[i]!==-1 &&
       (frame.on?.[i]===1||Object.keys(frame.i?.[i]?.v||{}).length>0);};
@@ -74,22 +99,22 @@
     const hub=imu&&findDevice(imu.name,'imu');
     if(!hub)faults.push('The configured hub IMU is not reporting. Check its name and live readings.');
     const rec=project.calibration?.chassis?.byGeneral;
-    if(!rec || rec.hardware!==dependency(project,'drive') || rec.source!==source)return {steps,faults};
+    const general=rec?.hardware===dependency(project,'drive')&&rec?.source===source?rec:null;
+    if(!general&&!individual)return {steps,faults};
     let xy=false;
     const physical=source==='control-hub';
     const encoders=hub && feedback(project,source);
     if(encoders && drive.every(r=>mnames.includes(r.name))){
-      add('drive-reference','Measure drive encoder travel','Mark the start, drive a short distance forward, back, left and right, and measure the signed travel for each move.');
+      add(...referenceStep);
       xy=!!driveCalibration(project)&&['gyro','encoders'].includes(loc);
     }
-    const which=localizerSteps[loc];
     if(which){
       const pods=st.rows.filter(r=>r.role==='pod');
       const device=st.rows.find(r=>r.role===(loc==='fused'?'pinpoint':'otos'));
       if(loc==='odometry'||loc==='odometry3'){
         const names=pods.map(r=>r.via||r.name),expected=loc==='odometry'?2:3;
         for(const n of names)if(!mnames.includes(n)||!finite(values['m:'+n+':pos']))faults.push('The configured odometry pod on '+n+' has no live counter. Check its encoder port.');
-        const quiet=names.filter(n=>rec.evidence?.encoders?.[n]?.status==='no-counts');
+        const quiet=names.filter(n=>general?.evidence?.encoders?.[n]?.status==='no-counts');
         for(const n of quiet)faults.push('The configured pod on '+n+' did not count during the chassis moves. Check the pod and cable.');
         xy=!quiet.length && names.length===expected && new Set(names).size===expected && names.every(n=>mnames.includes(n)&&finite(values['m:'+n+':pos'])) && !!hub;
         if(xy)add(loc,which[0],which[1]+' Counter names in role order: '+names.join(', ')+'.');
@@ -119,14 +144,16 @@
     if(physical && onboard?.serial && onboard.serial!=='sim' && manifest.cameras?.includes(onboard.name) && onboard.mountVerified===true && onboard.tagPoseLive===true &&
        [cal?.fx,cal?.fy].every(n=>finite(n)&&n>0) && [cal?.cx,cal?.cy].every(finite))
       add('onboard-vision','Onboard vision fusion','Check the registered onboard camera against a separate field mark before combining its pose with odometry.');
-    if(xy && physical && drive.length===4 && drive.every(r=>mnames.includes(r.name))){
-      steps.splice(1,0,{id:'mecanum',title:'Mecanum drivetrain',detail:'In the Quickstart Mecanum procedure, confirm the four hardware names and wheel directions. Save its generated drivetrain configuration.'});
-      if(which&&!pedroHardware()?.measured(project)?.localizer)return {steps,faults};
-
-      add('foresight','Pedro Foresight','Run Mecanum, the matching localizer and Foresight on the Control Hub. Save the complete generated Foresight configuration.');
-      add('tests','Pedro Tests','Use Localization, then run hold, line and curve checks. Record the actual endpoint and the scoring mechanism outcome.');
+    const driveReady=physical&&drive.length===4&&drive.every(r=>mnames.includes(r.name));
+    if(driveReady&&(xy||individual)){
+      const [id,title,detail]=mecanumStep;steps.splice(1,0,{id,title,detail});
+      if(xy){
+        const localizerReady=!which||!!pedroHardware()?.measured(project)?.localizer;
+        if(localizerReady)add(...foresightStep);
+        if(localizerReady||individual)add(...testsStep);
+      }
     }
-    return {steps,faults};
+    return finish({driveReady,xy});
   }
   function fieldReferenceReady(project,ref){
     const fc=project.calibration?.fieldCamera;
@@ -205,6 +232,36 @@
       detach();complete=false;return driveTrial(project,{axis,source,hardware,samples,method:'powered',reference});
     }};
   }
+  // Video and Debug arrive on separate clocks. Pair stationary windows by renderer time at both ends.
+  function cameraDriveTrial(project,leg,readings,reference,uncertainty){
+    if(!leg.evidence?.settled||!Array.isArray(leg.trace)||leg.trace.length<6||!Array.isArray(readings)||
+        !finite(uncertainty)||uncertainty<0)return null;
+    const trace=leg.trace,first=trace[0],last=trace.at(-1),body=leg.motion==='left'||leg.motion==='right'?'strafe':'forward';
+    const windowAt=end=>{const t=end?last.t:first.t,frames=trace.filter(p=>end?p.t>=t-.35:p.t<=t+.35);
+      if(frames.length<3||frames.at(-1).t-frames[0].t<.2)return null;
+      const mid=frames[Math.floor(frames.length/2)];
+      if(frames.some(p=>Math.hypot(p.x-mid.x,p.y-mid.y)>.35||Math.abs(((p.heading-mid.heading+540)%360)-180)>2))return null;
+      const nearby=readings.filter(r=>r.t>=frames[0].t&&r.t<=frames.at(-1).t);
+      if(nearby.length<2||nearby.some(r=>r.counts.some((v,i)=>!Number.isSafeInteger(v)||Math.abs(v-nearby[0].counts[i])>2)))return null;
+      return {pose:mid,counts:nearby[Math.floor(nearby.length/2)].counts};};
+    const a=windowAt(false),b=windowAt(true);if(!a||!b)return null;
+    const theta=a.pose.heading*Math.PI/180,dx=b.pose.x-a.pose.x,dy=b.pose.y-a.pose.y;
+    const x=dx*Math.cos(theta)+dy*Math.sin(theta),y=-dx*Math.sin(theta)+dy*Math.cos(theta);
+    const inches=body==='forward'?x:y;
+    if(Math.sign(inches)!==(['reverse','right'].includes(leg.motion)?-1:1)||Math.abs(inches)<Math.max(1,10*uncertainty)||
+      Math.abs(body==='forward'?y:x)>Math.max(uncertainty,Math.abs(inches)*.1))return null;
+    const frames=trace.filter(p=>p.t>=a.pose.t&&p.t<=b.pose.t),samples=[];
+    let j=0;
+    for(const p of frames){
+      while(j+1<readings.length&&Math.abs(readings[j+1].t-p.t)<Math.abs(readings[j].t-p.t))j++;
+      if(!readings[j]||Math.abs(readings[j].t-p.t)>.15)return null;
+      const counts=p===a.pose?a.counts:p===b.pose?b.counts:readings[j].counts;
+      samples.push({t:p.t*1000,heading:((p.heading-a.pose.heading+540)%360)-180,counts});
+    }
+    try{return driveTrial(project,{axis:body,hardware:dependency(project,'drive'),source:'control-hub',method:'powered',samples,
+      reference:{...reference,kind:'field-camera',tracked:true,knownPoseChecked:true,synchronized:true,inches}});}
+    catch{return null;}
+  }
   function acceptDrive(project,trials){
     if(!Array.isArray(trials)||!trials.length)return fail('Measure forward and strafe travel first.');
     const source=trials[0].source,hardware=dependency(project,'drive'),motors=feedback(project,source);
@@ -274,5 +331,5 @@
     return (project.calibration?.chassis?.endpoints||[]).filter(r=>r.routeId===routeId&&r.routeVersion===routeVersion&&
       r.hardware===hardware&&(!r.camera||r.camera===dependency(project,'field-camera')));
   }
-  return {encoderRoles,dependency,plan,driveTrial,captureDrive,acceptDrive,undoDrive,driveCalibration,recordEndpoint,endpoints};
+  return {encoderRoles,dependency,plan,driveTrial,cameraDriveTrial,captureDrive,acceptDrive,undoDrive,driveCalibration,recordEndpoint,endpoints};
 });

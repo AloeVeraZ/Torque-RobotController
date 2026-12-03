@@ -36,6 +36,7 @@ const pad=(id,index,y=0)=>({id,index,connected:true,mapping:'standard',axes:[0,y
   await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y:from}]});for(let step=1;step<=8;step++)await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:from+(to-from)*step/8}]});await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await page.waitForFunction(()=>document.querySelector('#wifi-list').scrollTop>0);
   await tap(page,page.locator('#network-chip'));
   console.log('Touch check: Wi-Fi list swiped.');
+  await tap(page,page.locator('#robot-options summary'));
   await tap(page,page.locator('#robot-url'));await page.waitForFunction(()=>document.querySelector('#touch-keyboard')?.matches(':popover-open'));
   const url=`http://127.0.0.2:${server.address().port}/`;await type(page,url);assert.equal(await page.locator('#robot-url').inputValue(),url);
   await key(page,'Backspace');await key(page,'/');assert.equal(await page.locator('#robot-url').inputValue(),url);

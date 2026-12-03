@@ -144,3 +144,15 @@ test('simulated camera, poor: no tags read, and the plain warning instead of an 
   assert.ok(frames.every(f=>f.length<4),'it cannot read the corner tags');
   assert.match(F.noTagWords(cam.width,cam.height),/tags need to be at least \d+ mm/);
 });
+
+test('the roof mount, measured footprint and four surveyed corners survive project reload',()=>{
+  const T=require('../ui/sim-tune.js'),base=F.settings({tags:{corners:{ids:[1,2,3,4],turns:[0,0,0,0]},robot:{id:5}}});
+  Object.assign(base.tags.robot,{height:16,sizeMm:80,dx:2.5,dy:-3,yaw:28});
+  base.robotSize.footprint={length:20,width:17};
+  base.tags.corners.survey=F.layoutOf(base,12).corners.map(c=>({x:c.x+.4,y:c.y-.2,z:1,yaw:c.yaw+2}));
+  const saved=F.settings(T.sanitize({fieldCamera:base}).fieldCamera),l=F.layoutOf(saved,12);
+  assert.deepEqual(saved.robotSize.footprint,{length:20,width:17});
+  assert.deepEqual([l.robot.height,l.robot.dx,l.robot.dy,l.robot.yaw],[16,2.5,-3,28]);
+  assert.ok(Math.abs(l.robot.size-64/25.4)<1e-9);
+  l.corners.forEach((c,i)=>{const m=base.tags.corners.survey[i];assert.ok(Math.abs(c.x-m.x)<.0001);assert.equal(c.yaw,m.yaw);});
+});

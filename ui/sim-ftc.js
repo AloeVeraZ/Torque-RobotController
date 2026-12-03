@@ -66,6 +66,76 @@
     return 'GoBildaPinpointDriver.GoBildaOdometryPods.'+(pp.pods==='swingarm'?'goBILDA_SWINGARM_POD':'goBILDA_4_BAR_POD');
   }
   function hardwareIfSupported(robot,localization){try{return hardware(robot,localization);}catch{return null;}}
+  function autonomousHardware(project,swerve=null){
+    const h=hardware(project.robot,project.sensors.localization,swerve),used=[];
+    if(project.controller!=='ftc'||h.drive.kind!=='mecanum')return h;
+    const auto=globalThis.DeckAutoCalibration||require('./auto-calibration.js');
+    const pedro=globalThis.DeckPedroHardwareCalibration||require('./pedro-hardware-calibration.js');
+    const measured=pedro.measured(project),record=project.calibration?.chassis?.byGeneral;
+    const evidence=record?.source==='control-hub'&&record.hardware===auto.dependency(project,'drive')?record.evidence:null;
+    const wheels=Object.entries(h.drive.motors),sign=v=>v===1||v===-1;
+    const note=(parameter,value,unit='')=>used.push({parameter,value,unit,target:'native'});
+    for(const [key,m] of wheels){
+      const observed=evidence?.wheels?.[key],stock=measured.drivetrain?.fields;
+      const mount=observed?.name===m.name&&sign(observed.driveSign)?observed.driveSign:stock?.[key+'Name']===m.name?(stock[key+'Direction']==='REVERSE'?-1:1):null;
+      if(mount!==null){m.mount=mount;note(m.name+' direction',mount<0?'Reverse':'Forward');}
+    }
+    if(['encoders','gyro','odometry','odometry3'].includes(h.localization)&&(!h.pinpointImu||h.imu!==h.pinpoint)&&
+        evidence?.heading?.name===h.imu&&evidence.heading.kind==='hub')
+      note(h.imu+(h.pinpointImu?' fallback yaw scale':' yaw scale'),h.imuScale);
+    const drive=auto.driveCalibration(project);
+    if(drive&&['encoders','gyro'].includes(h.localization)&&wheels.every(([key,m])=>drive.motors[key].name===m.name&&sign(drive.motors[key].sign))){
+      h.localization='encoders';h.drive.reference=drive;
+      note('Forward travel scale',drive.forwardInchesPerTick,'in/tick');
+      note('Strafe travel scale',drive.strafeInchesPerTick,'in/tick');
+    }
+    const localizer=measured.localizer,fields=localizer?.fields;
+    if(localizer?.type==='PinpointConfig'&&fields.name===h.pinpoint&&h.pinpointMount){
+      const mm={INCH:25.4,MM:1,CM:10,METER:1000},inches=value=>fields.offsetUnits==='INCH'?value:value*mm[fields.offsetUnits]/25.4;
+      const m=h.pinpointMount;
+      m.xOffset=inches(fields.xPodOffset);m.yOffset=inches(fields.yPodOffset);
+      m.xReversed=fields.xPodDirection==='REVERSED';m.yReversed=fields.yPodDirection==='REVERSED';
+      m.customResolution=fields.ticksPerUnit!==undefined;
+      if(m.customResolution){m.ticksPerMm=fields.ticksPerUnit/mm[fields.encoderResolutionUnit||'INCH'];note('Pinpoint resolution',m.ticksPerMm,'ticks/mm');}
+      else{m.pods=fields.podType==='goBILDA_SWINGARM_POD'?'swingarm':'4bar';note('Pinpoint pod type',m.pods==='swingarm'?'goBILDA swing arm':'goBILDA four bar');}
+      note('Pinpoint forward pod offset',m.xOffset,'in');note('Pinpoint strafe pod offset',m.yOffset,'in');
+      note('Pinpoint forward pod direction',m.xReversed?'Reverse':'Forward');note('Pinpoint strafe pod direction',m.yReversed?'Reverse':'Forward');
+    }else if(localizer?.type==='OTOSConfig'&&fields.name===h.otos&&h.otosMount){
+      const m=h.otosMount;
+      m.linearScalar=fields.linearScalar;m.angularScalar=fields.angularScalar;
+      note('OTOS linear scalar',fields.linearScalar);note('OTOS angular scalar',fields.angularScalar);
+      // Pedro rotates the robot frame by 90° and supplies the OTOS another 90° of angular offset.
+      const heading=(fields.offset[2]??0)*180/Math.PI+180;
+      if(Math.abs(((m.heading-heading)%360+540)%360-180)<1e-7){
+        m.x=-fields.offset[1];m.y=fields.offset[0];
+        note('OTOS forward offset',m.x,'in');note('OTOS left offset',m.y,'in');
+      }
+    }else if(localizer?.type==='TwoWheelConfig'&&h.localization==='odometry'){
+      const forward=h.pods.find(p=>p.axis==='forward'),strafe=h.pods.find(p=>p.axis==='strafe');
+      const settings=[[forward,fields.xPodName,fields.xPodDirection,fields.forwardTicksToInches,-fields.xPodOffset,'y','Forward pod'],
+        [strafe,fields.yPodName,fields.yPodDirection,fields.strafeTicksToInches,fields.yPodOffset,'x','Strafe pod']];
+      h.measuredPodEncoders=true;
+      for(const [pod,name,direction,scale,offset,axis,label] of settings){
+        pod.name=name;pod.reversed=direction==='REVERSE';pod.inchesPerTick=scale;pod.ticksPerInch=1/scale;pod[axis]=offset;
+        note(label+' encoder',name);note(label+' direction',pod.reversed?'Reverse':'Forward');
+        note(label+' scale',scale,'in/tick');note(label+' offset',offset,'in');
+      }
+    }
+    h.usedCalibration=used;
+    return h;
+  }
+  function nativeTurn(project,turn){
+    const ch=project?.calibration?.chassis,chosen=ch?.turnTune?.[turn?.which||'standard'];
+    if(!chosen||chosen.by!=='General chassis tuning')return turn;
+    const auto=globalThis.DeckAutoCalibration||require('./auto-calibration.js'),general=ch.byGeneral;
+    const H=globalThis.DeckChassisCal||require('./sim-chassis-cal.js');
+    const C=globalThis.DeckSimConfig||require('./sim-config.js'),setup=H.chassisOf(project,C);
+    const heading=H.hubHeading(setup)?'hub':H.pinHeading(setup)?'pinpoint':null;
+    if(general?.source!=='control-hub'||general.hardware!==auto.dependency(project,'drive')||
+        general.turnProfile?.at!==chosen.at||general.evidence?.heading?.kind!==heading)return H.turnOf({});
+    return turn||H.turnOf(ch);
+  }
+  function usedCalibration(project){try{return autonomousHardware(project).usedCalibration||[];}catch{return [];}}
   // Every device name a Control Hub export looks up, what the robot configuration must have under it, and the setting that
   // holds the name: the list Send to robot checks against the robot's own configuration. motorOrCr: the code uses
   // DcMotorSimple there, so a motor or a continuous servo both work. device: what the settings say it is, for adding it
@@ -77,6 +147,7 @@
   }
   // Java double literals: Java numeric literals retain a decimal point for generated calibration constants.
   const n=v=>{const s=String(Number(Number(v).toPrecision(6)));return /[.eE]/.test(s)?s:s+'.0';};
+  const exactNumber=v=>/[.eE]/.test(String(v))?String(v):v+'.0';
   const comment=s=>String(s||'').replace(/\*\//g,'* /').replace(/\\(?=u)/g,'\\ ').replace(/[\r\n]+/g,' ').trim();
   const javaString=s=>'"'+String(s).replace(/[\\"]/g,c=>'\\'+c).replace(/[\u0000-\u001f]/g,'')+'"';
   const names=list=>`new String[] {${list.map(javaString).join(', ')}}`;
@@ -115,7 +186,7 @@ public final class Constants {
     // Calibrate's IMU tuning found the Pinpoint alone counts a turn to the left as a turn to the right (options.turn: DeckChassisCal's turn()).
     const back=!!h.pinpointImu&&options?.turn?.backwards===true;
     // IMU only ("motors only"): nothing measures how far it went, so that is taken from what it was told to do and for how long, at the speeds Setup gives the robot. Only the heading is measured.
-    const timed=h.localization==='gyro'&&!sw,tSpeed=options?.tuning||{};
+    const timed=h.localization==='gyro'&&!sw,tSpeed=options?.tuning||{},driveReference=h.drive.reference;
     const extra=[...(sw?sw.imports:[]),...(h.imuMount?.imports||[])].filter(i=>!/^com\.qualcomm\.robotcore\.hardware\.\w+$/.test(i)&&!['com.qualcomm.hardware.rev.RevHubOrientationOnRobot','org.firstinspires.ftc.robotcore.external.navigation.AngleUnit'].includes(i));
     const direction=r=>`GoBildaPinpointDriver.EncoderDirection.${r?'REVERSED':'FORWARD'}`;
     return `package ${options.packageName}.drive;
@@ -131,7 +202,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 ${[...new Set(extra)].sort().map(i=>`import ${i};\n`).join('')}/** Motor names and directions, wheel gearing, the Control Hub's mounting and the odometry come from Torque's settings
  * (Setup → Robot controller); the guided check TeleOp finds the directions and odometry offsets on the robot.
- * Gains measured in simulation are starting values; calibrate distances and turns on the field.${sw?`
+ * Gains measured in simulation are starting values.${driveReference?' Forward and strafe scales come from measured marked travel.':''}${sw?`
  * A swerve: every pod is turned to the way the robot should move there by its own steering loop, as Calibrate tuned it
  * on the robot, taking the shortest way (turning, or staying and running its motor backwards), as in Torque TeleOp.`:''} */
 public final class RobotDrive implements Drivetrain, Localizer {
@@ -147,7 +218,8 @@ ${sw.steer.join('\n')}
     private double podRadius = 1e-6, steerTime = -1;
     private boolean podsRead;
 `:''}    private final DcMotorEx[] motors = new DcMotorEx[${motors.length}], pods = new DcMotorEx[${pods.length}];
-${pods.length?`    /** Each odometry pod's count direction: -1 for a pod that counts backward as the robot drives its way. */
+${driveReference?`    private static final int[] DRIVE_ENCODER_SIGN = {${motors.map(([key,m])=>driveReference.motors[key].sign*m.mount).join(', ')}};
+`:''}${pods.length?`    /** Each odometry pod's count direction: -1 for a pod that counts backward as the robot drives its way. */
     private static final int[] POD_SIGN = {${pods.map(p=>p.reversed?-1:1).join(', ')}};
 `:''}    private final IMU imu;
     private final GoBildaPinpointDriver pinpoint;
@@ -180,7 +252,7 @@ ${pods.map((p,i)=>`        pods[${i}]=map.get(DcMotorEx.class,${javaString(p.nam
         // The Pinpoint's pods: X is the forward pod (its offset: inches left of ${h.centre?.words||'the robot’s centre'}), Y the
         // strafe pod (inches forward of it). Resetting also calibrates its IMU, so the robot must be still at INIT. The reset takes about 0.25 s
         // and a position set before it ends is lost, so wait for it (Pedro's PinpointLocalizer waits 0.5 s too).
-        pinpoint.setOffsets(${n(pp.xOffset)},${n(pp.yOffset)},DistanceUnit.INCH);
+        pinpoint.setOffsets(${exactNumber(pp.xOffset)},${exactNumber(pp.yOffset)},DistanceUnit.INCH);
         pinpoint.setEncoderResolution(${pinpointResolution(pp)});
         pinpoint.setEncoderDirections(${direction(pp.xReversed)},${direction(pp.yReversed)});
         pinpoint.resetPosAndIMU();
@@ -189,8 +261,8 @@ ${pods.map((p,i)=>`        pods[${i}]=map.get(DcMotorEx.class,${javaString(p.nam
         // Where the OTOS sits (inches forward and left of ${h.centre?.words||'the robot’s centre'}) and where its X axis points (counterclockwise
         // from the robot's front), as SparkFun's offset takes them; then its scalars, and its IMU calibrated at INIT.
         otos.setLinearUnit(DistanceUnit.INCH);otos.setAngularUnit(AngleUnit.RADIANS);
-        otos.setOffset(new SparkFunOTOS.Pose2D(${n(ot.x)},${n(ot.y)},Math.toRadians(${n(ot.heading)})));
-        otos.setLinearScalar(${n(ot.linearScalar)});otos.setAngularScalar(${n(ot.angularScalar)});
+        otos.setOffset(new SparkFunOTOS.Pose2D(${exactNumber(ot.x)},${exactNumber(ot.y)},Math.toRadians(${n(ot.heading)})));
+        otos.setLinearScalar(${exactNumber(ot.linearScalar)});otos.setAngularScalar(${exactNumber(ot.angularScalar)});
         otos.calibrateImu();otos.resetTracking();`:''}
         setPose(Pose.zero());
     }
@@ -208,7 +280,7 @@ ${sw?`    /** Where each pod points now: its absolute encoder, from the reading 
     private void readPods(){for(int i=0;i<podAngle.length;i++)podAngle[i]=ENCODER_SIGN[i]*(encoder[i].getVoltage()-ZERO_VOLTS[i])/VOLTS_PER_TURN*360.0;podsRead=true;}
 `:''}    public void update(){
         ${sw?'readPods();':''}double now=clock.seconds(),dt=now-lastTime;if(dt<=0)return;lastTime=now;Pose p=state.pose(),next;
-        double yaw=imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS),dh=${h.imuScale&&h.imuScale!==1?`${n(h.imuScale)}*`:''}DeckFollower.angle(yaw-oldImu);oldImu=yaw;
+        double yaw=imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS),dh=${h.imuScale&&h.imuScale!==1?`${exactNumber(h.imuScale)}*`:''}DeckFollower.angle(yaw-oldImu);oldImu=yaw;
         // The Pinpoint turns with its own IMU; while it does not answer (a loose cable), the Control Hub's IMU carries the heading.
 ${h.pinpointImu?`        // The Pinpoint alone: its IMU says how far the robot turned. While it does not answer (a loose cable), the Control Hub's IMU does.${back?`
         // Calibrate (IMU tuning) found the Pinpoint counts a turn to the left as a turn to the right, so its turn is taken the other way round.`:''}
@@ -222,11 +294,15 @@ ${sw?`            // Each wheel rolled along the way its pod points; less what t
             double forward=0,left=0;
             for(int i=0;i<motors.length;i++){int ticks=motors[i].getCurrentPosition();double d=(ticks-before[i])*${n(1/h.drive.ticksPerInch)},a=Math.toRadians(podAngle[i]);before[i]=ticks;forward+=d*Math.cos(a)+POD_Y[i]*dh;left+=d*Math.sin(a)-POD_X[i]*dh;}
             forward/=motors.length;left/=motors.length;`:timed?`            // No position sensing: the distance is the power it was given, at the robot's own speed, for the time since the last look.
-            double forward=toldForward*${n(tSpeed.maxForward||60)}*dt,left=${kind==='tank'?'0':`toldStrafe*${n(tSpeed.maxStrafe||50)}*dt`};`:`            double[] d=new double[motors.length];for(int i=0;i<d.length;i++){int ticks=motors[i].getCurrentPosition();d[i]=(ticks-before[i])*${n(1/h.drive.ticksPerInch)};before[i]=ticks;}
+            double forward=toldForward*${n(tSpeed.maxForward||60)}*dt,left=${kind==='tank'?'0':`toldStrafe*${n(tSpeed.maxStrafe||50)}*dt`};`:driveReference?`            // FTC's motor direction also changes its encoder sign. Convert SDK counts back to the measured wheel signs.
+            double[] d=new double[motors.length];
+            for(int i=0;i<d.length;i++){int ticks=motors[i].getCurrentPosition();d[i]=(ticks-before[i])*(double)DRIVE_ENCODER_SIGN[i];before[i]=ticks;}
+            double forward=(d[0]+d[1]+d[2]+d[3])/4*${exactNumber(driveReference.forwardInchesPerTick)};
+            double left=(-d[0]+d[1]+d[2]-d[3])/4*${exactNumber(driveReference.strafeInchesPerTick)};`:`            double[] d=new double[motors.length];for(int i=0;i<d.length;i++){int ticks=motors[i].getCurrentPosition();d[i]=(ticks-before[i])*${n(1/h.drive.ticksPerInch)};before[i]=ticks;}
             double forward=${kind==='tank'?'('+motors.map((_,i)=>`d[${i}]`).join('+')+')/'+motors.length:'(d[0]+d[1]+d[2]+d[3])/4'},left=${kind==='tank'?'0':'(-d[0]+d[1]+d[2]-d[3])/4'};`}
-${pods.length?`            double[] pod=new double[pods.length];for(int i=0;i<pods.length;i++){int ticks=pods[i].getCurrentPosition();pod[i]=(ticks-podBefore[i])*POD_SIGN[i];podBefore[i]=ticks;}
-            forward=(${pods.map((p,i)=>p.axis==='forward'?`pod[${i}]*${n(1/p.ticksPerInch)}+${n(p.y)}*dh`:null).filter(Boolean).map(t=>'('+t+')').join('+')})/${pods.filter(p=>p.axis==='forward').length};
-            left=${pods.map((p,i)=>p.axis==='strafe'?`pod[${i}]*${n(1/p.ticksPerInch)}-(${n(p.x)})*dh`:null).filter(Boolean).join('+')};`:''}
+${pods.length?`            double[] pod=new double[pods.length];for(int i=0;i<pods.length;i++){int ticks=pods[i].getCurrentPosition();pod[i]=(ticks-podBefore[i])*POD_SIGN[i]${h.measuredPodEncoders?'*(pods[i].getDirection()==DcMotorSimple.Direction.REVERSE?-1:1)':''};podBefore[i]=ticks;}
+            forward=(${pods.map((p,i)=>p.axis==='forward'?`pod[${i}]*${p.inchesPerTick?exactNumber(p.inchesPerTick):n(1/p.ticksPerInch)}+(${p.inchesPerTick?exactNumber(p.y):n(p.y)})*dh`:null).filter(Boolean).map(t=>'('+t+')').join('+')})/${pods.filter(p=>p.axis==='forward').length};
+            left=${pods.map((p,i)=>p.axis==='strafe'?`pod[${i}]*${p.inchesPerTick?exactNumber(p.inchesPerTick):n(1/p.ticksPerInch)}-(${p.inchesPerTick?exactNumber(p.x):n(p.x)})*dh`:null).filter(Boolean).join('+')};`:''}
             double mid=p.heading()+dh/2;next=new Pose(p.x()+forward*Math.cos(mid)-left*Math.sin(mid),p.y()+forward*Math.sin(mid)+left*Math.cos(mid),p.heading()+dh);
         }
         // A reading that is not a number (a sensor that failed mid-read) is no reading: the pose stays where it was, and the
@@ -1549,11 +1625,11 @@ ${spinLoop('counts(pinpoint)','pinpoint.getHeading(AngleUnit.RADIANS)').replace(
       gets.push(`        DcMotorEx[] pods = new DcMotorEx[POD_NAMES.length];`,`        for (int i = 0; i < pods.length; i++) pods[i] = hardwareMap.tryGet(DcMotorEx.class, POD_NAMES[i]);`);
       consts.push('    /** The odometry pods, which are forward pods (the others measure sideways), and their directions as set up in Torque. */',
         `    private static final String[] POD_NAMES = ${names(pods.map(p=>p.name))}, POD_KEYS = ${names(pods.map(p=>p.key))};`,
-        `    private static final boolean[] POD_FORWARD = {${pods.map(p=>String(p.axis==='forward')).join(', ')}}, POD_REVERSED = {${pods.map(p=>String(!!p.reversed)).join(', ')}};`,`    private static final double POD_TICKS_PER_INCH = ${n(pods[0].ticksPerInch)};`);
+        `    private static final boolean[] POD_FORWARD = {${pods.map(p=>String(p.axis==='forward')).join(', ')}}, POD_REVERSED = {${pods.map(p=>String(!!p.reversed)).join(', ')}};`,`    private static final double[] POD_TICKS_PER_INCH = {${pods.map(p=>exactNumber(p.ticksPerInch)).join(', ')}};`);
       helpers.push(`
     private static double[] counts(DcMotorEx[] pods) {
         double[] c = new double[pods.length];
-        for (int i = 0; i < pods.length; i++) c[i] = pods[i] == null ? 0 : pods[i].getCurrentPosition();
+        for (int i = 0; i < pods.length; i++) c[i] = pods[i] == null ? 0 : pods[i].getCurrentPosition()${h.measuredPodEncoders?' * (pods[i].getDirection() == DcMotorSimple.Direction.REVERSE ? -1.0 : 1.0)':''};
         return c;
     }`);
       step('odometry pods',`        boolean missing = false;
@@ -1568,7 +1644,7 @@ ${spinLoop('counts(pinpoint)','pinpoint.getHeading(AngleUnit.RADIANS)').replace(
                 double travel = 0;
                 for (int i = 0; i < pods.length; i++) {
                     if (!POD_FORWARD[i]) continue;
-                    double inches = (to[i] - from[i]) / POD_TICKS_PER_INCH;
+                    double inches = (to[i] - from[i]) / POD_TICKS_PER_INCH[i];
                     if (Math.abs(inches) < 2) { result("pods." + POD_KEYS[i] + ".reversed", "?none"); continue; }
                     sign[i] = inches > 0 ? 1 : -1;
                     result("pods." + POD_KEYS[i] + ".reversed", String.valueOf(inches < 0));
@@ -1581,7 +1657,7 @@ ${spinLoop('counts(pinpoint)','pinpoint.getHeading(AngleUnit.RADIANS)').replace(
             to = counts(pods);
             if (pushed == YES) for (int i = 0; i < pods.length; i++) {
                 if (POD_FORWARD[i]) continue;
-                double inches = (to[i] - from[i]) / POD_TICKS_PER_INCH;
+                double inches = (to[i] - from[i]) / POD_TICKS_PER_INCH[i];
                 if (Math.abs(inches) < 2) result("pods." + POD_KEYS[i] + ".reversed", "?none");
                 else { sign[i] = inches > 0 ? 1 : -1; result("pods." + POD_KEYS[i] + ".reversed", String.valueOf(inches < 0)); }
             }
@@ -1589,7 +1665,7 @@ ${spinLoop('counts(pinpoint)','pinpoint.getHeading(AngleUnit.RADIANS)').replace(
 ${spinLoop('counts(pods)','imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS)').replace(/^/gm,'        ')}
                 if (Math.abs(sums[0]) >= Math.PI) for (int i = 0; i < pods.length; i++) {
                     // A forward pod counts minus the turn times how far left it sits; a sideways pod plus how far forward.
-                    double perRadian = sums[2 + i] / sums[1] / (sign[i] * POD_TICKS_PER_INCH);
+                    double perRadian = sums[2 + i] / sums[1] / (sign[i] * POD_TICKS_PER_INCH[i]);
                     result("pods." + POD_KEYS[i] + (POD_FORWARD[i] ? ".y" : ".x"), number(POD_FORWARD[i] ? -perRadian : perRadian));
                 }
                 else result("pods.turn", "?none");
@@ -1987,10 +2063,10 @@ ${flywheels.length&&velocity?`
   }
   // Every TeamCode file for the Control Hub, keyed by path under TeamCode/src/main/java. RobotActions
   // is listed in keep: it is written only when it does not exist yet.
-  function files({route,layout,tuning,robot,localization,setupName,packageName='org.firstinspires.ftc.teamcode',className='PlannedRoute',autoName='',swerve=null,turn=null,routeJava,mechanisms=null,kinematics=null,target=null,exporter=globalThis.DeckSimExport||require('./sim-export.js')}){
-    const h=hardware(robot,localization,swerve),dir=packageName.replace(/\./g,'/'),opModeName=className+'Auto',mech=mechanisms?.enabled?mechanisms:null,list=exporter.actions(route),{parts,sensorSpecs}=exportParts({robot,localization,mechanisms,kinematics});
+  function files({route,layout,tuning,robot,localization,project,setupName,packageName='org.firstinspires.ftc.teamcode',className='PlannedRoute',autoName='',swerve=null,turn=null,routeJava,mechanisms=null,kinematics=null,target=null,exporter=globalThis.DeckSimExport||require('./sim-export.js')}){
+    const h=project?autonomousHardware(project,swerve):hardware(robot,localization,swerve),dir=packageName.replace(/\./g,'/'),opModeName=className+'Auto',mech=mechanisms?.enabled?mechanisms:null,list=exporter.actions(route),{parts,sensorSpecs}=exportParts({robot,localization,mechanisms,kinematics});
     // autoName: what the autonomous shows as on the Driver Station, when the team named it (one line, no quotes).
-    const options={tuning,turn,packageName,className,opModeName,layoutName:layout.name,autoName:String(autoName||'').replace(/[\r\n\t"\\]+/g,' ').replace(/\s+/g,' ').trim().slice(0,60),setupName,exporter,mechanisms:mech,kinematics,parts,sensorSpecs,sequences:exporter.sequences?.(route)||[]};
+    const options={tuning,turn:nativeTurn(project,turn),packageName,className,opModeName,layoutName:layout.name,autoName:String(autoName||'').replace(/[\r\n\t"\\]+/g,' ').replace(/\s+/g,' ').trim().slice(0,60),setupName,exporter,mechanisms:mech,kinematics,parts,sensorSpecs,sequences:exporter.sequences?.(route)||[]};
     if(mech)h.mechanisms=mechanismHardware(mech);
     // Older callers export geometry before passing the measured robot tuning. Resolve inherited
     // power here as well, so generated code and the virtual follower use the same default.
@@ -2045,5 +2121,5 @@ ${flywheels.length&&velocity?`
       {status:'physical',label:'Real-world test',detail:'Drive it on a practice field at low power first. Simulation and compilation do not prove the robot will follow the path.'}
     ];
   }
-  return {checklist,hardware,hardwareIfSupported,deviceSlots,robotNeeds,files,onBotJava,mechanismDevices,mechanismHardware,mechanismAction,sensorHardware,kinematicsHardware,sensorSpecs,wiredRows,partDevices,partAction,partsSource,exportParts,robotConfiguration,retireStubs,hoodPositions,routeActions,robotActions,mechanismsSource,checkOpMode,checkResults,applyCheck,SUPPORTED,MOTORS,TANK,ticksPerRev};
+  return {checklist,hardware,hardwareIfSupported,autonomousHardware,nativeTurn,usedCalibration,deviceSlots,robotNeeds,files,onBotJava,mechanismDevices,mechanismHardware,mechanismAction,sensorHardware,kinematicsHardware,sensorSpecs,wiredRows,partDevices,partAction,partsSource,exportParts,robotConfiguration,retireStubs,hoodPositions,routeActions,robotActions,mechanismsSource,checkOpMode,checkResults,applyCheck,SUPPORTED,MOTORS,TANK,ticksPerRev};
 });

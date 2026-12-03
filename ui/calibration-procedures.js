@@ -17,6 +17,7 @@
       <div data-proc-body></div><p class="hint" data-proc-status role="status"></p>`;
     const body=dlg.querySelector('[data-proc-body]'),status=dlg.querySelector('[data-proc-status]');
     const still=()=>dlg.open&&host.targetKey()===key&&host.source()===source&&host.isVisible?.()!==false;
+    let release=null;
     const trials=[];let capture=null,position=0,moved=false,busy=false,handoff=null;
     const hardware=kind=>kind==='foresight'?A().dependency(project,kind):root.DeckPedroHardwareCalibration.dependency(project,kind),fingerprint=hardware('foresight');
     if(lastHandoff?.key===key)handoff=lastHandoff;
@@ -24,7 +25,7 @@
 
     const route=step.id==='tests'?host.endpointRoute?.():null,cameraRun=route?host.fieldReference?.(route):null;
     const say=message=>{status.textContent=message;};
-    function cancelCapture(){const old=capture;capture=null;moved=false;old?.cancel();}
+    function cancelCapture(){const old=capture;capture=null;moved=false;old?.cancel();release?.();release=null;}
     function reference(){
       const saved=A().driveCalibration(project),direction=directions[position];
       body.innerHTML=`<p>Mark a straight path on the tiles. Keep the robot facing the same way for each move. Measure from the same point on the chassis at both ends.</p>
@@ -130,13 +131,14 @@
           busy=true;const [axis,,direction]=directions[position];
           const debug=host.debug();
           if(!debug)throw Error('Reconnect the Control Hub and wait for live Debug readings before starting the move.');
+          const lease=host.startUse?.();if(lease===false)throw Error('Another robot operation is running.');release=lease;
           const attempt=A().captureDrive(project,{debug,axis,direction,source,away:()=>!still()||document.hidden});
           capture=attempt;moved=false;reference();body.querySelector('[data-proc="discard"]').focus();
           try{await attempt.done;}
           catch(err){if(capture!==attempt)return;cancelCapture();reference();throw err;}
           if(!still())return closeDialog();
           if(capture!==attempt)return;
-          moved=true;reference();body.querySelector('[data-proc-inches]').focus();
+          release?.();release=null;moved=true;reference();body.querySelector('[data-proc-inches]').focus();
         }else if(action==='finish'){
           const inches=body.querySelector('[data-proc-inches]').valueAsNumber;
           if(!Number.isFinite(inches)||Math.sign(inches)!==directions[position][2])throw Error('Enter the signed distance shown by the two marks for this move.');
@@ -145,19 +147,19 @@
           catch(err){c.cancel();throw err;}finally{reference();}
         }else if(action==='restart'){cancelCapture();trials.length=0;position=0;reference();}
         else if(action==='save-reference'){
-          A().acceptDrive(project,trials);host.save();position=0;trials.length=0;reference();say('Both signed travel measurements are saved.');
+          const accepted=A().acceptDrive(project,trials);host.saveResult?.('drive-reference',{outcome:'measured',lines:[`Forward ${accepted.forwardInchesPerTick} in/tick, strafe ${accepted.strafeInchesPerTick} in/tick`],hardware:accepted.hardware,units:'in/tick',trials:accepted.trials});host.save();position=0;trials.length=0;reference();say('Both signed travel measurements are saved.');
         }else if(action==='undo-reference'){
           if(A().undoDrive(project,source)){host.save();reference();say('Previous drive measurements restored.');}
         }else if(action==='release'){
           busy=true;target.disabled=true;
           if(A().dependency(project,'foresight')!==fingerprint)throw Error('The hardware changed. Close and reopen this procedure.');
           const original={key,foresight:step.id==='foresight'?fingerprint:null,drivetrain:hardware('drivetrain'),localizer:hardware('localizer')};
-          const result=await P().begin({host:host.robotHost(),hasLocalizer:host.tuningPlan().steps.some(s=>s.id===step.id),dependency:fingerprint,release:host.releaseDebug,still});
+          const result=await P().begin({host:host.robotHost(),hasLocalizer:host.tuningPlan().steps.some(s=>s.id===step.id&&!s.blocked),dependency:fingerprint,release:host.releaseDebug,still});
           if(!still())return closeDialog();
           handoff=lastHandoff={...original,url:result.url};
           quickstart();say('Torque Debug released the robot.');
         }else if(action==='begin-foresight'){
-          if(step.id!=='foresight'||!handoff||host.handoffActive?.()===false||!host.tuningPlan().steps.some(s=>s.id==='foresight')||
+          if(step.id!=='foresight'||!handoff||host.handoffActive?.()===false||!host.tuningPlan().steps.some(s=>s.id==='foresight'&&!s.blocked)||
             hardware('drivetrain')!==handoff.drivetrain||hardware('localizer')!==handoff.localizer||hardware('foresight')!==fingerprint)
             throw Error('The setup changed. Return to Torque and check the hardware before starting Foresight.');
           handoff=lastHandoff={...handoff,foresight:fingerprint};
@@ -177,13 +179,14 @@
               if(hp.parse(input.java).kind!==kind)throw Error('Paste the generated Java tab for this procedure.');
               hp.accept(project,input);
             }
-            host.save();quickstart();say('Saved the completed tuner result for this hardware.');
+            host.saveResult?.(step.id,{outcome:'measured',lines:['Imported from the completed Pedro Quickstart procedure.'],controller:'Pedro Quickstart',hardware:handoff[kind],evidence:kind==='foresight'?project.calibration.chassis.foresight.current:root.DeckPedroHardwareCalibration.measured(project)[kind]});host.save();quickstart();say('Saved the completed tuner result for this hardware.');
           }else{
             const restored=kind==='foresight'?P().undo(project.calibration?.chassis):root.DeckPedroHardwareCalibration.undo(project,kind);
             if(restored){host.save();quickstart();say('Previous tuning result restored.');}
           }
         }
       }catch(err){
+        if(action==='start'&&!capture){release?.();release=null;}
         if(still())say(err.message||String(err));
       }finally{
         busy=false;

@@ -23,13 +23,13 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     // The robot turns by the Control Hub's IMU (plain drive encoders), so its scale is the one measured.
     await page.evaluate(()=>{const s=document.querySelector('#sim-localization');s.value='encoders';s.dispatchEvent(new Event('change'));});
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('#cal-gate-sim');
-    await page.click('[data-cal-top=fieldcam]');await page.waitForSelector('#cal-panel-fieldcam:not([hidden]) .fc-rail');
+    await page.click('[data-cal-top=fieldcam]');await page.click('[data-line-view=setup]');await page.waitForSelector('#cal-panel-fieldcam:not([hidden]) .fc-rail');
     // Setup: printed tags, the simulated camera above the middle, the field found and checked, the robot's tag measured.
     await page.click('[data-fc-view=setup]');
     // Keep the tags large enough to measure heading while the real detector runs on 1080p frames.
     await page.click('.fc-fixed summary');await page.click('[data-fc=unlock]');await page.fill('[data-fc-size]','128');await page.locator('[data-fc-size]').blur();
     await page.click('[data-fc-printed=yes]');
-    await page.click('[data-fc-view=camera]');await page.click('[data-fc-place=middle]');await page.click('[data-fc-quality=ordinary]');
+    await page.click('[data-fc-view=camera]');await page.click('[data-fc-extra=sim] summary');await page.click('[data-fc-place=middle]');await page.click('[data-fc-quality=ordinary]');
     await page.waitForFunction(()=>/^Torque sees all 5 tags\./.test(document.querySelector('[data-fc-camsay]')?.textContent||''),null,{timeout:30000});
     await page.click('[data-fc-view=field]');await page.click('[data-fc=find]');
     await page.waitForFunction(()=>!!document.querySelector('.fc-result .fc-quality')||!!document.querySelector('[data-fc-red]'),null,{timeout:30000});
@@ -89,7 +89,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     if(await pick.count()){await pick.first().click();await page.waitForSelector('[data-elec-dir-kept]',{timeout:10000});assert.match(await page.textContent('[data-elec-dir-kept]'),/The field camera checked this\./);}
     else console.log('Electronics has no tile for',names.frontRight,'(not checked here)');
     // ---- Undo
-    await page.click('[data-cal-top=fieldcam]');await page.click('[data-fc-view=auto]');await page.waitForSelector('#cal-panel-fieldcam [data-fca=undo]');
+    await page.click('[data-cal-top=fieldcam]');await page.click('[data-line-view=setup]');await page.click('[data-fc-view=auto]');await page.waitForSelector('#cal-panel-fieldcam [data-fca=undo]');
     await page.click('#cal-panel-fieldcam [data-fca=undo]');await page.waitForSelector('#cal-panel-fieldcam [data-fca=start]');
     const undone=await page.evaluate(()=>window.DeckFieldAuto.records());
     assert.deepEqual(undone.electronics,before.electronics,'Undo puts Electronics back');assert.deepEqual(undone.chassis,before.chassis,'and Mechanisms');

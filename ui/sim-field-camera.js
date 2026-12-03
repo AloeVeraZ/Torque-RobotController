@@ -63,7 +63,7 @@
   const r1=v=>(Math.round(v*10)/10).toFixed(1),r0=v=>String(Math.round(v));
   const mmIn=mm=>`${String(Math.round(mm*10)/10)} mm (${(mm*MM).toFixed(2)} in)`;
   const listWords=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a.at(-1);
-  const tagId=v=>{const n=Number(v);return Number.isInteger(n)&&n>=0&&n<=ID_MAX?n:null;};
+  const tagId=v=>{if(v===null||v===undefined||v==='')return null;const n=Number(v);return Number.isInteger(n)&&n>=0&&n<=ID_MAX?n:null;};
 
   // ---------------------------------------------------------------- what is saved (project.calibration.fieldCamera)
   // {source: {kind: 'sim'|'local'|'pi', deviceId, label, pi, placement: 'middle'|'side', quality: 'good'|'ordinary'|'poor',
@@ -96,14 +96,21 @@
       tags:{sizeMm:clamp(num(tg.sizeMm,64),20,300),fit:tg.fit==='floor'?'floor':'walls',corners:{ids,turns:ids?turns:null,how:ids&&['colour','press'].includes(cn.how)?cn.how:null},robot:{id:robotId,dx:clamp(num(rb.dx,0),-30,30),dy:clamp(num(rb.dy,0),-30,30),yaw:wrap(num(rb.yaw,0))}},
       robotSize:{length:size(rs.length),width:size(rs.width),height:size(rs.height)},make:{robot:makeRobot,corners:makeIds.length>=4?makeIds:[1,2,3,4].map(i=>i===makeRobot?5:i)},
       camera:null,cameraHeight:finite(r.cameraHeight)&&r.cameraHeight>0?clamp(r.cameraHeight,1,600):null,recording:null};
+    for(const [key,min,max] of [['height',.1,48],['sizeMm',20,300]])if(finite(rb[key])&&rb[key]>=min&&rb[key]<=max)out.tags.robot[key]=rb[key];
+    if(Array.isArray(cn.survey)&&cn.survey.length===4&&cn.survey.every(p=>p&&['x','y','z','yaw'].every(k=>finite(p[k]))))out.tags.corners.survey=cn.survey.map(({x,y,z,yaw})=>({x,y,z,yaw}));
+    if(rs.footprint&&['length','width'].every(k=>finite(rs.footprint[k])&&rs.footprint[k]>0&&rs.footprint[k]<=48))out.robotSize.footprint={length:rs.footprint.length,width:rs.footprint.width};
     const c=r.camera;if(!old&&c&&c.cam&&Array.isArray(c.cam.R)&&c.cam.R.length===3&&Array.isArray(c.cam.t)&&finite(c.cam.f))out.camera={cam:{...c.cam,mirrored:c.cam.mirrored===true},source:String(c.source||''),at:String(c.at||''),fieldErrIn:num(c.fieldErrIn,null),rmsPx:num(c.rmsPx,null),within:num(c.within,null)};
     const rp=r.knownPose;const pose=p=>p&&[p.x,p.y,p.heading].every(finite)?{x:p.x,y:p.y,heading:p.heading}:null;
     if(rp&&pose(rp.known)&&pose(rp.observed))out.knownPose={source:String(rp.source||''),dependency:String(rp.dependency||''),at:String(rp.at||''),known:pose(rp.known),observed:pose(rp.observed)};
     const rec=r.recording;
     if(rec&&Array.isArray(rec.samples)){
       out.recording={at:String(rec.at||''),route:String(rec.route||''),seconds:num(rec.seconds,0),samples:rec.samples};
+      if(typeof rec.id==='string')out.recording.id=rec.id.slice(0,100);
       const ref=rec.reference;
-      if(ref&&typeof ref.dependency==='string')out.recording.reference={source:String(ref.source||''),dependency:ref.dependency,knownAt:String(ref.knownAt||''),routeVersion:String(ref.routeVersion||'')};}
+      if(ref&&typeof ref.dependency==='string')out.recording.reference={source:String(ref.source||''),dependency:ref.dependency,knownAt:String(ref.knownAt||''),routeVersion:String(ref.routeVersion||'')};
+      const v=rec.video;
+      if(v?.runId===out.recording.id&&typeof v?.name==='string'&&finite(v.bytes)&&finite(v.seconds)&&['local','pi'].includes(v.source))
+        out.recording.video={runId:v.runId,name:v.name.slice(0,200),bytes:v.bytes,seconds:v.seconds,source:v.source,startedAt:String(v.startedAt||''),truncated:v.truncated===true};}
     return out;}
   // The robot's size: Setup's (project.robot), or an older save's typed size where Setup has none. missing: what Setup lacks.
   function robotSize(st,setup){
@@ -115,7 +122,8 @@
   // found them, and the robot's tag at the robot's height (Setup's). fresh: every role unknown, to be found again.
   function layoutOf(st,robotHeight,fresh=false){
     const t=st.tags,h=finite(robotHeight)&&robotHeight>0?robotHeight:st.robotSize?.height||12;
-    return S().layout({fit:t.fit,tagMm:t.sizeMm,corners:fresh?null:t.corners.ids,turns:fresh?null:t.corners.turns,robot:{id:fresh?null:t.robot.id,size:t.sizeMm*S().BLACK*MM,height:h,dx:t.robot.dx,dy:t.robot.dy,yaw:t.robot.yaw}});}
+    const ids=fresh?null:t.corners.ids,measured=t.corners.survey;
+    return S().layout({fit:t.fit,tagMm:t.sizeMm,corners:measured?measured.map((p,i)=>({...p,id:ids?.[i]??null})):ids,turns:fresh?null:t.corners.turns,robot:{id:fresh?null:t.robot.id,size:(t.robot.sizeMm||t.sizeMm)*S().BLACK*MM,height:t.robot.height||h,dx:t.robot.dx,dy:t.robot.dy,yaw:t.robot.yaw}});}
   // The simulated field's truth: the made pieces (the robot's tag on the robot, the corner tags placed and turned their own
   // way), whatever Find the field has found.
   function simLayout(st,robotHeight){
@@ -201,13 +209,13 @@
   //   row: the pane, the field and the camera's picture side by side;
   //   stack: the field over the camera's picture, to the pane's right.
   // → {mode, rail, field (side), camW, camH, paneW}, in whole pixels.
-  function fit(W,H,{rail=224,gap=16,aspect=16/9,paneMinW=280,paneMinH=260}={}){
+  function fit(W,H,{rail=224,gap=16,rowGap=gap,aspect=16/9,paneMinW=280,paneMinH=260}={}){
     const Wp=W-rail-2*gap,out=[];
-    {const camMax=Math.max(0,H-paneMinH-gap)*aspect,s=Math.min(H,Math.max(Wp/2,Wp-camMax)),mid=Wp-s;
+    {const camMax=Math.max(0,H-paneMinH-rowGap)*aspect,s=Math.min(H,Math.max(Wp/2,Wp-camMax)),mid=Wp-s;
       if(mid>=paneMinW&&camMax>=160){const cw=Math.min(mid,camMax);out.push({mode:'beside',field:s,camW:cw,camH:cw/aspect,paneW:mid});}}
     {const rem=W-rail-paneMinW-3*gap;let s=Math.min(H,rem/2);const cw=Math.min(H*aspect,rem-s);s=Math.min(H,rem-cw);
       if(s>0&&cw>0)out.push({mode:'row',field:s,camW:cw,camH:cw/aspect,paneW:W-rail-3*gap-s-cw});}
-    {const rem=W-rail-paneMinW-2*gap,s=Math.min(rem,(H-gap)/(1+1/aspect));if(s>0)out.push({mode:'stack',field:s,camW:s,camH:s/aspect,paneW:W-rail-2*gap-s});}
+    {const rem=W-rail-paneMinW-2*gap,s=Math.min(rem,(H-rowGap)/(1+1/aspect));if(s>0)out.push({mode:'stack',field:s,camW:s,camH:s/aspect,paneW:W-rail-2*gap-s});}
     const score=c=>c.field*Math.sqrt(c.camW*c.camH),best=out.sort((a,b)=>score(b)-score(a))[0]||{mode:'stack',field:0,camW:0,camH:0,paneW:0};
     return {mode:best.mode,rail,field:Math.floor(best.field),camW:Math.floor(best.camW),camH:Math.floor(best.camW/aspect),paneW:Math.floor(best.paneW)};}
   // The list's width for a page this wide.
@@ -250,6 +258,8 @@
     // The frames the last Find the field used, so red's left can be chosen by hand afterwards without measuring again.
     let lastFind=null;
     // Automatic calibration (DeckFieldAuto): who listens for poses, its own element in the pane, and what it returned.
+    let lineMode=false,linePose=null;
+    let mediaEpoch=0,mediaCapture=null,watchTake=null,watchOffer=null,watchOptIn=false,videoSaid='',videoSaving=false;
     const poseFns=new Set();let autoBox=null,autoInst=null,autoShown=false;
     // A mirrored camera: frames with no tags try the picture turned back, and whichever reads tags is kept.
     let flipTry=false,blank=0;const flips=new Map();
@@ -267,7 +277,7 @@
 
     // The skeleton: rail, pane, the field from above and the camera's picture, four places in one grid that fit() arranges.
     // Only the rail and the pane are drawn again; the pictures are updated in place.
-    box.innerHTML=`<div class="cal-elec2 fc" data-fc-stage><aside class="sim-garage cal-elec-list fc-rail" aria-label="Field camera steps"></aside><section class="cal-card fc-pane" data-fc-pane></section>
+    box.innerHTML=`<div class="cal-elec2 fc" data-fc-stage><aside class="sim-garage cal-elec-list fc-rail" aria-label="Field camera steps"><div data-fc-nav-slot></div></aside><section class="cal-card fc-pane" data-fc-pane></section>
       <figure class="fc-view fc-field" data-fc-field><svg class="fc-top" viewBox="0 0 144 144" role="img" aria-label="The field from above"></svg></figure>
       <figure class="fc-view fc-cam" data-fc-cam><canvas class="fc-pic" width="${W}" height="${H}" hidden></canvas><video class="fc-pic" muted playsinline hidden></video><svg class="fc-over" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg>
         <p class="fc-nopic hint" data-fc-nopic>The camera’s picture shows here once it starts.</p><figcaption class="fc-fps" data-fc-fps></figcaption></figure></div>`;
@@ -281,7 +291,7 @@
       const aspect=size.w&&size.h?size.w/size.h:16/9,el=stage.style;
       if(!wide){if(laid==='single')return;laid='single';stage.dataset.fcLayout='single';for(const k of ['gridTemplateColumns','gridTemplateRows','gridTemplateAreas'])el[k]='';for(const k of ['--fc-s','--fc-cw','--fc-ch'])el.removeProperty(k);el.setProperty('--fc-aspect',String(aspect));return;}
       const Wb=stage.clientWidth,Hb=held?stage.clientHeight:Math.max(320,(typeof innerHeight==='number'?innerHeight:800)-160);if(!(Wb>0&&Hb>0))return;
-      const f=fit(Wb,Hb,{rail:railFor(Wb),aspect}),key=JSON.stringify(f)+aspect;if(key===laid)return;laid=key;
+      const f=fit(Wb,Hb,{rail:railFor(Wb),rowGap:parseFloat(getComputedStyle(stage).rowGap)||0,aspect}),key=JSON.stringify(f)+aspect;if(key===laid)return;laid=key;
       stage.dataset.fcLayout=f.mode;el.setProperty('--fc-s',f.field+'px');el.setProperty('--fc-cw',f.camW+'px');el.setProperty('--fc-ch',f.camH+'px');el.setProperty('--fc-aspect',String(aspect));
       el.gridTemplateColumns=f.mode==='row'?`${f.rail}px minmax(0,1fr) ${f.field}px ${f.camW}px`:`${f.rail}px minmax(0,1fr) ${f.field}px`;
       el.gridTemplateRows=f.mode==='beside'?'minmax(0,1fr) auto':f.mode==='row'?'minmax(0,1fr)':'auto auto minmax(0,1fr)';
@@ -387,6 +397,7 @@
       if(!firstAt)firstAt=at;if(r.dets.length)readAt=at;
       lastDets=r.dets;lastAt=at;fpsTimes.push(performance.now());paintPicture(r);paintSeen();
       if(finding){finding.frames.push(r.dets);finding.size={width:r.width,height:r.height};if(performance.now()>=finding.until&&finding.frames.length>=5)finishFind();}
+      linePose=null;
       const cam=cameraNow();if(!cam||asking)return;
       if(cam.width!==r.width||cam.height!==r.height){if(note!=='size'){note='size';renderSoon();}return;}if(note){note='';renderSoon();}
       if(rid()===null&&adopt(r.dets,cam))renderSoon();
@@ -394,10 +405,11 @@
       if(!d){if(rec.miss(at)==='stopped')recorded();return;}
       const p=S().robotPose(d,cam,L);if(!p)return;const pose={x:p.x,y:p.y,heading:wrap(p.heading)};
       track.pose=pose;track.seenAt=at;track.trail.push({t:at,...pose});while(track.trail.length>600)track.trail.shift();
-      const key=view==='watch'&&st.source.kind!=='sim'?referenceKey():null;
+      const key=(view==='watch'||lineMode)&&st.source.kind!=='sim'?referenceKey():null;
       const trusted=key&&p.errPx<=3&&reference()?.aligned(S(),cam,L,r.dets);
       if(key!==referenceFrames.key)referenceFrames={key,samples:[]};
       if(trusted){
+        if(lineMode&&reference()?.registered(st,key))linePose={...pose,t:at,seen:true};
         referenceFrames.samples=referenceFrames.samples.filter(p=>at-p.t<1);
         referenceFrames.samples.push({t:at,...pose});}
       stage.dataset.pose=JSON.stringify({x:+pose.x.toFixed(3),y:+pose.y.toFixed(3),heading:+pose.heading.toFixed(2),truth:r.truth||null});
@@ -414,6 +426,7 @@
       set('x',lost?'–':r1(p.x));set('y',lost?'–':r1(p.y));set('heading',lost?'–':r0(p.heading));set('speed',lost?'–':r1(rec.speed));
       set('elapsed',rec.on&&rec.samples.length?r1(rec.samples.at(-1).t-rec.samples[0].t):'–');
       const s=pane.querySelector('[data-fc-rec]');if(s){const t=rec.on?(rec.manual?'Recording. Press Stop when the run is over.':'Recording. It stops once the robot has been still for 2 seconds.'):recSaid;if(s.textContent!==t)s.textContent=t;}
+      const opt=pane.querySelector('[data-fc-video-optin]');if(opt)opt.disabled=rec.on||!videoAvailable('watch');
       const b=pane.querySelector('[data-fc=record]');if(b){const t=rec.on?'Stop':'Start recording';if(b.textContent!==t)b.textContent=t;}}
 
     // ---- the camera on this computer, at the most it offers (4K where it can)
@@ -431,7 +444,7 @@
         :e?.name==='NotReadableError'?'Another app is using this camera. Close it, then press Try again.':e?.name==='NotSupportedError'?'This window cannot use cameras.':`The camera did not start: ${e?.message||e}`;
         await listDevices();}
       finally{camStarting=false;if(from!==st&&active()&&st.source.kind==='local')void startLocal();render();}}
-    function stopLocal(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}if(video){video.pause?.();video.srcObject=null;video.hidden=true;}}
+    function stopLocal(){if(stream){cancelCameraVideo();stream.getTracks().forEach(t=>t.stop());stream=null;}if(video){video.pause?.();video.srcObject=null;video.hidden=true;}}
     async function listDevices(){try{devices=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput').map((d,i)=>({id:d.deviceId,label:d.label||`Camera ${i+1}`}));}catch{devices=[];}}
 
     // ---- a Raspberry Pi
@@ -443,10 +456,11 @@
         piState={on:true,busy:false,width:s.width||0,height:s.height||0,said:s.ok?`Connected to ${s.camera||'the Pi’s camera'}, sending ${s.width} × ${s.height}.`:`Connected, but the Pi’s camera has a problem: ${s.error||'it is not sending pictures'}.`,error:''};}
       catch(e){if(st!==from)return;piState={on:false,busy:false,said:'',error:String(e?.message||e)};}
       render();}
-    function piStop(){if(piState.on||piState.busy||st.source.kind==='pi')void o.native?.piStop?.().catch(()=>{});piState={...piState,on:false,busy:false};}
+    function piStop(){if(piState.on||piState.busy||st.source.kind==='pi'){cancelCameraVideo();void o.native?.piStop?.().catch(()=>{});}piState={...piState,on:false,busy:false};}
     async function piResolution(key){const r=PI_RES[key],n=o.native;if(!r||!n?.piSettings||!st.source.pi)return;piSaid='';piState={...piState,busy:true};render();
       const from=st;try{await n.piSettings(st.source.pi,r);if(st!==from)return;piStop();resetPicture();await piConnect();}catch(e){if(st!==from)return;piState={...piState,busy:false};piSaid=`The Pi did not change: ${e?.message||e}`;render();}}
-    async function piFrame(f){if(!f)return;const at=time();if(f.ended){piState={on:false,busy:false,said:'',error:f.error||'The Pi stopped sending pictures.'};return render();}
+    async function piFrame(f){if(!f)return;const age=finite(f.receivedAt)?Date.now()-f.receivedAt:0,at=time()-Math.max(0,age)/1000;
+      if(!f.ended&&(age<0||age>400)){linePose=null;void o.native?.piAck?.();return;}if(f.ended){if(rec.manual)stopWatch(false);cancelCameraVideo();piState={on:false,busy:false,said:'',error:f.error||'The Pi stopped sending pictures.'};return render();}
       if(!active()||st.source.kind!=='pi'){void o.native?.piAck?.();return;}
       const from=st;try{let bmp=await createImageBitmap(new Blob([f.bytes],{type:'image/jpeg'}));if(from!==st||!active()||st.source.kind!=='pi'){bmp.close();return;}if(flipNow())bmp=unmirror(bmp);
         if(canvas.width!==bmp.width||canvas.height!==bmp.height){canvas.width=bmp.width;canvas.height=bmp.height;}ctx.drawImage(bmp,0,0);canvas.hidden=false;$('[data-fc-nopic]').hidden=true;
@@ -459,7 +473,7 @@
     // goes straight to asking for red's left.
     function startFind(ask=false){if(finding)return;finding={until:performance.now()+FIND_MS,frames:[],size:null,ask};found=null;asking=null;render();drawField();kick();}
     // Which tag is on which corner, kept; Field setup is to be checked again whenever that changes.
-    function setCorners(c){const was=st.tags.corners;if(JSON.stringify([was.ids,was.turns])!==JSON.stringify([c.ids,c.turns]))st.setup.fieldOk=false;st.tags.corners=c;}
+    function setCorners(c){const was=st.tags.corners;if(JSON.stringify([was.ids,was.turns])!==JSON.stringify([c.ids,c.turns]))st.setup.fieldOk=false;st.tags.corners={...(was.survey?{survey:was.survey}:{}),...c};}
     // Every role is found again whenever five or more tags are in view, or none is known yet; with fewer in view, the roles
     // found before are used, so a corner tag out of view does not stop it.
     function finishFind(){const f=finding;finding=null;const img=f.size||{width:W,height:H},seen=new Set(f.frames.flat().map(d=>d.id));
@@ -500,7 +514,7 @@
       setCorners({ids:lab.ids,turns:lab.turns,how:'press'});save();settle(solve(a.frames,lay(),a.img),a.frames,lay());}
 
     // ---- a finished recording, and the plan it is compared with
-    function recorded(samples=rec.take(),stamp=null){if(samples.length<5){recSaid='';return render();}
+    function recorded(samples=rec.take(),stamp=null,runId){if(samples.length<5){recSaid='';return render();}
       const t0=samples[0].t,run=samples.map(s=>({...s,t:s.t-t0})),plan=o.plan?.()||{};
       const trusted=stamp?run.filter(p=>p.referenceKey===stamp.dependency):[];
       if(trusted.length<5)stamp=null;
@@ -508,8 +522,44 @@
       if(stamp&&trusted.at(-1).t-kept.at(-1).t>=.02)kept.push(trusted.at(-1));
       if(stamp||!reference()?.available(st,referenceKey())){
         const samples=pack(kept);
-        st.recording={at:new Date().toISOString(),route:plan.id||'',seconds:samples.at(-1).at(-1)[0],samples,...(stamp?{reference:stamp}:{})};save();}
+        st.recording={at:new Date().toISOString(),route:plan.id||'',seconds:samples.at(-1).at(-1)[0],samples,...(stamp?{reference:stamp}:{}),...(runId?{id:runId}:{})};save();}
       recSaid=`Recorded ${r1(run.at(-1).t)} s of driving.`;compareNow(run);render();}
+    function stopWatch(keepVideo){
+      const samples=rec.take(),plan=o.plan?.()||{},current=reference()?.beginRecording(st,referenceKey(),plan.version);
+      const stamp=referenceRun&&current?.dependency===referenceRun.dependency&&current.knownAt===referenceRun.knownAt&&current.routeVersion===referenceRun.routeVersion&&plan.id===referenceRun.id?current:null;
+      const take=watchTake;watchTake=null;watchOptIn=false;
+      const result=take&&keepVideo?take.session.finish():null;
+      if(take&&!keepVideo)take.session.cancel();
+      rec.stop();referenceRun=null;recorded(samples,stamp,result?take.runId:undefined);
+      if(result)void result.then(video=>{
+        if(take.target!==target||take.epoch!==mediaEpoch)return;
+        watchOffer=video?{...take,video}:null;
+        videoSaid=video?'Video ready to save.':'Video was unavailable. Check the pose recording above.';
+        render();});
+    }
+    function startWatch(){
+      const plan=o.plan?.()||{},key=referenceKey(),stamp=time()-referenceFrames.samples.at(-1)?.t<.25&&referenceFrames.key===key&&reference()?.beginRecording(st,key,plan.version);
+      referenceRun=stamp?{...stamp,id:plan.id}:null;
+      const optIn=watchOptIn;watchOptIn=false;
+      if(optIn){
+        videoSaid='';watchOffer=null;
+        try{watchTake={target,epoch:mediaEpoch,runId:crypto.randomUUID(),session:beginCameraVideo('watch')};}
+        catch(e){videoSaid=e.message;}}
+      rec.start(time());compare=null;recSaid='';paintCompare();render();
+    }
+    async function saveWatchVideo(){
+      const offer=watchOffer;
+      if(!offer||videoSaving||offer.target!==target||offer.epoch!==mediaEpoch)return;
+      videoSaving=true;render();
+      try{
+        const {blob,ext,bytes,seconds,source,startedAt,truncated}=offer.video;
+        const saved=await o.saveCameraVideo({blob,ext,runId:offer.runId,startedAt});
+        if(!saved||watchOffer!==offer||offer.target!==target||offer.epoch!==mediaEpoch)return;
+        if(st.recording?.id===offer.runId){st.recording.video={runId:offer.runId,name:saved.name,bytes,seconds,source,startedAt,truncated};save();}
+        watchOffer=null;videoSaid=saved.message||'Video saved.';
+      }catch(e){if(watchOffer===offer)videoSaid=e.message||'The video could not be saved.';}
+      finally{videoSaving=false;render();}
+    }
     function compareNow(run){compare=null;const plan=o.plan?.()||{};if(!run?.length||!plan.samples||plan.samples.length<3)return;
       try{const t0=plan.samples[0].t,planned=plan.samples.map(s=>({...s,t:s.t-t0})),res=TR().routeCompare(planned,run);compare={planned,actual:run,findings:res.findings||[],problems:res.problems||[]};}catch(e){compare={planned:[],actual:run,findings:[],problems:[String(e?.message||e)]};}
       paintCompare();paintTrack();}
@@ -521,25 +571,29 @@
     function railHtml(){const cam=cameraNow(),p=st.setup.printed,r=rid(),t=st.tags.robot;
       const setupSub=p===true?'Printed':p===false?(st.setup.kind==='one'?'Printing in one colour':'Printing in two colours'):'Are your tags printed?';
       const fieldSub=finding?'Looking…':asking?'Which tag is at red’s left?':fieldReady()?'Checked':cam&&known()?'Check the corners':'Not found yet';
-      const robotSub=r===null?'Find the field first':robotReady()?`Tag ${r} at X ${r1(t.dy)}, Y ${r1(t.dx)} in`:'Measure where the tag is';
+      const robotSub=r===null?'Find the field first':robotReady()?`Tag ${r} at X ${r1(t.dy)}, Y ${r1(t.dx)} in`:'Check the roof tag';
       const ready=fieldReady()&&robotReady();
+      const watchSub=!cam?'Do Field setup first':rec.on?'Recording':ready&&st.source.kind!=='sim'&&!reference()?.registered(st,referenceKey())?'Check a field mark':'Tracks the robot';
       return `<div class="cal-elec-listhead"><b>Field camera</b></div><h3>Setup</h3><div class="sim-garage-rail">${tile('camera','CAM','Camera',sourceName())}${tile('setup','TAG','Tag setup',setupSub,p===true)}${tile('field','FLD','Field setup',fieldSub,fieldReady()&&!asking)}${tile('robot','ROB','Robot setup',robotSub,robotReady())}</div>
-        <h3>Calibrate</h3><div class="sim-garage-rail">${tile('auto','AUTO','Automatic calibration',ready?'Ready':'Finish setup first')}${tile('watch','LIVE','Watch',!cam?'Do Field setup first':rec.on?'Recording':'Tracks the robot')}</div>`;}
+        <h3>Calibrate</h3><div class="sim-garage-rail">${tile('auto','AUTO','Automatic calibration',ready?'Ready':'Finish setup first')}${tile('watch','LIVE','Watch',watchSub)}</div>`;}
     const seg=(attr,list,cur,label,dis='')=>`<div class="segmented" role="group" aria-label="${esc(label)}">${Object.entries(list).map(([k,v])=>`<button type="button" data-${attr}="${k}" aria-pressed="${k===cur}"${dis}>${esc(v)}</button>`).join('')}</div>`;
     const field=(id,label,input)=>`<div class="cal-field"><label for="${id}">${label}</label>${input}</div>`;
     const numIn=(id,attr,v,{min,max,step=.25,ph=''}={})=>`<input id="${id}" type="number" ${attr} value="${v??''}"${min!==undefined?` min="${min}"`:''}${max!==undefined?` max="${max}"`:''} step="${step}"${ph?` placeholder="${esc(ph)}"`:''}>`;
     const live=()=>`<p class="hint" role="status" data-fc-camsay>${esc(cameraSays())}</p><p class="notice warn" data-fc-sizesay hidden></p><p class="hint" data-fc-mirrorsay hidden></p>`;
+    const next=(view,label)=>`<div class="button-row"><button type="button" class="primary" data-fc-go="${view}">${label}</button></div>`;
+    const extra=(key,label,html)=>`<details class="fc-how" data-fc-extra="${key}"><summary>${label}</summary>${html}</details>`;
     function cameraPane(){const k=st.source.kind;let body='';
-      if(k==='sim')body=`<p class="hint">A drawn field with tags, for trying Field camera before you have a camera or tags. The robot drives the route from Simulate.</p>${field('fc-place','Where it hangs',seg('fc-place',{middle:'Above the middle',side:'Off to one side'},st.source.placement,'Where the camera hangs'))}
-        ${field('fc-quality','Camera',seg('fc-quality',Object.fromEntries(Object.entries(QUALITY).map(([q,v])=>[q,v.name.split(' ')[0]])),st.source.quality,'How good the simulated camera is'))}<p class="hint">A good camera sends 3840 × 2160, an ordinary one 1920 × 1080 and a poor one 1280 × 720. A poorer camera shows how small the tags get in its picture.</p>`;
+      if(k==='sim')body=extra('sim','Simulated camera settings',`${field('fc-place','Where it hangs',seg('fc-place',{middle:'Above the middle',side:'Off to one side'},st.source.placement,'Where the camera hangs'))}
+        ${field('fc-quality','Picture quality',seg('fc-quality',Object.fromEntries(Object.entries(QUALITY).map(([q,v])=>[q,v.name.split(' ')[0]])),st.source.quality,'How good the simulated camera is'))}`);
       else if(k==='local'){const opts=devices.length?devices.map(d=>`<option value="${esc(d.id)}"${d.id===st.source.deviceId?' selected':''}>${esc(d.label)}</option>`).join(''):`<option value="">${esc(st.source.label||'Looking for cameras…')}</option>`;
-        body=`${field('fc-device','Camera',`<select id="fc-device" data-fc-device${devices.length?'':' disabled'}>${opts}</select>`)}<p class="hint">Torque asks the camera for its sharpest picture, up to 3840 × 2160.</p>${camErr?`<p class="notice bad">${esc(camErr)}</p><div class="button-row"><button type="button" class="secondary" data-fc="retry">Try again</button></div>`:''}`;}
-      else{const cur=piState.width?`${piState.width}x${piState.height}`:'',can=!!o.native?.piSettings&&piState.on&&!piState.busy;
-        body=`<p class="hint">Type the Pi’s address, then press Connect.</p><form class="fc-pi" data-fc-piform>${field('fc-pi','Address',`<input id="fc-pi" type="text" data-fc-pi value="${esc(st.source.pi)}" placeholder="raspberrypi.local" maxlength="120" autocomplete="off" spellcheck="false">`)}<div class="button-row"><button type="submit" class="primary"${piState.busy?' disabled':''}>${piState.busy?'Connecting…':piState.on?'Connect again':'Connect'}</button>${piState.on?'<button type="button" class="secondary" data-fc="pi-stop">Disconnect</button>':''}</div></form>
+        body=`${field('fc-device','Camera',`<select id="fc-device" data-fc-device${devices.length?'':' disabled'}>${opts}</select>`)}${camErr?`<p class="notice bad">${esc(camErr)}</p><div class="button-row"><button type="button" class="primary" data-fc="retry">Try again</button></div>`:''}`;}
+      else{const cur=piState.width?`${piState.width}x${piState.height}`:'',can=!!o.native?.piSettings&&piState.on;
+        body=`<form class="fc-pi" data-fc-piform>${field('fc-pi','Pi address',`<input id="fc-pi" type="text" data-fc-pi value="${esc(st.source.pi)}" placeholder="raspberrypi.local" maxlength="120" autocomplete="off" spellcheck="false">`)}<div class="button-row"><button type="submit" class="${piState.on?'secondary':'primary'}"${piState.busy?' disabled':''}>${piState.busy?'Connecting…':piState.on?'Connect again':'Connect'}</button>${piState.on?'<button type="button" class="text-button" data-fc="pi-stop">Disconnect</button>':''}</div></form>
         ${piState.error?`<p class="notice bad">${esc(piState.error)}</p>`:piState.said?`<p class="hint">${esc(piState.said)}</p>`:''}
-        ${field('fc-pires','Picture the Pi sends',seg('fc-pires',Object.fromEntries(Object.entries(PI_RES).map(([key,v])=>[key,`${v.width} × ${v.height}`])),cur,'Picture the Pi sends',can?'':' disabled'))}${piSaid?`<p class="hint" role="status">${esc(piSaid)}</p>`:''}
-        <details class="fc-how"><summary>How to set up a Raspberry Pi</summary><p class="hint">A Raspberry Pi 4 or 5 with a USB webcam sends its picture to Torque over the network. Save the Pi files, copy the folder to the Pi, and run <code>sudo ./install.sh</code> in it. The installer prints the Pi’s address; type it above. The folder’s README says more.</p><div class="button-row"><button type="button" class="secondary" data-fc="pi-files"${o.native?'':' disabled'}>Save the Pi files…</button></div></details>`;}
-      return `<h2>Camera</h2>${seg('fc-src',{local:'This computer',pi:'Raspberry Pi',sim:'Simulated camera'},k,'Camera')}${body}${live()}`;}
+        ${can?extra('pi','Picture settings',field('fc-pires','Resolution',seg('fc-pires',Object.fromEntries(Object.entries(PI_RES).map(([key,v])=>[key,`${v.width} × ${v.height}`])),cur,'Picture the Pi sends',piState.busy?' disabled':''))):''}${piSaid?`<p class="hint" role="status">${esc(piSaid)}</p>`:''}
+        ${extra('pi-help','How to set up a Raspberry Pi',`<p class="hint">Save the Pi files, copy the folder to a Raspberry Pi 4 or 5 with a USB webcam, and run <code>sudo ./install.sh</code> in it. The installer prints the Pi’s address.</p><div class="button-row"><button type="button" class="secondary" data-fc="pi-files"${o.native?'':' disabled'}>Save the Pi files…</button></div>`)}`;}
+      const connected=k==='sim'||(k==='pi'?piState.on:!!stream&&!camErr);
+      return `<h2>Camera</h2>${seg('fc-src',{local:'This computer',pi:'Raspberry Pi',sim:'Simulated camera'},k,'Camera source')}${k==='sim'?'':body}${live()}${connected?next('field','Open Field setup'):''}${k==='sim'?body:''}`;}
     // ---- Tag setup: are the tags printed; if not, the print files, and for one colour how to tape the tags on
     // A piece as it will look printed in one colour with its paper tag taped on: the block (theme ink) and the tag (black and
     // white, as printed). Corner pieces are drawn as the README lays them: one arm right, one towards you, the tag at the
@@ -595,15 +649,17 @@
         <circle class="fc-rt-zero" cx="${cx}" cy="${cy}" r="${4*k}"/>
         <rect class="fc-rt-tag" data-fc-rtmark x="${tx-tag/2}" y="${ty-tag/2}" width="${tag}" height="${tag}" stroke-width="${3*k}"/></svg></div>${ok?'<figcaption>This is an example robot. Measure your own.</figcaption>':''}</figure>`;}
     function robotPane(){const t=st.tags.robot,rb=dims(),r=rid();
-      const found=r===null?`<p class="notice warn">Torque finds the robot’s tag when you press Find the field in Field setup. You can measure it now and find it after.</p>`:`<p class="hint">Tag ${r} is on the robot.</p>`;
+      const found=r===null?`<p class="notice warn">Find the field to identify the tag on your robot.</p>`:`<p class="hint">Check that tag ${r} is on your robot.</p>`;
       const size=rb.missing.length?`<p class="notice warn">Setup has no ${listWords(rb.missing)} for the robot yet, so Torque guesses ${listWords(rb.missing.map(k=>`${r0(rb[k])} in`))}. Set ${rb.missing.length>1?'them':'it'} in Setup → Robot.</p>`:'';
-      const done=robotReady()?'':`<div class="button-row"><button type="button" class="primary" data-fc="robot-done"${r===null?' disabled':''}>Done</button></div>`;
+      const ready=robotReady(),checked=!!reference()?.registered(st,referenceKey());
+      const done=ready?next('watch',st.source.kind==='sim'||checked?'Open Watch':'Check the independent field mark'):
+        r===null?next('field','Open Field setup'):`<div class="button-row"><button type="button" class="primary" data-fc="robot-done">Confirm roof tag</button></div>`;
       return `<h2>Robot setup</h2>${found}
-        <ol class="fc-guide fc-measure"><li>Find your robot’s centre: the point midway between its wheels, front to back and side to side. Torque measures everything on the robot from there.</li>
-        <li>Stand behind the robot. Measure from that point to the middle of the tag: how far to the left (X) and how far forward (Y).</li>
-        <li>Type the two numbers in inches. Use a minus sign for a tag right of the centre or behind it.</li></ol>
+        <p class="hint fc-measure">From midway between the wheels, measure how far left (X) and forward (Y) the tag sits. Use negative values for right or back.</p>
         <div class="fc-rtagrow">${tagPicHtml()}<div class="cal-fields fc-robot-fields">${field('fc-r-dy','X (left of the centre, in)',numIn('fc-r-dy','data-fc-r="dy"',t.dy||0,{min:-30,max:30}))}${field('fc-r-dx','Y (forward of the centre, in)',numIn('fc-r-dx','data-fc-r="dx"',t.dx||0,{min:-30,max:30}))}</div></div>
-        <p class="hint">A tag in the middle of the robot is 0, 0. The robot on the field picture shows where the tag sits on it.</p>${size}${done}`;}
+        <p class="hint">Roof tag ${t.sizeMm||st.tags.sizeMm} mm wide, ${t.height||rb.height} in above the floor, ${t.yaw||0}° from forward.</p>${size}${done}
+        ${extra('robot','Change the roof tag or footprint',`<div class="proc-fields">${field('fc-r-yaw','Tag rotation from chassis forward (°)',numIn('fc-r-yaw','data-fc-r="yaw"',t.yaw,{min:-180,max:180,step:1}))}${field('fc-r-height','Tag height above the floor (in)',numIn('fc-r-height','data-fc-r="height"',t.height||rb.height,{min:.1,max:48}))}${field('fc-r-mm','Roof tag outside white border (mm)',numIn('fc-r-mm','data-fc-r="sizeMm"',t.sizeMm||st.tags.sizeMm,{min:20,max:300,step:1}))}
+        ${['length','width'].map(k=>field('fc-foot-'+k,'Footprint '+k+' (in)',numIn('fc-foot-'+k,'data-fc-foot="'+k+'"',st.robotSize.footprint?.[k]||rb[k],{min:1,max:48}))).join('')}</div>`)}`;}
     // ---- Field setup: Find the field, then the team checks which tag Torque put on each corner
     function fieldPane(){const cam=cameraNow(),old=st.camera&&!cam,f=found,straight=(f?.problems||[]).some(p=>/straight down/.test(p))||!!st.cameraHeight,how=st.tags.corners.how;
       const ask=asking?`<h3 class="cal-group-title">Which tag is at red’s left?</h3><p class="hint">${asking.why==='unsure'?'Torque could not tell red from blue by the colours along the field’s sides. ':''}Red’s left is the corner on red’s side, on the left as red’s drivers see it. Press that tag on the camera’s picture or on the field, or press its number here.</p>
@@ -615,13 +671,17 @@
       const mirrored=!finding&&(f?.mirrored||st.camera?.cam?.mirrored)?'<p class="hint">The camera’s picture is mirrored, as a mirror shows it, so Torque turned it back.</p>':'';
       const notes=!finding&&f?.ok?(f.notes||[]).map(n=>`<p class="hint">${esc(n)}</p>`).join(''):'';
       const ids=st.tags.corners.ids,check=!finding&&!asking&&cam&&ids?`<h3 class="cal-group-title">Check the corners</h3><p class="hint" data-fc-where>${esc(numberWords(ids))} ${esc(robotWords(rid()))}${how==='colour'?' Torque told red from blue by the colours along the field’s sides.':how==='press'?' You pressed the tag at red’s left.':''}</p>
-        ${st.setup.fieldOk?`<p class="hint" role="status" data-fc-checked>You checked that each tag is on the corner shown. Next, open Robot setup.</p><div class="button-row"><button type="button" class="primary" data-fc-go="robot">Open Robot setup</button><button type="button" class="text-button" data-fc="field-no">Fix the corners</button></div>`
+        ${st.setup.fieldOk?`<p class="hint" role="status" data-fc-checked>Field corners checked.</p><div class="button-row"><button type="button" class="primary" data-fc-go="robot">Check the roof tag</button><button type="button" class="text-button" data-fc="field-no">Fix the corners</button></div>`
           :`<p class="fc-ask">Is each tag on the corner shown? Compare the field picture with your real field.</p><div class="button-row"><button type="button" class="primary" data-fc="field-yes">Yes, that’s right</button><button type="button" class="secondary" data-fc="field-no">No, fix it</button></div>`}`:'';
-      return `<h2>Field setup</h2><p class="hint">Put the robot on the field with its tag in view, keep everything still, then press Find the field. It takes about 2 seconds, and Torque works out which tag is on which corner and which is on the robot.</p>
-        <div class="button-row"><button type="button" class="${asking||(cam&&ids)?'secondary':'primary'}" data-fc="find"${finding?' disabled':''}>${finding?'Looking…':cam?'Find the field again':'Find the field'}</button></div>
+      const findButton=`<div class="button-row"><button type="button" class="${asking||(cam&&ids)?'text-button':'primary'}" data-fc="find"${finding?' disabled':''}>${finding?'Looking…':cam?'Find the field again':'Find the field'}</button></div>`;
+      return `<h2>Field setup</h2>${cam&&ids?'':'<p class="hint">Keep all four corner tags and the robot’s roof tag in view. Hold the robot still while Torque finds them.</p>'+findButton}
         ${straight?field('fc-height','Camera height above the floor (in)',numIn('fc-height','data-fc-height data-slider="off"',st.cameraHeight,{min:1,max:600,step:1})):''}
         ${old&&!f?'<p class="notice warn">Torque found the field with another camera. Press Find the field for this one.</p>':''}${ask}<p class="hint" role="status" data-fc-roles hidden></p>
-        <div class="fc-result" data-fc-result>${res}</div>${check}<div class="fc-result">${said}${sizes}${mirrored}${notes}${cam&&!finding&&!asking?`<p class="hint">${esc(cameraWords(cam))}</p>`:''}</div>${live()}`;}
+        <div class="fc-result" data-fc-result>${res}</div>${check}<div class="fc-result">${said}${sizes}${mirrored}${notes}${cam&&!finding&&!asking?`<p class="hint">${esc(cameraWords(cam))}</p>`:''}</div>${cam&&ids?findButton:''}${live()}${surveyForm()}`;}
+    function surveyForm(){
+      return `<details><summary>Surveyed corner tag positions</summary><p>Measure each black square’s center from the field origin in inches and its rotation in degrees.</p>
+        ${lay().corners.map((c,i)=>`<fieldset class="proc-fields"><legend>${['Red left','Red right','Blue right','Blue left'][i]}</legend>${['x','y','z','yaw'].map(k=>`<label>${k==='yaw'?'Rotation (°)':k.toUpperCase()+' (in)'}<input type="number" step="any" data-survey="${i}-${k}" value="${+c[k].toFixed(3)}"></label>`).join('')}</fieldset>`).join('')}
+        <button type="button" class="secondary" data-fc="survey">Save surveyed corners</button></details>`;}
     // ---- Automatic calibration: drawn by DeckFieldAuto, once Field setup and Robot setup are done
     // Always open: before Field setup and Robot setup are done it says what is left. The camera checks the moves; the IMU
     // alone (no camera) is Calibrate → General chassis tuning, its own page, which this pane points to in one line.
@@ -674,19 +734,33 @@
       const list=compare?(compare.findings.length?`<ul class="fc-findings">${compare.findings.map(x=>`<li>${esc(x.text)}</li>`).join('')}</ul>`:compare.problems.length?compare.problems.map(p=>`<p class="notice warn">${esc(p)}</p>`).join(''):'<p class="hint">The robot drove the route as Simulate planned it.</p>'):'';
       return `<h2>Watch</h2><dl class="fc-readings">${r('x','X','in')}${r('y','Y','in')}${r('heading','Heading','°')}${r('speed','Speed','in/s')}${reference()?.registered(st,referenceKey())?r('elapsed','Recording time','s'):''}</dl>
         ${note==='size'?'<p class="notice warn">The picture is a different size from when Torque found the field. Press Find the field again.</p>':''}
+        ${o.saveCameraVideo&&st.source.kind!=='sim'?'<label class="check-row"><input type="checkbox" data-fc-video-optin'+(watchOptIn?' checked':'')+'>Include video from this camera</label>':''}
         <div class="button-row"><button type="button" class="secondary" data-fc="record">${rec.on?'Stop':'Start recording'}</button></div><p class="hint" role="status" data-fc-rec>${esc(recSaid)}</p>
+        ${watchOffer?'<div class="button-row"><button type="button" class="secondary" data-fc="video-save"'+(videoSaving?' disabled':'')+'>Save camera video</button></div>':''}
+        ${videoSaid?`<p class="hint" role="status">${esc(videoSaid)}</p>`:''}
+        ${st.recording?.video?`<p class="hint">Video saved as ${esc(st.recording.video.name)}.</p>`:''}
         <p class="hint">Recording starts when the robot moves and stops once it has been still for 2 seconds.</p>
         ${referencePane()}
         <h3 class="cal-group-title">Compared with the plan</h3><p class="hint">${what}</p>${plan.samples?'':'<div class="button-row"><button type="button" class="secondary" data-fc-go="run">Open Run &amp; review</button></div>'}
         ${list}${compare?'<p class="hint fc-legend"><i class="fc-key-plan"></i> Planned <i class="fc-key-run"></i> Driven</p>':''}`;}
     let renderQueued=false,paneHtml='';const renderSoon=()=>{if(renderQueued)return;renderQueued=true;queueMicrotask(()=>{renderQueued=false;render();});};
-    function render(){if(!shown)return;rail.innerHTML=railHtml();
+    function render(){if(!shown)return;
+      const menu=railHtml();if(menu!==rail.dataset.menu){
+        while(rail.children.length>1)rail.lastElementChild.remove();
+        rail.insertAdjacentHTML('beforeend',menu);rail.dataset.menu=menu;}
       const html=view==='camera'?cameraPane():view==='setup'?setupPane():view==='field'?fieldPane():view==='robot'?robotPane():view==='auto'?autoPane():watchPane();
       if(html===null){paneHtml='';showAuto();}
       else{hideAuto();
         // Typing is not interrupted: while a box in the pane has focus it is left as it is, and drawn again once focus leaves it.
         const typing=pane.contains(document.activeElement)&&document.activeElement.matches?.('input');
-        if((paneHtml!==html||autoBox?.parentNode===pane)&&!typing){paneHtml=html;pane.innerHTML=html;}}
+        if((paneHtml!==html||autoBox?.parentNode===pane)&&!typing){
+          const open=new Set([...pane.querySelectorAll('details[data-fc-extra][open]')].map(d=>d.dataset.fcExtra));
+          const checking=pane.querySelector('[data-fc-reference]')?.closest('details');
+          paneHtml=html;pane.innerHTML=html;
+          for(const d of pane.querySelectorAll('details[data-fc-extra]'))d.open=open.has(d.dataset.fcExtra);
+          const referenceDetails=pane.querySelector('[data-fc-reference]')?.closest('details');
+          if(referenceDetails)referenceDetails.open=checking?.open??!reference()?.registered(st,referenceKey());
+        }}
       // A mirrored camera's own picture is shown turned back, as its tags are read.
       video.classList.toggle('fc-flip',st.source.kind==='local'&&st.source.mirrored);
       if(view==='watch')readings();paintFps();paintTrack();relayout();}
@@ -696,7 +770,7 @@
       const tags=[{id:st.make.robot,role:'robot'},...st.make.corners.slice(0,4).map(id=>({id,role:'corner'}))];
       void Promise.resolve(o.native?.makeFiles?.({kind,sizeMm:st.tags.sizeMm,tags})).then(r=>{makeSaid=r?.folder?`Saved ${r.files?.length||'the'} files to ${r.folder}.`:'';render();},x=>{makeSaid=`They were not saved: ${x?.message||x}`;render();});}
     box.addEventListener('click',e=>{const t=e.target.closest?.('[data-fc-view],[data-fc-src],[data-fc-place],[data-fc-quality],[data-fc-fit],[data-fc-pires],[data-fc-printed],[data-fc-kind],[data-fc-red],[data-fc-pick],.fc-piece.pick[data-fc-tag],[data-fc],[data-fc-go]');if(!t)return;
-      if(t.dataset.fcView||t.dataset.fcGo){const v=t.dataset.fcView||t.dataset.fcGo;if(v==='run')return void o.toRun?.();const was=view;view=v;if(was==='field'||v==='field'||was==='robot'||v==='robot')drawField();return render();}
+      if(t.dataset.fcView||t.dataset.fcGo){const v=t.dataset.fcView||t.dataset.fcGo;if(v==='run')return void o.toRun?.();const was=view;setView(v);if(was==='field'||v==='field'||was==='robot'||v==='robot')drawField();return render();}
       if(t.dataset.fcSrc){if(t.dataset.fcSrc===st.source.kind)return;switchSource(t.dataset.fcSrc);return;}
       if(t.dataset.fcPlace){if(t.dataset.fcPlace===st.source.placement)return;st.source.placement=t.dataset.fcPlace;save();resetPicture();drawField();return render();}
       if(t.dataset.fcQuality){if(t.dataset.fcQuality===st.source.quality)return;st.source.quality=t.dataset.fcQuality;save();resetPicture();drawField();return render();}
@@ -707,6 +781,10 @@
       const red=t.dataset.fcRed??t.dataset.fcPick??(t.matches('.fc-piece.pick')?t.dataset.fcTag:undefined);if(red!==undefined)return redLeft(Number(red));
       const a=t.dataset.fc;
       if(a==='find')return startFind();
+      if(a==='survey'){
+        const points=[0,1,2,3].map(i=>Object.fromEntries(['x','y','z','yaw'].map(k=>[k,pane.querySelector(`[data-survey="${i}-${k}"]`).valueAsNumber])));
+        if(points.some(p=>!Object.values(p).every(finite)||p.z<0||p.z>48||[p.x,p.y].some(v=>v<-12||v>FIELD+12))){const field=pane.querySelector('[data-survey]');field.setCustomValidity('Enter finite coordinates around this field and a height between 0 and 48 inches.');field.reportValidity();field.setCustomValidity('');return;}
+        st.tags.corners.survey=points;st.camera=null;st.setup.fieldOk=false;save();resetPicture();drawField();return render();}
       if(a==='field-yes'){if(!cameraNow()||!known())return;st.setup.fieldOk=true;save();drawField();return render();}
       // No, fix it: the team presses red's left, on the frames of the last find, or on a new find's after a restart.
       if(a==='field-no'){if(!known())return;st.setup.fieldOk=false;save();
@@ -719,26 +797,21 @@
       if(a==='retry'){camErr='';stopLocal();void startLocal();return render();}
       if(a==='pi-stop'){piStop();piState={on:false,busy:false,said:'',error:''};resetPicture();return render();}
       if(a==='reference-check'||a==='reference-measure')return fieldReferenceAction(a);
-      if(a==='record'){
-        if(rec.on){
-          const samples=rec.take(),plan=o.plan?.()||{},current=reference()?.beginRecording(st,referenceKey(),plan.version);
-          const stamp=referenceRun&&current?.dependency===referenceRun.dependency&&current.knownAt===referenceRun.knownAt&&current.routeVersion===referenceRun.routeVersion&&plan.id===referenceRun.id?current:null;
-          rec.stop();referenceRun=null;recorded(samples,stamp);
-        }else{
-          const plan=o.plan?.()||{},key=referenceKey(),stamp=time()-referenceFrames.samples.at(-1)?.t<.25&&referenceFrames.key===key&&reference()?.beginRecording(st,key,plan.version);
-          referenceRun=stamp?{...stamp,id:plan.id}:null;
-          rec.start(time());compare=null;recSaid='';paintCompare();
-        }return readings();}
+      if(a==='record'){if(rec.on)stopWatch(true);else startWatch();return;}
+      if(a==='video-save')return void saveWatchVideo();
       if(a==='pi-files'){piSaid='';void Promise.resolve(o.native?.savePiFiles()).then(p=>{piSaid=p?`Saved to ${p}. Copy that folder to the Pi.`:'';render();},x=>{piSaid=`They were not saved: ${x?.message||x}`;render();});return;}
 });
     // A tag in the camera's picture is pressed on pointer down: the picture is drawn again with every frame.
     over.addEventListener('pointerdown',e=>{const t=e.target.closest?.('[data-fc-pick]');if(t){e.preventDefault();redLeft(Number(t.dataset.fcPick));}});
     box.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches?.('.fc-piece.pick[data-fc-tag]')){e.preventDefault();redLeft(Number(e.target.dataset.fcTag));}});
     box.addEventListener('change',e=>{const t=e.target;
-      if(t.matches('[data-fc-device]')){const d=devices.find(x=>x.id===t.value);st.source.deviceId=t.value;st.source.label=d?.label||'';save();stopLocal();resetPicture();void startLocal();return render();}
+      if(t.matches('[data-fc-video-optin]')){watchOptIn=t.checked;return;}
+      if(t.matches('[data-fc-device]')){const d=devices.find(x=>x.id===t.value);stopSources();st.source.deviceId=t.value;st.source.label=d?.label||'';save();resetPicture();void startLocal();return render();}
       if(t.matches('[data-fc-size]')){const v=t.valueAsNumber;if(finite(v)&&v>=20&&v<=300)st.tags.sizeMm=v;return tagsChanged();}
       if(t.matches('[data-fc-r]')){const k=t.dataset.fcR,v=t.valueAsNumber;
+        if(k==='sizeMm'||k==='height'){const [lo,hi]=k==='sizeMm'?[20,300]:[.1,48];if(finite(v)&&v>=lo&&v<=hi)st.tags.robot[k]=v;return tagsChanged();}
         if(k==='yaw')st.tags.robot.yaw=finite(v)?wrap(v):0;else st.tags.robot[k]=finite(v)?clamp(v,-30,30):0;return tagsChanged();}
+      if(t.matches('[data-fc-foot]')){if(finite(t.valueAsNumber)&&t.valueAsNumber>=1&&t.valueAsNumber<=48){const rb=dims();st.robotSize.footprint={length:rb.length,width:rb.width,...st.robotSize.footprint,[t.dataset.fcFoot]:t.valueAsNumber};save();}return;}
       if(t.matches('[data-fc-height]')){const v=t.valueAsNumber;st.cameraHeight=finite(v)&&v>0?clamp(v,1,600):null;save();return;}});
     // The tag's mark in the example picture follows Left and Forward as they are typed.
     box.addEventListener('input',e=>{const t=e.target;if(!t.matches?.('[data-fc-r="dx"],[data-fc-r="dy"]'))return;const v=t.valueAsNumber;if(!finite(v))return;
@@ -753,22 +826,58 @@
       try{const x=new XMLHttpRequest();x.open('GET','assets/calibrate/robot-tag-top.json');x.onload=()=>{try{const m=JSON.parse(x.responseText);
           if(!(Array.isArray(m.size)&&m.size.every(v=>v>0)))return;const img=new Image();img.onload=()=>{tagPic=m;tagPicOk=true;paneHtml='';render();};img.src='assets/calibrate/robot-tag-top.avif';}catch{}};
         x.onerror=()=>{};x.send();}catch{}}
-    function resetPicture(){ignoreThrough=seq;videoAt=-1;referenceRun=null;referenceSaid='';referenceFrames={key:'',samples:[]};lastDets=[];lastAt=0;firstAt=0;readAt=0;blank=0;flipTry=false;over.innerHTML='';canvas.hidden=true;video.hidden=true;$('[data-fc-nopic]').hidden=false;track={pose:null,seenAt:0,trail:[]};found=null;asking=null;note='';delete stage.dataset.pose;paintSeen();paintTrack();}
+    function resetPicture(){cancelCameraVideo();linePose=null;ignoreThrough=seq;videoAt=-1;referenceRun=null;referenceSaid='';referenceFrames={key:'',samples:[]};lastDets=[];lastAt=0;firstAt=0;readAt=0;blank=0;flipTry=false;over.innerHTML='';canvas.hidden=true;video.hidden=true;$('[data-fc-nopic]').hidden=false;track={pose:null,seenAt:0,trail:[]};found=null;asking=null;note='';delete stage.dataset.pose;paintSeen();paintTrack();}
     function switchSource(k){stopSources();st.source.kind=k;save();resetPicture();camErr='';piState={on:false,busy:false,said:'',error:''};drawField();sync();render();}
 
     // ---- on and off: nothing runs while the page is hidden or Calibrate is left
     const active=()=>shown&&!(typeof document!=='undefined'&&document.hidden);
-    function stopSources(){stopLocal();piStop();}
+    function stopSources(){if(rec.manual)stopWatch(false);cancelCameraVideo();stopLocal();piStop();}
     function kick(){if(active()&&!timer)timer=setTimeout(loop,0);}
-    function sync(){if(!active()){if(timer){clearTimeout(timer);timer=0;}ignoreThrough=seq;videoAt=-1;referenceRun=null;stopSources();simLast=0;if(finding){finding=null;}if(rec.on&&rec.stop())recorded();busy=false;return;}
+    function sync(){if(!active()){if(timer){clearTimeout(timer);timer=0;}ignoreThrough=seq;videoAt=-1;stopSources();referenceRun=null;simLast=0;if(finding){finding=null;}if(rec.on&&rec.stop())recorded();busy=false;return;}
       if(st.source.kind==='local')void startLocal();if(st.source.kind==='pi'&&st.source.pi&&!piState.on&&!piState.busy&&!piState.error)void piConnect();kick();}
     if(typeof document!=='undefined')document.addEventListener('visibilitychange',()=>{if(!shown)return;sync();render();});
+    function lineFrame(){const cam=cameraNow();
+      if(!cam||!active()||cam.width!==size.w||cam.height!==size.h||time()-lastAt>.4||!reference()?.registered(st,referenceKey())||!reference().aligned(S(),cam,lay(),lastDets))return null;
+      const image=document.createElement('canvas');image.width=cam.width;image.height=cam.height;const c=image.getContext('2d');
+      if(st.source.kind==='local'){if(video.readyState<2||video.videoWidth!==cam.width||video.videoHeight!==cam.height)return null;if(st.source.mirrored){c.translate(cam.width,0);c.scale(-1,1);}c.drawImage(video,0,0);}
+      else c.drawImage(canvas,0,0);
+      return {image,camera:cam,dependency:referenceKey(),at:new Date().toISOString()};}
+    function videoScope(scope){return active()&&target===o.store.key?.()&&(scope==='line'?lineMode:!lineMode&&view==='watch');}
+    function cameraTrack(){return stream?.getVideoTracks?.()[0];}
+    function videoAvailable(scope){
+      if(!videoScope(scope)||!globalThis.DeckFieldCameraVideo?.format()||typeof MediaStream!=='function'||time()-lastAt>.6||
+        !reference()?.registered(st,referenceKey()))return false;
+      return st.source.kind==='local'?cameraTrack()?.readyState==='live'
+        :st.source.kind==='pi'&&piState.on&&!canvas.hidden&&typeof canvas.captureStream==='function';
+    }
+    function cancelCameraVideo(){
+      mediaEpoch++;
+      const capture=mediaCapture;mediaCapture=null;capture?.cancel();
+      watchOptIn=false;watchOffer=null;videoSaid='';
+    }
+    function beginCameraVideo(scope){
+      if(mediaCapture||!videoAvailable(scope))throw Error('Video is unavailable for this camera right now.');
+      const epoch=mediaEpoch,source=st.source.kind,dependency=referenceKey(),registration=st.knownPose.at,kind=sourceKey(st);
+      const owned=source==='pi',input=owned?canvas.captureStream(12):stream,track=input?.getVideoTracks?.()[0];
+      const still=()=>epoch===mediaEpoch&&videoScope(scope)&&kind===sourceKey(st)&&dependency===referenceKey()&&registration===st.knownPose?.at&&
+        (owned?piState.on&&time()-lastAt<2:input===stream);
+      const record=globalThis.DeckFieldCameraVideo.record({track,owned,source,dependency,still});
+      mediaCapture=record;
+      void record.done.then(()=>{if(mediaCapture===record)mediaCapture=null;});
+      return record;
+    }
+    function setView(v){if(view==='watch'&&v!=='watch'&&rec.manual)stopWatch(false);view=v;}
+    function setLineMode(on){
+      if(lineMode!==on){if(on&&rec.manual)stopWatch(false);cancelCameraVideo();}
+      lineMode=on;linePose=null;if(on&&view==='auto'){view='camera';hideAuto();render();}}
     function shownFn(on){on=!!on;if(on===shown)return;shown=on;if(!on)hideAuto();if(on){loadTagPic();laid='';st=settings(o.store.get());if(st.recording&&!compare){const run=unpack(st.recording.samples);if(run.length)compareNow(run);}piState={on:false,busy:false,said:'',error:''};drawField();render();}sync();}
     function syncTarget(){const next=o.store.key?.();if(next===target)return;
       hideAuto();stopSources();target=next;st=settings(o.store.get());rec=recorder();finding=lastFind=compare=null;
       recSaid=makeSaid=piSaid=camErr='';simClock=simLast=0;laid='';resetPicture();
       if(shown){drawField();render();sync();}}
-    return {shown:shownFn,syncTarget,refresh(){if(!shown)return;drawField();render();},field:api,state:()=>({st,view,found,asking,track,compare,recording:rec.on})};}
+    return {shown:shownFn,syncTarget,setLineMode,lineFrame,linePose:()=>active()&&lineMode&&linePose&&time()-linePose.t<.35?linePose:null,
+      lineVideo:{available:()=>videoAvailable('line'),begin:()=>beginCameraVideo('line')},
+      setupView(v){setView(v);render();},dimensions:dims,refresh(){if(!shown)return;drawField();render();},field:api,state:()=>({st,view,found,asking,track,compare,recording:rec.on})};}
 
   return {create,settings,robotSize,layoutOf,simLayout,simShapes,tagPx,smallTags,sizeWords,noTagWords,sizesAfterFind,numberWords,robotWords,rolesWords,fit,railFor,quality,cameraWords,decimate,pack,unpack,simPose,recorder,sourceKey,SIM,QUALITY,SIM_ORDER,SIM_TURNS};
 });

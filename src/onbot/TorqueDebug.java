@@ -465,19 +465,23 @@ public class TorqueDebug extends LinearOpMode {
     /** The U command: an IMU turning, on its own thread. One that cannot start says why in its state. */
     void startTurn(String[] f, Socket owner) {
         TorqueDebugTurn old = imuTurn; if (old != null) old.stop();
-        boolean automatic = "tune-auto".equals(f[1]);
-        String job = automatic ? "tune" : f[1]; int id = (int) Double.parseDouble(f[2]); double tol = clamp(Double.parseDouble(f[3]), 0.5, 10);
+        boolean targetTest = "angles-auto".equals(f[1]);
+        boolean automatic = targetTest || "tune-auto".equals(f[1]);
+        String job = "tune-auto".equals(f[1]) ? "tune" : f[1];
+        int id = (int) Double.parseDouble(f[2]); double tol = clamp(Double.parseDouble(f[3]), 0.5, 10);
         String source = f[9], mount = f[10]; final double scale = Double.parseDouble(f[11]);
         final boolean pin = source.startsWith("pin:"); final String sensor = source.substring(4);
         int k = -1; for (int i = 0; i < i2c.size(); i++) if (i2cNames.get(i).equals(sensor) && i2cKinds.get(i).equals(pin ? "pinpoint" : "imu")) k = i;
         final HardwareDevice device = k < 0 ? null : i2c.get(k);
         final List<Integer> drive = new ArrayList<>(); final List<Double> powers = new ArrayList<>(); String missing = "";
-        // After the drive motors' name and power pairs, an odd last field is the turn power IMU tuning starts at (none: 100%).
-        int end = f.length; double most = 1; if ((f.length - 12) % 2 == 1) { most = clamp(Double.parseDouble(f[f.length - 1]), 0.5, 1); end--; }
+        // The extra field is the test angle in degrees or the starting power for a tuning.
+        int end = f.length; double extra = 1;
+        if ((f.length - 12) % 2 == 1) { extra = Double.parseDouble(f[f.length - 1]); end--; }
         for (int i = 12; i + 1 < end; i += 2) { int m = motorNames.indexOf(f[i]); if (m < 0) missing = f[i]; else { drive.add(m); powers.add(clamp(Double.parseDouble(f[i + 1]), -1, 1)); } }
         final String[] mnt = mount.split(":");
         TorqueDebugTurnHub robot = new TorqueDebugTurnHub(this, device, pin, drive, mnt);
-        TorqueDebugTurn t = new TorqueDebugTurn(robot, job, id, tol); t.pinpoint = pin; t.most = most; t.automatic = automatic;
+        TorqueDebugTurn t = new TorqueDebugTurn(robot, job, id, tol);
+        t.pinpoint = pin; t.most = clamp(extra, 0.5, 1); t.automatic = automatic;
         t.top = clamp(Double.parseDouble(f[4]), 0.1, 1); t.least = clamp(Double.parseDouble(f[5]), 0.02, 0.3); t.slowFrom = clamp(Double.parseDouble(f[6]), 10, 180);
         t.brake = clamp(Double.parseDouble(f[7]), 0, 0.02); t.lag = clamp(Double.parseDouble(f[8]), 0, 0.3); t.scale = scale == 0 || Double.isNaN(scale) ? 1 : scale;
         t.i2cIndex = k; t.motors = new int[drive.size()]; t.powers = new double[drive.size()];
@@ -485,8 +489,16 @@ public class TorqueDebug extends LinearOpMode {
         imuTurn = t;
         if (device == null || !missing.isEmpty() || drive.isEmpty()) { t.state = "problem: " + (device == null ? "No " + (pin ? "Pinpoint" : "IMU") + " called " + sensor + " in this configuration." : drive.isEmpty() ? "No drive motors were given." : "No motor called " + missing + " in this configuration."); t.finished = true; return; }
         if (automatic) {
-            if (drive.size() != 4 || new java.util.HashSet<>(drive).size() != 4 || powers.stream().anyMatch(p -> !Double.isFinite(p))) {
+            if (drive.size() != 4 || new java.util.HashSet<>(drive).size() != 4 || powers.stream().anyMatch(p -> !Double.isFinite(p)) ||
+                    !Double.isFinite(tol) || !Double.isFinite(t.top) || !Double.isFinite(t.least) || !Double.isFinite(t.slowFrom) ||
+                    !Double.isFinite(t.brake) || !Double.isFinite(t.lag) || !Double.isFinite(scale)) {
                 t.state = "problem: Automatic turning needs four distinct drive motors and finite powers."; t.finished = true; return;
+            }
+            if (targetTest) {
+                if (end == f.length || !Double.isFinite(extra) || extra < 20 || extra > 90 || Math.abs(scale) < .5 || Math.abs(scale) > 2) {
+                    t.state = "problem: The relative turn needs a target from 20° to 90° and a valid heading scale."; t.finished = true; return;
+                }
+                t.testAngle = extra; t.top = Math.min(t.top, .45);
             }
             for (int m : t.motors) if (motorCut[m] || motorPower[m] != 0 || loopOn(false, m) != null) {
                 t.state = "problem: A drive motor is busy or stopped by the current limit."; t.finished = true; return;
@@ -1055,7 +1067,7 @@ public class TorqueDebug extends LinearOpMode {
     }
 
     String manifest() {
-        StringBuilder b = new StringBuilder("{\"deck\":\"debug\",\"version\":1,\"chassisPulse\":true");
+        StringBuilder b = new StringBuilder("{\"deck\":\"debug\",\"version\":1,\"chassisPulse\":true,\"relativeTurn\":true");
         b.append(",\"railKept\":").append(railKept.size()).append(",\"servoHubs\":").append(servoHubs());
         list(b, "motors", motorNames); list(b, "servos", servoNames); list(b, "crservos", crNames); list(b, "digital", digitalNames); list(b, "touch", touchNames); list(b, "cameras", webcamNames);
         b.append(",\"lights\":[");
@@ -1178,6 +1190,7 @@ final class TorqueDebugTurn implements Runnable {
     double top = 0.25, least = 0.07, slowFrom = 60, brake = 0.002, done = 2, lag = 0.02;
     /** The turn power IMU tuning starts at (the team's Turn power, 50% to 100%): it goes up from there to 100%. */
     double most = 1;
+    double testAngle;
     /** The powers a tuning tries: from where it starts up to full power, 5% at a time. */
     static double[] ladder(double start) {
         double from = Math.max(0.5, Math.min(1, start)); int n = (int) Math.round((1 - from) / 0.05) + 1;
@@ -1273,15 +1286,19 @@ final class TorqueDebugTurn implements Runnable {
     void say(String now) { state = now; }
 
     /** Waits until it has stopped turning (or two seconds). */
-    void rest() throws InterruptedException {
+    void rest() throws InterruptedException { rest(null); }
+    boolean rest(java.util.function.DoubleConsumer observe) throws InterruptedException {
         power(0);
         double t0 = robot.seconds(), before = read(), from = t0;
+        if (observe != null) observe.accept(before);
         int still = 0;
         while (alive() && robot.seconds() - t0 < 2 && still < 6) {
             pause(20);
             double now = read(), t = robot.seconds();
+            if (observe != null) observe.accept(now);
             if (t - from >= 0.04) { still = Math.abs((now - before) / (t - from)) < 4 ? still + 1 : 0; before = now; from = t; }
         }
+        return still >= 6;
     }
 
     /** One turn to an angle by the law, from rest. Returns {how far off it ended, how far past it went, seconds to get there}.
@@ -1292,11 +1309,17 @@ final class TorqueDebugTurn implements Runnable {
      *  That is the wheels driving it away from the target: motors swapped, or a heading the wrong way round. An overshoot goes the
      *  way it was asked, so it never trips it. */
     double[] turnTo(double target) throws InterruptedException {
+        return turnTo(target, false);
+    }
+    double[] turnTo(double requested, boolean relative) throws InterruptedException {
         begin(); lag = lagHere();
-        double t0 = robot.seconds(), start = read(), dir = Math.signum(target - start), far = 0, arrive = -1, thereAt = -1, t = 0;
-        double err0 = Math.abs(target - start); boolean near = false; int wrong = 0;
+        double t0 = robot.seconds(), start = read(), target = relative ? start + requested : requested;
+        double dir = Math.signum(target - start), far = 0, arrive = -1, thereAt = -1, t = 0;
+        double err0 = Math.abs(target - start); boolean near = false, held = false; int wrong = 0;
+        double[] peak = {0};
         while (alive() && t < 5) {
             double h = read(); t = robot.seconds() - t0;
+            peak[0] = Math.max(peak[0], (h - start) * dir);
             if (automatic && Math.abs(h - start) > 150) throw new IllegalStateException("The robot turned too far.");
             if (t > 1.5 && Math.abs(target - start) >= 20 && Math.abs(h - start) < 5) { blind = true; break; }
             if (Math.abs(target - h) <= 0.5 * err0) near = true;
@@ -1304,19 +1327,23 @@ final class TorqueDebugTurn implements Runnable {
             far = Math.max(far, (h - target) * dir);
             if (arrive < 0 && Math.abs(target - h) <= tolerance) arrive = t;
             power(step(target, h, t));
-            if (there) { if (thereAt < 0) thereAt = t; else if (t - thereAt >= 0.25) break; } else thereAt = -1;
+            if (there) { if (thereAt < 0) thereAt = t; else if (t - thereAt >= 0.25) { held = true; break; } } else thereAt = -1;
             pause(10);
         }
         power(0);
         double seconds = arrive < 0 ? t : arrive;
-        rest();
-        return new double[]{Math.abs(target - read()), far, seconds};
+        boolean quiet = rest(testAngle == 0 ? null : h -> peak[0] = Math.max(peak[0], (h - start) * dir));
+        double finish = read(), error = Math.abs(target - finish);
+        peak[0] = Math.max(peak[0], (finish - start) * dir);
+        return new double[]{error, far, seconds, target - start, peak[0] * dir, finish - start, held && quiet && error <= tolerance ? 1 : 0,
+                robot.seconds() - t0, quiet ? 1 : 0};
     }
 
     @Override public void run() {
         try {
             if (after != null) after.join(3000);
-            robot.setUp(); if ("check".equals(job)) check(); else if ("test".equals(job)) test(); else if ("watch".equals(job)) watch(); else tune(); }
+            robot.setUp(); if ("check".equals(job)) check(); else if ("test".equals(job)) test(); else if ("watch".equals(job)) watch();
+            else if ("angles-auto".equals(job)) relativeTurns(); else tune(); }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         catch (RuntimeException e) {
             if (automatic) { result = null; state = "problem: " + e.getMessage(); }
@@ -1324,6 +1351,28 @@ final class TorqueDebugTurn implements Runnable {
         }
         finally { power(0); try { robot.tearDown(); } catch (RuntimeException ignored) { } if (result == null && !state.startsWith("problem:")) state = stopped ? "stopped" : "ended"; finished = true; }
     }
+
+    void relativeTurns() throws InterruptedException {
+        if (!rest(null)) { state = "problem: The robot was still turning before the test."; return; }
+        StringBuilder turns = new StringBuilder();
+        for (double offset : new double[]{testAngle, -testAngle}) {
+            if (!alive()) return;
+            say(offset > 0 ? "Turning left" : "Turning right");
+            double[] r = turnTo(offset, true);
+            if (runaway || blind) {
+                state = runaway ? RUNAWAY : "problem: The heading did not change enough to continue. Check the hub and wheel directions.";
+                return;
+            }
+            if (turns.length() > 0) turns.append(',');
+            turns.append(String.format(java.util.Locale.US,
+                    "{\"target\":%.2f,\"peak\":%.2f,\"final\":%.2f,\"settled\":%s,\"seconds\":%.2f}", r[3], r[4], r[5], r[6] == 1, r[7]));
+            if (r[8] == 0) break;
+        }
+        if (!alive()) return;
+        result = "{\"tolerance\":" + TorqueDebug.num(tolerance) + ",\"turns\":[" + turns + "]}";
+        state = "done";
+    }
+
 
     /** The heading only, from 0 as it starts, while someone turns the robot by hand: which way the sensor counts a turn to the left. Nothing moves. */
     void watch() throws InterruptedException {

@@ -27,20 +27,21 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.evaluate(()=>{const s=document.querySelector('#sim-localization');s.value='encoders';s.dispatchEvent(new Event('change'));});
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');
     await page.click('#cal-gate-sim');
-    // General chassis tuning is first in Calibrate's Automatic calibration group, and opens on its own page.
-    await page.click('[data-cal-top=imucal]');await page.waitForSelector('#cal-panel-imucal:not([hidden]) [data-fca=start]');
-    assert.equal(await page.getAttribute('[data-cal-top=imucal]','data-here'),'');assert.equal((await page.textContent('[data-cal-top=imucal]')).trim(),'General chassis tuning');
-    assert.equal(await page.textContent('#cal-imucal h2'),'General chassis tuning');
-    const shots=process.env.DECK_SHOTS;if(shots){fs.mkdirSync(shots,{recursive:true});await page.locator('#calibrate-view nav.cal-flow').screenshot({path:path.join(shots,'calibrate-bar.png')});await page.screenshot({path:path.join(shots,'general-chassis-tuning-page.png')});}
-    assert.match(await page.textContent('#cal-panel-imucal [data-fca-lead]'),/four mecanum motors.*Control Hub IMU/);
-    assert.match(await page.textContent('#cal-panel-imucal [data-fca-clearance]'),/on the floor.*3 ft.*suddenly.*85 %.*Stop/);
-    assert.match(await page.textContent('#cal-panel-imucal [data-fca-encoders]'),/encoder/i);
+    await page.click('[data-cal-top=imucal]');
+    assert.equal(await page.getAttribute('[data-cal-top=imucal]','data-here'),'');
+    assert.equal((await page.textContent('[data-cal-top=imucal]')).trim(),'Robot hardware');
+    assert.equal((await page.textContent('[data-hardware-general]')).trim(),'Run');
+    assert.equal(await page.locator('[data-hardware-diagnostics]').getAttribute('open'),null);
+    assert.ok(await page.locator('[data-hardware-option="fused"]').isDisabled());
+    const shots=process.env.DECK_SHOTS;if(shots){fs.mkdirSync(shots,{recursive:true});await page.locator('#calibrate-view nav.cal-flow').screenshot({path:path.join(shots,'calibrate-bar.png')});await page.screenshot({path:path.join(shots,'robot-hardware-page.png')});}
     const pane=()=>page.textContent('#cal-imucal'),P='#cal-panel-imucal ';
     // One run, answering both questions from where the simulated robot went since the move it is asked about began.
-    async function run(){await page.waitForFunction(()=>!document.querySelector('#cal-panel-imucal [data-fca=start]')?.disabled,null,{timeout:20000}).catch(async()=>{throw Error('Start stays disabled: '+await pane());});
+    async function run(){
       // Where the simulated robot was each time the status changed, kept in the page every 10 ms, so a short move is never missed.
       await page.evaluate(()=>{clearInterval(window.__trailTimer);window.__trail=[];window.__trailTimer=setInterval(()=>{const s=(document.querySelector('#cal-panel-imucal [data-fca-status]')?.textContent||'')+(document.querySelector('#cal-panel-imucal [data-fca-answer]')?' (asking)':''),l=window.__trail.at(-1);if(!l||l.s!==s)window.__trail.push({s,p:window.DeckFieldAuto.simPose()});if(window.__trail.length>400)window.__trail.shift();},10);});
-      await page.click(P+'[data-fca=start]');let from=null,answers=[],phases=new Set();
+      await page.click('[data-hardware-general]');await page.waitForSelector(P+'[data-fca=stop]');
+      assert.equal(await page.locator('#cal-imucal [data-fca=start]').count(),0,'the outer Run starts the checks directly');
+      let from=null,answers=[],phases=new Set();
       for(const end=Date.now()+480000;Date.now()<end;){if(await page.locator(P+'[data-fca-results], '+P+'[data-fca-said]').count())break;
         const now=await page.getAttribute(P+'[data-fca-phases] [data-state=now]','data-phase').catch(()=>null);if(now)phases.add(now);
         if(await page.locator(P+'[data-fca-answer]').count()){from=await page.evaluate(()=>[...window.__trail].reverse().find(x=>/^(Drive forward|Slide right)\.$/.test(x.s))?.p||null);const to=await page.evaluate(()=>window.DeckFieldAuto.simPose()),h=from.heading*Math.PI/180,dx=Math.cos(h)*(to.x-from.x)+Math.sin(h)*(to.y-from.y),dy=-Math.sin(h)*(to.x-from.x)+Math.cos(h)*(to.y-from.y);
@@ -49,10 +50,10 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
       return {answers,phases:[...phases]};}
     const remake=async faults=>{await page.evaluate(f=>window.DeckFieldAuto.simFaults(f),faults);
       // Away and back, so the simulated robot is made again with these mistakes.
-      await page.click('[data-cal-top=fieldcam]');await page.click('[data-cal-top=imucal]');await page.waitForSelector(P+'[data-fca=start]');};
+      await page.click('[data-cal-top=fieldcam]');await page.click('[data-cal-top=imucal]');await page.waitForSelector('[data-hardware-general]');};
     // ---- the robot with four things wrong
     await remake({reverse:['frontRight'],swap:['frontLeft','backLeft'],imuReads:.97,imuSign:-1,imuDrift:.3,imuNoise:.05,friction:{frontLeft:.75,frontRight:.3,backLeft:.3,backRight:.3}});
-    assert.equal(await page.locator(P+'[data-fca-sim]').count(),1);
+    assert.match(await page.locator('#cal-hardware-tests').textContent(),/uses the simulated robot/);
     const before=await page.evaluate(()=>window.DeckFieldAuto.records()),guess=await page.evaluate(()=>window.DeckFieldAuto.chassisNow().guess);
     const t0=Date.now(),{answers,phases}=await run(),said=await pane();
     console.log(`General chassis tuning: ${((Date.now()-t0)/1000).toFixed(0)} s, answers ${answers}, phases seen ${phases}:\n${said}`);

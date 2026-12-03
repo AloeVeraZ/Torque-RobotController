@@ -1,0 +1,465 @@
+(function(root,factory){const value=factory();if(typeof module==='object'&&module.exports)module.exports=value;else root.DeckRobotHardwareTests=value;})(globalThis,()=>{
+  'use strict';
+  const dep=(global,name)=>globalThis[global]||require('./'+name+'.js');
+  const imuCal=()=>dep('DeckImuDriveCal','imu-drive-cal'),links=()=>dep('DeckLinks','sim-links');
+  const tune=()=>dep('DeckChassisTune','chassis-tune'),chassisCal=()=>dep('DeckChassisCal','sim-chassis-cal');
+  const teleop=()=>dep('DeckChassisTeleop','sim-chassis-teleop'),auto=()=>dep('DeckAutoCalibration','auto-calibration');
+  const config=()=>dep('DeckSimConfig','sim-config');
+  const slots=['frontLeft','frontRight','backLeft','backRight'],finite=Number.isFinite;
+  const clock={now:()=>performance.now()/1000,wait:ms=>new Promise(resolve=>setTimeout(resolve,ms))};
+  const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const f=(x,d=1)=>finite(x)?x.toFixed(d):'unavailable';
+  const linePower=.25;
+  const floor='Put the robot on the floor with about 3 ft clear on each side. Keep everyone clear and stay beside Stop.';
+  const catalog=[
+    {id:'imu-still',title:'IMU noise and drift',detail:'Leave the robot still while Torque records three seconds of heading.'},
+    {id:'imu-orientation',title:'Hub mounting and turn sign',detail:'Turn the robot left about a quarter turn by hand after Torque starts recording.'},
+    {id:'motor-encoder',title:'Motor response and encoder ports',detail:'Put the robot on a stable stand with all four wheels off the floor. Torque powers one motor at a time.'},
+    {id:'power',title:'Drive power response',detail:floor+' Torque tries forward and backward at 20%, 30% and 40%.'},
+    {id:'balance',title:'Drive wheel balance',detail:floor+' Torque compares the wheel counters and heading during two short moves.'},
+    {id:'turn-response',title:'Turn response',detail:floor+' Torque sends one short pulse in each direction and records the heading change.'},
+    {id:'relative-turn',title:'Relative turns to a target',detail:floor+' Torque turns left and then right by the selected angle.'},
+    {id:'odometry-line',title:'Odometry straight-line estimate',detail:floor+' Torque drives forward briefly and compares the onboard pose with the goal you enter.'}
+  ];
+  const groups=[
+    ['Control Hub and drive motors',['imu-still','imu-orientation','motor-encoder','power','turn-response','relative-turn','mecanum']],
+    ['Drive encoders',['balance','drive-reference']],
+    ['Onboard localization and other installed sensors',['odometry-line']]
+  ];
+  const routines=[
+    ['drive-reference','Drive encoder travel','Verify four drive encoder channels and wheel directions in the guided run.'],
+    ['odometry','Two dead wheels and IMU','Select Two dead wheels in Setup → Mechanisms and assign both encoder inputs.'],
+    ['odometry3','Three dead wheels','Select Three dead wheels in Setup → Mechanisms and assign all three encoder inputs.'],
+    ['fused','Pinpoint with pods','Select Pinpoint with pods in Setup → Mechanisms and check both live counters.'],
+    ['pinpoint-heading','Pinpoint heading','Set up Pinpoint as a heading source in Setup → Mechanisms.'],
+    ['optical','OTOS','Select OTOS in Setup → Mechanisms and check its live pose.'],
+    ['octoquad','OctoQuad MK2','Assign the OctoQuadFTC driver and channels for the forward and strafe pods in Setup.'],
+    ['mecanum','Pedro Mecanum drivetrain','Configure four mecanum drive motors in Setup → Configure.'],
+    ['foresight','Pedro Foresight','Set up the matching position source and finish its measurement before running Foresight.'],
+    ['tests','Pedro Tests','Set up a live position source first.'],
+    ['onboard-vision','Onboard vision fusion','Set up the camera on the robot and verify its calibration and live tag pose.'],
+    ['field-camera','Practice field camera','Register the field marks and robot tag in Field camera first.']
+  ];
+  function optionalReadiness(source,steps=[],localizer=''){
+    const active=new Map(steps.map(s=>[s.id,s]));
+    return routines.map(([id,title,setup])=>{
+      const step=active.get(id),configured=({odometry:'odometry',odometry3:'odometry3',fused:'fused',optical:'optical'})[id];
+      const connected=source==='control-hub';
+      let reason=setup;
+      if(step&&(!configured||configured===localizer))reason=connected?step.blocked||'':'Connect the Control Hub to use this routine.';
+      return {id,title,ready:!reason,reason,detail:step?.detail};
+    });
+  }
+  const mounted=(ch,project)=>ch.mount||config().hubMounting(project.robot);
+  const powered=id=>!['imu-still','imu-orientation'].includes(id);
+  const yawKey=(name,axis)=>`i:${name}:${axis==='X'?'wx':axis==='Y'?'wy':'yaw'}`;
+  function wheelSetup(project,ch){
+    const previous=project.calibration?.chassis?.byGeneral;
+    const accepted=previous?.source==='control-hub'&&previous.hardware===auto().dependency(project,'drive')?previous.evidence:null;
+    return slots.map(key=>{const name=ch.guess?.[key],known=accepted?.wheels?.[key];return {
+      name,key,sign:known?.name===name?(known.driveSign===-1?-1:1):ch.reversed?.[name]===true?-1:1
+    };});
+  }
+  function availability(project,ch,debug,source){
+    const latest=debug?.latest?.(),manifest=latest?.manifest,v=debug?.values?.()||{};
+    const offline=source==='simulation'?'Open General chassis tuning to try the simulated robot.':source!=='control-hub'?'Connect the Control Hub to run this hardware test.':
+      !debug?.running()||!latest?.frame||!manifest?'Wait for live Torque Debug readings.':'';
+    const mount=mounted(ch,project),up=ch.up||links().setupUp(mount);
+    const imu=ch.imu,imuIndex=manifest?.i2c?.findIndex(d=>d.n===imu&&d.k==='imu')??-1;
+    const stale=finite(v[`i:${imu}:age`])&&v[`i:${imu}:age`]>300;
+    const hub=offline||(imuIndex<0||!finite(v[yawKey(imu,up.axis)])||stale?'The Control Hub IMU is not giving fresh readings. Check Setup → Debug.':'');
+    const all=wheelSetup(project,ch).map(m=>m.name);
+    const drive=hub||(new Set(all.filter(Boolean)).size!==4||!all.every(n=>manifest.motors?.includes(n))?'Set up four live mecanum drive motors in Setup → Configure.':
+      all.some(n=>v[`m:${n}:cut`])?'A drive motor is stopped by the current limit. Check it in Setup → Debug.':'');
+    const motion=drive||(!manifest.chassisPulse?'Install the current Torque Debug from Setup → Debug.':'');
+    return {manifest,frame:latest?.frame,v,mount,up,drive,motion,hub};
+  }
+  function association(name,names,roles,sample){
+    const counts=names.flatMap((n,i)=>finite(sample.e0[i])&&finite(sample.e1[i])?[{name:n,ticks:sample.e1[i]-sample.e0[i]}]:[]);
+    const active=counts.filter(c=>Math.abs(c.ticks)>=imuCal().LIMITS.encTicks);
+    const drive=active.filter(c=>roles[c.name]!=='pod'&&roles[c.name]!=='none');
+    const own=drive.find(x=>x.name===name),other=drive.filter(x=>x.name!==name);
+    return {name,counts:active,amps:finite(sample.amps?.[name])?sample.amps[name]:null,status:own&&!other.length?'matched':
+      drive.length?'ambiguous':roles[name]==='pod'?'tracking-pod':'no-drive-counts'};
+  }
+  function pulseReport(p,r,wheels,roles,pattern){
+    const ticks=wheels.map(({name},i)=>finite(r.e0[i])&&finite(r.e1[i])&&roles[name]!=='pod'&&roles[name]!=='none'?
+      (r.e1[i]-r.e0[i])*pattern[i]:null);
+    return {power:p,seconds:r.ran,heading:r.dYaw,ticks,amps:wheels.map(({name})=>finite(r.amps?.[name])?r.amps[name]:null)};
+  }
+  function turnMetrics(r){
+    if(!r||!Array.isArray(r.turns)||!r.turns.length||r.turns.length>2||!finite(r.tolerance)||r.tolerance<=0)throw Error('Torque Debug did not return a complete turn reading.');
+    return {tolerance:r.tolerance,turns:r.turns.map((x,i)=>{
+      const dir=i===0?1:-1;
+      if(![x.target,x.peak,x.final,x.seconds].every(finite)||Math.sign(x.target)!==dir||Math.abs(x.target)>91||typeof x.settled!=='boolean')throw Error('The target-angle readings could not be interpreted.');
+      return {...x,error:x.final-x.target,overshoot:Math.max(0,(x.peak-x.target)*dir),
+        undershoot:Math.max(0,(x.target-x.final)*dir)};
+    })};
+  }
+  function poseError(pose,goal){return {goal,pose,alongError:pose.x-goal,crossError:pose.y,headingError:pose.h,source:'onboard-estimate'};}
+  function linePlan(project,goal){
+    const ch=project.calibration?.chassis,reference=auto().driveCalibration(project);
+    const reading=ch?.byGeneral?.hardware===auto().dependency(project,'drive')&&ch.motion?.source==='wheel-encoder-estimate'&&
+      Array.isArray(ch.motion.forward)&&ch.motion.forward.filter(r=>finite(r.ticks)&&r.ticks>0&&finite(r.power)&&r.power>0)
+        .sort((a,b)=>Math.abs(a.power-linePower)-Math.abs(b.power-linePower))[0];
+    const measured=reading&&reference?Math.abs(reading.ticks*reference.forwardInchesPerTick)*linePower/reading.power:0;
+    const robot=project.robot||{},nominal=Math.PI*(robot.wheelDiameterMm||104)/25.4*(robot.driveRpm||312)/60*linePower;
+    const rate=measured||nominal,source=measured?'recent encoder speed estimate':'configured wheel speed estimate';
+    const min=Math.ceil(.1*rate*10)/10,max=Math.floor(Math.min(18,.5*rate)*10)/10;
+    const seconds=Math.round(goal/rate*1000)/1000;
+    const ok=finite(goal)&&goal>=min&&goal<=max&&seconds>=.1&&seconds<=.5;
+    return {power:linePower,seconds,ok,min,max,source};
+  }
+  function positionSource(project,ch,v,manifest,up,frame){
+    const k=chassisCal(),setup=k.chassisOf(project,config()),loc=setup.loc,mnames=manifest?.motors||[];
+    const posKey=n=>`m:${n}:pos`;
+    if(loc==='encoders'||loc==='gyro'){
+      const reference=auto().driveCalibration(project);
+      if(!reference||!slots.every(key=>mnames.includes(reference.motors[key]?.name)&&finite(v[posKey(reference.motors[key].name)])))return null;
+      const y=imuCal().yawReader('hub',ch.imu,up);let prior=null,pose={x:0,y:0,h:0};
+      return {name:'Drive encoders and IMU',step(values,t){
+        const heading=y(values,t),ticks=slots.map(key=>values[posKey(reference.motors[key].name)]*reference.motors[key].sign);
+        if(!finite(heading)||!ticks.every(finite))return null;
+        if(prior){
+          const d=ticks.map((x,i)=>x-prior[i]),x=(d[0]+d[1]+d[2]+d[3])*reference.forwardInchesPerTick/4;
+          const dy=(-d[0]+d[1]+d[2]-d[3])*reference.strafeInchesPerTick/4,mid=(heading+pose.h)*Math.PI/360;
+          pose={x:pose.x+x*Math.cos(mid)-dy*Math.sin(mid),y:pose.y+x*Math.sin(mid)+dy*Math.cos(mid),h:heading};
+        }
+        prior=ticks;return pose;
+      }};
+    }
+    if(loc==='fused'||loc==='optical'){
+      const name=loc==='fused'?setup.pinpoint:setup.otos,kind=loc==='fused'?'pinpoint':'otos';
+      const index=manifest?.i2c?.findIndex(d=>d.n===name&&d.k===kind);
+      const values=frame?.i?.[index]?.v,live=frame?.on?.[index];
+      if(!(index>=0)||live===0||live===-1||!['x','y','h'].every(q=>finite(v[`i:${name}:${q}`])))return null;
+      if(loc==='fused'&&(setup.pinpointImu||!['ex','ey'].every(q=>finite(v[`i:${name}:${q}`]))||
+         typeof values?.status==='string'&&values.status.toUpperCase()!=='READY'))return null;
+      return trackedPosition(k.tracker(setup),loc==='fused'?'Pinpoint':'OTOS',(values,t,f)=>{
+        const age=values[`i:${name}:age`],on=f?.on?.[index],status=f?.i?.[index]?.v?.status;
+        return (on!==0&&on!==-1)&&(!finite(age)||age<=300)&&(loc!=='fused'||typeof status!=='string'||status.toUpperCase()==='READY')?values:null;
+      });
+    }
+    if(!['odometry','odometry3'].includes(loc)||setup.pods.length!==(loc==='odometry'?2:3))return null;
+    const podRows=dep('DeckWiring','sim-wiring').state(project).rows;
+    setup.pods=setup.pods.map(p=>{
+      const row=podRows.find(r=>r.key===`robot.${p.key}`&&r.role==='pod');return {...p,name:row?.via||row?.name||p.name};
+    });
+    if(new Set(setup.pods.map(p=>p.name)).size!==setup.pods.length||!setup.pods.every(p=>mnames.includes(p.name)&&finite(v[posKey(p.name)])))return null;
+    const read=imuCal().yawReader('hub',ch.imu,up),key=`i:${ch.imu}:yaw`;
+    return trackedPosition(k.tracker({...setup,imu:ch.imu,imuLive:1,odo:{...setup.odo,imu:{scale:1}}}),'Tracking wheels and IMU',
+      (values,t)=>({...values,[key]:read(values,t)}));
+  }
+  function trackedPosition(tracker,name,valuesOf){return {name,step(v,t,frame){
+    const values=valuesOf(v,t,frame);
+    if(!values)return null;
+    if(!tracker.zeroed&&!tracker.zero(values))return null;
+    return tracker.update(values);
+  }};}
+  async function frames(ctx,seconds,receive,finished=()=>false,heading=true){
+    let last=clock.now(),stamp=-Infinity,n=0,problem=null;
+    const off=ctx.debug.listen((frame,v)=>{
+      if(!finite(frame?.t)||frame.t<stamp){problem='The robot’s live session restarted.';return;}
+      if(frame.t===stamp)return;
+      if(frame.t-stamp>300&&n){problem='Live readings paused. Run the test again.';return;}
+      stamp=frame.t;last=clock.now();n++;
+      if(heading&&Number(v?.[`i:${ctx.ch.imu}:age`])>300){problem='The IMU stopped giving fresh readings.';return;}
+      try{receive(frame,v);}catch(e){problem=e.message;}
+    });
+    try{
+      const start=clock.now();
+      do{
+        if(!ctx.current())throw Error('The test stopped because the connection or setup changed.');
+        if(problem||clock.now()-last>.3)throw Error(problem||'Live readings stopped. Run the test again.');
+        if(finished())return true;
+        await clock.wait(25);
+      }while(clock.now()-start<seconds);
+      if(!n)throw Error('No live readings came back from the robot.');
+      return false;
+    }finally{off();}
+  }
+  async function diagnostic(id,ctx,{angle=45,goal=6}={}){
+    const {debug,ch,project,up,mount,wheels,roles}=ctx,names=wheels.map(m=>m.name),yaw=()=>imuCal().yawReader('hub',ch.imu,up),read=yaw();
+    const sameRobot=ctx.sameRobot||ctx.current,link={running:sameRobot,values:()=>sameRobot()?debug.values():{},send:line=>sameRobot()?debug.send(line):false};
+    if(id==='imu-still'||id==='imu-orientation'){
+      const kept=[],manual=id==='imu-orientation';
+      const confirmed=await frames(ctx,manual?20:3,(frame,v)=>{
+        if(manual){if(finite(v[yawKey(ch.imu,up.axis)]))kept.push({t:frame.t,v});return;}
+        const t=frame.t/1000,h=read(v,t);if(!finite(h))throw Error('The hub’s heading stopped reporting.');kept.push({t,yaw:h});
+      },()=>manual&&ctx.finished());
+      if(manual){
+        if(!confirmed)throw Error('The hand turn timed out. Start again and select Finish the turn.');
+        const r=links().leftTurn('hub',ch.imu,kept),expected=links().setupUp(mount);
+        if(!r.ok)throw Error('Torque could not identify a clear left turn. Turn the robot left about 90° while keeping it flat, then try again.');
+        return {axis:r.axis,sign:r.sign,turned:r.turned,expected,agrees:r.axis===expected.axis&&r.sign===expected.sign};
+      }
+      const result=imuCal().stillOf(kept);
+      if(result.n<5||!finite(result.sd))throw Error('Too few heading readings came back.');
+      return {axis:up.axis,noise:result.sd,drift:result.rate,samples:result.n,duration:kept.at(-1).t-kept[0].t};
+    }
+    const forward=wheels.map(w=>w.sign),left=forward.map((s,i)=>s*[-1,1,-1,1][i]);
+    if(id==='relative-turn'){
+      if(!finite(angle)||angle<20||angle>90)throw Error('Enter an angle from 20° to 90°.');
+      const n=Math.floor(Math.random()*1e8),previous=project.calibration?.chassis?.byGeneral;
+      const measured=previous?.source==='control-hub'&&previous.hardware===auto().dependency(project,'drive')&&previous.evidence?.heading?.name===ch.imu&&previous.turnProfile;
+      const gains=chassisCal().turnOf(measured?{turnTune:{standard:previous.turnProfile}}:{});
+      const expected=links().setupUp(mount);
+      if(up.axis!==expected.axis)throw Error('The measured rotation axis disagrees with the hub mounting in Setup → Mechanisms.');
+      const command=teleop().turnLineOf({job:'check',id:n,tolerance:gains.done,turn:{...gains,top:Math.min(.45,gains.top)},
+        heading:{kind:'hub',name:ch.imu},mount:{logo:mount.hubLogo,usb:mount.hubUsb},scale:up.sign*expected.sign,
+        motors:wheels.map((w,i)=>({name:w.name,power:left[i]}))});
+      if(command.error)throw Error(command.error);
+      let reply=null;
+      const capture=frames(ctx,16,(f)=>{
+        if(f.tt?.id!==n)return;
+        if(f.tt.fin)reply=f.tt;
+        else if(f.tt.state)ctx.say(f.tt.state);
+      },()=>!!reply,false);
+      try{
+        if(!ctx.current()||await link.send(command.line.replace(/^U\tcheck\t/,'U\tangles-auto\t')+'\t'+angle)===false)throw Error('Torque Debug did not start the turn.');
+        await capture;
+      }catch(e){ctx.stop();await capture.catch(()=>{});throw e;}
+      if(!reply?.result)throw Error((reply?.state||'Torque Debug did not finish the turn.').replace(/^problem: /,''));
+      return {...turnMetrics(JSON.parse(reply.result)),profile:measured?'measured':'default',
+        settings:{angle,top:Math.min(.45,gains.top),tolerance:gains.done,least:gains.least,slowFrom:gains.slowFrom,brake:gains.brake}};
+    }
+    async function pulse(pattern,power,seconds=.3){
+      const run=imuCal().createRun({general:true,boundedPulse:true,link,clock,listen:fn=>debug.listen(fn),names,
+        imuName:ch.imu,imuKind:'hub',yaw:yaw(),away:()=>!ctx.current()});
+      ctx.setStop(run.stop);
+      try{const r=await run.sample(pattern,seconds,power);if(!r.ok)throw Error(r.text);return r;}
+      finally{ctx.setStop(null);}
+    }
+    if(id==='motor-encoder'){
+      const motors=[];
+      for(const [i,name] of names.entries()){
+        ctx.say(`Checking ${name}.`);
+        const pattern=names.map((_,j)=>i===j?1:0);
+        const r=await pulse(pattern,.25);
+        motors.push({...association(name,names,roles,r),power:.25,seconds:r.ran,heading:r.dYaw});
+      }
+      return {motors};
+    }
+    if(id==='odometry-line'){
+      const plan=linePlan(project,goal);
+      if(!plan.ok)throw Error(`This timed test can plan a goal from ${plan.min} to ${plan.max} inches at 25% power.`);
+      const sensor=positionSource(project,ch,debug.values(),ctx.manifest,up,ctx.frame);
+      if(!sensor)throw Error('A live XY localizer is required for this estimate.');
+      let pose=null,lost=false,ready=false;
+      const off=debug.listen((frame,v)=>{
+        if(!finite(frame?.t)){lost=true;return;}
+        const reading=sensor.step(v,frame.t/1000,frame);if(!reading){if(ready)lost=true;return;}
+        ready=true;pose=reading;
+      });
+      try{await pulse(forward,plan.power,plan.seconds);}finally{off();}
+      if(lost||!ready||!pose||![pose.x,pose.y,pose.h].every(finite))throw Error('The odometry readings were incomplete.');
+      return {...poseError(pose,goal),localizer:sensor.name,control:{power:plan.power,seconds:plan.seconds,source:plan.source}};
+    }
+    const moves=[],direction=id==='turn-response'?left:forward;
+    for(const power of id==='power'?[.2,.3,.4]:[.25])for(const sign of [1,-1]){
+      ctx.say(`Testing ${Math.round(power*100)}% power.`);
+      const pattern=direction.map(s=>s*sign),r=await pulse(pattern,power);
+      moves.push({...pulseReport(power,r,wheels,roles,forward),direction:sign});
+    }
+    return {moves,names};
+  }
+  function resultLines(id,r){
+    if(id==='imu-still')return [`Axis ${r.axis}. Standard deviation ${f(r.noise,2)}° and signed drift ${f(r.drift,2)}°/s over ${f(r.duration,2)} s and ${r.samples} samples.`];
+    if(id==='imu-orientation')return [`Observed ${f(r.turned)}° left around hub axis ${r.axis}. The reading ${r.sign>0?'increased':'decreased'}.`,
+      r.agrees?'The axis and sign match the mounting in Setup → Mechanisms.':`Setup expects axis ${r.expected.axis} and ${r.expected.sign>0?'an increasing':'a decreasing'} reading. Check the Control Hub mounting.`];
+    if(id==='motor-encoder')return r.motors.map(m=>`${m.name} at ${Math.round(m.power*100)}% for ${f(m.seconds,2)} s. ${m.amps===null?'Current unavailable':f(m.amps,2)+' A'}. ${m.counts.length?m.counts.map(c=>c.name+' '+c.ticks+' ticks').join(', ')+'. ':''}${
+      {matched:'Only the matching drive port counted.',ambiguous:'Confirm which wheel moved and check the encoder cables.','tracking-pod':'This port is assigned to a tracking pod.','no-drive-counts':'No drive counts confirmed. Watch the wheel and check its encoder lead if one is fitted.'}[m.status]}`);
+    if(id==='relative-turn')return [...r.turns.map(t=>`${t.target>0?'Left':'Right'} target ${f(t.target)}°. Signed peak ${f(t.peak)}°, stop ${f(t.final)}°, overshoot ${f(t.overshoot)}°, undershoot ${f(t.undershoot)}°. ${t.settled?'Settled':'Did not settle'} after ${f(t.seconds,2)} s.`),
+      ...(r.turns.length<2?['The first turn did not come to a safe stop for the return turn.']:[]),`These are IMU readings using the ${r.profile==='measured'?'saved':'default'} turn settings.`];
+    if(id==='odometry-line')return [`Ran at ${Math.round(r.control.power*100)}% power for ${f(r.control.seconds,3)} s, planned from the ${r.control.source}.`,
+      `${r.localizer} estimated ${f(r.pose.x)} in forward, ${f(r.pose.y)} in left and ${f(r.pose.h)}° of turn.`,
+      `Relative to the ${f(r.goal)} in goal, estimated along-line error ${f(r.alongError)} in, cross-line error ${f(r.crossError)} in and heading error ${f(r.headingError)}°.`,
+      'Actual travel and endpoint need a field mark or registered field camera.'];
+    return r.moves.map(m=>{
+      const heading=`Heading change ${f(m.heading)}°.`;
+      const power=`${Math.round(m.power*100)}% ${id==='turn-response'?m.direction>0?'left':'right':m.direction>0?'forward':'backward'} for ${f(m.seconds,2)} s.`;
+      if(id==='turn-response')return `${power} ${heading}`;
+      const nums=m.ticks.filter(n=>finite(n)&&Math.abs(n)>=imuCal().LIMITS.encTicks).map(Math.abs);
+      const spread=nums.length===4&&Math.max(...nums)>0?100*(Math.max(...nums)-Math.min(...nums))/Math.max(...nums):null;
+      const counts=m.ticks.map((x,i)=>`${r.names[i]} ${x===null?'unavailable':x+' ticks'}`).join(', ');
+      return `${power} ${heading} ${counts}.${id==='balance'?(spread===null?' All four live drive counters are needed for a balance percentage.':` Wheel count spread ${f(spread)}%.`):''}`;
+    });
+  }
+
+  function create({box,host}){
+    let active=null,notice='',noticeTarget=null,markup='',selected=catalog[0].id,optional='';
+    const currentSource=()=>host.source?.()||'disconnected';
+    const chassis=()=>host.chassis?.('imu')||{};
+    const liveState=(project,ch,debug,source)=>{
+      const live=availability(project,ch,debug,source);
+      if(source==='control-hub'&&host.evidence&&!host.evidence()){
+        const waiting='Wait for fresh Torque Debug readings.';
+        return {...live,hub:waiting,drive:waiting,motion:waiting};
+      }
+      return live;
+    };
+    const button=(attr,id,label,disabled=false,primary=false)=>`<button type="button" class="${primary?'primary':'secondary'}" data-hardware-${attr}="${esc(id)}"${disabled?' disabled':''}>${esc(label)}</button>`;
+    function showLinePlan(){
+      const input=box.querySelector('[data-hardware-goal]'),text=box.querySelector('[data-hardware-plan]');
+      if(!input||!text)return;
+      const p=linePlan(host.project(),input.valueAsNumber);
+      text.textContent=p.ok?`Timed 25% power for ${f(p.seconds,3)} s, based on the ${p.source}.`:`Enter a goal from ${p.min} to ${p.max} in for this timed 25% power test.`;
+      const b=box.querySelector('[data-hardware-run="odometry-line"]');if(b&&!active)b.disabled=!p.ok||host.blocked?.()===true;
+    }
+    function paint(){
+      if(!box||host.isVisible?.()===false)return;
+      const project=host.project(),ch=chassis(),debug=host.debug(),source=currentSource(),live=liveState(project,ch,debug,source),saved=host.savedResults?.()||[];
+      const specs=host.tuningPlan?.().steps||[],available=optionalReadiness(source,specs,project.sensors?.localization),chosen=available.find(s=>s.id===optional&&s.ready);
+      const inUse=!!active||host.blocked?.()===true;
+      const {min,max}=linePlan(project),initialGoal=f(Math.round((min+max)*5)/10),activeId=active?.id,errors={
+        'imu-still':live.hub,'imu-orientation':live.hub,'motor-encoder':live.motion,
+        power:live.motion,balance:live.motion,'turn-response':live.motion,
+        'relative-turn':live.drive||(!live.manifest?.relativeTurn?'Install the current Torque Debug from Setup → Debug.':''),
+        'odometry-line':live.motion||(!positionSource(project,ch,live.v,live.manifest,live.up,live.frame)?'A live XY localizer or measured drive encoder scale is required.':'')
+      };
+      const all=catalog,step=all.find(s=>s.id===selected)||catalog[0],id=step.id,blocked=errors[id];
+      const running=id===activeId,sourceName=source==='simulation'?'Simulation':'Control Hub';
+      const lastFor=id=>saved.findLast(p=>p.id===id&&p.source===(source==='disconnected'?'control-hub':source));
+      const last=lastFor(id),lastGeneral=lastFor('general');
+      const describe=rec=>rec?.at?'Last run '+esc(new Date(rec.at).toLocaleString())+
+        ({missed:' · Target missed',completed:' · Completed',failed:' · Failed',stopped:' · Stopped',aborted:' · Stopped'}[rec.outcome]||''):'';
+      const fields=id==='relative-turn'?'<label>Angle to each side (degrees)<input type="number" min="20" max="90" value="45" step="1" inputmode="decimal" data-hardware-angle></label>':
+        id==='odometry-line'?`<label>Forward goal (inches)<input type="number" min="${min}" max="${max}" value="${initialGoal}" step="any" inputmode="decimal" data-hardware-goal></label><p class="hint" data-hardware-plan></p>`:'';
+      const groupsHtml=groups.map(([title,ids],i)=>{
+        const choices=all.filter(s=>ids.includes(s.id)||i===2&&!groups.some(([,keys])=>keys.includes(s.id)));
+        return `<optgroup label="${esc(title)}">${choices.map(s=>`<option value="${esc(s.id)}"${s.id===id?' selected':''}>${esc(s.title)}</option>`).join('')}</optgroup>`;
+      }).join('');
+      const pending=source==='simulation'?'':live.motion;
+      const next=`<div class="hardware-basics"><h2>Mecanum chassis check</h2>
+        <p>One run checks the Control Hub and all four drive motors. Watch the robot when Torque asks which way it moved.</p>
+        <ul class="hardware-includes"><li>Heading stability and turn direction</li><li>Motor response and available encoder signals</li><li>Drive balance, turning accuracy and stopping</li></ul>
+        ${source==='control-hub'?'<p class="hint">'+esc(floor)+'</p>':''}
+        ${pending?`<p class="hint" data-hardware-ready>${esc(pending)}</p>`:source==='simulation'?'<p class="hint">This run uses the simulated robot.</p>':''}
+        <div class="button-row">${button('general','general','Run',inUse||!!pending,true)}</div>
+        ${lastGeneral?`<p class="hint">${describe(lastGeneral)} · ${esc(sourceName)}</p>`:''}
+        <details data-hardware-diagnostics>
+          <summary>Individual diagnostics</summary>
+          <label>Test<select data-hardware-select${active?' disabled':''}>${groupsHtml}</select></label>
+          <div data-hardware-row="${esc(id)}">
+            <p>${esc(step.detail)}</p>
+            ${blocked&&!running?`<p class="hint">${esc(blocked)}</p>`:''}
+            ${describe(last)?`<p class="hint">${describe(last)}</p>`:''}
+            ${last?.lines?.length?`<ul class="fca-results">${last.lines.map(line=>`<li>${esc(line)}</li>`).join('')}</ul>`:''}
+            ${blocked||running?'':fields}
+            <div class="button-row">${running?
+              `${id==='imu-orientation'?button('finish',id,'Finish the turn',false,true):''}${button('stop',id,'Stop')}`:
+              button('run',id,'Run selected test',!!blocked||inUse)}</div>
+          </div>
+          <p role="status" data-hardware-status>${esc(active?.text||(noticeTarget===host.targetKey()?notice:''))}</p>
+        </details></div>
+        <div class="hardware-addons">
+        <fieldset data-hardware-options>
+          <legend>Optional calibration routines</legend>
+          ${available.map(r=>`<label class="check-row" data-hardware-optional-row data-ready="${r.ready}">
+            <input type="radio" name="hardware-optional" data-hardware-option="${r.id}" value="${r.id}"${r.id===chosen?.id?' checked':''}${!r.ready||inUse?' disabled':''}>
+            <span><b>${esc(r.title)}</b><small>${esc(r.reason||'Ready')}</small></span>
+          </label>`).join('')}
+        </fieldset>
+        ${chosen?.detail?`<p class="hint">${esc(chosen.detail)}</p>`:''}
+        <div class="button-row">${button('optional',chosen?.id||'optional','Open selected routine',inUse||!chosen)}
+          <button type="button" class="text-button" data-hardware-setup${inUse?' disabled':''}>Change hardware in Setup</button>
+        </div>
+        </div>`;
+      if(markup===next)return;
+      const focus=box.ownerDocument.activeElement,details=box.querySelector('[data-hardware-diagnostics]');
+      const opened=details?.open||!!active,input=box.querySelector('[data-hardware-angle]')?.value,goal=box.querySelector('[data-hardware-goal]')?.value;
+      const inDetails=details?.contains(focus),row=box.querySelector('[data-hardware-row]')?.dataset.hardwareRow;
+      const focused=box.contains(focus)?Object.entries(focus.dataset).find(([k])=>k.startsWith('hardware')):null;
+      markup=next;box.innerHTML=next;
+      if(opened)box.querySelector('[data-hardware-diagnostics]').open=true;
+      const newAngle=box.querySelector('[data-hardware-angle]'),newGoal=box.querySelector('[data-hardware-goal]');
+      if(row===id&&newAngle&&input!==undefined)newAngle.value=input;
+      if(row===id&&newGoal&&goal!==undefined)newGoal.value=goal;
+      showLinePlan();
+      if(focused){
+        const [key,value]=focused,attr=key.replace(/[A-Z]/g,c=>'-'+c.toLowerCase());
+        const selector=`[data-${attr}="${CSS.escape(value)}"]`;
+        const kept=box.querySelector(selector);
+        const fallback=inDetails&&box.querySelector('[data-hardware-stop], [data-hardware-run]:not(:disabled), [data-hardware-select]:not(:disabled)');
+        (kept&&!kept.disabled?kept:fallback)?.focus({preventScroll:true});
+      }else if(inDetails&&focus?.tagName==='SUMMARY')box.querySelector('[data-hardware-diagnostics] > summary')?.focus({preventScroll:true});
+    }
+    function say(text){
+      if(!active)return;
+      active.text=text;const status=box.querySelector('[data-hardware-status]');
+      if(status)status.textContent=text;
+    }
+    function stop(){
+      const op=active;if(!op||op.stopped)return;
+      op.stopped=true;op.engineStop?.();
+      if(op.moves&&op.sameRobot())void op.debug.send('X');
+      say('Stopping.');
+    }
+    async function run(id){
+      if(active||!catalog.some(s=>s.id===id))return;
+      const project=host.project(),ch=chassis(),debug=host.debug(),source=currentSource(),key=host.targetKey();
+      const live=liveState(project,ch,debug,source),moves=powered(id);
+      const blocked=(moves?live.drive:live.hub)||(moves&&id!=='relative-turn'?live.motion:'')||
+        (id==='relative-turn'&&!live.manifest?.relativeTurn?'Install the current Torque Debug from Setup → Debug.':'');
+      noticeTarget=key;
+      if(blocked){notice=blocked;paint();return;}
+      const release=host.startUse?.();
+      if(release===false){notice='Another robot procedure is running. Stop it before starting this test.';paint();return;}
+      const angle=Number(box.querySelector('[data-hardware-angle]')?.value||45),goal=Number(box.querySelector('[data-hardware-goal]')?.value||6);
+      const hardware=auto().dependency(project,'drive'),localizer=id==='odometry-line'?auto().dependency(project,'localizer'):null;
+      const sameRobot=()=>host.targetKey()===key&&currentSource()===source&&debug.running()&&debug.latest()?.manifest===live.manifest;
+      const op={id,debug,sameRobot,moves,stopped:false,text:'Taking live readings.'};
+      active=op;
+      const current=()=>active===op&&!op.stopped&&sameRobot()&&host.isVisible?.()!==false&&!box.ownerDocument.hidden&&
+        auto().dependency(host.project(),'drive')===hardware&&(!localizer||auto().dependency(host.project(),'localizer')===localizer);
+      const meta={hardware,session:key,controller:'Torque Debug',coordinateSource:id==='odometry-line'?'onboard estimate':'Control Hub readings',
+        units:{distance:'in',heading:'deg',time:'s',current:'A',wheelPosition:'ticks'},
+        ...(id==='relative-turn'?{target:{degrees:[angle,-angle]}}:id==='odometry-line'?{target:{forwardIn:goal}}:{}),
+        ...(localizer?{localizerHardware:localizer}:{})};
+      const off=debug.onEnd?.(stop),visibility=()=>{if(box.ownerDocument.hidden)stop();};
+      box.ownerDocument.addEventListener('visibilitychange',visibility);
+      paint();
+      try{
+        const result=await diagnostic(id,{...live,debug,ch,project,wheels:wheelSetup(project,ch),roles:ch.encoderRoles||auto().encoderRoles(project),current,sameRobot,
+          finished:()=>op.finished===true,stop,say,setStop:fn=>{op.engineStop=fn;}},{angle,goal});
+        if(!current())throw Error('The test stopped before the readings could be kept.');
+        const lines=resultLines(id,result);
+        const missed=id==='relative-turn'&&(result.turns.length!==2||result.turns.some(t=>!t.settled));
+        await host.saveResult?.(id,{...meta,...result,lines,outcome:missed?'missed':'completed'},source);
+        notice='Test readings saved.';
+      }catch(e){
+        const problem=e.message||String(e),outcome=op.stopped||!sameRobot()||!current()?'aborted':'failed';
+        notice=outcome==='aborted'?'Test stopped. '+problem:problem;
+        if(host.project()===project)try{await host.saveResult?.(id,{...meta,outcome,problem,lines:[notice]},source);}
+        catch{/* The error is still visible on this row. */}
+      }
+      finally{
+        if(moves&&sameRobot())try{await debug.send('X');}catch{/* Torque Debug's watchdog stops motion if the link is gone. */}
+        off?.();box.ownerDocument.removeEventListener('visibilitychange',visibility);
+        active=null;if(typeof release==='function')release();markup='';paint();
+      }
+    }
+    box.addEventListener('input',event=>{if(event.target.matches('[data-hardware-goal]'))showLinePlan();});
+    box.addEventListener('change',event=>{
+      if(event.target.matches('[data-hardware-select]')){selected=event.target.value;notice='';paint();}
+      if(event.target.matches('[data-hardware-option]')){optional=event.target.value;paint();}
+    });
+    box.addEventListener('click',event=>{
+      if(active&&event.target.closest('[data-hardware-diagnostics] > summary'))event.preventDefault();
+      const el=event.target.closest('button'),d=el?.dataset;
+      if(!d)return;
+      if(d.hardwareStop){stop();return;}
+      if(d.hardwareFinish&&active?.id===d.hardwareFinish){active.finished=true;return;}
+      if(d.hardwareRun){void run(d.hardwareRun);return;}
+      if(!active&&d.hardwareOptional){
+        const ready=optionalReadiness(currentSource(),host.tuningPlan?.().steps,host.project()?.sensors?.localization);
+        if(ready.some(r=>r.id===d.hardwareOptional&&r.ready))host.openProcedure?.(d.hardwareOptional);
+        return;
+      }
+      if(!active&&d.hardwareSetup!==undefined){host.openHardwareSetup?.();return;}
+      if(!active&&d.hardwareGeneral)host.openGeneral?.(true);
+    });
+    return {refresh(){if(host.isVisible?.()===false)stop();else paint();},stop,busy:()=>!!active};
+  }
+  return {create,availability,association,turnMetrics,poseError,linePlan,diagnostic,positionSource,resultLines,optionalReadiness};
+});

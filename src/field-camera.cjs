@@ -79,14 +79,14 @@ class PiStream{
     return new Promise((resolve,reject)=>{
       const req=this.req=http.get({host:a.host,port:a.port,path:'/stream.mjpg',timeout:5000},res=>{
         if(res.statusCode!==200||!/multipart/i.test(res.headers['content-type']||'')){res.resume();req.destroy();return reject(Error('The Pi did not send a video stream.'));}
-        req.setTimeout(10000);const split=new MjpegSplitter(jpeg=>{if(epoch!==this.epoch)return;this.latest={seq:++this.seq,bytes:jpeg};this.pump();});
+        req.setTimeout(10000);const split=new MjpegSplitter(jpeg=>{if(epoch!==this.epoch)return;this.latest={seq:++this.seq,receivedAt:Date.now(),bytes:jpeg};this.pump();});
         res.on('data',c=>{if(epoch===this.epoch)split.push(c);});res.on('end',()=>{if(epoch===this.epoch)this.ended('The Pi stopped sending pictures.');});
         resolve({address:a.text});});
       req.on('timeout',()=>req.destroy(Object.assign(Error('timeout'),{code:'ETIMEDOUT'})));
       req.on('error',e=>{if(epoch!==this.epoch)return;const err=reach(e,a.host);if(this.req===req&&req.res)this.ended(err.message);reject(err);});
     });
   }
-  pump(){if(this.waiting||!this.latest)return;const f=this.latest;this.latest=null;this.waiting=true;this.send({seq:f.seq,bytes:f.bytes});}
+  pump(){if(this.waiting||!this.latest)return;const f=this.latest;this.latest=null;this.waiting=true;this.send(f);}
   ack(){this.waiting=false;this.pump();}
   ended(error){this.req=null;this.latest=null;this.waiting=false;this.send({ended:true,error});}
   stop(){this.epoch++;const r=this.req;this.req=null;this.latest=null;this.waiting=false;try{r?.destroy();}catch{}}

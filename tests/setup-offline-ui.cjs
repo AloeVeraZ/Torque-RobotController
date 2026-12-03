@@ -23,7 +23,8 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/setup-o
     await page.click('#sim-setup');await page.locator('.sim-setup-option[data-setup-id="preset:startermecanum"]').click();
     await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).setupId==='preset:startermecanum');await page.waitForTimeout(1500);
     // A. The same steps and the same Your robot list as a new robot.
-    assert.deepEqual(await page.$$eval('#setup-view .setup-flow [data-flow]:not([hidden])',l=>l.map(b=>b.textContent)),['1Robot','2Mechanisms','3Hubs','4Configure'],'no kit-only Chassis step');
+    const mainSteps=page.locator('#setup-view .setup-flow .flow-group:not(.flow-tools) > [data-flow]:not(.flow-debug):visible');
+    assert.deepEqual(await mainSteps.allTextContents(),['1Robot','2Mechanisms','3Hubs','4Configure'],'no kit-only Chassis step');
     await page.click('#sim-setup-step-mechanisms');await page.waitForSelector('[data-garage="chassis:controller"]');
     const tiles=await page.$$eval('#mech-rail [data-garage],#mech-rail [data-garage-add]',l=>l.map(b=>b.dataset.garage||'+'+b.dataset.garageAdd));
     for(const t of ['chassis','chassis:controller','chassis:frontLeft','chassis:frontRight','chassis:backLeft','chassis:backRight','chassis:pinpoint','+chassis'])assert.ok(tiles.includes(t),`${t} in ${tiles}`);
@@ -32,7 +33,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/setup-o
     assert.equal(await page.locator('#mech-drive-ports [data-wire-encoder]').count(),0,'its encoder tick is in Configure');
     // B. Setup needs no robot plugged in, so no step of it says anything about a missing one (only Calibrate does).
     for(const step of ['mechanisms','setup','configure']){await page.click(`#setup-view .setup-flow [data-flow="${step}"]`);await page.waitForTimeout(300);
-      assert.equal(await page.locator('#setup-view [data-sample-banner]').count(),0,`${step} has no simulated-robot notice`);
+      assert.equal(await page.locator('#setup-view [data-sample-banner]:visible').count(),0,`${step} has no visible simulated-robot notice`);
       assert.doesNotMatch(await page.locator('#setup-view').innerText(),/Simulated robot|No Control Hub is connected/,`${step} says nothing about a missing robot`);}
     await page.click('#setup-view .setup-flow [data-flow="mechanisms"]');await page.waitForTimeout(300);await page.click('[data-garage="chassis:frontLeft"]');await page.waitForTimeout(300);
     await page.screenshot({path:path.join(out,'demo-mechanisms.png')});
@@ -50,7 +51,9 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/setup-o
     //    team typed stay as typed, and Reset puts them back where the kit has them at any size.
     {const kit=await page.evaluate(()=>window.DeckMechanisms.PRESETS.startermecanum.robot.odometry.pinpoint),want=[kit.xOffset,kit.yOffset];
       const pods=async()=>{const o=(await project()).robot.odometry.pinpoint;return [o.xOffset,o.yOffset];};
-      const width=async w=>{await page.click('#sim-setup-step-robot');await page.fill('#sim-width',String(w));await page.press('#sim-width','Tab');await page.waitForFunction(w=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.width===w,w);};
+      const width=async w=>{await page.click('#sim-setup-step-robot');
+        if(!await page.locator('#sim-width').isVisible())await page.click('#sim-edit-measurements > summary');
+        await page.fill('#sim-width',String(w));await page.press('#sim-width','Tab');await page.waitForFunction(w=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.width===w,w);};
       assert.deepEqual(await pods(),want,'the demo starts with the kit’s pods');
       for(const w of [24,12]){await width(w);assert.deepEqual(await pods(),want,`at ${w} in wide the pods stay where the kit has them`);}
       // Pod 1 is the X pod: its numbers are on its own item, under the Pinpoint.

@@ -23,7 +23,8 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
       await page.locator('#cal-imucal').evaluate(p=>{const b=document.createElement('button');b.dataset.fcaProcedure='fused';p.append(b);b.click();b.remove();});
       assert.equal(await page.locator('dialog.cal-procedure-dialog[open]').count(),0);
     }
-    assert.equal(await general.getAttribute('data-here'),'','Calibrate opens on General chassis tuning');
+    assert.equal(await general.getAttribute('data-here'),'','Calibrate opens on Robot hardware');
+    await page.click('[data-hardware-general]');
     assert.ok(await page.locator('#cal-gate-sim').isVisible(),'disconnected FTC offers explicit simulation');
     assert.equal(await page.locator('#cal-imucal [data-fca-sim]').count(),0);
     assert.ok(await page.locator('#cal-imucal [data-fca=start]').isDisabled());
@@ -32,14 +33,14 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.keyboard.press('ArrowRight');assert.equal(await page.locator('#cal-tab-electronics').getAttribute('data-here'),'');
     await page.keyboard.press('ArrowLeft');await page.keyboard.press('ArrowLeft');assert.equal(await general.getAttribute('data-here'),'');
     // The physical setup has a Pi camera. Trying the simulated camera must preserve its source and tag settings.
-    await field.click();await page.click('[data-fc-view=camera]');await page.click('[data-fc-src=pi]');
+    await field.click();await page.click('[data-line-view=setup]');await page.click('[data-fc-view=camera]');await page.click('[data-fc-src=pi]');
     const cameraSettings=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.fieldCamera);
     const originalCamera=await cameraSettings();assert.equal(originalCamera.source.kind,'pi');
     await page.click('#cal-gate-sim');assert.equal(await page.getAttribute('[data-fc-src=sim]','aria-pressed'),'true');
-    await page.click('[data-fc-place=side]');await page.click('[data-fc-quality=poor]');
+    await page.click('[data-fc-extra=sim] summary');await page.click('[data-fc-place=side]');await page.click('[data-fc-quality=poor]');
     await page.click('[data-cal-exit-sim]');assert.equal(await page.getAttribute('[data-fc-src=pi]','aria-pressed'),'true');
     assert.deepEqual(await cameraSettings(),originalCamera);
-    await general.click();
+    await general.click();await page.click('[data-hardware-general]');
     await page.click('#cal-gate-sim');await page.locator('#cal-imucal [data-fca-sim]').waitFor();
     await noPhysicalProcedure();
     await page.locator('#cal-imucal [data-fca=start]').click();

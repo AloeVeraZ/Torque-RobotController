@@ -27,7 +27,7 @@
     const station=()=>o.motionModule?.()?'MotionModule’s Driver Station':'the Driver Station';
     const lastSent=()=>{try{return JSON.parse(o.sent.get()||'null')||{};}catch{return {};}};
     // The code as it would be sent, made again whenever the route or its name changes.
-    function make(route,name){const key=JSON.stringify([route.name,route.paths,route.actions,route.seconds,route.stamp,name,!!o.motionModule?.()]);
+    function make(route,name){const key=JSON.stringify([route.name,route.paths,route.actions,route.seconds,route.stamp,name,!!o.motionModule?.(),o.calibrationKey?.()]);
       if(key===codeKey)return;codeKey=key;code=null;codeErr='';
       Promise.resolve().then(()=>o.code()).then(out=>{if(codeKey===key)code=out;},e=>{if(codeKey===key)codeErr=String(e?.message||e);}).finally(()=>{if(codeKey===key)render();});}
     const status=(route,name)=>{const last=lastSent();if(sending)return 'Sending it to the robot and building it there…';if(said)return said;

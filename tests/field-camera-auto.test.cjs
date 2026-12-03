@@ -284,3 +284,26 @@ test('General tuning shows the current hardware plan, saved evidence and exclusi
     click('[data-fca]',{fca:'resume'});assert.match(box.innerHTML,/data-fca="start"/);
   }finally{pane.shown(false);A.host(null);}
 });
+
+test('one guided hub turn runs the signed relative check when the tuned profile is available',async t=>{
+  const previous={links:global.DeckLinks,tests:global.DeckRobotHardwareTests};
+  t.after(()=>{global.DeckLinks=previous.links;global.DeckRobotHardwareTests=previous.tests;});
+  global.DeckLinks=require('../ui/sim-links.js');
+  global.DeckRobotHardwareTests=require('../ui/robot-hardware-tests.js');
+  let sub,tick=0,commands=[],connected=true;
+  const rounds=[{power:.75,rate:90,coast:4,slowFrom:35,brake:.004,worst:1,seconds:1,ok:true}];
+  const turns=[{target:45,peak:46,final:45,settled:true,seconds:1},{target:-45,peak:-46,final:-45,settled:true,seconds:1}];
+  const link={running:()=>connected,async send(line){
+    commands.push(line);
+    if(!line.startsWith('U\t'))return true;
+    const [,job,id]=line.split('\t');
+    const result=job==='tune-auto'?{mode:'standard',least:.1,tolerance:2,rounds}:{tolerance:2,turns};
+    sub?.({tt:{id:+id,fin:1,result:JSON.stringify(result)}});return true;
+  }};
+  const env={link,listen:fn=>{sub=fn;return ()=>{sub=null;};},clock:{now:()=>tick,wait:async ms=>{tick+=ms/1000;}},away:()=>false,say:()=>{},verifyRelative:true};
+  const run=A.tuneOnHub(env,{names:NAMES,powers:[-1,1,-1,1],axis:'Z',sign:1},{imuKind:'hub',imu:'imu',up:{axis:'Z',sign:1},mount:{hubLogo:'up',hubUsb:'forward'}});
+  const result=await run.done;
+  assert.deepEqual(commands.map(x=>x.split('\t').slice(0,2).join(' ')),['U tune-auto','X','U angles-auto','X']);
+  assert.ok(result.best);assert.deepEqual(result.relative.turns.map(x=>x.peak),[46,-46]);
+  assert.equal(sub,null);
+});

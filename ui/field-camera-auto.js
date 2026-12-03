@@ -52,31 +52,48 @@
   const TUNE=()=>globalThis.DeckChassisTune||(typeof require==='function'?require('./chassis-tune.js'):null);
   const TELEOP=()=>globalThis.DeckChassisTeleop||(typeof require==='function'?require('./sim-chassis-teleop.js'):null);
   const CHASSIS=()=>globalThis.DeckChassisCal||(typeof require==='function'?require('./sim-chassis-cal.js'):null);
-  function tuneOnHub({link,listen,clock,away,say},candidate,ch){
+  function tuneOnHub({link,listen,clock,away,say,verifyRelative},candidate,ch){
     const pin=ch.imuKind==='pinpoint',up=ch.up||{axis:'Z',sign:1};
-    if(!pin&&candidate.axis!==globalThis.DeckLinks.setupUp(ch.mount).axis)
+    const setup=pin?null:globalThis.DeckLinks.setupUp(ch.mount);
+    if(setup&&candidate.axis!==setup.axis)
       return {done:Promise.resolve({best:null,problem:'Update the Control Hub’s facing in Setup → Mechanisms before tuning the turn.'}),stop(){}};
     const proto=TELEOP(),id=Math.floor(Math.random()*1e8),mount=ch.mount?.quaternion?{quaternion:ch.mount.quaternion}:{logo:ch.mount?.hubLogo,usb:ch.mount?.hubUsb};
-    const scale=candidate.sign*(pin?up.sign:up.sign*globalThis.DeckLinks.setupUp(ch.mount).sign);
-    const cmd=proto.turnLineOf({job:'tune',id,most:.75,heading:{kind:ch.imuKind,name:ch.imu},mount,scale,
-      motors:candidate.names.map((name,i)=>({name,power:candidate.powers[i]}))});
+    const scale=candidate.sign*(pin||candidate.axis===up.axis?up.sign:1)*(setup?.sign||1);
+    const args={heading:{kind:ch.imuKind,name:ch.imu},mount,scale,motors:candidate.names.map((name,i)=>({name,power:candidate.powers[i]}))};
     let stopped=false;
-    const done=(async()=>{
-      if(cmd.error)return {best:null,problem:cmd.error};
-      let frame=null,last=clock.now();const off=listen(f=>{last=clock.now();if(f?.tt?.id===id)frame=f.tt;});
-      const began=last,interrupted=problem=>({interrupted:true,problem:`Stopped: ${problem}`});
+    const current=()=>!stopped&&!away()&&link.running(),interrupted=problem=>({interrupted:true,problem:`Stopped: ${problem}`});
+    async function watch(command,jobId,label,timeout){
+      let frame=null,last=clock.now();
+      const off=listen(f=>{last=clock.now();if(f?.tt?.id===jobId)frame=f.tt;}),began=last;
       try{
-        if(await link.send(cmd.line.replace(/^U\ttune\t/,'U\ttune-auto\t'))===false)return interrupted('Torque Debug did not receive the turn.');
-        while(!frame?.fin){
-          if(stopped||away()||!link.running())return interrupted('the turn was cancelled or the connection changed.');
+        if(!current()||await link.send(command)===false)return interrupted('Torque Debug did not receive the turn.');
+        while(current()&&!frame?.fin){
           const now=clock.now();
           if(now-last>.3||!frame&&now-began>1.2)return interrupted('Torque Debug stopped sending turn readings.');
-          if(now-began>IMU().LIMITS.runS)return interrupted('the turn tuning took too long.');
-          if(frame?.state)say(`Turn tuning. ${frame.state}.`);
+          if(now-began>timeout)return interrupted('the turn test took too long.');
+          if(frame?.state)say(`${label}. ${frame.state}.`);
           await clock.wait(40);
         }
-        return proto.turnResultOf(frame.result)||interrupted((frame.state||'the turn did not finish.').replace(/^problem: /,''));
-      }finally{off?.();link.send('X');}
+        if(!current())return interrupted('the turn was cancelled or the connection changed.');
+        return frame?.result?{raw:frame.result}:interrupted((frame?.state||'the turn did not finish.').replace(/^problem: /,''));
+      }finally{off?.();await link.send('X');}
+    }
+    const done=(async()=>{
+      const cmd=proto.turnLineOf({...args,job:'tune',id,most:.75});
+      if(cmd.error)return {best:null,problem:cmd.error};
+      const run=await watch(cmd.line.replace(/^U\ttune\t/,'U\ttune-auto\t'),id,'Turn tuning',IMU().LIMITS.runS);
+      if(run.interrupted)return run;
+      const result=proto.turnResultOf(run.raw);
+      if(!result)return interrupted('the turn did not return usable readings.');
+      const parse=globalThis.DeckRobotHardwareTests?.turnMetrics;
+      if(!verifyRelative||!parse||!result.best)return result;
+      const p=result.best,turn={top:Math.min(p.power,.45),least:result.least,slowFrom:p.slowFrom,brake:p.brake};
+      const check=proto.turnLineOf({...args,job:'check',id:id+1,tolerance:result.tolerance,turn});
+      if(check.error)return interrupted(check.error);
+      const verify=await watch(check.line.replace(/^U\tcheck\t/,'U\tangles-auto\t')+'\t45',id+1,'Checking a 45° turn each way',16);
+      if(verify.interrupted)return verify;
+      try{return {...result,relative:{...parse(JSON.parse(verify.raw)),profile:'measured'}};}
+      catch{return interrupted('the relative turn did not return usable readings.');}
     })();
     return {done,stop(){stopped=true;link.send('X');}};
   }
@@ -501,7 +518,8 @@
     out.push(run.imuFlipped?{changed:true,text:`The ${what} counts turns the other way from ${run.upFrom==='left'?'the left turn kept in Calibrate → Electronics':module?'its initial heading direction':'the hub’s facing in Setup → Mechanisms'}. Torque turned it round.`}:{changed:false,text:`The ${what} counts turns the right way round.`});
     const t=run.turn;if(t?.best)out.push({changed:true,text:`Turn tuning: the robot turns at up to ${pc(t.best.power)}, starts slowing ${Math.round(t.best.slowFrom)}° before the angle it is turning to, and stopped within ${(+t.best.worst).toFixed(1)}°. ${module?'Torque kept this turn profile.':'Calibrate → Mechanisms → IMU tuning uses it.'}`});
     else if(t)out.push({changed:false,text:`Turn tuning did not finish: ${t.problem||'no turn power stopped inside the tolerance'} ${module?'Run General chassis tuning to try again.':'Calibrate → Mechanisms → IMU tuning can try it again.'}`});
-    if(finite(run.still?.sd))out.push({changed:false,text:`With the robot still, the IMU heading varied by ${run.still.sd.toFixed(2)}° (standard deviation).`});
+    if(t?.relative)for(const text of globalThis.DeckRobotHardwareTests?.resultLines('relative-turn',t.relative)||[])out.push({changed:false,text});
+    if(finite(run.still?.sd)&&finite(run.still.rate))out.push({changed:false,text:`At rest, the IMU heading drifted ${run.still.rate.toFixed(2)}°/s with a standard deviation of ${run.still.sd.toFixed(2)}°.`});
     const speeds=list=>(list||[]).filter(x=>finite(x.speed)||finite(x.ticks)).map(x=>{
       const inches=run.motion.unit==='in'&&finite(x.speed);
       return `${inches?x.speed:x.ticks??x.speed} ${inches?'in/s':'ticks/s'} at ${pc(x.power)}`;
@@ -665,7 +683,7 @@
         const label=({wheels:'Wheel response',hub:'IMU orientation',xy:'Encoder speed'})[x.id]||x.label;
         const missingXY=result?.evidence?Object.values(result.evidence.encoders||{}).filter(e=>e.role==='drive'&&e.status==='observed').length<4:skipXY;
         const skipped=x.id==='xy'&&missingXY;
-        const incomplete=x.id==='turn'&&result?.ok&&!result.turn?.best;
+        const incomplete=x.id==='turn'&&result?.ok&&(!result.turn?.best||result.turn.relative?.turns.some(t=>!t.settled));
         const state=skipped?'skipped':incomplete?'incomplete':now&&failed?'stopped':now&&running?'now':seen?'done':'todo';
         return `<li data-phase="${x.id}" data-state="${state}"${state==='now'?' aria-current="step"':''}>${state==='done'?'<i class="cal-elec-tick" aria-label="done">✓</i> ':''}${esc(label)}${skipped?' · skipped':state==='stopped'?' · stopped':incomplete?' · needs a retry':''}</li>`;
       }).join('')}</ol>`;};
@@ -751,10 +769,10 @@
     // The chassis health score, its reasons, and that the robot still drives.
     const healthHtml=h=>!h?'':`<h3>Chassis health</h3><p class="fca-health" data-fca-health data-grade="${esc(h.grade)}"><b class="reading">${h.score}</b> out of 100, ${esc(h.grade)}.</p>${h.reasons.length?`<ul class="fca-results" data-fca-health-reasons>${h.reasons.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}<p class="hint">${esc(h.still)}</p>`;
 
-    async function start(){syncTarget();if(running||H().tunerActive?.())return;const startTarget=target(),sameTarget=()=>target()===startTarget;problem='';result=null;undone=false;phaseNow='';phasesDone=[];globalThis.DeckDebugPrompt?.close?.();
+    async function start(){syncTarget();if(!shown||running||H().tunerActive?.())return;const startTarget=target(),sameTarget=()=>target()===startTarget;problem='';result=null;undone=false;phaseNow='';phasesDone=[];globalThis.DeckDebugPrompt?.close?.();
       const problems=checks(),pick=choice();if(problems.length||pick.refuse){paint();return;}
       const ch=H().chassis?.(mode());if(!ch||new Set(ch.names.filter(Boolean)).size!==4){problem='Torque needs four distinct drive motors named in Setup → Configure.';paint();return;}
-      const wheels=wheelsOf(H().wheels?.()),imuOnly=mode()==='imu';let link,simTimer=null,clockWait=ms=>new Promise(r=>setTimeout(r,ms)),listen=null;
+      const wheels=wheelsOf(H().wheels?.()),imuOnly=mode()==='imu';let link,simTimer=null,clockWait=ms=>new Promise(r=>setTimeout(r,ms)),listen=null,verifyRelative=false;
       if(imuOnly&&!ch.imu){problem='General chassis tuning needs the IMU the robot turns by, named in Setup → Configure.';paint();return;}
       const module=pick.kind==='robot'&&ch.imuKind==='module',boundedPulse=imuOnly&&pick.kind==='robot'&&!module;
       if(pick.kind==='sim'){
@@ -764,7 +782,7 @@
         link={running:sameTarget,send:l=>robot.send(l),values:()=>robot.values()};listen=fn=>{listeners.add(fn);return ()=>listeners.delete(fn);};
       }else{const d=H().debug;needDebug(true);
         if(!d?.running?.()){problem='Torque Debug is not running on the robot yet. Wait for live readings, then press Start again.';paint();return;}
-        const manifest=d.latest?.()?.manifest;
+        const manifest=d.latest?.()?.manifest;verifyRelative=manifest?.relativeTurn===true;
         if(boundedPulse&&manifest?.chassisPulse!==true){problem='Put the current Torque Debug on the robot in Setup → Debug, then restart live readings.';paint();return;}
         if(boundedPulse&&(!ch.names.every(n=>manifest.motors?.includes(n))||!manifest.i2c?.some(d=>d.n===ch.imu))){
           problem='The live configuration needs the four named drive motors and the heading sensor. Check Setup → Configure.';paint();return;}
@@ -792,13 +810,15 @@
           yaw:IMU().yawReader(pin?'pinpoint':'hub',ch.imu,up),...(watch?{upAxis:up.axis,watch:(v,t)=>watch.feed(v,t),axisSums:watch.sums,yawFor:axis=>IMU().yawReader('hub',ch.imu,axis===up.axis?up:{axis,sign:1})}:{}),
           hub:hubSeen,inPerTick:pick.kind==='sim'?H().inPerTick?.():NaN,noEncoders:module,phase:id=>{phaseNow=id;phasesDone.push(id);const l=box.querySelector('[data-fca-phases]');if(l)l.outerHTML=phaseList();},
           encoderRoles:ch.encoderRoles,boundedPulse,listen,imuKind:ch.imuKind,sim:pick.kind==='sim',confirmWheels:pick.kind==='robot',
-          tuneTurn:boundedPulse?candidate=>tuneOnHub({link,clock,listen,away,say:saying},candidate,ch):null,
+          tuneTurn:boundedPulse?candidate=>tuneOnHub({link,clock,listen,away,say:saying,verifyRelative},candidate,ch):null,
           away,say:saying,ask:asking,choose:choosing})
         :createRun({link,field,host:H(),up:ch.up,clock,simulated:pick.kind==='sim',lostS:pick.kind==='sim'?LIMITS.simLostS:LIMITS.lostS,wheels,names:ch.names,guess:ch.guess,imu:ch.imu,imuKind:ch.imuKind,size:field.fieldSize||144,listen,
         away,say:saying,pause:pausing,ask:asking});
+      const release=H().startUse?.();
+      if(release===false){clearInterval(simTimer);problem='Another calibration or robot operation is running.';paint();return;}
       running=run;paint();
       let out;try{out=await run.go();}catch(e){out={ok:false,text:`Automatic calibration stopped: ${e?.message||e}. Nothing was changed.`};}
-      finally{running=null;paused=null;clearInterval(simTimer);}
+      finally{release?.();running=null;paused=null;clearInterval(simTimer);}
       if(!sameTarget()){syncTarget();if(sim?.owner===pane)sim=null;if(shown&&choice().kind==='sim')ensureSim();paint();return;}
       if(out.ok&&(away()||!link.running()))out={ok:false,stopped:true,text:'Stopped: the calibration setup or connection changed. Nothing was changed.'};
       if(out.ok&&imuOnly)out=out.general?generalFound(out,ch):imuFound(out,ch);
@@ -806,13 +826,15 @@
         // A write that fails part way is put back as it was, so nothing is half changed.
         undoToken=before??H().records?.snapshot?.()??null;
         try{H().records?.write?.({...out,wheels:out.summary.wheels,sim:out.sim,imuName:ch.imu,imuKind:ch.imuKind});}catch(e){try{H().records?.restore?.(undoToken);}catch{}undoToken=null;out={ok:false,text:`Torque could not keep what it found (${e?.message||e}), so nothing was changed.`};}}
+      if(imuOnly&&sameTarget()&&ch.imuKind!=='module')H().saveResult?.('general',{outcome:out.ok?'completed':out.stopped?'stopped':'failed',summary:out.text||(out.ok?'Chassis tuning completed.':'Run ended.'),hardware:ch.hardware,controller:'Torque Debug',evidence:out.evidence,session:startTarget},pick.kind==='sim'?'simulation':'control-hub');
       result=out;paint();if(!out.ok&&!out.stopped)promptDebug(out.faults);}
     // General chassis tuning's answer in the shape the camera's has, so summary, keepFound, the records and Undo take it: the
     // motors on the wheels the slide found, each one's way round, the IMU's left turn on the axis that turned (its sign from
     // Setup's facing on Setup's own axis, turned over when the person confirmed forward after a reversal). Forward and right
     // were confirmed visually. The turn profile is saved with the rest of the result when the run completes.
     function generalFound(r,ch){const up=ch.up||{axis:'Z',sign:1},pin=ch.imuKind==='pinpoint',axis=pin?'heading':r.axis||up.axis||'Z',sign=(axis===up.axis?up.sign===-1?-1:1:1)*(r.imuFlipped?-1:1),turned=r.evidence?.heading?.turns?.counterClockwise?.[0]||0;
-      return {...r,mode:'imu',by:'General chassis tuning',upFrom:up.from||'setup',assign:{roles:{...r.roles},signs:{...r.signs}},moves:{forward:true,right:true},
+      const evidence=r.turn?.relative?{...r.evidence,heading:{...r.evidence.heading,relative:r.turn.relative}}:r.evidence;
+      return {...r,evidence,mode:'imu',by:'General chassis tuning',upFrom:up.from||'setup',assign:{roles:{...r.roles},signs:{...r.signs}},moves:{forward:true,right:true},
         imu:{ok:true,sign,inRange:false},imuAxis:axis,imuKind:ch.imuKind||'hub',imuTurn:{cam:turned},headingForExport:ch.headingForExport};}
     // IMU only's answer in the shape the camera's has, so summary, keepFound, the records and Undo take it as they are:
     // the names' wheels kept, each motor's way round from forward, the IMU's way round on a left turn (its facing's sign,
@@ -849,14 +871,14 @@
       watch=setInterval(rewatch,500);gaps=[];lastRead=null;
       offPose=field.onPose?.(p=>{if(!finite(p?.t))return;if(lastRead!==null&&p.t>lastRead){gaps.push(p.t-lastRead);if(gaps.length>20)gaps.shift();}lastRead=p.t;})||null;
       const k=choice().kind;if(k==='robot')needDebug(true);if(k==='sim')ensureSim();paint();}
-    return {shown:shownFn,refresh,stop:stopNow,state:()=>({running:!!running,paused:!!paused,result,said})};}
+    return {shown:shownFn,refresh,start,stop:stopNow,state:()=>({running:!!running,paused:!!paused,result,said})};}
 
   // What Calibrate keeps now, as Undo would keep it (for tests: the records Electronics reads).
   const records=()=>host?.records?.snapshot?.()||null;
-  const chassisNow=()=>host?.chassis?.()||null;
+  const chassisNow=mode=>host?.chassis?.(mode)||null;
   return {create,host:useHost,simPose,simFaults:setSimFaults,records,chassisNow,
     // the parts, for tests
     LIMITS,SLOTS,MOVES,wheelsOf,twistOf,slotPowers,rawPowers,predict,fitAssignment,moveMatches,relative,imuResult,imuAgree,unwrapped,
-    clampPower,tagLost,wallDistance,nearWall,tooFar,overTime,stalled,stopReason,linkChoice,startProblems,createRun,summary,createSimRobot,simTruth,
+    clampPower,tagLost,wallDistance,nearWall,tooFar,overTime,stalled,stopReason,linkChoice,startProblems,createRun,tuneOnHub,summary,createSimRobot,simTruth,
     rotateDelta,turnedTag,keepFound,recordsOf,recordsBack};
 });
