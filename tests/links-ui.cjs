@@ -220,25 +220,18 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
 
     // Mechanisms starts with the chassis Setup describes. Setup's kit senses position with a Pinpoint, which this robot's
     // configuration lacks, and one of its drive motors has no encoder (Electronics saw it turn with nothing counting).
-    // Calibrate says so and changes nothing: Setup comes first. There the kit's cards say what Calibrate found, every one
-    // can still be picked, and the student picks motors only, so the chassis has its wheels to check straight away, and nothing else.
+    // Calibrate says so and changes nothing. Delete the uninstalled Pinpoint in Setup to use the hub and remaining drive hardware.
     await page.click('#cal-tab-mechanisms');await page.waitForSelector('#cal-chassis .cal-chassis',{state:'attached'});
     // The list is Electronics' list: the Control Hub, the chassis' steps, then the mechanisms; one shows at a time.
     await page.click('[data-mech-pick=hub]');assert.equal(await page.locator('#cal-hub-setup').isVisible(),true,'the hub card is here');assert.equal(await page.locator('#cal-chassis').isVisible(),false,'one part at a time');
     await page.click('[data-mech-pick="chassis-1"]');assert.equal(await page.locator('#cal-hub-setup').isVisible(),false);
     const sensing=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).sensors.localization);
     assert.equal(await sensing(),'fused','Calibrate leaves Setup’s Pinpoint as it is');assert.match(await page.textContent('#cal-chassis'),/Pinpoint: Setup calls it pinpoint, but the hub has nothing by that name/);
-    await page.click('#cal-chassis [data-chassis=to-sim]');await page.waitForFunction(()=>state.page==='setup');await page.click('[data-garage-add="chassis"]');await page.click('#mech-add-chassis [data-add-kind="odometry"]');await page.waitForSelector('#mech-add-chassis #sim-kit-sensing [data-kit-sense="gyro"]',{state:'visible'});
-    {const cards=await page.$$eval('#sim-kit-sensing [data-kit-sense]',l=>Object.fromEntries(l.map(b=>[b.dataset.kitSense,{off:b.disabled,said:b.querySelector('[data-kit-seen]').textContent}])));
-      assert.deepEqual(Object.values(cards).map(c=>c.off),[false,false,false],'every choice stays open');assert.deepEqual(Object.keys(cards),['fused','encoders','gyro'],'a Pinpoint comes with its pods');
-      assert.match(cards.fused.said,/^The Pinpoint is not in the robot’s configuration yet\. In Configure, add it as an I2C device on bus 1 /,'the Pinpoint card says the configuration has none');assert.match(cards.encoders.said,/^A drive motor moved in Calibrate → Electronics but its encoder did not count\./,'the encoders card says one did not count');}
-    // Motors + encoders in Setup → Mechanisms plugs in every drive motor's encoder cable, in Calibrate too.
-    await page.click('#sim-kit-sensing [data-kit-sense="encoders"]');
-    await page.click('#sim-kit-sensing [data-kit-sense="gyro"]');await page.click('#mech-add-chassis [data-dialog-done]');
+    await page.click('#cal-chassis [data-chassis=to-sim]');await page.waitForFunction(()=>state.page==='setup');
+    await page.click('[data-garage="chassis:pinpoint"]',{button:'right'});await page.click('#mech-tile-menu [data-tile-act=delete]');
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');
-    await page.click('#cal-tab-electronics');await pick('@setup');assert.deepEqual(await cables(),[['leftFront',true],['rightFront',true],['leftBack',true],['rightBack',true]],'Mechanisms’ answer is Calibrate’s');
-    // rightBack really has none: unticked here again, before the chassis is checked.
-    await tick('rightBack').uncheck();await soon('unticked',async()=>!(await tick('rightBack').isChecked()));
+    await page.click('#cal-tab-electronics');await pick('@setup');
+    assert.deepEqual(await cables(),[['leftFront',true],['rightFront',true],['leftBack',true],['rightBack',false]],'Removing odometry preserves encoder wiring');
     await page.click('#cal-tab-mechanisms');await page.click('[data-mech-pick="chassis-1"]');
     assert.equal(await sensing(),'gyro','no Pinpoint in the configuration and a drive motor with no encoder: motors only');assert.doesNotMatch(await page.textContent('#cal-chassis'),/the hub has nothing by that name/);
     // A mecanum on motors only: nothing Electronics already checked is asked again, and plain motors have nothing to

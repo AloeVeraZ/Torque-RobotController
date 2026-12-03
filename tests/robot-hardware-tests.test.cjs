@@ -66,3 +66,11 @@ test('all optional hardware remains visible but only configured, ready routines 
   assert.equal(H.optionalReadiness('simulation',plan,'fused').every(r=>!r.ready),true);
   assert.equal(pick(H.optionalReadiness('control-hub',[],'fused'),'fused').ready,false,'stale readings remove readiness');
 });
+
+test('the Control Hub column keeps the internal IMU when another IMU is selected',()=>{
+  const hub={n:'onboard',k:'imu',h:173,b:0},added={n:'external',k:'imu',h:173,b:1};
+  const readout=[{name:'onboard',kind:'imu',hub:'control',tag:'ControlHubImuBHI260AP'},{name:'external',kind:'imu',hub:'control',tag:'RevExternalImu'}];
+  assert.equal(H.hubImuName({i2c:[added,hub]},readout,'external'),'onboard');
+  assert.equal(H.hubImuName({i2c:[added]},readout,'external'),'');
+  assert.equal(H.hubImuName({i2c:[{k:'imu',n:'onboard'}]},[],'onboard'),'onboard');
+});

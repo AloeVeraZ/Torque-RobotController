@@ -6,7 +6,7 @@ const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real
 //  B. Setup has no "Simulated robot" banner (Calibrate keeps it).
 //  C. Right-click the odometry tile → Delete odometry takes it off; Ctrl+Z (⌘Z) puts it back and Ctrl+Shift+Z takes it off again.
 //  D. A new hitbox size leaves the kit's Pinpoint pods where its CAD has them; Reset puts typed ones back there.
-//  E. + Add to Chassis → Odometry & IMU → two odometry pods works with no Control Hub.
+//  E. + Add to Chassis → Odometry → three odometry pods works with no Control Hub.
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright node tests/setup-offline-ui.cjs
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
 const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright');
@@ -64,10 +64,33 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/setup-o
       await page.click('#sim-setup-step-mechanisms');await page.click('[data-garage="chassis:pinpoint:x"]');await page.click('#mech-drive-ports [data-module="pinpoint:x"] [data-sense-reset="pod:pinpoint:x"]');
       await page.waitForFunction(x=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.odometry.pinpoint.xOffset===x,kit.xOffset);
       assert.deepEqual(await pods(),want,'Reset puts them back where the kit has them, at 20 in wide');}
-    // E. Two odometry pods, offline.
-    await page.click('[data-garage-add="chassis"]');await page.click('[data-add-kind="odometry"]');await page.click('#mech-add-chassis [data-sensor-card="odometry"]');
-    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).sensors.localization==='odometry');await page.click('#mech-add-chassis [data-dialog-done]');
-    await page.waitForSelector('[data-garage^="chassis:pod"]');await page.screenshot({path:path.join(out,'two-pods.png')});
+    // E. Only the position sensor choices on the mecanum picker.
+    await page.click('[data-garage-add="chassis"]');await page.click('[data-add-kind="odometry"]');
+    const dialog=page.locator('#mech-add-chassis'),choices=dialog.locator('[data-sensor-card]');
+    assert.deepEqual(await choices.evaluateAll(cards=>cards.map(button=>button.dataset.sensorCard)),['fused','odometry3','optical']);
+    assert.equal(await dialog.locator('[data-imu-card], [data-kit-sense]').count(),0,'no mixed motor or IMU choices');
+    assert.equal(await dialog.locator('[data-sensor-card="fused"]').getAttribute('aria-pressed'),'true');
+    await page.screenshot({path:path.join(out,'mecanum-odometry-picker.png')});
+    await dialog.locator('[data-sensor-card="odometry3"]').click();
+    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).sensors.localization==='odometry3');await page.click('#mech-add-chassis [data-dialog-done]');
+    await page.waitForSelector('[data-garage^="chassis:pod"]');await page.screenshot({path:path.join(out,'three-pods.png')});
+    // A saved two-pod setup still opens both installed pods and their settings.
+    await page.evaluate(()=>{
+      const mode=document.querySelector('#sim-localization');
+      mode.value='odometry';
+      mode.dispatchEvent(new Event('change'));
+    });
+    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).sensors.localization==='odometry');
+    await page.reload();
+    await page.waitForFunction(()=>window.deck?.page&&document.querySelector('#sim-setup-step-mechanisms'));
+    await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');
+    await page.click('#sim-setup-step-mechanisms');
+    await page.waitForSelector('[data-garage="chassis:pod:par"]');
+    assert.deepEqual(await page.locator('[data-garage^="chassis:pod:"]').evaluateAll(tiles=>tiles.map(b=>b.dataset.garage)),['chassis:pod:par','chassis:pod:perp']);
+    await page.click('[data-garage-add="chassis"]');await page.click('[data-add-kind="odometry"]');
+    assert.match(await dialog.locator('[data-add-installed]').innerText(),/Two odometry pods are already installed/);
+    await dialog.getByRole('button',{name:'Close'}).click();
+    assert.equal(await loc(),'odometry');
     assert.deepEqual(errors,[]);console.log('setup offline UI: all passed');
   }finally{await app.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

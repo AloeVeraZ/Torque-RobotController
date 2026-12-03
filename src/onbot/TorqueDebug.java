@@ -235,8 +235,12 @@ public class TorqueDebug extends LinearOpMode {
         for (NormalizedColorSensor c : hardwareMap.getAll(NormalizedColorSensor.class)) addI2c(c, "color");
         // A colour sensor is a distance sensor too: it is one device, read once.
         for (DistanceSensor d : hardwareMap.getAll(DistanceSensor.class)) if (!(d instanceof NormalizedColorSensor)) addI2c(d, "distance");
-        // Anything else on an I2C bus has no reading here, but can still say whether it is there.
-        for (HardwareDevice d : hardwareMap) if (placeOf(d) != null && !i2cNames.contains(nameOf(d))) addI2c(d, "other");
+        // Keep optional drivers independent of the OnBot SDK version.
+        for (HardwareDevice d : hardwareMap) {
+            if (i2cNames.contains(nameOf(d))) continue;
+            if (octoQuadDriver(d)) addI2c(d, "octoquad");
+            else if (placeOf(d) != null) addI2c(d, "other");
+        }
         for (HardwareDevice d : hardwareMap) if ("SparkFunLEDStick".equals(d.getClass().getSimpleName()) && !lights.contains(d)) { lights.add(d); lightNames.add(nameOf(d)); }
         for (WebcamName w : hardwareMap.getAll(WebcamName.class)) { webcams.add(w); webcamNames.add(nameOf(w)); }
         List<VoltageSensor> volts = hardwareMap.getAll(VoltageSensor.class);
@@ -782,6 +786,7 @@ public class TorqueDebug extends LinearOpMode {
                     break;
                 }
                 case "distance": put(b, "d", ((DistanceSensor) d).getDistance(DistanceUnit.CM)); break;
+                case "octoquad": readOctoQuad(b, d); break;
                 default: readOther(b, d); break;
             }
             return b.append('}').toString();
@@ -795,12 +800,35 @@ public class TorqueDebug extends LinearOpMode {
         put(b, "gx", field(push, "xAccel")); put(b, "gy", field(push, "yAccel")); put(b, "gz", field(push, "zAccel"));
         put(b, "dir", call(d, "getDirection")); put(b, "angle", call(d, "getAngle")); put(b, "strength", call(d, "getStrength")); put(b, "signal", call(d, "signalDetected"));
         put(b, "light", call(d, "getLightDetected")); put(b, "d", call(d, "getDistanceAsync", DistanceUnit.CM));
-        Object seen = call(d, "blocks"), arrows = call(d, "arrows"), encoders = call(d, "readAllEncoderData");
+        Object seen = call(d, "blocks"), arrows = call(d, "arrows");
         if (seen instanceof Object[]) { Object[] list = (Object[]) seen; put(b, "blocks", list.length); if (list.length > 0) { put(b, "id", field(list[0], "id")); put(b, "x", field(list[0], "x")); put(b, "y", field(list[0], "y")); put(b, "w", field(list[0], "width")); put(b, "t", field(list[0], "height")); } }
         if (arrows instanceof Object[]) put(b, "arrows", ((Object[]) arrows).length);
+    }
+
+    static boolean octoQuadDriver(HardwareDevice d) {
+        for (Class<?> c = d.getClass(); c != null; c = c.getSuperclass()) {
+            String name = c.getSimpleName();
+            if ("OctoQuadImpl".equals(name) || "OctoQuadFTC".equals(name) || "OctoQuad".equals(name)) return true;
+        }
+        return false;
+    }
+
+    static void readOctoQuad(StringBuilder b, HardwareDevice d) {
+        Object chip = call(d, "getChipId");
+        if (!(chip instanceof Number) || ((Number) chip).intValue() != 0x51) { put(b, "error", "OctoQuad did not answer"); return; }
+        Object firmware = call(d, "getFirmwareVersionString"), encoders = call(d, "readAllEncoderData");
         Object at = field(encoders, "positions"), speed = field(encoders, "velocities");
-        if (at instanceof int[]) { int[] list = (int[]) at; for (int i = 0; i < list.length; i++) put(b, "e" + i, list[i]); }
-        if (speed instanceof short[]) { short[] list = (short[]) speed; for (int i = 0; i < list.length; i++) put(b, "s" + i, list[i]); }
+        Object valid = call(encoders, "isDataValid");
+        if (valid == null) valid = field(encoders, "crcOk");
+        // Firmware 2's SDK data block had no CRC status. The matching newer driver must validate its data.
+        if (!(firmware instanceof String) || !(at instanceof int[]) || ((int[]) at).length != 8 ||
+            (valid == null ? !((String) firmware).startsWith("2.") : !Boolean.TRUE.equals(valid))) {
+            put(b, "error", "No valid OctoQuad data for this firmware"); return;
+        }
+        put(b, "firmware", firmware);
+        for (int i = 0; i < 8; i++) put(b, "e" + i, ((int[]) at)[i]);
+        if (speed instanceof short[] && ((short[]) speed).length == 8)
+            for (int i = 0; i < 8; i++) put(b, "s" + i, ((short[]) speed)[i]);
     }
 
     static final Map<String, Method> METHODS = new HashMap<>();
@@ -848,7 +876,7 @@ public class TorqueDebug extends LinearOpMode {
         b.append("],\"a\":[");
         for (int i = 0; i < analogs.size(); i++) { if (i > 0) b.append(','); b.append(num(analogs.get(i).getVoltage())); }
         b.append("],\"i\":[");
-        for (int i = 0; i < i2c.size(); i++) { if (i > 0) b.append(','); b.append("{\"age\":").append(i2cLast[i] == null ? "null" : String.valueOf(now - i2cAt[i])).append(",\"v\":").append(i2cLast[i] == null ? "null" : i2cLast[i]).append('}'); }
+        for (int i = 0; i < i2c.size(); i++) { if (i > 0) b.append(','); b.append("{\"age\":").append(i2cLast[i] == null ? "null" : String.valueOf(now - i2cAt[i])).append(",\"at\":").append(i2cAt[i]).append(",\"v\":").append(i2cLast[i] == null ? "null" : i2cLast[i]).append('}'); }
         b.append(']').append(hubWatch);
         TorqueDebugLoop l = loop;
         if (l != null) b.append(",\"q\":{\"actuator\":").append(str(l.actuator)).append(",\"target\":").append(num(l.target)).append(",\"error\":").append(num(l.error)).append(",\"out\":").append(num(l.out)).append('}');
@@ -857,7 +885,7 @@ public class TorqueDebug extends LinearOpMode {
         TorqueDebugTurn tt = imuTurn;
         if (tt != null) b.append(",\"tt\":").append(tt.json());
         if (chassisPulse != null) b.append(",\"cp\":").append(chassisPulse.json());
-        if (!webcams.isEmpty()) { if (camLast == null || now - camAt >= 100) { camLast = cameraJson(); camAt = now; } b.append(",\"cam\":").append(camLast); }
+        if (!webcams.isEmpty()) { if (camLast == null || now - camAt >= 100) { camLast = cameraJson(now); camAt = now; } b.append(",\"cam\":").append(camLast); }
         return b.append('}').toString();
     }
 
@@ -986,8 +1014,8 @@ public class TorqueDebug extends LinearOpMode {
         try { return from.getClass().getField(name).get(from); }
         catch (ReflectiveOperationException | RuntimeException e) { return null; }
     }
-    String cameraJson() {
-        StringBuilder b = new StringBuilder("{\"state\":");
+    String cameraJson(long now) {
+        StringBuilder b = new StringBuilder("{\"t\":").append(now).append(",\"state\":");
         VisionPortal open = portal;
         AprilTagProcessor tags = aprilTag;
         boolean opening = camOpening;

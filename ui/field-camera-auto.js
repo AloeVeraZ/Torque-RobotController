@@ -535,6 +535,7 @@
   function odometryLines(result){
     if(!result?.ok)return [];
     const report=result.checks.map(c=>{
+      if(c.kind)return {changed:false,text:c.detail};
       const where=c.axis==='stationary'?'At rest':c.axis==='heading'?'Marked turn':`${c.axis==='forward'?'Forward axis':'Strafe axis'} (${c.direction<0?'negative':'positive'})`;
       const reference=finite(c.reference)?` against ${c.reference} ${c.unit} from the marks`:'';
       return {changed:false,text:`${where} read ${c.observed} ${c.unit}${reference}. ${c.grade==='simulated'?'Simulated reading.':c.agrees?'Within the check tolerance.':'Outside the check tolerance.'}${c.detail?' '+c.detail:''}`};
@@ -722,7 +723,7 @@
 
     // General chassis tuning's phases as a list, each ticked once it has passed.
     const phaseList=()=>{const base=TUNE()?.PHASES||[],ch=H().chassis?.(mode()),failed=result&&!result.ok&&!running;
-      const P=lastOptions.odometry?.length?[...base.slice(0,-1),{id:'odometry',label:'Odometry checks'},...base.slice(-1)]:base;
+      const P=lastOptions.odometry?.length?[...base.slice(0,-1),{id:'odometry',label:'Installed sensor checks'},...base.slice(-1)]:base;
       const skipXY=ch?.imuKind==='module',selected=lastOptions.checks;
       const forPhase={checks:'imu-still',wheels:'motor-encoder',hub:'directions',moves:'sample-moves',turn:'turn',xy:'encoder-speed'};
       return `<ol class="cal-phase-list" data-fca-phases>${P.map(x=>{
@@ -823,17 +824,22 @@
       const runBase=!imuOnly||selected.checks.length>0,powered=runBase&&(!imuOnly||selected.checks.includes('motor-encoder'));
       lastOptions=imuOnly?{...(Array.isArray(options.checks)?{checks:selected.checks}:{}),...(Array.isArray(options.odometry)?{odometry:ids}:{})}:{};
       const refuse=text=>{problem=text;paint();return {ok:false,text,checks:selected.checks};};
-      if(imuOnly&&options.odometry!==undefined&&(!Array.isArray(options.odometry)||ids.some(id=>!['odo-heading','odo-travel'].includes(id))))
-        return refuse('A selected odometry check is unavailable.');
+      const optionalId=globalThis.DeckChassisOdometry?.isStepId||((id)=>['odo-heading','odo-travel'].includes(id));
+      if(imuOnly&&options.odometry!==undefined&&(!Array.isArray(options.odometry)||ids.some(id=>!optionalId(id))))
+        return refuse('A selected sensor check is unavailable.');
       if(selected.problem)return refuse(selected.problem);
       const pick=choice(),problems=runBase?checks():[];
       if(problems.length||pick.refuse)return refuse(problems[0]||pick.refuse);
+      const targetProject=ids.length?H().project?.():null,installed=globalThis.DeckChassisOdometry;
+      const installedSteps=targetProject&&installed?.steps(targetProject,H().debug?.latest?.());
+      if(installedSteps&&ids.some(id=>!installedSteps.some(step=>step.id===id)))
+        return refuse('A selected sensor check is unavailable with the current setup.');
       const ch=H().chassis?.(mode())||{};
       if(powered&&new Set((ch.names||[]).filter(Boolean)).size!==4)return refuse('Torque needs four distinct drive motors named in Setup → Configure.');
       const wheels=wheelsOf(H().wheels?.());let link,simTimer=null,clockWait=ms=>new Promise(r=>setTimeout(r,ms)),listen=null,verifyRelative=false,manifest=null;
       if(imuOnly&&runBase&&!ch.imu)return refuse('General chassis tuning needs the IMU the robot turns by, named in Setup → Configure.');
       const module=pick.kind==='robot'&&ch.imuKind==='module',boundedPulse=imuOnly&&pick.kind==='robot'&&!module&&powered;
-      if(ids.length&&(!H().runOdometry||!H().commitOdometry||module))return refuse('The selected odometry checks are unavailable on this robot.');
+      if(ids.length&&(!H().runOdometry||!H().commitOdometry||module))return refuse('The selected sensor checks are unavailable on this robot.');
       if(pick.kind==='sim'){
         if(!ensureSim())return refuse('The simulated robot could not be set up. Check the demo drive motors.');
         const robot=sim.robot,listeners=new Set();let last=performance.now();
@@ -922,14 +928,14 @@
         if(out.ok&&ids.length&&current()){
           phaseNow='odometry';
           const phases=box.querySelector('[data-fca-phases]');if(phases)phases.outerHTML=phaseList();
-          saying('Checking the selected odometry devices.');
-          const debug={...H().debug,listen,values:link.values,running:link.running,latest:()=>H().debug?.latest?.()||{}};
+          saying('Checking the selected sensors.');
+          const debug={...H().debug,listen,send:link.send,values:link.values,running:link.running,latest:()=>H().debug?.latest?.()||{}};
           const project=H().project?.(),pulse=odometryPulse(out);
           const reference=source==='control-hub'&&pulse&&project?globalThis.DeckAutoCalibration?.driveCalibration(project):null;
           const poweredReference=odometryPulsePlan(reference,wheelEvidence(out),H().savedChassis?.()?.byGeneral?.evidence?.wheels);
           optionalResult=await H().runOdometry({ids,base:run?out:null,demo,ch,debug,clock,link,listen,source,project,
             current,ask:askingOdometry,pulse,poweredReference,say:saying,stop:stopNow});
-          if(!optionalResult?.ok)out={...out,ok:false,text:optionalResult?.text||'The selected odometry checks did not finish.',odometry:optionalResult};
+          if(!optionalResult?.ok)out={...out,ok:false,text:optionalResult?.text||'The selected sensor checks did not finish.',odometry:optionalResult};
           else {
             out.odometry=optionalResult;
             if(optionalResult.candidate?.text&&current()&&!demo){
@@ -953,7 +959,7 @@
           if(!out.partial||optionalResult){
             undoToken=before??H().records?.snapshot?.()??null;
             try{
-              if(optionalResult&&H().commitOdometry(optionalResult,out.applyOdometry===true)===false)throw Error('the odometry configuration changed');
+              if(optionalResult&&H().commitOdometry(optionalResult,out.applyOdometry===true)===false)throw Error('the sensor configuration changed');
               if(!out.partial)H().records?.write?.({...out,wheels:out.summary.wheels,imuName:ch.imu,imuKind:ch.imuKind});
             }catch(e){
               try{H().records?.restore?.(undoToken);}catch{}undoToken=null;

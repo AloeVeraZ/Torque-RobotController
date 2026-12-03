@@ -8,6 +8,7 @@
   const A=()=>globalThis.DeckAutoCalibration||require('./auto-calibration.js');
   const P=()=>globalThis.DeckPedroHardwareCalibration||require('./pedro-hardware-calibration.js');
   const T=()=>globalThis.DeckTune||require('./sim-tune.js');
+  const S=()=>globalThis.DeckSensorPlace||require('./sim-sensor-place.js');
   const finite=Number.isFinite, mm=25.4, staleMs=450;
   const round=(x,n=3)=>+x.toFixed(n);
   const avg=a=>a.reduce((s,x)=>s+x,0)/a.length;
@@ -20,8 +21,7 @@
   function setup(project){
     const ch=K().chassisOf(project,C()),rows=W().state(project).rows;
     const name=(role,fallback)=>rows.find(r=>r.role===role)?.name||fallback;
-    const pinReadout=project.calibration?.hub?.readout?.find(row=>row.kind==='pinpoint');
-    const auxPin=['gyro','encoders'].includes(ch.loc)?project.robot?.devices?.pinpoint?.name||pinReadout?.name:null;
+    const auxPin=['gyro','encoders'].includes(ch.loc)?project.robot?.devices?.pinpoint?.name:null;
     const pin=name('pinpoint',auxPin||ch.pinpoint),solo=ch.pinpointImu||project.robot?.pinpointImu===true||!!auxPin;
     const kind=ch.loc==='fused'||solo?'pinpoint':ch.loc==='optical'?'otos':podLoc(ch.loc)?'imu':null;
     const pods=ch.pods.map(p=>{
@@ -64,13 +64,88 @@
     return '';
   }
 
-  function steps(project,{manifest,frame,values={},source}={}){
+  const baseIds=['odo-heading','odo-travel'];
+  const deviceKinds={imu:'IMU',webcam:'Webcam',octoquad:'OctoQuad',pinpoint:'Pinpoint',otos:'OTOS',limelight:'Limelight'};
+  const boardKinds={externalImu:'imu',navx:'imu',webcam:'webcam',octoquad:'octoquad',limelight:'limelight'};
+  const isStepId=id=>baseIds.includes(id)||typeof id==='string'&&Object.keys(deviceKinds).some(k=>id.startsWith(`device-${k}:`)&&id.length>k.length+8);
+  const isInternal=tag=>['ControlHubImuBHI260AP','LynxEmbeddedIMU'].includes(tag);
+  const matchesBoard=(board,device)=>board==='navx'?device.tag==='KauaiLabsNavxMicro':board==='externalImu'?device.tag!=='KauaiLabsNavxMicro':true;
+
+  function installed(project,ch=setup(project),manifest){
+    const {robot,calibration}=project,hub=calibration?.hub,used=new Set();
+    const sensorPlace=robot?.sensorPlace?.imu?.kind,external=['externalImu','navx'].includes(sensorPlace);
+    const readout=new Map((hub?.readout||[]).filter(d=>d.name).map(d=>[d.name,d])),active=hub?.config?.devices;
+    const config=Array.isArray(active)?new Map(active.filter(d=>d.name).map(d=>[d.name,{...readout.get(d.name),...d}])):readout;
+    const internal=d=>isInternal(d.tag)||d.kind==='imu'&&!d.tag&&(d.bus===0||!external&&d.name===ch.imu||
+      manifest?.i2c?.some(m=>m.n===d.name&&m.k==='imu'&&m.b===0));
+    const configured=new Set([...config.values()].filter(d=>!internal(d)).map(d=>d.kind));
+    for(const d of manifest?.i2c||[]){
+      if(config.has(d.n)||configured.has(d.k))continue;
+      if(d.k==='octoquad'||d.k==='imu'&&(d.b>0||d.b===undefined&&(d.n!==ch.imu||external)))
+        config.set(d.n,{name:d.n,kind:d.k,tag:d.tag,module:finite(d.h)?{address:d.h}:null,bus:d.b});
+    }
+    if(!configured.has('webcam'))for(const name of manifest?.cameras||[])if(!config.has(name))config.set(name,{name,kind:'webcam'});
+    const candidates=[...config.values()].filter(d=>Object.hasOwn(deviceKinds,d.kind)&&!internal(d)&&
+      (!['pinpoint','otos'].includes(d.kind)||robot?.devices?.[d.kind]?.name===d.name)&&
+      !(d.name===ch.name&&d.kind===ch.kind&&d.kind!=='imu'));
+    const boards=S().boardIds(robot).map(id=>({id,type:S().boardKind(id)})).filter(b=>boardKinds[b.type]);
+    const rows=boards.map(({id,type})=>{
+      const kind=boardKinds[type],same=candidates.filter(c=>c.kind===kind&&matchesBoard(type,c));
+      const explicit=same.find(c=>c.name===id);
+      const unmatched=same.filter(c=>!boards.some(b=>b.id===c.name));
+      const remaining=boards.filter(b=>b.type===type&&!same.some(c=>c.name===b.id));
+      const d=explicit||(remaining.length===1&&unmatched.length===1?unmatched[0]:null);
+      if(d)used.add(d.name);
+      return {id:`device-${kind}:${id}`,kind,name:d?.name||null,deviceTitle:S().boardTitle(robot,id),device:d||null};
+    });
+    const named=new Set((active||[]).map(d=>d.name));
+    const seen=new Set([...(manifest?.i2c||[]).map(d=>d.n),...(manifest?.cameras||[])]);
+    for(const d of candidates)if((named.has(d.name)||readout.has(d.name)&&seen.has(d.name))&&!used.has(d.name)&&!boards.some(b=>boardKinds[b.type]===d.kind&&matchesBoard(b.type,d)))
+      rows.push({id:`device-${d.kind}:${d.name}`,kind:d.kind,name:d.name,deviceTitle:d.name,device:d});
+    return rows.map(row=>({...row,hardware:T().hash([row.id,row.name,row.device?.tag,row.device?.serial,row.device?.module,
+      row.device?.hub,row.device?.bus,row.device?.port])}));
+  }
+
+  function deviceReading(row,manifest,frame){
+    const actualKind=row.kind==='imu'&&row.device?.tag==='KauaiLabsNavxMicro'?['imu','other']:[row.kind];
+    const index=manifest?.i2c?.findIndex(d=>d.n===row.name&&actualKind.includes(d.k));
+    if(!(index>=0)||[0,-1].includes(frame?.on?.[index]))return null;
+    const d=manifest.i2c[index],{age,v,at}=frame?.i?.[index]||{};
+    if(finite(row.device?.module?.address)&&finite(d.h)&&row.device.module.address!==d.h||
+      finite(row.device?.bus)&&finite(d.b)&&row.device.bus!==d.b||!finite(age)||age<0||age>staleMs||!v||v.error)return null;
+    const fields=row.kind==='imu'?['yaw','pitch','roll','wx','wy','wz']:row.kind==='octoquad'?
+      Array.from({length:8},(_,i)=>`e${i}`):row.kind==='pinpoint'?['h']:['x','y','h'];
+    if(!fields.every(k=>finite(v[k]))||row.kind==='octoquad'&&!(typeof v.firmware==='string'&&/^([1-9]\d*)\.\d+/.test(v.firmware)))return null;
+    return {v,t:finite(at)?at:frame.t-age,exact:finite(at)};
+  }
+
+  function deviceStep(row,live){
+    const {source,manifest,frame,limelightAvailable}=live,preview=source==='simulation';
+    const title={imu:'Stationary IMU readings',webcam:'Camera frame rate',limelight:'Camera pipeline status',octoquad:'Encoder interface readings',pinpoint:'Pinpoint sensor status',otos:'OTOS sensor readings'}[row.kind];
+    const detail={imu:'Watch all three angular axes while the chassis is still.',webcam:'Read the frame rate for this webcam from Torque Debug.',
+      limelight:'Read the pipeline status from the installed Limelight.',octoquad:'Read the firmware and eight channels. Pod direction and scale need the matching OctoQuad tuner.',
+      pinpoint:'Read heading and the sensor’s pod status.',otos:'Read the optical sensor’s position and heading.'}[row.kind];
+    let blocked='';
+    if(!preview){
+      if(!row.name)blocked=`Match ${row.deviceTitle} to one device in Setup → Configure.`;
+      else if(!manifest||!frame)blocked='Start Torque Debug to read this sensor.';
+      else if(row.kind==='webcam'&&!manifest.cameras?.includes(row.name))blocked=`Torque Debug did not find ${row.name}. Check its USB cable and active configuration.`;
+      else if(row.kind==='limelight'&&!limelightAvailable)blocked='Use USB and scan for one Limelight on the selected Control Hub.';
+      else if(!['webcam','limelight'].includes(row.kind)&&!deviceReading(row,manifest,frame))blocked=row.kind==='octoquad'?
+        'No fresh OctoQuad readings. Check the cable, SDK driver and matching firmware, then restart Torque Debug.':
+        `No fresh readings from ${row.name}. Check the device and its configured port.`;
+    }
+    return {...row,title,detail,blocked,requiresSetup:!preview&&!row.name};
+  }
+
+  function steps(project,{manifest,frame,values={},source,limelightAvailable}={}){
     if(project?.controller!=='ftc')return [];
     const ch=setup(project);
-    if(!ch.kind)return [];
     const blocked=travel=>!manifest||!frame?source==='simulation'?'':'Start Torque Debug to check the configured odometry.':health(ch,manifest,frame,values,travel);
-    return [{id:'odo-heading',title:'Odometry heading',detail:`Watch ${ch.title} at rest and check a marked turn.`,blocked:blocked(false)},
-      ...(ch.xy?[{id:'odo-travel',title:'Odometry travel',detail:`Compare ${ch.title} with forward and sideways floor marks.`,blocked:blocked(true)}]:[])];
+    const label={kind:ch.kind,name:ch.name,deviceTitle:ch.title};
+    const localizer=ch.kind?[{...label,id:'odo-heading',title:'Odometry heading',detail:`Watch ${ch.title} at rest and check a marked turn.`,blocked:blocked(false)},
+      ...(ch.xy?[{...label,id:'odo-travel',title:'Odometry travel',detail:`Compare ${ch.title} with forward and sideways floor marks.`,blocked:blocked(true)}]:[])]:[];
+    return [...localizer,...installed(project,ch,manifest).map(row=>deviceStep(row,{source,manifest,frame,limelightAvailable}))];
   }
 
   function observer(ch,travel){
@@ -231,17 +306,124 @@
     return Object.keys(settings).length?{kind:'pods',settings,text:'Use the measured scale and direction of each tracking wheel.'}:null;
   }
 
+  async function watchFrames(ctx,ms,read,start=()=>true){
+    const {debug}=ctx,initial=debug.latest(),manifest=initial.manifest;
+    let stamp=initial.frame?.t,seen=Date.now(),off,timer;
+    if(!manifest||!finite(stamp))throw Error('Torque Debug has no live readings.');
+    try{
+      return await new Promise((resolve,reject)=>{
+        const finish=(error,data)=>error?reject(Error(error)):resolve(data);
+        off=debug.listen(frame=>{
+          if(!ctx.current()||debug.latest().manifest!==manifest)return finish('The Torque Debug session changed.');
+          if(!finite(frame?.t)||frame.t<stamp||frame.t-stamp>staleMs)return finish('Torque Debug telemetry restarted or has a gap.');
+          if(frame.t===stamp)return;
+          stamp=frame.t;seen=Date.now();
+          try{const result=read(frame,manifest);if(result)finish(null,result);}catch(e){finish(e.message);}
+        });
+        const by=Date.now()+ms;
+        timer=setInterval(()=>{
+          if(!ctx.current())finish('Calibration stopped.');
+          else if(Date.now()-seen>staleMs)finish('Torque Debug telemetry stopped updating.');
+          else if(Date.now()>=by)finish('The device did not provide usable new readings in time.');
+        },50);
+        Promise.resolve().then(start).then(ok=>{if(ok===false)finish('Torque Debug could not start the device check.');},e=>finish(e.message));
+      });
+    }finally{clearInterval(timer);off?.();}
+  }
+
+  async function checkDevice(row,ctx){
+    const {debug,source}=ctx,kind=row.kind;
+    const result=(grade,detail,more={})=>({id:row.id,kind,name:row.name,deviceTitle:row.deviceTitle,hardware:row.hardware,
+      grade,agrees:grade==='observed',detail,...more});
+    if(source==='simulation')return result('preview','This demo previews the check. Run it on the Control Hub to read the installed device.');
+    const ready=deviceStep(row,{...debug.latest(),source,limelightAvailable:typeof ctx.limelight==='function'});
+    if(ready.blocked)throw Error(ready.blocked);
+    ctx.say?.(`Checking ${row.deviceTitle}. ${kind==='imu'?'Keep the robot still.':''}`.trim());
+    if(kind==='limelight'){
+      let timeout;
+      try{
+        const status=await Promise.race([ctx.limelight(row,{current:ctx.current}),new Promise(resolve=>{timeout=setTimeout(()=>resolve(null),3000);})]);
+        if(!ctx.current())throw Error('Calibration stopped.');
+        const fps=Number(status?.fps);
+        if(!(fps>0&&finite(fps)))throw Error('The Limelight did not report a running camera pipeline.');
+        return result('observed',`Limelight reported ${round(fps,1)} frames per second. Run its camera procedure to measure calibration.`,{observed:round(fps,1),unit:'frames/s'});
+      }finally{clearTimeout(timeout);}
+    }
+    if(kind==='webcam'){
+      const {manifest,frame}=debug.latest(),previous=frame.cam?.open||manifest.cameras[0],switching=previous!==row.name;
+      const select=name=>debug.send(`W\t${name}`);
+      if(!row.name||/[\r\n\t]/.test(row.name)||switching&&(/[\r\n\t]/.test(previous)||!debug.send))throw Error('Open this camera in Onboard camera first.');
+      let first=null,last=null,requested=false;
+      try{
+        const fps=await watchFrames(ctx,5000,f=>{
+          const cam=f.cam;
+          if(cam?.open!==row.name)return;
+          if(cam.state==='ERROR')throw Error(cam.error||`${row.name} could not start streaming.`);
+          if(cam.state!=='STREAMING'||!(cam.fps>0)||!finite(cam.fps)){first=null;last=null;return;}
+          const t=finite(cam.t)?cam.t:f.t;
+          if(last===t)return;
+          last=t;first??=t;
+          if(t-first>=350)return cam.fps;
+        },()=>{
+          if(!switching)return true;
+          if(!ctx.current())return false;
+          requested=true;
+          return select(row.name);
+        });
+        return result('observed',`${row.name} streamed at ${round(fps,1)} frames per second on the hub. Lens and robot pose still need a camera calibration.`,{observed:round(fps,1),unit:'frames/s'});
+      }finally{
+        if(requested&&debug.latest().manifest===manifest&&debug.running?.()!==false&&await select(previous)===false&&ctx.current())
+          throw Error('Torque could not restore the original webcam. Select it again in Onboard camera.');
+      }
+    }
+    const initial=debug.latest(),starting=deviceReading(row,initial.manifest,initial.frame);
+    let time=starting.t,first=null;
+    const readings=[];
+    const sensor=await watchFrames(ctx,2200,(frame,manifest)=>{
+      const next=deviceReading(row,manifest,frame);
+      if(!next||!finite(next.t)||next.t<=time+(next.exact?0:12))return;
+      time=next.t;first??=time;readings.push(next.v);
+      if(readings.length>=3&&time-first>=(kind==='imu'?650:100))return next.v;
+    });
+    if(kind==='imu'){
+      const span=Math.max(...['yaw','pitch','roll'].map(k=>{
+        const angles=readings.map(r=>wrap(r[k]-readings[0][k]));return Math.max(...angles)-Math.min(...angles);
+      }));
+      const topRate=Math.max(...readings.map(r=>Math.hypot(r.wx,r.wy,r.wz)));
+      const detail=`${row.name} varied by ${round(span,2)}° at rest. Peak rotation rate was ${round(topRate,2)}°/s. A marked turn is needed to confirm its mounting and sign.`;
+      return result(span<=1.5&&topRate<=5?'observed':'mismatch',detail,{observed:round(span),unit:'degrees',peakRate:round(topRate),samples:readings.length});
+    }
+    if(kind==='octoquad'){
+      const counts=Array.from({length:8},(_,i)=>sensor[`e${i}`]);
+      const guidance=sensor.firmware.startsWith('3.')?'Use the matching MK2 driver and Quickstart OctoQuadTuner to check pod roles and scale.':
+        'Match the driver to this firmware. MK2 localizer tuning needs firmware 3.x and the matching Quickstart OctoQuadTuner.';
+      return result('observed',`Firmware ${sensor.firmware} returned eight channel readings. ${guidance}`,{firmware:sensor.firmware,counts,samples:readings.length});
+    }
+    const status=sensor.status;
+    if(kind==='pinpoint'&&status!=='READY')return result('mismatch',`Pinpoint reported ${status||'no pod status'}. Check the configured pods for travel.`,{observed:round(sensor.h),unit:'degrees',status});
+    return result('observed',`${row.name} reported ${round(sensor.h,1)}° of heading. Travel and heading accuracy still need measured marks.`,
+      {observed:round(sensor.h),unit:'degrees',status});
+  }
+
   async function runSelected(ids,ctx){
     const {project,source,ask}=ctx;
     const ch=setup(project),configuration=dependency(project,ch),checks=[];
     const result=(ok,text,more)=>({ok,text,source,checks:ok?checks:[],configuration,...more});
     if(!ids.length)return result(true,'');
-    if(!['control-hub','simulation'].includes(source)||!ch.kind||typeof ask!=='function')return result(false,'Odometry checks could not start.');
-    const current=()=>ctx.current?.()!==false&&configuration===dependency(project);
-    const context={...(source==='simulation'&&ctx.demo?demoAdapter(ctx,ch):ctx),current};
+    const localizer=ids.some(id=>baseIds.includes(id)),manifest=source==='control-hub'?ctx.debug?.latest?.()?.manifest:null;
+    const devices=installed(project,ch,manifest),selectedDevices=devices.filter(row=>ids.includes(row.id));
+    if(!['control-hub','simulation'].includes(source)||localizer&&(!ch.kind||typeof ask!=='function')||
+      ids.some(id=>id==='odo-travel'?!ch.xy:!baseIds.includes(id)&&!selectedDevices.some(row=>row.id===id)))
+      return result(false,'A selected sensor check is unavailable with the current setup.');
+    const current=()=>ctx.current?.()!==false&&(!localizer||configuration===dependency(project))&&
+      (!selectedDevices.length||manifest===(source==='control-hub'?ctx.debug?.latest?.()?.manifest:null)&&
+        selectedDevices.every(row=>installed(project,undefined,manifest).some(d=>d.id===row.id&&d.hardware===row.hardware)));
+    const context={...(localizer&&source==='simulation'&&ctx.demo?demoAdapter(ctx,ch):ctx),current};
     const cancel=value=>value===null||value===false||value==='stop'||!current();
     try{
       for(const id of [...new Set(ids)]){
+        const device=devices.find(row=>row.id===id);
+        if(device){checks.push(await checkDevice(device,{...ctx,current}));continue;}
         const travel=id==='odo-travel';
         if(!travel&&id!=='odo-heading'||travel&&!ch.xy)throw Error('This odometry check is unavailable for the configured sensors.');
         const heading=id==='odo-heading',unit=heading?'degrees':'inches';
@@ -282,10 +464,11 @@
       if(!current())throw Error('The odometry setup changed. Repeat the check.');
       const stock=source==='control-hub'&&P().measured(project).localizer;
       const candidate=source==='control-hub'&&!stock?proposal(ch,checks):null;
-      const disagreements=checks.filter(c=>!c.agrees);
-      let text=source==='simulation'?'Odometry checked in simulation.':disagreements.length?
+      const disagreements=checks.filter(c=>!c.kind&&!c.agrees);
+      let text=!localizer?(source==='simulation'?'Installed device checks previewed in simulation.':'The selected device checks finished.'):
+        source==='simulation'?'Odometry checked in simulation.':disagreements.length?
         'Odometry disagreed with one or more marks. Check the signed readings before changing the setup.':'Odometry agreed with the marked checks.';
-      if(stock)text+=' The accepted Quickstart settings are still in use.';
+      if(localizer&&stock)text+=' The accepted Quickstart settings are still in use.';
       else if(ch.kind==='otos'&&disagreements.length)text+=' Run the OTOS calibration procedure to check its scalars and mount.';
       else if(ch.kind==='pinpoint'&&disagreements.some(c=>c.id==='odo-travel')&&!candidate)text+=' Run the Pinpoint procedure to check pod type, directions and offsets.';
       return result(true,text,{candidate});
@@ -310,17 +493,22 @@
     return null;
   }
 
-  function accept(project,result,{apply=false}={}){
+  function accept(project,result,{apply=false,live}={}){
     const {source,checks,configuration}=result;
     const ch=setup(project);
-    if(!result.ok||!Array.isArray(checks)||!checks.length||!['control-hub','simulation'].includes(source)||configuration!==dependency(project,ch))return false;
+    if(!result.ok||!Array.isArray(checks)||!checks.length||!['control-hub','simulation'].includes(source))return false;
+    const current=dependency(project,ch),devices=installed(project,ch,source==='control-hub'?live?.manifest:null);
+    const deviceMatches=c=>devices.some(row=>row.id===c.id&&row.hardware===c.hardware&&
+      (source==='simulation'||live?.frame&&!deviceStep(row,{...live,source}).blocked));
+    if(checks.some(c=>c.kind?!deviceMatches(c):configuration!==current))return false;
     const record=(project.calibration??={}).chassis??={},key=recordKey(source);
     const candidate=apply&&source==='control-hub'&&!P().measured(project).localizer?proposal(ch,checks):null;
-    const previous=record[key],valid=previous?.hardware===configuration&&Array.isArray(previous.checks);
+    const previous=record[key],valid=previous?.hardware===current&&Array.isArray(previous.checks);
     const ids=new Set(checks.map(c=>c.id));
     record[key+'Before']=previous||false;
-    record[key]={source,checks:[...(valid?previous.checks.filter(c=>!ids.has(c.id)):[]),...checks],configuration,
-      at:new Date().toISOString(),applied:candidate||(valid?previous.applied:null),hardware:configuration};
+    const kept=(previous?.checks||[]).filter(c=>!ids.has(c.id)&&(c.kind||valid));
+    record[key]={source,checks:[...kept,...checks],configuration:current,
+      at:new Date().toISOString(),applied:candidate||(valid?previous.applied:null),hardware:current};
     return record[key];
   }
 
@@ -330,5 +518,5 @@
     if(before)record[key]=before;else delete record[key];
     delete record[key+'Before'];return true;
   }
-  return {steps,runSelected,accept,undo,dependency,applied,counterName};
+  return {steps,isStepId,runSelected,accept,undo,dependency,applied,counterName};
 });

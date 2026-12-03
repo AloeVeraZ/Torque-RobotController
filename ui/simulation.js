@@ -1985,15 +1985,24 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // simulator runs and the exports set up (2 pods → odometry, Pinpoint → its 2 pods and IMU, encoders alone → drive
   // encoder odometry, nothing → IMU-only timed driving).
   const POSITION={odometry:'2 odometry pods',odometry3:'3 odometry pods',fused:'goBILDA Pinpoint computer + 2 pods',optical:'SparkFun OTOS optical sensor'};
+  const POSITION_CARDS={
+    fused:['goBILDAPinpoint','goBILDA Pinpoint (two pods)','Connect the forward and sideways pods to the Pinpoint.'],
+    odometry:['goBILDAOdometryPod','Two odometry pods','One rolls forward, one sideways.'],
+    odometry3:['goBILDAOdometryPod','Three odometry pods','Two roll forward, one sideways.'],
+    optical:['SparkFunOTOS','SparkFun OTOS','Tracks the floor optically.']
+  };
+  function sensorCard(attr,key,tag,name,what,on,tip=!!tag){
+    const art=window.DeckDeviceArt,fig=tag?`<span class="ce-fig sim-pick-fig" data-fig="${tag}">${art?.svg(tag,{title:false})||''}</span>`:'<span class="ce-fig empty sim-pick-fig"></span>';
+    return `<button type="button" class="sim-pick-card" ${attr}="${key}" aria-pressed="${on}"${tip?` data-tip-tag="${tag}"`:''}>${fig}<b>${name}</b><small>${what}</small></button>`;
+  }
+  const positionCard=(key,selected)=>sensorCard('data-sensor-card',key,...POSITION_CARDS[key],key===selected);
   function sensorList(){
     const loc=project.sensors.localization,choices=C.sensorChoices(project.controller),hasEnc=loc==='encoders'||!!project.sensors.driveEncoders&&choices.includes('encoders'),pos=POSITION[loc]?loc:null;
     // Each choice as a picture of the very sensor, larger under the pointer. Drive motor encoders are in the motors, so they get no close-up.
-    const art=window.DeckDeviceArt,fig=tag=>tag?`<span class="ce-fig sim-pick-fig" data-fig="${tag}">${art?art.svg(tag,{title:false}):''}</span>`:'<span class="ce-fig empty sim-pick-fig"></span>',card=(attr,key,tag,name,what,on,tip=!!tag)=>`<button type="button" class="sim-pick-card" ${attr}="${key}" aria-pressed="${on}"${tip?` data-tip-tag="${tag}"`:''}>${fig(tag)}<b>${name}</b><small>${what}</small></button>`;
-    const CARDS={fused:['goBILDAPinpoint','goBILDA Pinpoint + 2 pods','A small computer reads the pods and its own IMU.'],odometry:['goBILDAOdometryPod','2 odometry pods','One rolls forward, one sideways.'],odometry3:['goBILDAOdometryPod','3 odometry pods','Two roll forward, one sideways.'],optical:['SparkFunOTOS','SparkFun OTOS','Tracks the floor optically, with its own IMU.']};
-    const position=Object.keys(CARDS).filter(k=>choices.includes(k)).map(k=>card('data-sensor-card',k,CARDS[k][0],CARDS[k][1],CARDS[k][2],k===pos));
-    if(choices.includes('encoders'))position.push(card('data-sensor-card','encoders','goBILDA5202SeriesMotor','Drive motor encoders',pos?'Also read the wheels’ own encoders.':'Measures position with the wheels, which slip more than pods.',hasEnc,false));
+    const position=Object.keys(POSITION_CARDS).filter(k=>choices.includes(k)).map(k=>positionCard(k,pos));
+    if(choices.includes('encoders'))position.push(sensorCard('data-sensor-card','encoders','goBILDA5202SeriesMotor','Drive motor encoders',pos?'Also read the wheels’ own encoders.':'Measures position with the wheels, which slip more than pods.',hasEnc,false));
     const imuTag={hub:'ControlHubImuBHI260AP',external:'AdafruitBNO055IMU',device:pos==='fused'?'goBILDAPinpoint':'SparkFunOTOS'},imuWhat={hub:'Inside the Control Hub.',external:'Its own board, on an I²C port.',module:'Inside the MotionModule.',device:project.controller==='ftc'&&pos==='fused'?'The Control Hub’s IMU is its backup.':'Part of the sensor you picked.'};
-    const turning=[...$('#sim-imu-source').options].map(o=>card('data-imu-card',o.value,imuTag[o.value]||'',o.textContent,imuWhat[o.value]||'',o.value===project.imuSource));
+    const turning=[...$('#sim-imu-source').options].map(o=>sensorCard('data-imu-card',o.value,imuTag[o.value]||'',o.textContent,imuWhat[o.value]||'',o.value===project.imuSource));
     for(const [box,list] of [[$('#sim-sensor-cards'),position],[$('#sim-imu-cards'),turning]]){const html=list.join('');if(box.dataset.html!==html){box.innerHTML=html;window.DeckPartPicker?.dress?.(box);box.dataset.html=html;window.DeckPartPicker?.dress?.(box);}}
   }
   $('#sim-sensor-cards').addEventListener('click',e=>{const k=e.target.closest('[data-sensor-card]')?.dataset.sensorCard;if(!k)return;const loc=project.sensors.localization,pos=POSITION[loc]?loc:null,hasEnc=loc==='encoders'||!!project.sensors.driveEncoders;
@@ -4108,13 +4117,9 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     return `<div class="sim-chassis-add${chassisAdding?' on':''}" data-chassis-add><span class="sim-mech-label">Add to the chassis</span><p class="hint">What tells the robot where it is. The hub’s built-in IMU is always there. ${has?`This robot has ${escText(has[1].toLowerCase().replace('gobilda','goBILDA').replace('sparkfun','SparkFun'))}: it is under Chassis on the left.`:'Pick what is on your robot. It is added to Chassis, and then you click its pods on the model.'}</p>
       <div class="sim-chassis-add-list">${CHASSIS_SENSE.map(([k,name,what])=>`<button type="button" class="sim-mech-type" data-chassis-sense="${k}" aria-pressed="${k===now}"><strong>${escText(name)}</strong><small>${escText(what)}</small>${k===now?'<em>On this robot</em>':''}</button>`).join('')}</div>
       ${has?`<button type="button" class="text-button" data-chassis-sense="encoders">Remove it and use the drive motors’ encoders and the IMU</button>`:''}</div>`;}
-  // + Add to Chassis: a pop-up. First what kind of thing goes on the chassis (today: odometry and the IMU), then Robot
-  // controller's own "How it knows where it is" and "What measures turning" (moved in while it shows and back after, so there
-  // is one copy and one setting), without the drive encoders (each wheel's Encoder tick says those). Picking a position
-  // sensor reads its pods' offsets from the CAD. Done opens it under Chassis, where its numbers are.
-  // Every kind it offers: the boards (DeckSensorPlace.BOARDS, each added at once and opened under Chassis) and Odometry & IMU,
-  // which goes on to Robot controller's own choice. In DeckSensorPlace.BOARD_GROUPS' order, each group under its name but the first (the hubs).
-  const CHASSIS_KINDS=[{id:'odometry',group:'odometry',name:'Odometry & IMU',blurb:'How the robot knows where it is and which way it faces.',art:'goBILDAPinpoint'}];
+  // Add a position sensor here and edit its placement or wiring on its own Chassis item.
+  const chassisOdometryChoices=()=>project.robot.drivetrain==='mecanum'?['fused','odometry3','optical']:Object.keys(POSITION_CARDS);
+  const CHASSIS_KINDS=[{id:'odometry',group:'odometry',name:'Odometry',blurb:'Add a position sensor to the chassis.',art:'goBILDAPinpoint'}];
   const chassisKinds=()=>{const P=SP();return [...P.BOARDS.map(b=>({id:b.kind,group:b.group,name:b.name,blurb:b.blurb,art:b.photo,board:true})),...CHASSIS_KINDS];};
   function chassisKindsHtml(art){const P=SP(),all=chassisKinds();return P.BOARD_GROUPS.map(([g,label])=>{const list=all.filter(k=>k.group===g);if(!list.length)return '';
     return `<section class="sim-add-group"><h4 class="sim-setup-group">${escText(label||'Hubs')}</h4>${list.map(k=>`<button type="button" class="sim-pick-card" data-add-kind="${k.id}">${art(k.art)}<b>${escText(k.name)}</b><small>${escText(k.blurb)}</small></button>`).join('')}</section>`;}).join('');}
@@ -4151,23 +4156,33 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       const art=tag=>{const a=globalThis.DeckDeviceArt;return tag?`<span class="ce-fig sim-pick-fig" data-fig="${tag}">${a?a.svg(tag,{title:false}):''}</span>`:'';};
       d.innerHTML=`<div class="sim-add-dialog-head"><button type="button" class="text-button" data-add-back hidden>Back</button><h2 id="mech-add-chassis-title">Add to Chassis</h2><button type="button" class="secondary dialog-close" data-dialog-close aria-label="Close"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14m0-14L5 19"/></svg></button></div>
         <div class="sim-add-kinds sim-pick-cards" data-add-kinds>${chassisKindsHtml(art)}<p class="hint" data-add-limit role="status"></p></div>
-        <div data-add-step="odometry" hidden><div class="sim-add-dialog-body" data-dialog-body></div><p class="hint sim-add-cad" data-add-said role="status"></p><p class="hint">Measure offsets from the point the robot turns about, the centre of its wheels or modules, not from the Pinpoint, which can sit anywhere.</p></div>
+        <div data-add-step="odometry" hidden>
+          <div class="sim-pick-cards" data-add-odometry-cards role="group" aria-label="Position sensors"></div>
+          <p class="hint" data-add-installed hidden>Two odometry pods are already installed. Open them under Chassis to edit their setup.</p>
+          <p class="hint sim-add-cad" data-add-said role="status"></p>
+        </div>
         <div class="button-row" data-add-done hidden><button type="button" class="primary" data-dialog-done>Done</button></div>`;
       $('[data-setup-page=mechanisms]').append(d);window.DeckPartPicker?.dress?.(d.querySelector('[data-add-kinds]'));
-      const step=s=>{d.querySelector('[data-add-kinds]').hidden=!!s;d.querySelector('[data-add-step="odometry"]').hidden=s!=='odometry';d.querySelector('[data-add-done]').hidden=!s;d.querySelector('[data-add-back]').hidden=!s;d.querySelector('h2').textContent=s?chassisKinds().find(k=>k.id===s).name:'Add to Chassis';};openChassisAdd.step=step;
+      const cards=d.querySelector('[data-add-odometry-cards]'),legacy=d.querySelector('[data-add-installed]');
+      const step=s=>{d.querySelector('[data-add-kinds]').hidden=!!s;d.querySelector('[data-add-step="odometry"]').hidden=s!=='odometry';d.querySelector('[data-add-done]').hidden=!s;d.querySelector('[data-add-back]').hidden=!s;d.querySelector('h2').textContent=s?chassisKinds().find(k=>k.id===s).name:'Add to Chassis';
+        if(s==='odometry'){const choices=chassisOdometryChoices(),loc=project.sensors.localization;cards.innerHTML=choices.map(key=>positionCard(key,loc)).join('');legacy.hidden=loc!=='odometry'||choices.includes(loc);window.DeckPartPicker?.dress?.(cards);}};openChassisAdd.step=step;
       d.addEventListener('click',e=>{if(e.target.closest('[data-dialog-close],[data-dialog-done]'))return d.close(e.target.closest('[data-dialog-done]')?'done':'');if(e.target.closest('[data-add-back]'))return step(null);
         const k=e.target.closest('[data-add-kind]');if(k?.dataset.addKind==='controller'){garagePick='chassis:controller';return d.close('picked');}
-        if(k&&SP().BOARD_OF[k.dataset.addKind]){const said=addChassisBoard(k.dataset.addKind);d.querySelector('[data-add-limit]').textContent=said;if(!said)d.close('picked');return;}if(k){step(k.dataset.addKind);const said=podsToOdometry();d.querySelector('[data-add-said]').textContent=said;return;}
-        // A position sensor picked: its pods from the CAD, once its own handler has set it.
-        if(e.target.closest('#sim-sensor-cards [data-sensor-card]'))setTimeout(()=>{const board=boardFromCad(),pods=podsToOdometry()||(model?.holder&&['fused','odometry','odometry3'].includes(project.sensors.localization)?'No pods were found in your CAD. After Done, click each pod on the model.':'');d.querySelector('[data-add-said]').textContent=[pods,board].filter(Boolean).join(' ');},0);});
-      d.addEventListener('close',()=>{const sec=$('#sim-ctl-sensors'),home=openChassisAdd.home;if(sec&&home?.parent)home.parent.insertBefore(sec,home.next&&home.next.parentNode===home.parent?home.next:null);
+        if(k&&SP().BOARD_OF[k.dataset.addKind]){const said=addChassisBoard(k.dataset.addKind);d.querySelector('[data-add-limit]').textContent=said;if(!said)d.close('picked');return;}if(k){step(k.dataset.addKind);return;}
+        const selected=e.target.closest('[data-add-odometry-cards] [data-sensor-card]')?.dataset.sensorCard;
+        if(!chassisOdometryChoices().includes(selected)||selected===project.sensors.localization)return;
+        setLocalization(selected);
+        for(const button of cards.querySelectorAll('[data-sensor-card]'))button.setAttribute('aria-pressed',String(button.dataset.sensorCard===selected));
+        legacy.hidden=true;
+        const board=boardFromCad(),pods=podsToOdometry()||(model?.holder&&SENSE_PLACING[selected]?'After Done, click each pod on the model.':'');
+        d.querySelector('[data-add-said]').textContent=[pods,board].filter(Boolean).join(' ');});
+      d.addEventListener('close',()=>{
         const v=project.sensors.localization,first=SENSE_PLACING[v]?.[0],fromCad=/^From your CAD/.test(d.querySelector('[data-add-said]').textContent);
         if(d.returnValue==='done'&&['fused','optical','odometry','odometry3'].includes(v)){garagePick=`chassis:${v==='fused'?'pinpoint':v==='optical'?'otos':first}`;wheelPlacing=model?.holder&&first&&!fromCad?first:null;if(wheelPlacing){garagePick=`chassis:${wheelPlacing}`;joints.warmWheels();status('#mech-model-help',`Click the ${wheelLabel(wheelPlacing).toLowerCase()} on the model.`);}}mechanismsPanel();
         const target=d.returnValue==='picked'||d.returnValue==='done'?`[data-garage="${CSS.escape(garagePick)}"]`:'[data-garage-add="chassis"]';
         requestAnimationFrame(()=>{if(!d.open)$('#mech-rail')?.querySelector(target)?.focus({preventScroll:true});});
       });}
-    const sec=$('#sim-ctl-sensors');if(!sec)return;openChassisAdd.home={parent:sec.parentNode,next:sec.nextSibling};d.querySelector('[data-dialog-body]').append(sec);$('#sim-odometry')?.setAttribute('open','');
-    d.querySelector('[data-add-said]').textContent='';d.querySelector('[data-add-limit]').textContent='';d.returnValue='';openChassisAdd.step(null);robotPanel();d.showModal();}
+    d.querySelector('[data-add-said]').textContent='';d.querySelector('[data-add-limit]').textContent='';d.returnValue='';openChassisAdd.step(null);d.showModal();}
   // The pods to click one after the other once a sensor is added (and after one is placed).
   const SENSE_PLACING={fused:['pinpoint:x','pinpoint:y'],odometry:['pod:par','pod:perp'],odometry3:['pod:par_left','pod:par_right','pod:perp']};
   $('#mech-drive-ports').addEventListener('click',e=>{const b=e.target.closest('[data-chassis-sense]');if(!b)return;const v=b.dataset.chassisSense==='encoders'?withoutOdometry():b.dataset.chassisSense;chassisAdding=false;setLocalization(v);
@@ -4955,7 +4970,14 @@ r.sensorPlace=sp;
   const headRemove=el=>el?.querySelector?.(':scope>.sim-mech-head [data-mech-remove],:scope>.sim-mech-head .icon-button:not([data-fold])');
   function tileDelete(key){const items=garageItems(),item=items.find(i=>i.key===key);if(!item)return null;
     if(key==='chassis'||key==='chassis:controller'||key==='preloads'||key==='moving')return {why:key==='chassis:controller'?'The robot controller is always there':key==='chassis'?'Every robot has a chassis':'Comes with the field'};
-    if(/^chassis:(pinpoint|otos|pod:)/.test(key))return {label:'Delete odometry',run:()=>{const to=withoutOdometry();setLocalization(to);wheelsSaid=`Odometry removed. ${to==='gyro'?'A drive motor has no encoder, so the robot drives its route by time and turns with the IMU.':'The robot now uses its drive motors’ encoders and the IMU.'} To put it back, use + Add to Chassis or press Ctrl+Z (⌘Z).`;garagePick='chassis';mechanismsPanel();}};
+    if(/^chassis:(pinpoint|otos|pod:)/.test(key))return {label:'Delete odometry',run:()=>{
+      const to=withoutOdometry();
+      if(key.startsWith('chassis:pinpoint')){
+        const {pinpoint:unused,...devices}=project.robot.devices||{},wiring=structuredClone(project.robot.wiring);
+        if(wiring?.devices)delete wiring.devices['robot.pinpoint'];
+        project.robot=C.robot({...project.robot,devices,wiring},project.controller);
+      }
+      setLocalization(to);wheelsSaid=`Odometry removed. ${to==='gyro'?'A drive motor has no encoder, so the robot drives its route by time and turns with the IMU.':'The robot now uses its drive motors’ encoders and the IMU.'} To put it back, use + Add to Chassis or press Ctrl+Z (⌘Z).`;garagePick='chassis';mechanismsPanel();}};
     if(item.board)return {label:`Delete ${item.title}`,run:()=>removeChassisBoard(item.module,item.title)};
     if(key.startsWith('chassis:'))return {why:'It is part of the drivetrain, so change the drivetrain to change it'};
     if(key==='feeder')return {label:'Delete the feeder',run:()=>setMech(m=>{for(const s of m.shooters)s.feeder=false;})};
@@ -5397,7 +5419,7 @@ r.sensorPlace=sp;
   // calTop: 'calibrate' (Electronics or Mechanisms, calTab), 'camera', 'imucal' or 'fieldcam'. Debug is Setup's (Setup → Debug).
   let calibrating=false,calTop='imucal',calTab='electronics',camPicked=false;
   window.DeckPartPicker?.install({photo:native?tag=>api.devicePhoto(tag):null});
-  // The real photos Setup → Mechanisms shows (the rail, an item's header, + Add to Chassis and its Odometry & IMU choices) are
+  // The real photos Setup → Mechanisms shows (the rail, an item's header, + Add to Chassis and its Odometry choices) are
   // read at start-up, so the first draw of any of them has the photo and never its drawing (DeckPartPicker.dress).
   if(native){const P=window.DeckDeviceArt?.PHOTOS||{},chassis=Object.keys(P).filter(t=>/^mech:(wheel|kind):/.test(t)||/^mech:lib:(mecanum-drive|x-drive|h-drive|four-wheel-tank-drive|two-wheel-differential-drive)$/.test(t));
     void window.DeckPartPicker?.preload([...chassis,'mech:cat:gb-strafer','#ControlHub','goBILDAPinpoint','goBILDAOdometryPod','SparkFunOTOS','ControlHubImuBHI260AP','AdafruitBNO055IMU','goBILDA5202SeriesMotor',...chassisKinds().map(k=>k.art),...(()=>{try{return garageItems().map(garagePhoto);}catch{return [];}})()].filter(t=>P[window.DeckDeviceArt.photoKey(t)]));}
@@ -5702,6 +5724,16 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
         autoSaved(sim);}};
     function autoSaved(sim){if(!sim)calSave();linksCal?.refresh();chassisCal?.refresh?.();calRender();}
     const tuningSource=()=>autoSim()?'simulation':project.controller==='ftc'&&calConnection()?'control-hub':'disconnected';
+    function limelightAvailable(){
+      const place=window.DeckSensorPlace,scan=hubUsb();
+      return calConnection()?.host==='usb'&&!scan?.stuck&&scan?.devices?.filter(d=>d.config==='limelight').length===1&&
+        place.boardIds(project.robot).filter(id=>place.boardKind(id)==='limelight').length===1;
+    }
+    async function readCalibrationLimelight(device,{current}){
+      if(!current()||!limelightAvailable())return null;
+      const target=calTargetKey(),status=window.DeckCamera.limeStatus(await api.robotLink('limelight',{}));
+      return current()&&target===calTargetKey()&&limelightAvailable()?status:null;
+    }
     function liveTuningEvidence(){
       const source=tuningSource(),fresh=source==='control-hub'&&liveDebug?.running()&&tuningFrameTarget===calTargetKey()&&performance.now()-tuningFrameAt<1500;
       if(!fresh)return;
@@ -5709,7 +5741,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       const fieldCamera=p.calibration?.fieldCamera,reference=window.DeckFieldCalibrationReference;
       const fieldKey=fieldCamera&&fieldReferenceKey(fieldCamera,p);
       const fieldEvidence=reference?.available(fieldCamera,fieldKey)?reference.status(fieldCamera,fieldKey):null;
-      return {...latest,values:liveDebug.values(),source,octoquad:manifest?.octoquad,onboard:manifest?.onboard,fieldCamera:fieldEvidence};
+      return {...latest,values:liveDebug.values(),source,limelightAvailable:limelightAvailable(),octoquad:manifest?.octoquad,onboard:manifest?.onboard,fieldCamera:fieldEvidence};
     }
     function tuningPlan(options){
       const p=autoTarget(),held=tunerActive()&&tunerPlan?.target===calTargetKey();
@@ -5780,8 +5812,8 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     }
     const resumeTorque=()=>{if(tunerActive()){tunerHost=null;tunerPlan=null;void debugAutoTick();imuCal?.refresh();}};
     window.DeckFieldAuto.host({startUse,saveResult,project:autoTarget,
-      runOdometry:ctx=>window.DeckChassisOdometry.runSelected(ctx.ids,{...ctx,project:autoTarget(),source:tuningSource()}),
-      commitOdometry:(result,apply)=>{const accepted=window.DeckChassisOdometry.accept(autoTarget(),result,{apply});if(accepted)autoSaved(autoSim());return accepted;},
+      runOdometry:ctx=>window.DeckChassisOdometry.runSelected(ctx.ids,{...ctx,project:autoTarget(),source:tuningSource(),limelight:limelightAvailable()?readCalibrationLimelight:undefined}),
+      commitOdometry:(result,apply)=>{const accepted=window.DeckChassisOdometry.accept(autoTarget(),result,{apply,live:liveTuningEvidence()});if(accepted)autoSaved(autoSim());return accepted;},
       tuningPlan,openProcedure,savedChassis:()=>autoTarget().calibration?.chassis||null,tunerActive,
       resumeTorque,
       motorsOn:(names,still)=>driveMotorsOn(names,still),
@@ -5803,8 +5835,8 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
         // Which way the IMU counts a left turn as Torque knows it now (IMU only reads it so): Electronics' left turn, else the
         // hub axis Setup → Mechanisms has pointing up. {axis, sign}.
         const hub=mode==='imu'||K.hubHeading(ch),pin=!hub&&K.pinHeading(ch);
-        const imu=hub&&mode==='imu'&&!sim?(manifest?.i2c?.find(d=>d.n===ch.imu&&d.k==='imu')||manifest?.i2c?.find(d=>d.k==='imu'&&d.h===173))?.n||ch.imu:ch.imu;
-        const left=pin?ch.pinLeft:ch.imuLeft||L.leftOf(p.calibration,imu);
+        const imu=hub&&mode==='imu'&&!sim&&!mm?window.DeckRobotHardwareTests.hubImuName(manifest,autoReadout(),ch.imu):ch.imu;
+        const left=pin?ch.pinLeft:(imu===ch.imu?ch.imuLeft:null)||L.leftOf(p.calibration,imu);
         const up=left&&!left.stale&&(left.sign===1||left.sign===-1)?{axis:left.axis==='heading'?'heading':left.axis||'Z',sign:left.sign,from:'left'}:pin?{axis:'heading',sign:1,from:'setup'}:{...L.setupUp(ch.mount),from:'setup'};
         const hardware=window.DeckAutoCalibration?.dependency(p,'drive');
         if(mm){const index=manifest?.controller==='motionmodule'?manifest.i2c.findIndex(d=>d.k==='imu'):-1;

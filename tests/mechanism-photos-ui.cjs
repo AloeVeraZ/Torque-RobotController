@@ -4,7 +4,7 @@ const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real
 // real image is the only image that's used"). On a fresh data folder:
 //  1. First launch: the photos are fetched once (from the makers' listings, kept in the data folder). While one is on its way
 //     its figure is blank: no drawing is ever shown for a kind that has a photo.
-//  2. A fresh launch on that folder: the rail, the item's header, + Add to Chassis and its Odometry & IMU choices each have
+//  2. A fresh launch on that folder: the rail, the item's header, + Add to Chassis and its Odometry choices each have
 //     the photo (an <img> with a data: URL) in the very task that draws them, before anything is painted.
 // Needs the internet on the first launch, to fetch the photos.
 // Screenshots: test-results/mechanisms-rebuild/fresh-launch-rail-<theme>.png and fresh-launch-add-chassis-<theme>.png.
@@ -34,7 +34,7 @@ const figs=page=>page.evaluate(()=>window.__figs);
 (async()=>{
   // 1. First launch on a fresh folder: blank while fetching, never the drawing; then every photo arrives.
   {const {app,page,errors}=await launch();
-    try{await toMechanisms(page);await page.click('[data-garage="chassis:controller"]');await openAdd(page);await page.click('#mech-add-chassis [data-add-kind="odometry"]');await page.waitForSelector('#mech-add-chassis #sim-sensor-cards [data-sensor-card]');
+    try{await toMechanisms(page);await page.click('[data-garage="chassis:controller"]');await openAdd(page);await page.click('#mech-add-chassis [data-add-kind="odometry"]');await page.waitForSelector('#mech-add-chassis [data-add-odometry-cards] [data-sensor-card]');
       const shown=(await figs(page)).filter(f=>f.state==='drawing');assert.deepEqual(shown,[],'no drawing is drawn for a part that has a photo, even before its photo is on this computer');
       await page.waitForFunction(()=>[...document.querySelectorAll('#mech-rail [data-fig], #mech-add-chassis [data-fig]')].filter(f=>window.DeckDeviceArt.photoOf(window.DeckDeviceArt.photoKey(f.dataset.fig))).every(f=>f.querySelector(':scope>img')),null,{timeout:120000});
       // The fetch done, no figure fell back to its drawing either.
@@ -48,9 +48,9 @@ const figs=page=>page.evaluate(()=>window.__figs);
       await page.evaluate(()=>{document.querySelector('[data-garage="chassis:frontLeft"]').click();for(const f of document.querySelectorAll('#mech-stats [data-fig]'))window.__judge(f);});await page.waitForTimeout(200);
       const header=(await figs(page)).filter(f=>f.where==='header');assert.ok(header.length>=1,'the item’s header has a picture');assert.deepEqual(header.filter(f=>f.state!=='photo'),[],'the header’s picture is its photo from the first draw');
       await openAdd(page);let add=(await figs(page)).filter(f=>f.where==='add');assert.ok(add.length>=1);assert.deepEqual(add.filter(f=>f.state!=='photo'),[],'+ Add to Chassis shows the photo from the first draw');
-      await page.evaluate(()=>{document.querySelector('#mech-add-chassis [data-add-kind="odometry"]').click();for(const f of document.querySelectorAll('#mech-add-chassis [data-fig]'))window.__judge(f);});await page.waitForSelector('#mech-add-chassis #sim-sensor-cards [data-sensor-card]');
-      add=(await figs(page)).filter(f=>f.where==='add');const names=new Set(add.map(f=>f.tag));for(const t of ['goBILDAPinpoint','goBILDAOdometryPod','SparkFunOTOS'])assert.ok(names.has(t),`the Odometry & IMU choices show ${t}`);
-      assert.deepEqual(add.filter(f=>f.state!=='photo'),[],'the Odometry & IMU choices (Pinpoint + 2 pods, 2 and 3 odometry pods, OTOS) show their photos from the first draw');
+      await page.evaluate(()=>{document.querySelector('#mech-add-chassis [data-add-kind="odometry"]').click();for(const f of document.querySelectorAll('#mech-add-chassis [data-fig]'))window.__judge(f);});await page.waitForSelector('#mech-add-chassis [data-add-odometry-cards] [data-sensor-card]');
+      add=(await figs(page)).filter(f=>f.where==='add');const names=new Set(add.map(f=>f.tag));for(const t of ['goBILDAPinpoint','goBILDAOdometryPod','SparkFunOTOS'])assert.ok(names.has(t),`the Odometry choices show ${t}`);
+      assert.deepEqual(add.filter(f=>f.state!=='photo'),[],'the Odometry choices (Pinpoint + 2 pods, three odometry pods, OTOS) show their photos from the first draw');
       for(const theme of ['light','dark']){await page.evaluate(t=>{document.documentElement.dataset.theme=t;},theme);await page.waitForTimeout(300);await page.screenshot({path:path.join(out,`fresh-launch-add-chassis-${theme}.png`)});}
       assert.deepEqual(errors,[]);console.log('mechanism photos UI: ok');}
     finally{await app.close();}}

@@ -6,15 +6,26 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'torque-line-')),app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[path.join(__dirname,'..')],env:env({DECK_HEADLESS:'1',DECK_DATA_DIR:dir})});
   try{
     const p=await app.firstWindow(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(8000);
-    await p.waitForFunction(()=>window.deck&&typeof state==='object');await p.evaluate(()=>deck.page('calibrate'));
-    await p.getByRole('tab',{name:'Robot',exact:true}).click();
+    const calibrate=async()=>{
+      await p.waitForFunction(()=>window.deck&&typeof state==='object');await p.evaluate(()=>deck.page('calibrate'));
+      await p.getByRole('tab',{name:'Robot',exact:true}).click();
+    };
+    const setup=async()=>{await p.click('[data-hardware-setup]');await p.locator('#mech-rail [data-garage="chassis"]').waitFor();};
+    const add=async kind=>{await p.click('[data-garage-add="chassis"]');await p.click(`[data-add-kind="${kind}"]`);};
+    const remove=async id=>{
+      const tile=p.locator(`[data-garage="chassis:${id}"]`);
+      await tile.click({button:'right'});await p.click('#mech-tile-menu [data-tile-act=delete]');
+      await tile.waitFor({state:'detached'});
+    };
+    await calibrate();
     assert.ok(await p.locator('[data-hardware-general]').isDisabled(),'offline Run is blocked');
     const diagnostics=p.locator('[data-hardware-diagnostics]');
     assert.equal(await diagnostics.getAttribute('open'),null,'individual checks are folded');
-    const hub=p.locator('[data-hardware-group=hub]'),odo=p.locator('[data-hardware-group=odo]');
+    const hub=p.locator('[data-hardware-column=hub] [data-hardware-group=hub]');
+    const odo=p.locator('[data-hardware-column=sensors] [data-hardware-group=odo]');
     assert.ok(await hub.isChecked());
     assert.equal(await p.locator('[data-hardware-group]').count(),2);
-    await p.locator('[data-hardware-choices=hub] > summary').click();
+    assert.ok(await p.locator('[data-hardware-check=turn]').isVisible());
     assert.ok(await p.locator('[data-hardware-check=turn]').isChecked());
     await p.locator('[data-hardware-check=turn]').uncheck();
     assert.ok(await hub.evaluate(el=>el.indeterminate));
@@ -35,7 +46,6 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     }
     if(await odo.isEnabled()){
       assert.ok(await odo.isChecked());
-      await p.locator('[data-hardware-choices=odo] > summary').click();
       const heading=p.locator('[data-hardware-check=odo-heading]');await heading.uncheck();
       if(await p.locator('[data-hardware-check=odo-travel]').count())assert.ok(await odo.evaluate(el=>el.indeterminate));
       await heading.check();
@@ -46,9 +56,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     await p.click('#cal-imucal [data-fca=stop]');await p.click('[data-hardware-back]');
     // Run the passive hub check and selected Pinpoint travel as one uninterrupted demo.
     await hub.check();await hub.uncheck();
-    await p.locator('[data-hardware-choices=hub]').evaluate(d=>{d.open=true;});
     await p.locator('[data-hardware-check=imu-still]').check();
-    await p.locator('[data-hardware-choices=odo]').evaluate(d=>{d.open=true;});
     await p.locator('[data-hardware-check=odo-heading]').uncheck();
     assert.ok(await p.locator('[data-hardware-check=odo-travel]').isChecked());
     await p.click('[data-hardware-general]');
@@ -76,6 +84,53 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     assert.equal(await p.inputValue('[data-line-val=length]'),'16');assert.equal(await p.inputValue('[data-line-val=motion]'),'left');
     await p.getByRole('tab',{name:'Robot',exact:true}).click();
     assert.equal(await p.locator('[data-hardware-check=turn]').isChecked(),false,'saved selection survives reload');
-    assert.deepEqual(errors,[]);console.log('No-robot hardware, camera setup, tape, replay and saved lane settings passed.');
+
+    const sensors=p.locator('[data-hardware-column=sensors]');
+    const boards=[['externalImu','imu','REV 9-Axis IMU'],['webcam','webcam','Webcam'],['octoquad','octoquad','OctoQuad']];
+    const device=(board,kind)=>sensors.locator(`[data-hardware-check="device-${kind}:${board}1"]`);
+    await setup();
+    await remove('pinpoint');
+    for(const [kind] of boards){await add(kind);await p.locator(`[data-garage="chassis:${kind}1"]`).waitFor();}
+    await calibrate();
+    for(const [board,kind,title] of boards){
+      const checkbox=device(board,kind);
+      await checkbox.waitFor();
+      assert.match(await checkbox.evaluate(el=>el.labels[0].textContent),new RegExp(title,'i'));
+    }
+    assert.equal(await sensors.getByRole('checkbox',{name:/Pinpoint/i}).count(),0,'removing the selected Pinpoint removes its checks');
+    assert.ok(await p.locator('[data-hardware-general]').isDisabled(),'configured devices do not allow an offline run');
+
+    await setup();await add('odometry');
+    const pinpoint=p.locator('#mech-add-chassis [data-sensor-card=fused]'),pinpointTile=p.locator('[data-garage="chassis:pinpoint"]');
+    await pinpoint.click();
+    assert.equal(await pinpoint.getAttribute('aria-pressed'),'true');
+    assert.equal(await pinpointTile.count(),0,'choosing a localizer waits for Done before changing the robot');
+    await p.click('#mech-add-chassis [data-dialog-done]');
+    await pinpointTile.waitFor();
+    await calibrate();
+    assert.match(await odo.evaluate(el=>el.labels[0].textContent),/Pinpoint/i);
+    await p.reload();await calibrate();
+    for(const [board,kind] of boards)await device(board,kind).waitFor();
+    assert.match(await odo.evaluate(el=>el.labels[0].textContent),/Pinpoint/i);
+
+    await p.click('#cal-gate-sim');
+    for(const group of [hub,odo]){await group.check();await group.uncheck();}
+    for(const [board,kind] of boards){const check=device(board,kind);await check.uncheck();await check.check();}
+    await p.click('[data-hardware-general]');
+    await result.waitFor({timeout:12000}).catch(async error=>{throw Error(error.message+' '+await p.locator('#cal-imucal').innerText()+' '+errors.join(', '));});
+    const extrasRun=await p.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.runs.at(-1));
+    assert.equal(extrasRun.outcome,'completed');assert.equal(extrasRun.source,'simulation');
+    assert.deepEqual(extrasRun.checks||[],[],'the extras-only run omits Control Hub checks');
+    assert.deepEqual(extrasRun.odometry.checks.map(check=>check.id),boards.map(([board,kind])=>`device-${kind}:${board}1`));
+    assert.ok(extrasRun.odometry.checks.every(check=>check.grade==='preview'&&!Object.hasOwn(check,'observed')),
+      'the demo records previews without measured values');
+    await p.click('[data-hardware-back]');await p.locator('[data-cal-exit-sim]').click();
+
+    await setup();
+    for(const [kind] of boards)await remove(kind+'1');
+    await calibrate();
+    for(const [board,kind] of boards)assert.equal(await device(board,kind).count(),0,`deleted ${kind} leaves Calibrate`);
+    assert.match(await odo.evaluate(el=>el.labels[0].textContent),/Pinpoint/i);
+    assert.deepEqual(errors,[]);console.log('Guarded Setup and Calibrate passed configured sensors, demo checks, camera replay, and saved selections.');
   }finally{await app.close();fs.rmSync(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});

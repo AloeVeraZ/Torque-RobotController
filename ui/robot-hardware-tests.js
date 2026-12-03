@@ -60,6 +60,18 @@
       name,key,sign:known?.name===name?(known.driveSign===-1?-1:1):ch.reversed?.[name]===true?-1:1
     };});
   }
+  function hubImuName(manifest,readout,configured){
+    if(!manifest)return configured;
+    const internal=['ControlHubImuBHI260AP','LynxEmbeddedIMU'];
+    const imus=(manifest.i2c||[]).filter(d=>{
+      if(d.k!=='imu'||(Number.isFinite(d.h)&&d.h!==173)||(Number.isFinite(d.b)&&d.b!==0))return false;
+      const row=readout.find(r=>r.name===d.n&&r.kind==='imu');
+      return !(row?.tag&&!internal.includes(row.tag)||row?.hub&&row.hub!=='control');
+    });
+    const known=imus.find(d=>readout.some(r=>r.name===d.n&&internal.includes(r.tag)));
+    const atHub=imus.filter(d=>d.h===173&&d.b===0);
+    return known?.n||(atHub.length===1?atHub[0].n:imus.find(d=>d.n===configured)?.n)||'';
+  }
   function availability(project,ch,debug,source){
     const latest=debug?.latest?.(),manifest=latest?.manifest,v=debug?.values?.()||{};
     const offline=source==='simulation'?'Open General chassis tuning to try the simulated robot.':source!=='control-hub'?'Connect the Control Hub to run this hardware test.':
@@ -313,10 +325,15 @@
       const evidence={...host.evidence?.(),source};
       live??=liveState(project,chassis(),host.debug(),source);
       const hub=imuCal().CHECKS.map(item=>({...item,blocked:source==='control-hub'?(item.id==='imu-still'?live.hub:live.motion):''}));
-      const odo=globalThis.DeckChassisOdometry.steps(project,evidence).map(s=>({...s,label:s.title||s.label}));
-      const name={fused:'Pinpoint',optical:'OTOS',odometry:'two dead wheels',odometry3:'three dead wheels'}[project.sensors?.localization]||
-        (odo.length?'Pinpoint':'odometry');
-      const groups=[{id:'hub',title:'Control Hub',items:hub},{id:'odo',title:'Control Hub + '+name,items:odo}];
+      const groups=[{id:'hub',title:'Control Hub',items:hub}];
+      const sensors=globalThis.DeckChassisOdometry.steps(project,evidence);
+      const localizerName={fused:'goBILDA Pinpoint',optical:'SparkFun OTOS',odometry:'Two odometry pods',odometry3:'Three odometry pods'}[project.sensors?.localization]||'goBILDA Pinpoint';
+      for(const step of sensors){
+        const localizer=step.id.startsWith('odo-'),id=localizer?'odo':step.id;
+        let group=groups.find(g=>g.id===id);
+        if(!group){group={id,title:localizer?localizerName:step.deviceTitle||step.name||step.title,items:[]};groups.push(group);}
+        group.items.push({...step,label:step.title});
+      }
       for(const g of groups){
         g.enabled=g.items.filter(i=>!i.blocked||source==='disconnected');
         g.picked=g.enabled.filter(i=>!disabledChecks.has(i.id));
@@ -333,13 +350,16 @@
       }
     }
     function checksHtml(group,inUse){
-      const {id,title,items,enabled,picked}=group,unavailable=!enabled.length;
-      return `<section class="hardware-group">
-        <label class="check-row hardware-master"><input type="checkbox" data-hardware-group="${id}" ${unavailable||inUse?'disabled':''} ${picked.length&&picked.length===enabled.length?'checked':''}><b>${esc(title)}</b></label>
-        ${unavailable&&items[0]?.blocked?`<p class="hint">${esc(items[0].blocked)}</p>`:''}
-        ${items.length?`<details data-hardware-choices="${id}"><summary>Choose checks · ${picked.length} of ${items.length}</summary>
-          ${items.map(i=>`<label class="check-row"><input type="checkbox" data-hardware-check="${esc(i.id)}" ${!enabled.includes(i)||inUse?'disabled':''} ${picked.includes(i)?'checked':''}><span>${esc(i.label)}${i.blocked&&currentSource()!=='disconnected'?`<small>${esc(i.blocked)}</small>`:''}</span></label>`).join('')}</details>`:
-        '<p class="hint">Add your odometry device in Setup → Mechanisms → Chassis.</p>'}
+      const {id,title,items,enabled,picked}=group,single=items.length===1&&id!=='odo';
+      const attr=(disabled,checked)=>(disabled||inUse?' disabled':'')+(checked?' checked':'');
+      const reason=i=>i.blocked&&!enabled.includes(i)?i.blocked:'';
+      const repeatReason=!enabled.length&&items.every(i=>reason(i)===reason(items[0]))?reason(items[0]):'';
+      return `<section class="hardware-group" aria-label="${esc(title)}">
+        <label class="check-row hardware-master"><input type="checkbox" data-hardware-group="${esc(id)}"${single?` data-hardware-check="${esc(items[0].id)}"`:''}${attr(!enabled.length,picked.length>0&&picked.length===enabled.length)}>
+          <span><b>${esc(title)}</b>${single?`<small>${esc(items[0].label)}</small>`:''}</span></label>
+        ${repeatReason?`<p class="hint">${esc(repeatReason)}</p>`:''}
+        ${single?'':`<div class="hardware-checks">${items.map(i=>`<label class="check-row"><input type="checkbox" data-hardware-check="${esc(i.id)}"${attr(!enabled.includes(i),picked.includes(i))}>
+          <span>${esc(i.label)}${reason(i)&&!repeatReason?`<small>${esc(reason(i))}</small>`:''}</span></label>`).join('')}</div>`}
       </section>`;
     }
     function paint(){
@@ -366,14 +386,17 @@
         const choices=all.filter(s=>ids.includes(s.id)||i===2&&!groups.some(([,keys])=>keys.includes(s.id)));
         return `<optgroup label="${esc(title)}">${choices.map(s=>`<option value="${esc(s.id)}"${s.id===id?' selected':''}>${esc(s.title)}</option>`).join('')}</optgroup>`;
       }).join('');
-      const checks=checklist(live),[hub,odo]=checks;
-      const selectedCount=hub.picked.length+odo.picked.length;
+      const [hub,...sensors]=checklist(live),checks=[hub,...sensors];
+      const selectedCount=checks.reduce((sum,g)=>sum+g.picked.length,0);
       const poweredHub=hub.picked.some(i=>i.id!=='imu-still');
       const held=host.handoffActive?.();
       const pending=held?'The Quickstart tuner has the robot.':source==='disconnected'?live.hub:'';
       const next=`<h2>Chassis tuning</h2>
-        <p>Choose what to measure. Torque runs the selected checks together.</p>
-        ${checks.map(g=>checksHtml(g,inUse)).join('')}
+        <div class="hardware-columns">
+          <div data-hardware-column="hub">${checksHtml(hub,inUse)}</div>
+          <div data-hardware-column="sensors" role="group" aria-label="Installed sensors">${sensors.length?sensors.map(g=>checksHtml(g,inUse)).join(''):
+            '<h3>External sensors</h3><p class="hint">Add a chassis sensor in Setup to see its checks here.</p>'}</div>
+        </div>
         ${source==='control-hub'&&poweredHub?`<p class="hint">${esc(floor)}</p>`:''}
         ${pending&&source!=='disconnected'?`<p class="hint" data-hardware-ready>${esc(pending)}</p>`:!selectedCount?'<p class="hint">Select at least one check.</p>':''}
         ${held?'<button type="button" class="secondary" data-hardware-resume>Resume Torque Debug</button>':''}
@@ -403,13 +426,13 @@
       const opened=details?.open||!!active,input=box.querySelector('[data-hardware-angle]')?.value,goal=box.querySelector('[data-hardware-goal]')?.value;
       const inDetails=details?.contains(focus),row=box.querySelector('[data-hardware-row]')?.dataset.hardwareRow;
       const focused=box.contains(focus)?Object.entries(focus.dataset).find(([k])=>k.startsWith('hardware')):null;
-      const expanded=[...box.querySelectorAll('details[open]')].map(d=>d.dataset.hardwareChoices||('hardwareAdvanced' in d.dataset?'advanced':''));
+      const advancedOpen=box.querySelector('[data-hardware-advanced]')?.open;
       markup=next;box.innerHTML=next;
       for(const g of checks){
-        box.querySelector(`[data-hardware-group="${g.id}"]`).indeterminate=g.picked.length>0&&g.picked.length<g.enabled.length;
-        if(expanded.includes(g.id))box.querySelector(`[data-hardware-choices="${g.id}"]`).open=true;
+        const master=box.querySelector(`[data-hardware-group="${CSS.escape(g.id)}"]`);
+        master.indeterminate=g.picked.length>0&&g.picked.length<g.enabled.length;
       }
-      if(expanded.includes('advanced'))box.querySelector('[data-hardware-advanced]')?.setAttribute('open','');
+      if(advancedOpen)box.querySelector('[data-hardware-advanced]')?.setAttribute('open','');
       if(opened)box.querySelector('[data-hardware-diagnostics]').open=true;
       const newAngle=box.querySelector('[data-hardware-angle]'),newGoal=box.querySelector('[data-hardware-goal]');
       if(row===id&&newAngle&&input!==undefined)newAngle.value=input;
@@ -506,11 +529,11 @@
       }
       if(!active&&d.hardwareSetup!==undefined){host.openHardwareSetup?.();return;}
       if(!active&&d.hardwareGeneral){
-        const [hub,odo]=checklist(),ids=g=>g.picked.map(i=>i.id);
-        if(hub.picked.length||odo.picked.length)host.openGeneral?.({checks:ids(hub),odometry:ids(odo)});
+        const [hub,...sensors]=checklist(),checks=hub.picked.map(i=>i.id),odometry=sensors.flatMap(g=>g.picked.map(i=>i.id));
+        if(checks.length||odometry.length)host.openGeneral?.({checks,odometry});
       }
     });
     return {refresh(){if(host.isVisible?.()===false)stop();else paint();},stop,busy:()=>!!active};
   }
-  return {create,availability,association,turnMetrics,poseError,linePlan,diagnostic,positionSource,resultLines,optionalReadiness};
+  return {create,availability,hubImuName,association,turnMetrics,poseError,linePlan,diagnostic,positionSource,resultLines,optionalReadiness};
 });

@@ -69,9 +69,9 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/configu
     assert.equal((await project()).sensors.localization,'fused');
     await family(0,'i2c',1);await page.click(`${cfg} [data-ce-remove="0"]`);await page.click(`${cfg} [data-ce-save]`);await page.waitForTimeout(500);
     {const p=await project();assert.equal(p.robot.devices.pinpoint.name,'odo');assert.equal(p.robot.wiring.devices['robot.pinpoint'].bus,2,'Save keeps it');}
-    // E. Two odometry pods (Mechanisms → + Add to Chassis), then the strafe pod on back_right's encoder input.
-    await flow('mechanisms');await page.click('[data-garage-add="chassis"]');await page.click('[data-add-kind="odometry"]');await page.click('#mech-add-chassis [data-sensor-card="odometry"]');
-    await until('pods',()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).sensors.localization==='odometry');await page.click('#mech-add-chassis [data-dialog-done]');
+    // E. Three odometry pods (Mechanisms → + Add to Chassis), then the strafe pod on back_right's encoder input.
+    await flow('mechanisms');await page.click('[data-garage-add="chassis"]');await page.click('[data-add-kind="odometry"]');await page.click('#mech-add-chassis [data-sensor-card="odometry3"]');
+    await until('pods',()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).sensors.localization==='odometry3');await page.click('#mech-add-chassis [data-dialog-done]');
     await flow('configure');await family(0,'motor');
     const port=await page.$$eval(`${cfg} .ce-main input.ce-name`,l=>l.find(x=>x.value==='back_right')?.id.replace('ce-name-',''));assert.ok(port!==undefined,'back_right is on the Control Hub');
     if(!await page.isChecked(`${cfg} [data-ce-encoder="${port}"]`))await page.check(`${cfg} [data-ce-encoder="${port}"]`);

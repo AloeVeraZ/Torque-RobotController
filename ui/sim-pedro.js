@@ -503,11 +503,11 @@ public class ${o.opMode} extends LinearOpMode {
     return new Set(wheels.map(w=>w?.name)).size===DRIVE_WHEELS.length&&wheels.every((w,i)=>w?.name&&w.name===hardware.drive.motors?.[DRIVE_WHEELS[i]]?.name&&(w.sign===1||w.sign===-1));
   }
   // What the robot needs before Pedro can find where it is, in words: '' when its sensing has a Pedro localizer.
-  const ADD_ODOMETRY='Setup → Mechanisms → + Add to Chassis → Odometry & IMU';
+  const ADD_ODOMETRY='Setup → Mechanisms → + Add to Chassis → Odometry';
   function starterNeeds(hardware,driveCalibration){
     if(hardware?.pedroUnequalParallelScales)return 'The two measured parallel pod scales differ. Torque autonomous uses both. Pedro’s stock three-wheel localizer has one forward scale. Keep your team’s Constants.java and use a localizer that supports both scales.';
     if((Object.hasOwn(STARTER_LOCALIZERS,hardware?.localization)&&hardware.localization!=='drive')||hasDriveCalibration(hardware,driveCalibration))return '';
-    return `Pedro Pathing needs position feedback. Measure forward and strafe travel with four working drive encoders, or add a Pinpoint with two pods, a SparkFun OTOS, or two or three odometry pods in ${ADD_ODOMETRY}.`;}
+    return `Pedro Pathing needs position feedback. Measure forward and strafe travel with four working drive encoders, or add a Pinpoint with two pods, a SparkFun OTOS, or three odometry pods in ${ADD_ODOMETRY}.`;}
   function driveLocalizer(hardware,cal,imuOrientation){
     const names=DRIVE_WHEELS.map(key=>javaString(cal.motors[key].name)).join(', '),signs=DRIVE_WHEELS.map(key=>cal.motors[key].sign).join(', ');
     return `    /** Four drive encoders with measured forward and strafe scales and the Control Hub IMU. */

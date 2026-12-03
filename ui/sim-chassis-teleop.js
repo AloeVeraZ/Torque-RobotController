@@ -47,7 +47,7 @@
   // turn the Pinpoint measures, added up, and while it does not answer (a loose cable), each turn the Control Hub's IMU measures.
   // With no pods plugged in it never says READY: goBILDA's driver reports the pods it cannot find first, so that counts as answering.
   const pin={IMPORT:'com.qualcomm.hardware.gobilda.GoBildaPinpointDriver',ANSWERS:['READY','FAULT_NO_PODS_DETECTED','FAULT_X_POD_NOT_DETECTED','FAULT_Y_POD_NOT_DETECTED'],
-    constants:o=>o.pinpoint?['    // The goBILDA Pinpoint with no pods: the robot\'s IMU (Setup → Mechanisms → + Add to Chassis → Odometry & IMU → Pinpoint alone).','    // Its heading is multiplied by PINPOINT_SCALE: -1 when Calibrate found it counts a turn to the left as a turn to the right.',
+    constants:o=>o.pinpoint?['    // The goBILDA Pinpoint with no pods: the robot\'s IMU.','    // Its heading is multiplied by PINPOINT_SCALE: -1 when Calibrate found it counts a turn to the left as a turn to the right.',
       `    static final String PINPOINT = ${str(o.pinpoint.name||'pinpoint')};`,`    static final double PINPOINT_SCALE = ${o.pinpoint.scale<0?'-1.0':'1.0'};`,'',
       '    /** Whether the Pinpoint answers. With no pods plugged in it never says READY: it says it finds no pods. */','    static boolean answers(GoBildaPinpointDriver.DeviceStatus status) {',
       `        return ${pin.ANSWERS.map(s=>`status == GoBildaPinpointDriver.DeviceStatus.${s}`).join('\n            || ')};`,'    }','']:[],

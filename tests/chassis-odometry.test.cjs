@@ -4,6 +4,7 @@ const O=require('../ui/chassis-odometry.js'),C=require('../ui/sim-config.js'),W=
 const F=require('../ui/sim-ftc.js'),K=require('../ui/sim-chassis-cal.js');
 const T=require('../ui/sim-tune.js'),Pedro=require('../ui/sim-pedro.js');
 const Planner=require('../ui/sim-planner.js'),X=require('../ui/sim-export.js');
+const SP=require('../ui/sim-sensor-place.js');
 const project=(loc,robot={})=>({controller:'ftc',setupId:'test',robot:C.robot(robot,'ftc'),sensors:{localization:loc},calibration:{chassis:{}}});
 const tuning={maxForward:86.6,maxStrafe:69.3,forwardDeceleration:83.8,strafeDeceleration:68.9,
   linearBrakeForward:.0941,linearBrakeStrafe:.0403,quadraticBrakeForward:.00176,quadraticBrakeStrafe:.00237,
@@ -27,6 +28,97 @@ function hub({name='pinpoint',kind='pinpoint',motors=[],values=pin(),status='REA
   }
   return {...debug,evidence:()=>({...debug.latest(),values:readings}),feed};
 }
+
+function withBoards(...kinds){
+  const p=project('encoders');
+  for(const kind of kinds)p.robot=SP.addBoard(p.robot,kind).robot;
+  return p;
+}
+
+function installedDebug(manifest,first){
+  let frame={...first,t:1000},listeners=new Set();
+  return {sent:[],running:()=>true,latest:()=>({manifest,frame}),listen(fn){listeners.add(fn);return ()=>listeners.delete(fn);},
+    send(line){this.sent.push(line);return true;},feed(next,step=200){frame={...next,t:frame.t+step};for(const fn of listeners)fn(frame);}};
+}
+
+test('placed devices remain visible offline and bind only to suitable configured or unambiguous live hardware',()=>{
+  const p=withBoards('externalImu','webcam','octoquad'),manifest={i2c:[{n:'imu',k:'imu',h:173,b:0},{n:'board',k:'imu',h:173,b:1}],cameras:['Lens']};
+  p.calibration.hub={readout:[{name:'imu',kind:'imu'},{name:'old_pin',kind:'pinpoint'}]};
+  const offline=O.steps(p);
+  assert.deepEqual(offline.map(r=>r.id),['device-imu:externalImu1','device-webcam:webcam1','device-octoquad:octoquad1']);
+  assert.ok(offline.every(r=>r.requiresSetup&&r.deviceTitle&&r.blocked));
+  const frame={t:1000,on:[1,1],i:[{}, {age:0,v:{yaw:0,pitch:0,roll:0,wx:0,wy:0,wz:0}}]};
+  const live={manifest,frame,source:'control-hub'};
+  assert.deepEqual(O.steps(p,live).map(r=>[r.name,!!r.blocked]),[['board',false],['Lens',false],[null,true]]);
+  assert.equal(O.steps(p,{...live,manifest:{...manifest,cameras:['A','B']}}).find(r=>r.kind==='webcam').requiresSetup,true);
+  assert.equal(O.steps(p,{...live,frame:{...frame,i:[{}, {age:501,v:frame.i[1].v}]}})[0].blocked.includes('No fresh'),true);
+});
+
+test('installed IMU and OctoQuad require new device samples, report only observed evidence and keep unrelated history',async()=>{
+  const p=withBoards('externalImu','octoquad'),manifest={i2c:[{n:'backup',k:'imu',h:173,b:1},{n:'octo',k:'octoquad',h:173,b:2}]};
+  const imu=yaw=>({yaw,pitch:0,roll:0,wx:.05,wy:0,wz:0}),octo={firmware:'3.0.4',...Object.fromEntries(Array.from({length:8},(_,i)=>[`e${i}`,i]))};
+  const frame=yaw=>({on:[1,1],i:[{age:0,v:imu(yaw)},{age:0,v:octo}]}),debug=installedDebug(manifest,frame(179.9));
+  const context={project:p,source:'control-hub',debug,current:()=>true,ask:()=>assert.fail('passive checks need no motion prompt')};
+  const imuRun=O.runSelected(['device-imu:externalImu1'],context);
+  for(let i=0;i<6;i++)debug.feed(frame(i%2?179.9:-179.9));
+  const still=await imuRun;
+  assert.equal(still.checks[0].observed,.2);assert.equal(still.checks[0].grade,'observed');
+  assert.ok(O.accept(p,still,{live:debug.latest()}));
+  const octoRun=O.runSelected(['device-octoquad:octoquad1'],context);
+  for(let i=0;i<3;i++)debug.feed(frame(-179.9));
+  const counters=await octoRun;
+  assert.deepEqual(counters.checks[0].counts,[0,1,2,3,4,5,6,7]);
+  assert.match(counters.checks[0].detail,/Quickstart OctoQuadTuner/);
+  assert.ok(O.accept(p,counters,{live:debug.latest()}));
+  assert.equal(p.calibration.chassis.odometryChecks.checks.length,2);
+  assert.ok(O.undo(p));assert.deepEqual(p.calibration.chassis.odometryChecks.checks,still.checks);
+  assert.equal(O.accept(p,counters),false,'live evidence is required at acceptance');
+  assert.equal(debug.sent.length,0);
+});
+
+test('a webcam is verified by fresh streaming frame rates and restores the earlier source, including after an error',async()=>{
+  const p=withBoards('webcam'),manifest={cameras:['Front','Side view']},id='device-webcam:webcam1';
+  p.calibration.hub={config:{devices:[{name:'Side view',kind:'webcam',tag:'Webcam',serial:'side'}]}};
+  for(const fail of [false,true]){
+    const cam=(open,state,fps,t)=>({cam:{open,state,fps,t}}),debug=installedDebug(manifest,cam('Front','STREAMING',30,1000));
+    const run=O.runSelected([id],{project:p,source:'control-hub',debug,current:()=>true});
+    await Promise.resolve();
+    debug.feed(cam('Front','STREAMING',29,1200));
+    debug.feed(cam('Side view','OPENING',0,1400));
+    debug.feed(cam('Side view',fail?'ERROR':'STREAMING',26,1600));
+    if(!fail){debug.feed(cam('Side view','STREAMING',26,1800));debug.feed(cam('Side view','STREAMING',25,2000));}
+    const out=await run;
+    assert.deepEqual(debug.sent,['W\tSide view','W\tFront']);
+    assert.equal(out.ok,!fail,out.text);
+    assert.deepEqual(out.checks.map(c=>c.observed),fail?[]:[25]);
+  }
+});
+
+test('device-only Demo previews without live readings and stale IDs stop before a localizer prompt',async()=>{
+  const p=withBoards('webcam'),id='device-webcam:webcam1';
+  const out=await O.runSelected([id],{project:p,source:'simulation'});
+  assert.equal(out.checks[0].grade,'preview');assert.equal(out.checks[0].observed,undefined);
+  assert.ok(O.accept(p,out));assert.equal(p.calibration.chassis.odometryChecks,undefined);
+  p.sensors.localization='fused';
+  const missing=await O.runSelected(['odo-heading','device-webcam:deleted'],{project:p,source:'control-hub',ask:()=>assert.fail('No work starts with stale selection')});
+  assert.equal(missing.ok,false);
+});
+
+test('zero-frame webcams and repeated IMU samples cannot produce a completed sensor check',async()=>{
+  const p=withBoards('externalImu','webcam'),id='device-imu:externalImu1',manifest={i2c:[{n:'backup',k:'imu',b:1}],cameras:['Camera']};
+  const sensor={age:0,at:1200,v:{yaw:0,pitch:0,roll:0,wx:0,wy:0,wz:0}};
+  const frame=()=>({i:[sensor],cam:{open:'Camera',state:'STREAMING',fps:0}});
+  const debug=installedDebug(manifest,frame());
+  for(const selection of [id,'device-webcam:webcam1']){
+    let active=true;
+    const result=O.runSelected([selection],{project:p,source:'control-hub',debug,current:()=>active});
+    for(let i=0;i<6;i++)debug.feed(frame());
+    active=false;
+    const out=await result;
+    assert.equal(out.ok,false);assert.deepEqual(out.checks,[]);
+  }
+  assert.equal(p.calibration.chassis.odometryChecks,undefined);
+});
 
 test('Pinpoint uses independently marked reciprocal moves to apply one resolution and keep Undo',async()=>{
   const p=project('fused'),debug=hub();
