@@ -12,12 +12,12 @@ const start={x:24,y:24,heading:0},layout={name:'Pedro runtime',field:'empty',wid
 
 // pace: one simulation tick per 1/60 s of wall time. Pedro's pod localizers measure velocity with System.nanoTime,
 // so they only read the simulated robot correctly when the simulation runs in real time.
-async function drive(localization,pins,{defaultPower=.8,seconds=20,onTick,pace=false,odometry}={}){
+async function drive(localization,pins,{defaultPower=.8,seconds=20,onTick,pace=false,odometry,configureConstants=s=>s}={}){
   const {SimEngine}=require('../src/sim-engine.cjs'),e=new SimEngine({workDir:fs.mkdtempSync(path.join(os.tmpdir(),'deck-pedro-')),now:()=>0});
   try{
     const info=await e.load({field:'empty',start,robot:{drivetrain:'mecanum',length:17,width:17,driveRpm:500,odometry},sensors:{localization,noise:0,gyroDrift:0,scaleError:0}});
     const route=P.plan({start,zones:[],pins,style:'spline',clearance:2,defaultPower},info.footprint,[],info.bounds),out=Pedro.files({route,layout,robot:info.robot,defaultPower});
-    const files={...out.files,'org/firstinspires/ftc/teamcode/pedro/Constants.java':Pedro.starterConstants({hardware:F.hardware(info.robot,localization),tuning:info.tuning,className:'Constants'})};
+    const files={...out.files,'org/firstinspires/ftc/teamcode/pedro/Constants.java':configureConstants(Pedro.starterConstants({hardware:F.hardware(info.robot,localization),tuning:info.tuning,className:'Constants'}))};
     const started=await e.run({kind:'opmode',files,opMode:out.opMode,classpath:jars});assert.equal(started.ok,true,JSON.stringify(started));
     const phases=[];let doneAt=null;
     for(let i=0;i<seconds*60&&e.mode==='program';i++){const began=Date.now();await e.programTick();if(pace){const wait=1000/60-(Date.now()-began);if(wait>0)await new Promise(r=>setTimeout(r,wait));}const ph=`${e.telemetry?.Leg||''} ${e.telemetry?.Phase||''}`.trim();if(ph&&phases.at(-1)!==ph)phases.push(ph);
@@ -89,4 +89,36 @@ test('Pedro drives straight through a leg boundary that only changes the speed l
   const r=await drive('fused',[{x:60,y:24,path:{power:.4}},{x:115,y:24,path:{power:1}}],{defaultPower:1,seconds:10,onTick:async e=>{const t=e.truth(),v=Math.hypot(t.vx,t.vy);if(t.x>32&&t.x<52)slowMax=Math.max(slowMax,v);if(t.x>75&&t.x<100)fastMax=Math.max(fastMax,v);return false;}});
   try{assert.ok(r.doneAt!==null,r.phases.join(' → '));assert.ok(!r.phases.includes('1 of 2 Settling'),`no stop between the legs: ${r.phases.join(' → ')}`);
     assert.ok(slowMax<fastMax*.7,`the 40% leg is slower (${slowMax.toFixed(1)} vs ${fastMax.toFixed(1)} in/s)`);const t=r.truth;assert.ok(Math.hypot(t.x-115,t.y-24)<1.5);}finally{r.dispose();}
+});
+
+test('Pedro reports arrival evidence and stops before endpoint actions when progress, settling or turning fails',{skip},async()=>{
+  const pins=[{x:70,y:24,turn:90,action:'Score'}];
+  const withFollower=(source,override)=>source.replace('new Foresight(foresight()));','new Foresight(foresight())) {'+override+'};');
+  const pose='com.pedropathing.math.Pose';
+  const capture=async(configureConstants,outcome)=>{
+    let evidence;
+    const run=await drive('fused',pins,{seconds:12,configureConstants,onTick:async e=>{
+      if(!outcome.test(e.telemetry?.Phase||''))return false;
+      evidence={...e.telemetry};
+      return !outcome.test('Arrived by localizer estimate');
+    }});
+    try{
+      assert.ok(evidence, run.phases.join(' → '));
+      assert.match(evidence['Planned endpoint'],/70\.00 in/);
+      assert.match(evidence['Estimated endpoint'],/in/);
+      assert.match(evidence['Estimated endpoint error'],/in/);
+      assert.ok(run.phases.every(phase=>!/Scored/.test(phase)),run.phases.join(' → '));
+      if(outcome.test('Arrived by localizer estimate')){
+        assert.ok(run.phases.some(phase=>/ Action$/.test(phase)),run.phases.join(' → '));
+        assert.ok(run.doneAt!==null,run.phases.join(' → '));
+      }else{
+        assert.ok(run.phases.every(phase=>!/ Action$| Done$/.test(phase)),run.phases.join(' → '));
+        assert.deepEqual([run.e.command.forward,run.e.command.strafe,run.e.command.turn],[0,0,0]);
+      }
+    }finally{run.dispose();}
+  };
+  await capture(s=>s,/^Arrived by localizer estimate$/);
+  await capture(s=>s.replace('new PinpointLocalizer(h, localizer())','new PinpointLocalizer(h, localizer()) { @Override public void update() {} }'),/^Stuck:/);
+  await capture(s=>withFollower(s,'@Override public boolean following() { return false; } @Override public void update() {}'),/^Endpoint settling timed out$/);
+  await capture(s=>withFollower(s,`@Override public void hold(${pose} target) { if (Math.abs(target.heading()) < 0.25) super.hold(target); }`),/^Turn timed out at the endpoint$/);
 });

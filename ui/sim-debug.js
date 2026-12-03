@@ -249,7 +249,8 @@
       (m.crservos||[]).forEach((n,i)=>{out[`c:${n}`]=f.c?.[i];});
       (m.digital||[]).forEach((n,i)=>{out[`d:${n}`]=f.d?.[i];});(m.touch||[]).forEach((n,i)=>{out[`d:${n}`]=f.touch?.[i]?0:1;});// a pressed touch sensor reads like an active-low switch
       (m.analog||[]).forEach((a,i)=>{out[`a:${a.n}`]=f.a?.[i];});
-      (m.i2c||[]).forEach((d,i)=>{const r=f.i?.[i];if(r?.v)for(const [k,v] of Object.entries(r.v))if(typeof v==='number')out[`i:${d.n}:${k}`]=v;});
+      (m.i2c||[]).forEach((d,i)=>{const r=f.i?.[i];if(r?.v)for(const [k,v] of Object.entries(r.v))if(typeof v==='number')out[`i:${d.n}:${k}`]=v;
+        if(finite(r?.age))out[`i:${d.n}:age`]=r.age;});
       return out;}
     // Nothing is drawn while this panel is hidden, and readings can come 50 times a second. What it missed is drawn as it shows again (below), from what event kept.
     let paintMissed=false;
@@ -338,7 +339,13 @@
         try{await begin();}catch(e){if(built||!NOT_BUILT.test(e.message))throw e;built=true;starting=false;buttons();const ok=await install(to);if(was!==unplugs||!ok)return;opMode=lastBuild?.opMode;starting=true;buttons();await begin();}
         if(was===unplugs)running=true;}
       catch(e){if(was===unplugs)status(e.message,'error');}finally{going=false;starting=false;buttons();checkPaint();onChange();}}
-    async function stop(){mmSpinStop();checkStop();zeroHolds();await api.robotLink('debug-stop').catch(()=>{});flowing=false;paint(true);running=false;auto=false;buttons();checkPaint();onChange();}
+    async function stop({confirm=false}={}){
+      if(confirm&&(starting||going||installing))return false;
+      mmSpinStop();checkStop();zeroHolds();
+      const stopped=await api.robotLink('debug-stop',{confirm}).catch(()=>false);
+      if(confirm&&!stopped)return false;
+      flowing=false;paint(true);running=false;auto=false;buttons();checkPaint();onChange();
+      return stopped;}
     // Calibrate → Camera's way in, with nobody pressing anything: the robot's copy is asked about first and built only if it is not this one, so it builds once and not on every visit. The same install and the same start as the buttons here.
     // noStart: nobody pressed anything, so the Robot Controller app is not started (unless wake). build: build whatever the robot's copy says. mayBuild: whether a build may happen on this try at all. still: whether it is still wanted, before a build and again once it is done.
     // Answers {started}, {built:false, problem}, {cantBuild}, {error}, or {left}.

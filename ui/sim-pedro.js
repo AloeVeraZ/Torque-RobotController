@@ -194,6 +194,7 @@ ${checklist}
 public class ${o.opMode} extends LinearOpMode {
     /** Seconds without moving half an inch, away from the end of a leg, before everything is stopped. */
     private static final double STUCK_SECONDS = 2.0;
+    private static final double SETTLE_SECONDS = 3.0;
     private Follower follower;
     private RouteActions actions;
     private final RouteActions.Step step = new RouteActions.Step();
@@ -243,7 +244,14 @@ public class ${o.opMode} extends LinearOpMode {
                     break;
                 }
                 // Turn only where the plan changes heading, not to chase small drift.
-                if (Math.abs(angle(${R}.START_HEADING[i] - plannedHeading)) > Math.toRadians(0.5)) turnTo(${R}.START_HEADING[i], i, legs.length);
+                if (Math.abs(angle(${R}.START_HEADING[i] - plannedHeading)) > Math.toRadians(0.5)) {
+                    Pose here = follower.pose();
+                    Pose target = new Pose(here.x(), here.y(), ${R}.START_HEADING[i]);
+                    if (!turnTo(target, i, legs.length)) {
+                        if (opModeIsActive()) stopAt(i, legs.length, finitePose() ? "Turn timed out before the leg" : "Stopped: localizer pose was invalid", target);
+                        return;
+                    }
+                }
                 // An action path's action starts with the path and may span several legs of it.
                 String moving = ${R}.MOVING_ACTIONS[i];
                 if (!moving.isEmpty() && ${R}.PATH[i] != movingPath) {
@@ -255,15 +263,21 @@ public class ${o.opMode} extends LinearOpMode {
                 Pose end = legs[i].endPose();
                 follower.follow(limited(legs[i], ${R}.MAX_PATH_SPEED[i]));
                 step.wait = 0;
-                // A robot that stops getting anywhere is stopped, not driven on: blocked, or its localizer no longer changing
-                // because a sensor stopped answering (an odometry cable out). Within 1.5 in of the end it is only settling, and moves on.
+                // Close to the endpoint, use the settling check below. Elsewhere, no progress stops the route.
                 Pose mark = follower.pose();
                 ElapsedTime progress = new ElapsedTime();
-                boolean stuck = false;
                 while (opModeIsActive() && follower.following()) {
                     follower.update();
+                    if (!finitePose()) {
+                        stopAt(i, legs.length, "Stopped: localizer pose was invalid", end);
+                        return;
+                    }
                     if (!near(mark, 0.5)) { mark = follower.pose(); progress.reset(); }
-                    else if (progress.seconds() > (near(end, 1.5) ? 3 : STUCK_SECONDS)) { stuck = !near(end, 1.5); break; }
+                    else if (progress.seconds() > STUCK_SECONDS) {
+                        if (near(end, 1.5)) break;
+                        stopAt(i, legs.length, "Stuck: no estimated progress for " + STUCK_SECONDS + " s", end);
+                        return;
+                    }
                     if (!moving.isEmpty() && !movingDone) {
                         // A set time runs the action from the start of its path; the last call stops it.
                         double t = movingTimer.seconds();
@@ -276,18 +290,7 @@ public class ${o.opMode} extends LinearOpMode {
                     report(i, legs.length, moving.isEmpty() ? "Driving" : "Action path");
                     if (${R}.THROUGH[i] && near(end, 1.5) && follower.completion() > 0.9) break;
                 }
-                if (stuck) {
-                    // Everything stops and stays stopped: the drive, then the mechanisms. Nothing more of the route runs.
-                    try { stopDriving(); } finally { actions.stop(); }
-                    while (opModeIsActive()) {
-                        telemetry.addData("Leg", (i + 1) + " of " + legs.length);
-                        telemetry.addData("Phase", "Stopped: no progress for " + STUCK_SECONDS + " s");
-                        telemetry.addLine("The robot stopped moving along its path: it is blocked, or the localizer stopped answering (check the odometry cables). Everything is off.");
-                        telemetry.update();
-                        idle();
-                    }
-                    break;
-                }
+                if (!opModeIsActive()) return;
                 boolean pathEnds = i == legs.length - 1 || ${R}.PATH[i + 1] != movingPath || ${R}.MOVING_ACTIONS[i + 1].isEmpty();
                 if (!moving.isEmpty() && pathEnds) {
                     // The path is over: one last call so the action can stop its mechanisms.
@@ -296,22 +299,38 @@ public class ${o.opMode} extends LinearOpMode {
                     movingPath = 0;
                 }
                 plannedHeading = end.heading();
-                if (${R}.THROUGH[i]) continue;
-                // Pedro holds the end pose once the path is done; wait (at most 3 s) for the robot to settle on it.
+                if (${R}.THROUGH[i] && near(end, 1.5)) continue;
+                // Pedro holds the end pose once the path is done. Require actual settling before running the next step.
                 timer.reset();
-                while (opModeIsActive() && timer.seconds() < 3 && !(near(end, 0.75) && follower.velocity().linSpeed() < 0.5)) {
+                while (opModeIsActive() && finitePose() && timer.seconds() < SETTLE_SECONDS && !arrived(end)) {
                     follower.update();
                     report(i, legs.length, "Settling");
                 }
-                if (!Double.isNaN(${R}.TURN_AFTER[i])) {
-                    turnTo(${R}.TURN_AFTER[i], i, legs.length);
-                    plannedHeading = ${R}.TURN_AFTER[i];
+                if (!opModeIsActive()) return;
+                if (!arrived(end)) {
+                    stopAt(i, legs.length, finitePose() ? "Endpoint settling timed out" : "Stopped: localizer pose was invalid", end);
+                    return;
                 }
-                // At the end point: pause, then run the action for its set time (or until it reports done), then drive on.
+                if (!Double.isNaN(${R}.TURN_AFTER[i])) {
+                    plannedHeading = ${R}.TURN_AFTER[i];
+                    end = new Pose(end.x(), end.y(), plannedHeading);
+                    if (!turnTo(end, i, legs.length)) {
+                        if (opModeIsActive()) stopAt(i, legs.length, finitePose() ? "Turn timed out at the endpoint" : "Stopped: localizer pose was invalid", end);
+                        return;
+                    }
+                }
+                reportEndpoint(i, legs.length, "Arrived by localizer estimate", end);
+                // The action's return value ends the action. A physical check is needed to confirm scoring.
                 timer.reset();
                 while (opModeIsActive() && timer.seconds() < ${R}.WAIT_SECONDS[i]) {
                     follower.update();
+                    if (!finitePose()) break;
                     report(i, legs.length, "Pause");
+                }
+                if (!opModeIsActive()) return;
+                if (!arrived(end)) {
+                    stopAt(i, legs.length, "Stopped: endpoint no longer confirmed", end);
+                    return;
                 }
                 String action = ${R}.ACTIONS[i];
                 step.wait = ${R}.WAIT_SECONDS[i];
@@ -350,19 +369,49 @@ public class ${o.opMode} extends LinearOpMode {
     }
 
     /** Turn in place: done when the heading has stayed within 1.5 degrees for 0.15 s (at most 5 s). */
-    private void turnTo(double heading, int leg, int legs) {
-        Pose here = follower.pose();
-        follower.hold(new Pose(here.x(), here.y(), heading));
+    private boolean turnTo(Pose target, int leg, int legs) {
+        follower.hold(target);
         ElapsedTime timer = new ElapsedTime();
         double settledSince = -1;
-        while (opModeIsActive() && timer.seconds() < 5) {
+        while (opModeIsActive() && finitePose() && timer.seconds() < 5) {
             follower.update();
             report(leg, legs, "Turning");
-            boolean on = Math.abs(angle(heading - follower.pose().heading())) < Math.toRadians(1.5);
+            boolean on = arrived(target) && Math.abs(angle(target.heading() - follower.pose().heading())) < Math.toRadians(1.5);
             if (!on) settledSince = -1;
             else if (settledSince < 0) settledSince = timer.seconds();
-            else if (timer.seconds() - settledSince > 0.15) break;
+            else if (timer.seconds() - settledSince > 0.15) return true;
         }
+        return false;
+    }
+
+    private boolean finitePose() {
+        Pose p = follower.pose();
+        return Double.isFinite(p.x()) && Double.isFinite(p.y()) && Double.isFinite(p.heading());
+    }
+
+    private boolean arrived(Pose target) {
+        return finitePose() && near(target, 0.75) && follower.velocity().linSpeed() < 0.5
+                && Math.abs(angle(target.heading() - follower.pose().heading())) < Math.toRadians(3);
+    }
+
+    private void stopAt(int leg, int legs, String phase, Pose target) {
+        try { stopDriving(); } finally { actions.stop(); }
+        while (opModeIsActive()) {
+            reportEndpoint(leg, legs, phase, target);
+            idle();
+        }
+    }
+
+    private void reportEndpoint(int leg, int legs, String phase, Pose target) {
+        Pose p = follower.pose();
+        telemetry.addData("Leg", (leg + 1) + " of " + legs);
+        telemetry.addData("Phase", phase);
+        telemetry.addData("Planned endpoint", "x %.2f in, y %.2f in, heading %.1f°", target.x(), target.y(), Math.toDegrees(target.heading()));
+        if (finitePose()) {
+            telemetry.addData("Estimated endpoint", "x %.2f in, y %.2f in, heading %.1f°", p.x(), p.y(), Math.toDegrees(p.heading()));
+            telemetry.addData("Estimated endpoint error", "%.2f in, %.1f°", p.distance(target), Math.toDegrees(Math.abs(angle(target.heading() - p.heading()))));
+        }
+        telemetry.update();
     }
 
     /** Stops the drive at once (Follower.stop alone zeroes the motors on its next update). */
@@ -406,27 +455,28 @@ public class ${o.opMode} extends LinearOpMode {
   }
   // What an export can and cannot promise. "verified" items are checked by Deck's own pipeline.
   // noStarter: why no DeckStarterConstants.java was written for the robot's sensing (starterNeeds), said under Pedro setup.
-  function checklist({mechanisms,actions,drivetrain='mecanum',noStarter=''}){
+  function checklist({mechanisms,actions,drivetrain='mecanum',noStarter='',drive=false,measuredTuning,measuredHardware}){
     return [
       {status:'verified',label:'Compiles',detail:`Torque's export check compiles this generator's output against FTC SDK ${SDK_VERSION} and Pedro Pathing ${PEDRO_VERSION} (tools/simulation/check-ftc-sdk.cjs).`},
       drivetrain==='mecanum'?{status:'verified',label:'Runs with Pedro’s Follower',detail:`Torque’s development tests run this generator’s output with Pedro Pathing ${PEDRO_VERSION}’s own Follower, Mecanum drivetrain and Pinpoint, OTOS and odometry-pod localizers on the virtual Control Hub (tests/sim-pedro-runtime.test.cjs).`}
         :{status:'physical',label:'Runs with Pedro’s Follower',detail:`Torque’s tests run this output with Pedro’s Follower on mecanum robots only, not with ${drivetrain}. Check the first runs on your robot at low speed.`},
       {status:'verified',label:'Path geometry',detail:'Coordinates, curves and headings are the ones the planner checked for clearance; unit tests compare them.'},
-      {status:'team',label:'Pedro setup',detail:`pedro/Constants.java must build your Follower: drive motor names and directions, localizer and its offsets. ${noStarter?`Torque wrote no DeckStarterConstants.java for this robot. ${noStarter}`:'DeckStarterConstants.java (written beside it for mecanum robots with odometry pods, a Pinpoint with its two pods, or an OTOS) holds estimated starting values: return DeckStarterConstants.create(h) from Constants.create while you tune.'}`},
-      {status:'calibration',label:'Tuning',detail:'Run the Quickstart tuners (localizer, drivetrain, Foresight) on your robot. Torque cannot tune a real robot.'},
+      {status:'team',label:'Pedro setup',detail:`pedro/Constants.java must build your Follower: drive motor names and directions, localizer and its offsets. ${noStarter?`Torque wrote no DeckStarterConstants.java for this robot. ${noStarter}`:drive?'DeckStarterConstants.java uses your measured forward and strafe scales with the four drive encoders and the hub IMU. Use DeckStarterConstants.localizer(h) in your Pedro setup.':measuredHardware||measuredTuning?'DeckStarterConstants.java contains your accepted Pedro AutoTune results. Return DeckStarterConstants.create(h) from Constants.create to use the generated setup.':'DeckStarterConstants.java (written beside it for mecanum robots with odometry pods, a Pinpoint with its two pods, or an OTOS) holds estimated starting values: return DeckStarterConstants.create(h) from Constants.create while you tune.'}`},
+      {status:'calibration',label:'Tuning',detail:measuredTuning?'Foresight values came from your robot’s completed Pedro AutoTune run. Check them using the Quickstart’s Tests on your robot.':`${drive?'The Foresight values are simulation estimates. ':''}Run the Quickstart tuners on your robot to measure Foresight and check how it follows paths.`},
       {status:'team',label:'Starting pose',detail:'Place the robot exactly at START before INIT; the localizer is set to it at START.'},
       {status:'team',label:'Actions',detail:actions.length?(mechanisms?'Mechanisms.java drives the intake/shooter set up in Torque; check device names and directions. Other actions need code in RobotActions.java.':'Write the code for each action in RobotActions.java; until then they finish at once.'):'No actions in this route.'},
       {status:'physical',label:'Real-world test',detail:'Drive it on a practice field at low speed first. Simulation and compilation do not prove the robot will follow the path.'}
     ];
   }
-  function files({route,layout,setupName,packageName='org.firstinspires.ftc.teamcode',className='PlannedRoute',mechanisms=null,kinematics=null,localization='encoders',target=null,robot={},defaultPower,constants=QUICKSTART_CONSTANTS,hardware=null,tuning=null,exporter=globalThis.DeckSimExport||require('./sim-export.js'),ftc=globalThis.DeckSimFtc||require('./sim-ftc.js')}){
+  function files({route,layout,setupName,packageName='org.firstinspires.ftc.teamcode',className='PlannedRoute',mechanisms=null,kinematics=null,localization='encoders',target=null,robot={},defaultPower,constants=QUICKSTART_CONSTANTS,hardware=null,tuning=null,measuredTuning=null,driveCalibration=null,measuredHardware=null,exporter=globalThis.DeckSimExport||require('./sim-export.js'),ftc=globalThis.DeckSimFtc||require('./sim-ftc.js')}){
     if(!route?.segments?.length)throw Error('Plan a route first.');
     if(route.nonholonomic)throw Error('Pedro Pathing 3 drives mecanum and swerve robots. Use the OnBot Java or TeamCode export for this drivetrain.');
     if(!layout?.start)throw Error('Set a starting pose first.');
     const nm=names(className,packageName),mech=mechanisms?.enabled?mechanisms:null,legs=legsOf(route,exporter),list=exporter.actions(route),dir=packageName.replace(/\./g,'/');
     // A mecanum robot whose sensing Pedro's localizers cannot use gets no starter constants, and the checklist says why.
-    const noStarter=hardware&&constants===QUICKSTART_CONSTANTS&&hardware.drive?.kind==='mecanum'?starterNeeds(hardware):'';
-    const startH=finite(layout.start.heading)?layout.start.heading:route.heading||0,through=throughs(legs,startH),check=checklist({mechanisms:mech,actions:list,drivetrain:robot?.drivetrain||'mecanum',noStarter});
+    const drive=hasDriveCalibration(hardware,driveCalibration),noStarter=hardware&&constants===QUICKSTART_CONSTANTS&&hardware.drive?.kind==='mecanum'?starterNeeds(hardware,driveCalibration):'';
+    let starter=null;if(hardware&&(tuning||measuredTuning)&&constants===QUICKSTART_CONSTANTS){try{starter=starterConstants({hardware,tuning,measuredTuning,driveCalibration,measuredHardware});}catch{}}
+    const startH=finite(layout.start.heading)?layout.start.heading:route.heading||0,through=throughs(legs,startH),check=checklist({mechanisms:mech,actions:list,drivetrain:robot?.drivetrain||'mecanum',noStarter,drive:!!starter&&drive,measuredTuning:!!starter&&measuredTuning,measuredHardware:!!starter&&(measuredHardware?.drivetrain||measuredHardware?.localizer)});
     const o={route,layout,legs,through,exporter,packageName,className,paths:nm.paths,opMode:nm.opMode,mechanisms:mech,constants,checklist:check,defaultPower};
     const {parts,sensorSpecs}=ftc.exportParts?ftc.exportParts({robot,localization,mechanisms,kinematics}):{parts:{list:[]},sensorSpecs:[]};
     const shared={packageName,className,layoutName:layout.name,setupName,exporter,mechanisms:mech,kinematics,parts,sensorSpecs,sequences:exporter.sequences?.(route)||[],poseImport:'com.pedropathing.math.Pose'};
@@ -436,7 +486,6 @@ public class ${o.opMode} extends LinearOpMode {
     // The check TeleOp tests the drive motors Deck knows (none for swerve) and every mechanism device on the robot.
     out[`${dir}/${className}Check.java`]=ftc.checkOpMode({...shared,checkName:className+'Check'},hardware,mech);
     // Starting values for the team's pedro/Constants.java, next to it in the Quickstart's pedro package.
-    let starter=null;if(hardware&&tuning&&constants===QUICKSTART_CONSTANTS){try{starter=starterConstants({hardware,tuning});}catch{}}
     if(starter)out['org/firstinspires/ftc/teamcode/pedro/DeckStarterConstants.java']=starter;
     return {files:out,keep:[`${dir}/RobotActions.java`],retire:{[`${dir}/RobotActions.java`]:list.filter(a=>ftc.mechanismAction(a.name,mech,parts)).map(a=>a.slot)},opMode:`${packageName}.${nm.opMode}`,checklist:check,legs:legs.length,actions:list,starter:!!starter};
   }
@@ -445,24 +494,120 @@ public class ${o.opMode} extends LinearOpMode {
   // speeds, decelerations, braking distances and gains (the same quantities the Quickstart's Foresight
   // tuner measures on a real robot). The simulator runs Pedro exports with it; teams can start from it,
   // but every number is an estimate until the Quickstart tuners have been run on the real robot.
-  const STARTER_LOCALIZERS={fused:'goBILDA Pinpoint',optical:'SparkFun OTOS',odometry:'two odometry pods + IMU',odometry3:'three odometry pods + IMU'};
+  const STARTER_LOCALIZERS={fused:'goBILDA Pinpoint',optical:'SparkFun OTOS',odometry:'two odometry pods + IMU',odometry3:'three odometry pods + IMU',drive:'four drive encoders + IMU'};
+  const DRIVE_WHEELS=['frontLeft','frontRight','backLeft','backRight'];
+  function hasDriveCalibration(hardware,cal){
+    if(hardware?.drive?.kind!=='mecanum'||!['encoders','gyro'].includes(hardware.localization)||hardware.pods?.length||!hardware.imu||cal?.source!=='measured')return false;
+    if(![cal.forwardInchesPerTick,cal.strafeInchesPerTick].every(v=>finite(v)&&v!==0))return false;
+    const wheels=DRIVE_WHEELS.map(key=>cal.motors?.[key]);
+    return new Set(wheels.map(w=>w?.name)).size===DRIVE_WHEELS.length&&wheels.every((w,i)=>w?.name&&w.name===hardware.drive.motors?.[DRIVE_WHEELS[i]]?.name&&(w.sign===1||w.sign===-1));
+  }
   // What the robot needs before Pedro can find where it is, in words: '' when its sensing has a Pedro localizer.
   const ADD_ODOMETRY='Setup → Mechanisms → + Add to Chassis → Odometry & IMU';
-  function starterNeeds(hardware){if(STARTER_LOCALIZERS[hardware?.localization])return '';
-    return `Pedro Pathing needs odometry to know where the robot is: a goBILDA Pinpoint with its two pods, a SparkFun OTOS, or two or three odometry pods. Add one in ${ADD_ODOMETRY}.`;}
-  function starterConstants({hardware,tuning,packageName='org.firstinspires.ftc.teamcode.pedro',className='DeckStarterConstants'}){
-    const needs=starterNeeds(hardware);if(needs)throw Error(needs);
+  function starterNeeds(hardware,driveCalibration){if((Object.hasOwn(STARTER_LOCALIZERS,hardware?.localization)&&hardware.localization!=='drive')||hasDriveCalibration(hardware,driveCalibration))return '';
+    return `Pedro Pathing needs position feedback. Measure forward and strafe travel with four working drive encoders, or add a Pinpoint with two pods, a SparkFun OTOS, or two or three odometry pods in ${ADD_ODOMETRY}.`;}
+  function driveLocalizer(hardware,cal,imuOrientation){
+    const names=DRIVE_WHEELS.map(key=>javaString(cal.motors[key].name)).join(', '),signs=DRIVE_WHEELS.map(key=>cal.motors[key].sign).join(', ');
+    return `    /** Four drive encoders with measured forward and strafe scales and the Control Hub IMU. */
+    public static Localizer localizer(HardwareMap h) {
+        return new DriveEncoderLocalizer(h);
+    }
+
+    private static final class DriveEncoderLocalizer implements Localizer {
+        private final DcMotorEx[] wheels = new DcMotorEx[4];
+        private final int[] last = new int[4];
+        private final int[] encoderSign = {${signs}};
+        private final double[] delta = new double[4];
+        private final IMU imu;
+        private double lastYaw, totalHeading;
+        private long lastTime;
+        private MotionState state;
+
+        DriveEncoderLocalizer(HardwareMap h) {
+            String[] names = {${names}};
+            for (int i = 0; i < wheels.length; i++) wheels[i] = h.get(DcMotorEx.class, names[i]);
+            imu = h.get(IMU.class, ${javaString(hardware.imu)});
+            if (!imu.initialize(new IMU.Parameters(${imuOrientation}))) {
+                throw new IllegalStateException("The Control Hub IMU did not initialize.");
+            }
+            reset();
+        }
+
+        private int rawTicks(DcMotorEx wheel) {
+            // The SDK changes the reported encoder sign when the drivetrain reverses a motor.
+            int position = wheel.getCurrentPosition();
+            return wheel.getDirection() == DcMotorSimple.Direction.REVERSE ? -position : position;
+        }
+
+        private double yaw() {
+            double angle = imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS);
+            if (!Double.isFinite(angle)) throw new IllegalStateException("The Control Hub IMU did not report a heading.");
+            return angle;
+        }
+
+        @Override public void setPose(Pose pose) {
+            for (int i = 0; i < wheels.length; i++) last[i] = rawTicks(wheels[i]);
+            lastYaw = yaw();
+            lastTime = System.nanoTime();
+            totalHeading = pose.heading();
+            state = MotionState.ofVelocity(pose, Velocity.zero());
+        }
+
+        @Override public MotionState state() { return state; }
+        @Override public void reset() { setPose(Pose.zero()); }
+        @Override public java.util.Map<String, Object> debug() {
+            return java.util.Collections.singletonMap("totalHeading", totalHeading);
+        }
+
+        @Override public void update() {
+            double currentYaw = yaw();
+            long now = System.nanoTime();
+            double seconds = (now - lastTime) * 1e-9;
+            if (seconds <= 0) return;
+            for (int i = 0; i < wheels.length; i++) {
+                int ticks = rawTicks(wheels[i]);
+                delta[i] = (ticks - last[i]) * (double) encoderSign[i];
+                last[i] = ticks;
+            }
+            double turn = Math.IEEEremainder(currentYaw - lastYaw, 2 * Math.PI) * ${hardware.imuScale??1};
+            // Torque's mecanum wheel projections, in front-left, front-right, back-left, back-right order.
+            double forward = (delta[0] + delta[1] + delta[2] + delta[3]) * ${cal.forwardInchesPerTick} / 4;
+            double left = (-delta[0] + delta[1] + delta[2] - delta[3]) * ${cal.strafeInchesPerTick} / 4;
+            Pose before = state.pose();
+            Pose pose = before.exp(new Twist(forward, left, turn));
+            state = MotionState.ofVelocity(pose, new Velocity((pose.x() - before.x()) / seconds,
+                    (pose.y() - before.y()) / seconds, turn / seconds));
+            totalHeading += turn;
+            lastYaw = currentYaw;
+            lastTime = now;
+        }
+    }`;
+  }
+  function starterConstants({hardware,tuning,measuredTuning,driveCalibration,measuredHardware,packageName='org.firstinspires.ftc.teamcode.pedro',className='DeckStarterConstants'}){
+    const needs=starterNeeds(hardware,driveCalibration);if(needs)throw Error(needs);
     if(hardware.drive?.kind!=='mecanum')throw Error('Pedro starter constants support mecanum drivetrains.');
-    for(const k of ['maxForward','maxStrafe','forwardDeceleration','strafeDeceleration','linearBrakeForward','linearBrakeStrafe','quadraticBrakeForward','quadraticBrakeStrafe','headingBrakeLinear','headingBrakeQuadratic','headingP','translationalP','translationalSmall'])if(!(finite(tuning?.[k])&&tuning[k]>=0))throw Error(`The simulated robot has no ${k}; load the simulation first.`);
-    const m=hardware.drive.motors,dir=x=>`DcMotorSimple.Direction.${x.mount<0?'REVERSE':'FORWARD'}`,loc=hardware.localization,pinpoint=loc==='fused',t=tuning;
+    const measured=!!measuredTuning;
+    if(measured){
+      const calibration=globalThis.DeckPedroCalibration||require('./pedro-calibration.js');
+      if(!calibration.validTuning(measuredTuning))throw Error('Pedro’s measured Foresight tuning is incomplete.');
+    }else for(const k of ['maxForward','maxStrafe','forwardDeceleration','strafeDeceleration','linearBrakeForward','linearBrakeStrafe','quadraticBrakeForward','quadraticBrakeStrafe','headingBrakeLinear','headingBrakeQuadratic','headingP','translationalP','translationalSmall'])if(!(finite(tuning?.[k])&&tuning[k]>=0))throw Error(`The simulated robot has no ${k}; load the simulation first.`);
+    const drive=hasDriveCalibration(hardware,driveCalibration),m=hardware.drive.motors,dir=x=>`DcMotorSimple.Direction.${x.mount<0?'REVERSE':'FORWARD'}`,loc=drive?'drive':hardware.localization,pinpoint=loc==='fused',t=measuredTuning||tuning;
+    const hw=measuredHardware&&(globalThis.DeckPedroHardwareCalibration||require('./pedro-hardware-calibration.js'));
+    const tunedDrive=measuredHardware?.drivetrain,tunedLocalizer=hw?.java(measuredHardware.localizer);
+    const measuredDrive=tunedDrive?.type==='MecanumConfig'&&DRIVE_WHEELS.every(key=>tunedDrive.fields?.[key+'Name']===m[key]?.name)?hw.java(tunedDrive):null;
+    const expectedTypes={fused:['PinpointConfig'],optical:['OTOSConfig'],odometry:['TwoWheelConfig'],odometry3:['ThreeWheelConfig','ThreeWheelIMUConfig']};
+    const measuredLocalizer=expectedTypes[loc]?.includes(tunedLocalizer?.type)?tunedLocalizer:null;
+    const threeWithoutImu=measuredLocalizer?.type==='ThreeWheelConfig';
+    const exactDouble=value=>{const s=String(value);return /[.eE]/.test(s)?s:s+'.0';};
+    const gain=measured?exactDouble:n,physical=measured?exactDouble:dbl,fit=measured?exactDouble:value=>value.toPrecision(4);
     // Pods: Pedro's two-pod maths takes the forward pod's offset as minus its distance to the left of centre, and the
     // strafe pod's as its distance in front of centre; ticks per inch from the pod wheels Deck assumes (goBILDA 32 mm, 2000 counts).
-    const pods=hardware.pods||[],fwd=pods.filter(p=>p.axis==='forward'),side=pods.find(p=>p.axis==='strafe'),ticks=p=>(1/(p?.ticksPerInch||1)).toPrecision(6),hub=hardware.hub||{logo:'UP',usb:'FORWARD'},imuLine=`new RevHubIMU(${hardware.imuMount?.code||`new RevHubOrientationOnRobot(RevHubOrientationOnRobot.LogoFacingDirection.${hub.logo}, RevHubOrientationOnRobot.UsbFacingDirection.${hub.usb})`})`,
+    const pods=hardware.pods||[],fwd=pods.filter(p=>p.axis==='forward'),side=pods.find(p=>p.axis==='strafe'),ticks=p=>(1/(p?.ticksPerInch||1)).toPrecision(6),hub=hardware.hub||{logo:'UP',usb:'FORWARD'},imuOrientation=hardware.imuMount?.code||`new RevHubOrientationOnRobot(RevHubOrientationOnRobot.LogoFacingDirection.${hub.logo}, RevHubOrientationOnRobot.UsbFacingDirection.${hub.usb})`,imuLine=`new RevHubIMU(${imuOrientation})`,
       // A hub found tilted off square in the CAD (Setup → Mechanisms): its exact turn, as a Quaternion RevHubIMU takes like any orientation.
-      exactImu=!!hardware.imuMount?.code&&['odometry','odometry3'].includes(loc);
-    if(loc==='odometry'&&(fwd.length!==1||!side))throw Error('Two-pod odometry needs one forward and one strafe pod.');if(loc==='odometry3'&&(fwd.length!==2||!side))throw Error('Three-pod odometry needs two forward pods and one strafe pod.');
+      exactImu=!!hardware.imuMount?.code&&['drive','odometry','odometry3'].includes(loc);
+    if(!measuredLocalizer&&loc==='odometry'&&(fwd.length!==1||!side))throw Error('Two-pod odometry needs one forward and one strafe pod.');if(!measuredLocalizer&&loc==='odometry3'&&(fwd.length!==2||!side))throw Error('Three-pod odometry needs two forward pods and one strafe pod.');
     const left=fwd.slice().sort((a,b)=>b.y-a.y)[0],right=fwd.slice().sort((a,b)=>a.y-b.y)[0],encoder=p=>`Encoder.${p?.reversed?'REVERSE':'FORWARD'}`;
-    const podLocalizer=loc!=='odometry'&&loc!=='odometry3'?'':loc==='odometry'?`    /** Two odometry pods ("${comment(fwd[0].name)}" forward, "${comment(side.name)}" sideways) and the hub IMU "${comment(hardware.imu)}": their offsets and directions as set up in Torque (the guided check TeleOp measures them). */
+    const podLocalizer=measuredLocalizer||loc!=='odometry'&&loc!=='odometry3'?'':loc==='odometry'?`    /** Two odometry pods ("${comment(fwd[0].name)}" forward, "${comment(side.name)}" sideways) and the hub IMU "${comment(hardware.imu)}": their offsets and directions as set up in Torque (the guided check TeleOp measures them). */
     public static TwoWheelConfig localizer() {
         return new TwoWheelConfig(c -> {
             c.xPodName.set(${javaString(fwd[0].name)});
@@ -503,14 +648,21 @@ public class ${o.opMode} extends LinearOpMode {
     // pod's inches forward of it. Pedro's OTOS localizer turns the offset (and every pose) by 90° itself, so SparkFun's
     // offset (x forward, y left, the sensor's X axis heading) goes in as (y, -x, heading - 180°).
     const pp=hardware.pinpointMount||{pods:'4bar',xOffset:0,yOffset:0},ot=hardware.otosMount||{x:0,y:0,heading:-90,linearScalar:1,angularScalar:1};
-    const localizer=loc==='odometry'||loc==='odometry3'?podLocalizer:pinpoint?`    /** ${STARTER_LOCALIZERS.fused} "${comment(hardware.pinpoint)}": its pods as set up in Torque (the guided check TeleOp measures them). */
+    const customResolution=pinpoint&&pp.customResolution===true&&finite(pp.ticksPerMm)&&pp.ticksPerMm>0;
+    const localizer=measuredLocalizer?`    /** Localizer settings accepted from Pedro AutoTune. */
+    public static ${measuredLocalizer.type} localizer() {
+        return new ${measuredLocalizer.type}(c -> {
+${measuredLocalizer.body}
+        });
+    }`:drive?driveLocalizer(hardware,driveCalibration,imuOrientation):loc==='odometry'||loc==='odometry3'?podLocalizer:pinpoint?`    /** ${STARTER_LOCALIZERS.fused} "${comment(hardware.pinpoint)}": its pods as set up in Torque (the guided check TeleOp measures them). */
     public static PinpointConfig localizer() {
         return new PinpointConfig(c -> {
             c.name.set(${javaString(hardware.pinpoint)});
             c.offsetUnits.set(DistanceUnit.INCH);
             c.xPodOffset.set(${dbl(pp.xOffset)});
             c.yPodOffset.set(${dbl(pp.yOffset)});
-            c.podType.set(GoBildaPinpointDriver.GoBildaOdometryPods.${pp.pods==='swingarm'?'goBILDA_SWINGARM_POD':'goBILDA_4_BAR_POD'});
+${customResolution?`            c.encoderResolutionUnit.set(DistanceUnit.MM);
+            c.ticksPerUnit.set(java.util.OptionalDouble.of(${pp.ticksPerMm}));`:`            c.podType.set(GoBildaPinpointDriver.GoBildaOdometryPods.${pp.pods==='swingarm'?'goBILDA_SWINGARM_POD':'goBILDA_4_BAR_POD'});`}
             c.xPodDirection.set(GoBildaPinpointDriver.EncoderDirection.${pp.xReversed?'REVERSED':'FORWARD'});
             c.yPodDirection.set(GoBildaPinpointDriver.EncoderDirection.${pp.yReversed?'REVERSED':'FORWARD'});
         });
@@ -524,6 +676,15 @@ public class ${o.opMode} extends LinearOpMode {
             c.angularScalar.set(${dbl(ot.angularScalar)});
         });
     }`;
+    const driveImports=drive?`import com.pedropathing.localization.Localizer;
+import com.pedropathing.localization.MotionState;
+import com.pedropathing.math.Pose;
+import com.pedropathing.math.Twist;
+import com.pedropathing.math.Velocity;
+import com.qualcomm.hardware.rev.RevHubOrientationOnRobot;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.IMU;
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;`:'';
     return `package ${packageName};
 
 import com.pedropathing.algorithm.Foresight;
@@ -534,54 +695,53 @@ import com.pedropathing.math.Matrix;
 ${loc==='optical'?'import com.pedropathing.math.Pose;\n':''}import com.pedropathing.math.Vector2D;
 import com.pedropathing.revhub.drivetrains.Mecanum;
 import com.pedropathing.revhub.drivetrains.MecanumConfig;
-${loc==='odometry'?'import com.pedropathing.revhub.localizers.Encoder;\nimport com.pedropathing.revhub.localizers.RevHubIMU;\nimport com.pedropathing.revhub.localizers.TwoWheelConfig;\nimport com.pedropathing.revhub.localizers.TwoWheelLocalizer;\nimport com.qualcomm.hardware.rev.RevHubOrientationOnRobot;':loc==='odometry3'?'import com.pedropathing.revhub.localizers.Encoder;\nimport com.pedropathing.revhub.localizers.RevHubIMU;\nimport com.pedropathing.revhub.localizers.ThreeWheelIMUConfig;\nimport com.pedropathing.revhub.localizers.ThreeWheelIMULocalizer;\nimport com.qualcomm.hardware.rev.RevHubOrientationOnRobot;':pinpoint?'import com.pedropathing.revhub.localizers.PinpointConfig;\nimport com.pedropathing.revhub.localizers.PinpointLocalizer;\nimport com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;':'import com.pedropathing.revhub.localizers.OTOSConfig;\nimport com.pedropathing.revhub.localizers.OTOSLocalizer;'}
+${drive?driveImports:loc==='odometry'?'import com.pedropathing.revhub.localizers.Encoder;\nimport com.pedropathing.revhub.localizers.RevHubIMU;\nimport com.pedropathing.revhub.localizers.TwoWheelConfig;\nimport com.pedropathing.revhub.localizers.TwoWheelLocalizer;\nimport com.qualcomm.hardware.rev.RevHubOrientationOnRobot;':threeWithoutImu?'import com.pedropathing.revhub.localizers.Encoder;\nimport com.pedropathing.revhub.localizers.ThreeWheelConfig;\nimport com.pedropathing.revhub.localizers.ThreeWheelLocalizer;':loc==='odometry3'?'import com.pedropathing.revhub.localizers.Encoder;\nimport com.pedropathing.revhub.localizers.RevHubIMU;\nimport com.pedropathing.revhub.localizers.ThreeWheelIMUConfig;\nimport com.pedropathing.revhub.localizers.ThreeWheelIMULocalizer;\nimport com.qualcomm.hardware.rev.RevHubOrientationOnRobot;':pinpoint?'import com.pedropathing.revhub.localizers.PinpointConfig;\nimport com.pedropathing.revhub.localizers.PinpointLocalizer;\nimport com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;':'import com.pedropathing.revhub.localizers.OTOSConfig;\nimport com.pedropathing.revhub.localizers.OTOSLocalizer;'}
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;${pinpoint||loc==='optical'?'\nimport org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;':''}${exactImu?'\nimport org.firstinspires.ftc.robotcore.external.navigation.Quaternion;':''}
 
 /**
- * STARTING VALUES for Pedro Pathing ${PEDRO_VERSION}, estimated by Torque from the robot set up in its
- * simulator (mecanum, ${STARTER_LOCALIZERS[loc]}). They are not measurements of your robot.
- * Before driving fast: run Torque's guided check (it finds the motor directions and where the odometry sits)
- * and export again, then run the Pedro Quickstart tuners and replace the Foresight numbers with what they measure.
+ * ${measured?'Foresight measurements from the robot’s completed Pedro AutoTune run.':'STARTING VALUES for Foresight, estimated from the simulated robot. Run Pedro AutoTune on the robot to measure them.'}
+ * Pedro Pathing ${PEDRO_VERSION}, mecanum with ${threeWithoutImu?'three odometry pods':STARTER_LOCALIZERS[loc]}.
+ * ${drive?'Drive encoder scales came from measured forward and sideways travel.':measuredLocalizer?'Localizer settings came from the completed Pedro hardware procedure.':'Check the sensor mounting and odometry on the robot.'}
  * To use it: in pedro/Constants.java, return ${className}.create(h);
  */
 public class ${className} {
-    /** Drive motors as configured in Torque. Left motors are reversed for a standard mecanum chassis. */
+    /** ${measuredDrive?"Drive motor assignments and directions accepted from Pedro AutoTune.":"Drive motors as configured in Torque."} */
     public static MecanumConfig drivetrain() {
         return new MecanumConfig(c -> {
-            c.frontLeftName.set(${javaString(m.frontLeft.name)});
+${measuredDrive?measuredDrive.body:`            c.frontLeftName.set(${javaString(m.frontLeft.name)});
             c.frontRightName.set(${javaString(m.frontRight.name)});
             c.backLeftName.set(${javaString(m.backLeft.name)});
             c.backRightName.set(${javaString(m.backRight.name)});
             c.frontLeftDirection.set(${dir(m.frontLeft)});
             c.frontRightDirection.set(${dir(m.frontRight)});
             c.backLeftDirection.set(${dir(m.backLeft)});
-            c.backRightDirection.set(${dir(m.backRight)});
+            c.backRightDirection.set(${dir(m.backRight)});`}
         });
     }
 
 ${localizer}
 
-    /** Foresight from the simulated robot: speeds in in/s, decelerations in in/s², gains in power per inch or radian. */
+    /** ${measured?'Measured by Pedro AutoTune.':'Estimated from the simulated robot.'} Speeds in in/s, decelerations in in/s², correction gains in power per inch or radian. */
     public static ForesightConfig foresight() {
         return new ForesightConfig(c -> {
-            c.forwardTranslational.set(Controller.piecewise(Controller.proportional(${n(t.translationalSmall)})).put(2.5, Controller.proportional(${n(t.translationalP)})));
-            c.strafeTranslational.set(Controller.piecewise(Controller.proportional(${n(t.translationalSmall)})).put(2.5, Controller.proportional(${n(t.translationalP)})));
-            c.coast.set(Controller.proportionalFeedforward(${(1/t.maxForward).toPrecision(4)}));
-            c.brake.set(Controller.proportionalFeedforward(${(.85/t.maxForward).toPrecision(4)}));
-            c.headingFeedback.set(Controller.proportional(${n(t.headingP)}));
-            c.headingBrakeCoefficients.set(Vector2D.cartesian(${t.headingBrakeLinear.toPrecision(4)}, ${t.headingBrakeQuadratic.toPrecision(4)}));
-            c.linearBrakeCoefficients.set(Matrix.diag(${t.linearBrakeForward.toPrecision(4)}, ${t.linearBrakeStrafe.toPrecision(4)}));
-            c.quadraticBrakeCoefficients.set(Matrix.diag(${t.quadraticBrakeForward.toPrecision(4)}, ${t.quadraticBrakeStrafe.toPrecision(4)}));
-            c.maxAchievableForwardVelocity.set(${dbl(t.maxForward)});
-            c.maxAchievableStrafeVelocity.set(${dbl(t.maxStrafe)});
-            c.naturalForwardDeceleration.set(${dbl(t.forwardDeceleration)});
-            c.naturalStrafeDeceleration.set(${dbl(t.strafeDeceleration)});
+            c.forwardTranslational.set(Controller.piecewise(Controller.proportional(${gain(measured?t.forwardSecondary:t.translationalSmall)})).put(2.5, Controller.proportional(${gain(measured?t.forwardPrimary:t.translationalP)})));
+            c.strafeTranslational.set(Controller.piecewise(Controller.proportional(${gain(measured?t.strafeSecondary:t.translationalSmall)})).put(2.5, Controller.proportional(${gain(measured?t.strafePrimary:t.translationalP)})));
+            c.coast.set(Controller.proportionalFeedforward(${fit(measured?t.coastKV:1/t.maxForward)}));
+            c.brake.set(Controller.proportionalFeedforward(${fit(measured?t.brakeKV:.85/t.maxForward)}));
+            c.headingFeedback.set(Controller.proportional(${gain(t.headingP)}));
+            c.headingBrakeCoefficients.set(Vector2D.cartesian(${fit(t.headingBrakeLinear)}, ${fit(t.headingBrakeQuadratic)}));
+            c.linearBrakeCoefficients.set(Matrix.diag(${fit(t.linearBrakeForward)}, ${fit(t.linearBrakeStrafe)}));
+            c.quadraticBrakeCoefficients.set(Matrix.diag(${fit(t.quadraticBrakeForward)}, ${fit(t.quadraticBrakeStrafe)}));
+            c.maxAchievableForwardVelocity.set(${physical(t.maxForward)});
+            c.maxAchievableStrafeVelocity.set(${physical(t.maxStrafe)});
+            c.naturalForwardDeceleration.set(${physical(t.forwardDeceleration)});
+            c.naturalStrafeDeceleration.set(${physical(t.strafeDeceleration)});
         });
     }
 
     public static Follower create(HardwareMap h) {
-        return new Follower(new ${{fused:'Pinpoint',optical:'OTOS',odometry:'TwoWheel',odometry3:'ThreeWheelIMU'}[loc]}Localizer(h, localizer()), new Mecanum(h, drivetrain()), new Foresight(foresight()));
+        return new Follower(${drive?'localizer(h)':`new ${{fused:'Pinpoint',optical:'OTOS',odometry:'TwoWheel',odometry3:threeWithoutImu?'ThreeWheel':'ThreeWheelIMU'}[loc]}Localizer(h, localizer())`}, new Mecanum(h, drivetrain()), new Foresight(foresight()));
     }
 }
 `;

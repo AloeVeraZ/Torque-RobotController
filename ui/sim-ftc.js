@@ -46,7 +46,7 @@
     const {xForward,yLeft,...pin}=odo.pinpoint;
     return {localization,centre,imu:sw?.imu?.name||named('imu','imu'),imuPlace,imuScale:odo.imu.scale*(odo.imu.reversed?-1:1),hub:{logo:mount.hubLogo.toUpperCase(),usb:mount.hubUsb.toUpperCase()},...(sw?.imu?.mount?.code?{imuMount:sw.imu.mount}:exactMount?{imuMount:exactMount}:{}),drive:{kind:sw?'swerve':tank?'tank':'mecanum',...(sw?{steered}:{}),ticksPerInch:robot.driveTicksPerIn>0?robot.driveTicksPerIn:ticksPerRev(rpm)/inches,ticksPerRev:ticksPerRev(rpm),halfLength:robot.length/2,halfWidth:robot.width/2,motors},
       pods:(PODS[localization]||[]).map(p=>{const m=odo.pods[p.name];return {...p,key:p.name,x:m.x,y:m.y,name:named(p.name,p.name),ticksPerInch:POD_TICKS_PER_INCH/(m.scale||1),...(m.reversed?{reversed:true}:{})};}),
-      ...(localization==='fused'?{pinpoint:named('pinpoint','pinpoint'),pinpointMount:{...pin,ticksPerMm:C.POD_TYPES[pin.pods].ticksPerMm}}:{}),
+      ...(localization==='fused'?{pinpoint:named('pinpoint','pinpoint'),pinpointMount:{...pin,ticksPerMm:pin.ticksPerMm??C.POD_TYPES[pin.pods].ticksPerMm,...(pin.ticksPerMm?{customResolution:true}:{})}}:{}),
       // A Pinpoint alone (no pods): it gives the heading; the drive encoders, or time, give the distance.
       ...(robot.pinpointImu===true&&!sw&&['encoders','gyro'].includes(localization)?{pinpoint:named('pinpoint','pinpoint'),pinpointImu:true}:{}),...(localization==='optical'?{otos:named('otos','sensor_otos'),otosMount:odo.otos}:{})};
   }
@@ -61,6 +61,10 @@
   }
   // The hardware description for drivetrains the Control Hub exports support, or null (a swerve robot's Pedro export
   // then comes without starter constants).
+  function pinpointResolution(pp){
+    if(pp.customResolution)return pp.ticksPerMm+', DistanceUnit.MM';
+    return 'GoBildaPinpointDriver.GoBildaOdometryPods.'+(pp.pods==='swingarm'?'goBILDA_SWINGARM_POD':'goBILDA_4_BAR_POD');
+  }
   function hardwareIfSupported(robot,localization){try{return hardware(robot,localization);}catch{return null;}}
   // Every device name a Control Hub export looks up, what the robot configuration must have under it, and the setting that
   // holds the name: the list Send to robot checks against the robot's own configuration. motorOrCr: the code uses
@@ -113,7 +117,7 @@ public final class Constants {
     // IMU only ("motors only"): nothing measures how far it went, so that is taken from what it was told to do and for how long, at the speeds Setup gives the robot. Only the heading is measured.
     const timed=h.localization==='gyro'&&!sw,tSpeed=options?.tuning||{};
     const extra=[...(sw?sw.imports:[]),...(h.imuMount?.imports||[])].filter(i=>!/^com\.qualcomm\.robotcore\.hardware\.\w+$/.test(i)&&!['com.qualcomm.hardware.rev.RevHubOrientationOnRobot','org.firstinspires.ftc.robotcore.external.navigation.AngleUnit'].includes(i));
-    const PODS_ENUM={'4bar':'goBILDA_4_BAR_POD',swingarm:'goBILDA_SWINGARM_POD'},direction=r=>`GoBildaPinpointDriver.EncoderDirection.${r?'REVERSED':'FORWARD'}`;
+    const direction=r=>`GoBildaPinpointDriver.EncoderDirection.${r?'REVERSED':'FORWARD'}`;
     return `package ${options.packageName}.drive;
 import deck.pathing.DeckFollower;
 import deck.pathing.DeckFollower.*;
@@ -177,7 +181,7 @@ ${pods.map((p,i)=>`        pods[${i}]=map.get(DcMotorEx.class,${javaString(p.nam
         // strafe pod (inches forward of it). Resetting also calibrates its IMU, so the robot must be still at INIT. The reset takes about 0.25 s
         // and a position set before it ends is lost, so wait for it (Pedro's PinpointLocalizer waits 0.5 s too).
         pinpoint.setOffsets(${n(pp.xOffset)},${n(pp.yOffset)},DistanceUnit.INCH);
-        pinpoint.setEncoderResolution(GoBildaPinpointDriver.GoBildaOdometryPods.${PODS_ENUM[pp.pods]});
+        pinpoint.setEncoderResolution(${pinpointResolution(pp)});
         pinpoint.setEncoderDirections(${direction(pp.xReversed)},${direction(pp.yReversed)});
         pinpoint.resetPosAndIMU();
         try{Thread.sleep(500);}catch(InterruptedException e){Thread.currentThread().interrupt();}`:''}
@@ -1486,10 +1490,10 @@ ${[...motorTurrets,...crTurrets.map(({x})=>x)].map(x=>`        ${x.field}.setPow
             show(String.format(Locale.US, "Turning on the spot: %.0f of 360 degrees.", Math.toDegrees(Math.abs(sums[0]))), "");
         }
         spin(drive, 0);`;
-    if(odo==='fused'){const pp=h.pinpointMount,ENUM={'4bar':'goBILDA_4_BAR_POD',swingarm:'goBILDA_SWINGARM_POD'};
+    if(odo==='fused'){const pp=h.pinpointMount;
       gets.push(`        GoBildaPinpointDriver pinpoint = hardwareMap.tryGet(GoBildaPinpointDriver.class, ${say(h.pinpoint)});`,
         '        // Measured with both pods counting forward: what the check sees is how the pods are mounted.',
-        `        if (pinpoint != null) { pinpoint.setEncoderDirections(GoBildaPinpointDriver.EncoderDirection.FORWARD, GoBildaPinpointDriver.EncoderDirection.FORWARD); pinpoint.setEncoderResolution(GoBildaPinpointDriver.GoBildaOdometryPods.${ENUM[pp.pods]}); pinpoint.resetPosAndIMU(); }`);
+        `        if (pinpoint != null) { pinpoint.setEncoderDirections(GoBildaPinpointDriver.EncoderDirection.FORWARD, GoBildaPinpointDriver.EncoderDirection.FORWARD); pinpoint.setEncoderResolution(${pinpointResolution(pp)}); pinpoint.resetPosAndIMU(); }`);
       consts.push(`    /** The Pinpoint's pods as set up in Torque (${pp.pods==='swingarm'?'goBILDA swingarm':'goBILDA 4-bar'} pods), and their directions until the pushes measure them. */`,
         `    private static final double PINPOINT_TICKS_PER_MM = ${pp.ticksPerMm}, PINPOINT_TICKS_PER_INCH = PINPOINT_TICKS_PER_MM * 25.4;`,`    private static final boolean PINPOINT_X_REVERSED = ${!!pp.xReversed}, PINPOINT_Y_REVERSED = ${!!pp.yReversed};`);
       helpers.push(`

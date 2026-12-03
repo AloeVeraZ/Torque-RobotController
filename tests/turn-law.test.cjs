@@ -140,3 +140,71 @@ test('IMU tuning runs in Torque Debug, start to end, on a simulated robot: up fr
     const tt=JSON.parse(out[3]);assert.equal(tt.test,true);assert.deepEqual(tt.turns.map(x=>x.target),T.TURN_TEST.angles,'a turn to each angle, 180° included');assert.ok(tt.turns.every(x=>x.off<=2),JSON.stringify(tt.turns));}
   finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('Torque Debug times and stops chassis pulses on the hub',t=>{
+  const dir=javaDir(t);if(!dir)return;
+  try{
+    fs.writeFileSync(path.join(dir,'Pulse.java'),`import java.lang.reflect.Proxy;
+import java.net.Socket;
+import java.util.Arrays;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.IMU;
+import org.firstinspires.ftc.robotcore.external.navigation.*;
+
+public class Pulse {
+  static void require(boolean ok, String message) { if (!ok) throw new AssertionError(message); }
+  public static void main(String[] args) throws Exception {
+    TorqueDebug d = new TorqueDebug();
+    d.client = new Socket();
+    d.connected = true;
+    d.motorPower = new double[4];
+    d.motorAt = new long[4];
+    d.motorCut = new boolean[4];
+    d.motorOverSince = new long[4];
+    d.crPower = new double[0];
+    d.lightOn = new boolean[0];
+    d.i2cNames.add("imu");
+    d.i2cKinds.add("imu");
+    d.i2cOn = new int[]{1};
+    long[] age = {0};
+    d.i2c.add((IMU) Proxy.newProxyInstance(IMU.class.getClassLoader(), new Class<?>[]{IMU.class},
+      (proxy, method, params) -> new AngularVelocity(AngleUnit.DEGREES, 0, 0, 0, System.nanoTime() - age[0])));
+    for (String n : Arrays.asList("lf", "rf", "lb", "rb")) {
+      d.motorNames.add(n);
+      d.motors.add((DcMotorEx) Proxy.newProxyInstance(DcMotorEx.class.getClassLoader(), new Class<?>[]{DcMotorEx.class},
+        (proxy, method, params) -> method.getName().equals("getCurrentPosition") ? 0 : null));
+    }
+    String pulse = "A\\t1\\t500\\timu:imu\\tlf\\t0.25\\trf\\t0.25\\tlb\\t0.25\\trb\\t0.25";
+    long now = System.currentTimeMillis();
+    d.heard = now;
+    d.apply(pulse, d.client);
+    d.runChassisPulse(now);
+    require(d.motorPower[0] == .25 && !d.chassisPulse.done, "first tick powers the motors");
+    d.chassisPulse.start -= 600_000_000;
+    d.runChassisPulse(now);
+    require(d.motorPower[0] == 0 && d.chassisPulse.done && d.chassisPulse.problem.isEmpty(), "deadline cuts power");
+    d.apply(pulse, d.client);
+    d.runChassisPulse(now);
+    d.client = new Socket();
+    d.runChassisPulse(now);
+    require(d.motorPower[0] == 0 && d.chassisPulse.problem.contains("disconnected"), "reconnect cannot continue the old pulse");
+    d.apply(pulse, d.client);
+    d.runChassisPulse(now);
+    d.apply("X", d.client);
+    require(d.motorPower[0] == 0 && d.chassisPulse.problem.contains("Stopped"), "stop cuts power");
+    d.motorCut[0] = true;
+    d.apply(pulse, d.client);
+    require(d.motorCut[0] && d.chassisPulse.done && d.chassisPulse.problem.contains("current"), "calibration preserves a latched cut");
+    d.motorCut[0] = false;
+    d.apply(pulse.replace("0.25", "bad"), d.client);
+    require(d.chassisPulse.done && d.motorPower[0] == 0, "bad commands cannot leave a pending pulse");
+    age[0] = 1_000_000_000;
+    d.apply(pulse, d.client);
+    d.runChassisPulse(now);
+    require(d.motorPower[0] == 0 && d.chassisPulse.problem.contains("responding"), "stale sensor cuts power");
+  }
+}`);
+    compile(dir,['Pulse.java']);
+    execFileSync(bin('java'),['-cp',path.join(dir,'out'),'Pulse'],{stdio:'pipe'});
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});

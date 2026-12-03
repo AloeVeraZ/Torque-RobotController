@@ -361,11 +361,11 @@ function connectRetry({host,port},ms,stopped){
     stopped?.then(()=>{drop();end(()=>ok(null));});attempt();});}
 // opMode: the one to run, by its exact name; any Torque Debug without it.
 function runDebug(host,{onManifest=()=>{},onFrame=()=>{},onCamera=()=>{},limit=60*60e3,timeout=8000,socket=null,connect=null,opMode=null,startWait=20000}={}){
-  let finish=()=>{},stopping=false,sock=null,station=null,wantCamera=false,abandoned=false;const done=new Promise(r=>{finish=why=>{stopping=true;r(why);};});
+  let finish=()=>{},stopping=false,sock=null,station=null,wantCamera=false,abandoned=false,confirmStop=false;const done=new Promise(r=>{finish=why=>{stopping=true;r(why);};});
   const ended=session(host,async({ds,until})=>{
     // A stop ends any wait for the robot at once, so whatever comes after the stop finds this session over and is not reached by a stop of its.
     const step=(test,ms,message)=>Promise.race([until(test,ms,message),done]);let began=false;
-    await step(s=>s.opModes.length,timeout,'The robot did not list its op modes.').catch(()=>{});if(stopping)return done;
+    await step(s=>s.opModes.length,timeout,'The robot did not list its op modes.').catch(()=>{});if(stopping){if(confirmStop)throw Error('Torque Debug stopped before the robot could confirm its state.');return done;}
     const mode=(opMode?ds.state.opModes.find(m=>m.name===opMode):ds.state.opModes.find(isDebugOpMode))?.name;if(!mode)throw Error('The robot has no Torque Debug op mode yet. Put Torque Debug on the robot first.');
     if(ds.state.opModeState!=='stopped'&&ds.state.activeOpMode!==mode){if(!isDebugOpMode({name:ds.state.activeOpMode}))throw Error(`“${ds.state.activeOpMode}” is running on the robot. Stop it first.`);
       // Another build of Torque Debug, left running: it holds the camera, so it goes.
@@ -391,14 +391,17 @@ function runDebug(host,{onManifest=()=>{},onFrame=()=>{},onCamera=()=>{},limit=6
       clearInterval(ping);clearTimeout(timer);clearInterval(asking);offFrame();station=null;wantCamera=false;offState();
       if(sock&&!sock.destroyed){try{sock.write('X\n');}catch{}sock.end();setTimeout(()=>sock.destroy(),300);}
       // Asked to INIT and stopped before it said so: it still gets its stop. Given up on: nothing more goes to the robot, which may belong to someone else by now.
-      if(!abandoned&&ds.connected()&&(began||ds.state.opModeState!=='stopped')){ds.stopOpMode();await until(s=>s.opModeState==='stopped',3000,'').catch(()=>{});}
+      if(!abandoned&&ds.connected()&&(began||ds.state.opModeState!=='stopped')&&(!confirmStop||ds.state.activeOpMode===mode)){
+        ds.stopOpMode();
+        await until(s=>s.opModeState==='stopped',3000,'The robot did not confirm STOP.').catch(e=>{if(confirmStop)throw e;});}
+      if(confirmStop&&(abandoned||!ds.connected()||ds.state.opModeState!=='stopped'))throw Error('The robot did not confirm STOP.');
     }
   },{timeout,socket});
   ended.catch(()=>{});
   return {ended,
     send(line){if(!sock||sock.destroyed||typeof line!=='string'||!line||line.length>400||/[\r\n]/.test(line))return false;sock.write(line+'\n');return true;},
     camera(on){wantCamera=!!on;return !!station;},
-    stop(why='stopped'){finish(why);},
+    stop(why='stopped',confirm=false){confirmStop ||= confirm;finish(why);},
     // Someone waited for the stop and has moved on: whatever is still under way here sends the robot nothing more.
     abandon(){abandoned=true;finish('stopped');}};
 }

@@ -4,7 +4,7 @@
 // reached through an in-memory socket, so this runs without loopback addresses.
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const Robocol=require('../ui/ftc/robocol.js'),{SimController,CONFIG_XML}=require('../tools/ftc-sim.cjs'),{sharedLink}=require('../src/ftc.cjs');
-const {readRobot,writeConfiguration,readConfigurations,runCheck}=require('../src/robot-link.cjs');
+const {readRobot,writeConfiguration,readConfigurations,runCheck,runDebug}=require('../src/robot-link.cjs');
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 // Drive's socket as main.cjs holds it: one address and port to the robot, packets to every listener.
 function driveSocket(options){
@@ -56,4 +56,30 @@ test('a shared link lets go of only its own listeners, however often it is close
   const listeners=new Set(),socket={host:'usb',address:'Control Hub on USB',onPacket(fn){listeners.add(fn);return()=>listeners.delete(fn);},send(){},close(){throw Error('never closed');}};
   const mine=()=>{};socket.onPacket(mine);const link=sharedLink(socket);link.onPacket(()=>{});const off=link.onPacket(()=>{});assert.equal(listeners.size,3);
   off();assert.equal(listeners.size,2);await link.close();await link.close();assert.deepEqual([...listeners],[mine]);assert.equal(link.host,'usb');assert.equal(link.shared,true);
+});
+
+test('the Pedro handoff requires the FTC controller to acknowledge STOP', async t => {
+  const opMode = 'Torque_2026-12-02_Debug';
+  const {socket,sim} = driveSocket({opModes: [{flavor: 'TELEOP', group: 'Torque', name: opMode, source: 'ONBOTJAVA'}]});
+  t.after(() => {sim.stop();socket.close();});
+  const start = () => runDebug('127.0.0.1', {socket, opMode, connect: {host: '127.0.0.1', port: 1}});
+  const early = start();
+  early.stop('stopped', true);
+  await assert.rejects(early.ended, /before the robot could confirm/);
+
+  const stopping = start();
+  assert.ok(await until(() => sim.opState === 'running'));
+  stopping.stop('stopped', true);
+  assert.equal(await stopping.ended, 'stopped');
+  assert.equal(sim.opState, 'stopped');
+
+  const stuck = start();
+  assert.ok(await until(() => sim.opState === 'running'));
+  const handle = sim.handle.bind(sim);
+  sim.handle = (command, value) => {
+    if (command !== 'CMD_INIT_OP_MODE' || value !== Robocol.STOP_OP_MODE) handle(command, value);
+  };
+  stuck.stop('stopped', true);
+  await assert.rejects(stuck.ended, /did not confirm STOP/);
+  assert.equal(sim.opState, 'running');
 });

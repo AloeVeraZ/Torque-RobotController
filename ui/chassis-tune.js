@@ -1,8 +1,7 @@
 (function(root,factory){const value=factory();if(typeof module==='object'&&module.exports)module.exports=value;else root.DeckChassisTune=value;})(typeof globalThis==='object'?globalThis:this,()=>{
   'use strict';
   // Calibrate → General chassis tuning: the decisions, with nothing here that talks to a robot. The run itself is
-  // DeckImuDriveCal.createRun with general: true (ui/imu-drive-cal.js), whose sendPowers and sendStop are still the only
-  // functions that send anything; the page is ui/field-camera-auto.js in its 'imu' mode.
+  // DeckImuDriveCal.createRun with general: true (ui/imu-drive-cal.js). The page uses field-camera-auto.js in 'imu' mode.
   //
   // The phases, in order (PHASES), each a step in the page's list that ticks off as it passes:
   //   1. Checks: every drive motor draws current (the quiet presence check), the IMU gives live, steady readings at rest, and
@@ -56,11 +55,8 @@
     return o?{seen:'other',other:names[o.i]}:{seen:'none',other:null};}
   // The sentence for an encoder on the wrong port, and the part the Debug pop-up points at.
   function encoderProblem(name,label,f){if(f?.seen!=='other')return null;
-    return {text:`The ${lower(label)} motor (${name}) turned, but the encoder that counted is on the port of ${f.other}. Move ${name}’s encoder cable to its own port, or if ${f.other} turned instead, swap the power cables of ${name} and ${f.other}.`,
-      fault:{part:name,kind:'motor',fault:`Its encoder counts on the port of ${f.other}.`,check:'Check which encoder cable is in each port, and that the power cables are not swapped.'}};}
-  // After the climb, a motor that turned the robot (by the IMU) but whose own encoder never counted.
-  function encoderDead(name,label){return {text:`The ${lower(label)} motor (${name}) turned the robot, but its encoder did not count. Check its encoder cable.`,
-    fault:{part:name,kind:'motor',fault:'It turns, but its encoder does not count.',check:'Check its encoder cable at both ends.'}};}
+    return {text:`Torque powered the ${lower(label)} motor (${name}) and saw counts on the port of ${f.other}. Check which wheel moved and where each encoder and motor cable is plugged in.`,
+      fault:{part:name,kind:'motor',fault:`The encoder on ${f.other}’s port counted when Torque powered this motor.`,check:'Check which wheel turns and follow the cables to their ports.'}};}
   // still: DeckImuDriveCal.stillOf over the readings at rest. -> sentence | null
   function imuProblem(still,{noisyDeg=1}={}){if(!still||still.n<5)return 'The IMU gives no reading. Check its name in Setup → Configure.';
     if(!(still.sd<=noisyDeg))return `The IMU wanders ${finite(still.sd)?still.sd.toFixed(1):'a lot'}° with the robot still. Check that the hub is screwed down and nothing touches the robot.`;
@@ -81,7 +77,7 @@
   function hubCheck(rec,mount,L){const up=L.setupUp(mount),agree=rec.axis===up.axis&&rec.sign===up.sign;if(agree)return {agree:true,text:''};
     const facing=rec.axis==='Z'?`its logo faces ${rec.sign>0?'up':'down'}`:rec.axis==='Y'?`its USB ports face ${rec.sign>0?'up':'down'}`:'its logo and its USB ports both face sideways';
     const setup=`Setup → Mechanisms has the Control Hub with its logo facing ${mount?.hubLogo||'up'} and its USB ports facing ${mount?.hubUsb||'forward'}`;
-    return {agree:false,text:`${setup}, but the robot’s turns say ${facing}. Torque used what it measured, so the robot turns the right way. Change the hub’s facing in Setup → Mechanisms so the rest of Torque agrees.`};}
+    return {agree:false,text:`${setup}, but the robot’s turns say ${facing}. Change the hub’s facing in Setup → Mechanisms to match the robot.`};}
 
   // ---------------------------------------------------------------- 2. front and back, from a slide
   // The motors in the run's order (front left, front right, back left, back right) with the front and back of one side
@@ -114,11 +110,11 @@
       const a=h.vsOthers?.ampsAtRef;if(finite(a)&&a>=LIMITS.ampsRatio){score-=8;reasons.push(`The ${label} motor draws ${a.toFixed(1)} times the current of the others at ${pct(h.refPower||.2)}. That costs battery over a match. Check it for rubbing.`);}}
     const most=Math.max(2,LIMITS.driftShare*(finite(turnDeg)?turnDeg:0));// 2°: the least a pulse's turn says anything (DeckImuDriveCal.LIMITS.floorDeg)
     for(const s of straight){if(!finite(s.dYaw)||Math.abs(s.dYaw)<=most)continue;score-=6;
-      reasons.push(`${s.label} turned the robot ${Math.abs(s.dYaw).toFixed(1)}° to the ${s.dYaw>0?'left':'right'}. One side pulls harder than the other.`);}
+      reasons.push(`${s.label} turned the robot ${Math.abs(s.dYaw).toFixed(1)}° to the ${s.dYaw>0?'left':'right'}.`);}
     if(turn&&!turn.ok){score-=10;reasons.push('Turn tuning could not make the robot stop inside its tolerance every time. It may slide on this floor, or a wheel drags.');}
     else if(turn&&finite(turn.worst)&&finite(turn.tolerance)&&turn.worst>turn.tolerance){score-=4;reasons.push(`The tuned turns stopped up to ${turn.worst.toFixed(1)}° off, a little more than the ${turn.tolerance}° allowed.`);}
     score=Math.max(0,Math.min(100,Math.round(score)));const grade=score>=85?'good':score>=60?'fair':'poor';
-    const still=reasons.length?'The robot still drives, and Torque tuned it to make up for these, so your code drives it evenly.':'Nothing on the chassis looks stiff, and it drives straight.';
+    const still=reasons.length?'This score reflects the responses seen in the chassis tests.':'The chassis tests found no large response differences.';
     return {score,grade,reasons,parts,still};}
 
   // ---------------------------------------------------------------- 7. compensation
@@ -153,5 +149,5 @@
     return b?{top:b.power,least:res.least,slowFrom:b.slowFrom,brake:b.brake,done:tol,rate:b.rate,coast:b.coast,worst:b.worst,seconds:b.seconds,repeats:res.repeats,rounds:res.rounds,at,by}
       :{done:tol,rounds:res?.rounds||[],repeats:res?.repeats,none:true,problem:res?.problem||'',at,by};}
 
-  return {PHASES,LIMITS,inOrder,encoderFinding,encoderProblem,encoderDead,imuProblem,axisWatch,pickAxis,hubCheck,swapSide,slideNext,SLIDE_FAIL,healthScore,compensation,compensates,motionOf,turnProfile,join};
+  return {PHASES,LIMITS,inOrder,encoderFinding,encoderProblem,imuProblem,axisWatch,pickAxis,hubCheck,swapSide,slideNext,SLIDE_FAIL,healthScore,compensation,compensates,motionOf,turnProfile,join};
 });

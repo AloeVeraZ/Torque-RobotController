@@ -50,12 +50,13 @@
     // The heading the robot's own code steers by (headingOf above).
     const headingSource=()=>headingOf(p(),C());
     const PODS={odometry:[['par','forward'],['perp','strafe']],odometry3:[['par_left','forward'],['par_right','forward'],['perp','strafe']]};
-    const pods=()=>(PODS[loc()]||[]).map(([key,axis])=>({key,axis,name:dev(key)||key}));
+    const pods=()=>{const rows=globalThis.DeckWiring.state(p()).rows;return (PODS[loc()]||[]).map(([key,axis])=>{
+      const r=rows.find(x=>x.key==='robot.'+key);return {key,axis,name:r?.via||r?.name||dev(key)||key};});};
     const v=()=>debug?.values?.()||{};
     const live=()=>!!debug?.running?.();
     // What a pod has rolled, in inches as the robot's code would count it now (its direction and scale as set).
     const podInches=(key,ticks)=>{const o=opts.odometry().pods[key]||{};return ticks*(o.reversed?-1:1)/opts.podTicks*(o.scale||1);};
-    const ppInches=(axis,ticks)=>{const o=opts.odometry().pinpoint;return ticks*(o[axis==='x'?'xReversed':'yReversed']?-1:1)/opts.podTypes[o.pods]/MM;};
+    const ppInches=(axis,ticks)=>{const o=opts.odometry().pinpoint;return ticks*(o[axis==='x'?'xReversed':'yReversed']?-1:1)/(o.ticksPerMm??opts.podTypes[o.pods])/MM;};
     function snapshot(){const r=v(),out={};for(const d of pods())out[d.key]=r[`m:${d.name}:pos`];if(loc()==='fused'){const n=dev('pinpoint')||'pinpoint';out.ex=r[`i:${n}:ex`];out.ey=r[`i:${n}:ey`];}if(loc()==='optical'){const n=dev('otos')||'sensor_otos';out.ox=r[`i:${n}:x`];out.oy=r[`i:${n}:y`];}return out;}
     // ---- the tests: each records from Start to Done, following the heading through every reading
     // The heading is followed the way the left turn says, so a turn to the left counts up (the spin's pod places depend on it).

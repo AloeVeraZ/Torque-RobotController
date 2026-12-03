@@ -607,9 +607,10 @@ let sentOpMode=null,robotCheck=null,robotDebug=null,debugBusy=null,servoTest=nul
 // mode knows Torque is still there: 3 s without a new count and it turns the port off by itself.
 function servoLiveWrite(){const l=servoLive;if(!l)return;if(l.writing){l.again=true;return;}l.writing=true;l.seq++;
   robotLink.servoPlan({port:l.port,hub:l.hub,enable:l.enable,live:true,us:l.us,seq:l.seq}).catch(()=>{}).finally(()=>{l.writing=false;if(servoLive===l&&l.again){l.again=false;servoLiveWrite();}});}
-const debugStop=async()=>{const debug=robotDebug;if(!debug)return;debug.stop();const over=await Promise.race([debug.ended.then(()=>true,()=>true),delay(5000).then(()=>false)]);
+const debugStop=async(confirm=false)=>{const debug=robotDebug;if(!debug)return true;debug.stop('stopped',confirm);const over=await Promise.race([debug.ended.then(why=>why,()=>null),delay(5000).then(()=>false)]);
   // Given up on: what comes next must not be reached by a late stop of this one's. The page still hears that it ended.
-  if(!over&&!debug.told){debug.told=true;debug.abandon();emit('robot-link-debug',{ended:'stopped'});}if(robotDebug===debug)robotDebug=null;};
+  if(over===false&&!debug.told){debug.told=true;debug.abandon();emit('robot-link-debug',{ended:'stopped'});}if(robotDebug===debug)robotDebug=null;
+  return over==='stopped'||over==='ended';};
 // A hub whose Robot Controller app really crashed on Torque Debug: it does not go on that hub again until someone presses for it. Kept on this computer, so relaunching does not try again.
 const debugTripFile=()=>path.join(app.getPath('userData'),'torque-debug-crashes.json');
 const debugTrips=()=>{try{const all=JSON.parse(fs.readFileSync(debugTripFile(),'utf8'));return all&&typeof all==='object'?all:{};}catch{return {};}};
@@ -802,7 +803,10 @@ async function robotLinkAction(action,data){
   if(action==='debug-camera')return !!robotDebug?.camera(data?.on===true);
   if(action==='debug-mm-spin')return robotDebug?.mm&&state.page==='setup'?robotDebug.spin(data?.name,data?.power):false;
   if(action==='debug-send')return !!robotDebug?.send(String(data?.line||''));
-  if(action==='debug-stop'){await debugStop();return true;}
+  if(action==='debug-stop'){
+    const confirm=data?.confirm===true;
+    if(confirm&&(robotDebug?.mm||debugBusy||robotCheck||servoTest||sending||robotWork))throw Error('Stop the other robot work before opening Pedro AutoTune.');
+    return await debugStop(confirm)||!confirm;}
   // Calibrate → Camera runs it by itself, and that gives way to anything a student asks of the robot, until something has driven an output (debug-claim).
   if(action==='debug-claim'){if(robotDebug)robotDebug.auto=false;return true;}
   if(action==='debug-release'){if(robotDebug)robotDebug.auto=true;return true;}

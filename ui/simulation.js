@@ -1630,7 +1630,9 @@ public class MyAuto implements DeckAutonomous {
   $('#sim-export-teamcode').onclick=async()=>{try{if(!L().route||L().route.unclear?.length)throw Error(noRoute());const out=teamCode(L().route),r=await api.simFile('teamcode-save',{files:out.files,keep:out.keep,retire:out.retire});if(r)status('#sim-export-status',`Wrote ${r.count} TeamCode files under ${r.name}${r.kept?.length?` (kept your ${r.kept.join(', ')})`:''}.${r.retired?.length?` Took the empty ${r.retired.join(', ')} out of your RobotActions.java, because Torque runs ${r.retired.length>1?'those actions':'that action'} itself now (the old file is beside it, as RobotActions.java.bak).`:''} Op mode: ${out.opMode.split('.').pop()}. Put your mechanism code in RobotActions.java.`);}catch(e){status('#sim-export-status',e.message);}};
   // Pedro Pathing 3: the route, its OpMode and action slots for a TeamCode built from the Pedro Quickstart.
   function pedroCode(route){const l=L(),lay={name:l.name,field:l.field,fieldName:GAMES[l.field],width:l.width,height:l.height,start,zones:l.zones};if(!info)throw Error('Wait for the simulation to load.');
-    return window.DeckSimPedro.files({route,layout:lay,mechanisms:robotMechanisms(),kinematics:project.kinematics,localization:project.sensors.localization,target:info.target,robot:info.robot,setupName:project.setupName,packageName:project.export.packageName,className:exportClass(),defaultPower:project.tuning.maxPathSpeed??.8,hardware:window.DeckSimFtc.hardwareIfSupported(info.robot,project.sensors.localization),tuning:info.tuning});}
+    const calibration=window.DeckAutoCalibration,measuredTuning=window.DeckPedroCalibration?.measured(project.calibration?.chassis,calibration?.dependency(project,'foresight'));
+    const measuredHardware=window.DeckPedroHardwareCalibration?.measured(project);
+    return window.DeckSimPedro.files({route,layout:lay,mechanisms:robotMechanisms(),kinematics:project.kinematics,localization:project.sensors.localization,target:info.target,robot:info.robot,setupName:project.setupName,packageName:project.export.packageName,className:exportClass(),defaultPower:project.tuning.maxPathSpeed??.8,hardware:window.DeckSimFtc.hardwareIfSupported(info.robot,project.sensors.localization),tuning:info.tuning,measuredTuning,driveCalibration:calibration?.driveCalibration(project),measuredHardware});}
   $('#sim-export-pedro').onclick=async()=>{try{if(!L().route||L().route.unclear?.length)throw Error(noRoute());const out=pedroCode(L().route),r=await api.simFile('teamcode-save',{files:out.files,keep:out.keep,retire:out.retire});if(r){status('#sim-export-status',`Wrote ${r.count} Pedro Pathing ${window.DeckSimPedro.PEDRO_VERSION} files under ${r.name}${r.kept?.length?` (kept your ${r.kept.join(', ')})`:''}. Op mode: ${out.opMode.split('.').pop()}. It uses the Follower from your Quickstart’s pedro/Constants.java.`);$('#sim-export-ready').dataset.pedro='1';checklist(out.checklist);}}catch(e){status('#sim-export-status',e.message);}};
   // What an export proves and what the team still has to do, shown under the export buttons.
   // The Control Hub checklist for the current route; re-read when opened, since the route may have been re-planned.
@@ -5449,7 +5451,11 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   let hubImusWas={};
   // A wheel's motor checked (Electronics' Yes or No, or Field camera's Automatic calibration): which way it is mounted goes to
   // Setup, and Mechanisms takes the wheel as checked, so its together moves are checked again.
-  function wheelChecked(key,{reversed,enc}){if(sampleOn())return;project.robot.devices={...project.robot.devices,[key]:{...project.robot.devices?.[key],reversed:!!reversed}};const ch=(project.calibration.chassis??={});ch.pods={...ch.pods,[key]:{...ch.pods?.[key],drive:true,enc:enc<0?-1:1}};delete ch.moves;calKeepRead(()=>applyWiring(structuredClone(project.robot.wiring)));}
+  function wheelChecked(key,{reversed,enc,verified=true}){if(sampleOn())return;project.robot.devices={...project.robot.devices,[key]:{...project.robot.devices?.[key],reversed:!!reversed}};
+    const ch=(project.calibration.chassis??={}),pod={...ch.pods?.[key]};
+    if(verified===true)pod.drive=true;else if(verified===false){delete pod.drive;delete pod.enc;}
+    if(Number.isFinite(enc))pod.enc=enc<0?-1:1;
+    ch.pods={...ch.pods,[key]:pod};delete ch.moves;calKeepRead(()=>applyWiring(structuredClone(project.robot.wiring)));}
   // Setup's copy of the Control Hub IMU's way round (robot.odometry.imu.reversed), which Simulate and every export read.
   function imuReversedSet(on){const o={...project.robot.odometry},im={...o.imu};if(on)im.reversed=true;else delete im.reversed;if(Object.keys(im).length)o.imu=im;else delete o.imu;project.robot=C.robot({...project.robot,odometry:o},project.controller);save();}
   linksCal=window.DeckLinks&&calRoot?window.DeckLinks.create({box:$('#cal-links'),debug:{running:()=>!!liveDebug?.running(),start:()=>liveDebug?.begin?liveDebug.begin():liveDebug?.start(),state:()=>liveDebug?.state?.()||{},send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),listen:fn=>liveDebug?liveDebug.listen(fn):()=>{},latest:()=>liveDebug?.latest()||{},found:()=>liveDebug?.found?.()||[],state:()=>({...(liveDebug?.state?.()||{}),problem:calAutoText})},
@@ -5473,7 +5479,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // Before Automatic calibration or Mechanisms' automatic left turn moves the robot: each drive motor's current (ui/motor-check.js)
   // on a real robot over Torque Debug; null (nothing to check) with no robot.
   // A MotionModule cannot measure current, so there is nothing to check before its motors run.
-  function driveMotorsOn(names){if(project.controller==='motionmodule')return Promise.resolve(null);return (setupConn||setupRobot)&&liveDebug?.running?.()&&window.DeckMotorCheck?window.DeckMotorCheck.create({debug:liveDebug}).motorsOn(names,{presence:true}):Promise.resolve(null);}
+  function driveMotorsOn(names,still){if(project.controller==='motionmodule')return Promise.resolve(null);return (setupConn||setupRobot)&&liveDebug?.running?.()&&window.DeckMotorCheck?window.DeckMotorCheck.create({debug:liveDebug}).motorsOn(names,{presence:true,still}):Promise.resolve(null);}
   chassisCal=window.DeckChassisCal&&calRoot?window.DeckChassisCal.create({box:$('#cal-chassis'),motionModule:()=>project.controller==='motionmodule',motionRoles:mmRoles,motorsOn:names=>driveMotorsOn(names),debug:{running:()=>!!liveDebug?.running(),start:()=>liveDebug?.begin?liveDebug.begin():liveDebug?.start(),state:()=>liveDebug?.state?.()||{},send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),values:()=>liveDebug?.values()||{},listen:fn=>liveDebug?liveDebug.listen(fn):()=>{}},project:()=>project,C,save:()=>calSave(),
     devices:()=>window.DeckLinks.devices(project.controller==='ftc'?project.calibration?.hub?.readout||[]:[],liveDebug?.latest()?.manifest||null),cpr:()=>{const r=window.DeckWiring.state(project).rows.find(x=>x.role==='drive');return window.DeckHardware.MODELS[r?.model]?.cpr||537.7;},
     toElectronics:()=>{calSelect('electronics');$('#cal-links').scrollIntoView({block:'start'});},toSimulate:()=>toSetupParts(),config:()=>project.calibration?.hub?.name||'',
@@ -5591,21 +5597,22 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       restore:snap=>{if(!snap)return;const p=snap.sim?sampleProject():project;window.DeckFieldAuto.recordsBack(p,snap,C);
         if(!snap.sim)calKeepRead(()=>applyWiring(structuredClone(project.robot.wiring)));autoSaved(snap.sim);},
       write:r=>{const sim=autoSim();window.DeckFieldAuto.keepFound(autoTarget(),r,{C,L:window.DeckLinks,K:window.DeckChassisCal,sim,
-          setNames:devices=>chassisToSimulate(devices),setWheel:wheelChecked,setImuReversed:imuReversedSet});
+          setNames:devices=>chassisToSimulate(devices),setWheel:wheelChecked,setImuReversed:imuReversedSet,hardware:p=>window.DeckAutoCalibration?.dependency(p,'drive')});
         if(!sim)calKeepRead(()=>applyWiring(structuredClone(project.robot.wiring)));
         autoSaved(sim);}};
     function autoSaved(sim){if(!sim)calSave();linksCal?.refresh();chassisCal?.refresh?.();calRender();}
     window.DeckFieldAuto.host({
-      motorsOn:names=>driveMotorsOn(names),
+      motorsOn:(names,still)=>driveMotorsOn(names,still),
       drivetrain:()=>project.robot?.drivetrain||'mecanum',
       wheels:()=>C.moduleLayout(project.robot),
       robotHalf:()=>Math.max(6,Math.min(project.robot.length||18,project.robot.width||18)/2),
       robotConnected:()=>!autoSim(),
       camera:()=>fieldCam?.state?.()?.st?.source?.kind||'',
-      debug:{running:()=>!!liveDebug?.running(),send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),values:()=>liveDebug?.values()||{},listen:fn=>liveDebug?liveDebug.listen(fn):()=>{}},
+      debug:{running:()=>!!liveDebug?.running(),send:line=>liveDebug?liveDebug.send(line):Promise.resolve(false),values:()=>liveDebug?.values()||{},latest:()=>liveDebug?.latest()||{},listen:fn=>liveDebug?liveDebug.listen(fn):()=>{}},
+      hardware:()=>window.DeckAutoCalibration?.dependency(autoTarget(),'drive'),
       needDebug:on=>{if(fieldAutoDebug===!!on)return;fieldAutoDebug=!!on;void debugAutoTick();},
       // The four drive motors: Electronics' wheel picks, else its guess from the configuration's names; which way each is kept now.
-      chassis:()=>{const p=autoTarget(),L=window.DeckLinks,K=window.DeckChassisCal,sim=autoSim(),mm=!sim&&project.controller==='motionmodule';
+      chassis:mode=>{const p=autoTarget(),L=window.DeckLinks,K=window.DeckChassisCal,sim=autoSim(),mm=!sim&&project.controller==='motionmodule';
         const live=sim?null:liveDebug?.latest(),manifest=live?.manifest,devs=L.devices(autoReadout(),mm&&manifest?.controller!=='motionmodule'?null:manifest);
         const kept=p.calibration?.electronics?.chassis,c=kept?.type==='mecanum'&&kept.slots&&Object.values(kept.slots).some(x=>x?.motor)?kept:L.guessChassis('mecanum',devs);
         const guess=mm?mmRoles():Object.fromEntries(Object.entries(c.slots||{}).map(([k,v])=>[k,v?.motor||''])),ch=K.chassisOf(p,C),reversed={};
@@ -5613,18 +5620,19 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
         // What it turns by: the Control Hub's IMU, or a goBILDA Pinpoint (with its pods, or alone).
         // Which way the IMU counts a left turn as Torque knows it now (IMU only reads it so): Electronics' left turn, else the
         // hub axis Setup → Mechanisms has pointing up. {axis, sign}.
-        const left=K.pinHeading(ch)?ch.pinLeft:ch.imuLeft,up=left&&!left.stale&&(left.sign===1||left.sign===-1)?{axis:left.axis==='heading'?'heading':left.axis||'Z',sign:left.sign,from:'left'}:K.pinHeading(ch)?{axis:'heading',sign:1,from:'setup'}:{...L.setupUp(ch.mount),from:'setup'};
+        const hub=mode==='imu'||K.hubHeading(ch),pin=!hub&&K.pinHeading(ch);
+        const imu=hub&&mode==='imu'&&!sim?(manifest?.i2c?.find(d=>d.n===ch.imu&&d.k==='imu')||manifest?.i2c?.find(d=>d.k==='imu'&&d.h===173))?.n||ch.imu:ch.imu;
+        const left=pin?ch.pinLeft:ch.imuLeft||L.leftOf(p.calibration,imu);
+        const up=left&&!left.stale&&(left.sign===1||left.sign===-1)?{axis:left.axis==='heading'?'heading':left.axis||'Z',sign:left.sign,from:'left'}:pin?{axis:'heading',sign:1,from:'setup'}:{...L.setupUp(ch.mount),from:'setup'};
+        const hardware=window.DeckAutoCalibration?.dependency(p,'drive');
         if(mm){const index=manifest?.controller==='motionmodule'?manifest.i2c.findIndex(d=>d.k==='imu'):-1;
           const imu=index>=0?manifest.i2c[index].n:'',seen=L.leftOf(p.calibration,imu);
-          return {names:Object.values(guess).filter(Boolean),guess,reversed,imu,imuKind:'module',imuReady:index>=0&&Number.isFinite(live.frame?.i?.[index]?.v?.yaw),
+          return {names:Object.values(guess).filter(Boolean),guess,reversed,imu,imuKind:'module',hardware,imuReady:index>=0&&Number.isFinite(live.frame?.i?.[index]?.v?.yaw),
             up:seen?.where==='MotionModule'?{axis:seen.axis,sign:seen.sign,from:'left'}:{axis:'Z',sign:1,from:'module'}};}
-        return {names:Object.values(guess).filter(Boolean),guess,reversed,imu:K.hubHeading(ch)?ch.imu:K.pinHeading(ch)?ch.pinpoint:'',imuKind:K.pinHeading(ch)?'pinpoint':'hub',up,mount:C.hubMounting(p.robot||{})};},
-      // General chassis tuning: inches a drive encoder tick (for X and Y), and on a real robot its turn tuning, IMU tuning's own
-      // tune job in Calibrate → Mechanisms (ui/sim-chassis-cal.js tune), with the left turn it measured kept first.
+        const encoderRoles=window.DeckAutoCalibration?.encoderRoles(p)||{};
+        return {names:Object.values(guess).filter(Boolean),encoderNames:Object.keys(encoderRoles).filter(n=>encoderRoles[n]==='drive'),guess,reversed,
+          imu:hub?imu:pin?ch.pinpoint:'',imuKind:pin?'pinpoint':'hub',up,mount:C.hubMounting(p.robot||{}),encoderRoles,hardware,headingForExport:K.hubHeading(ch)?'hub':K.pinHeading(ch)?'pinpoint':'other'};},
       inPerTick:()=>{const t=window.DeckChassisCal.chassisOf(autoTarget(),C).driveTicksPerIn;return t>0?1/t:NaN;},
-      // A MotionModule has no encoders and cannot run IMU tuning's U job: General chassis tuning measures no X and Y speed on it,
-      // and tunes the turn itself from the IMU (ui/imu-drive-cal.js turnTwin), as it does for the simulated robot.
-      tuneTurn:left=>chassisCal?.tune?chassisCal.tune(left):{done:Promise.resolve({rounds:[],best:null,problem:'Calibrate → Mechanisms is not ready, so the turn was not tuned.'}),stop(){}},
       records:autoRecords,
       away:()=>document.visibilityState==='hidden'||!(calibrating&&(calTop==='fieldcam'||calTop==='imucal'))});
     // Calibrate → General chassis tuning: the same pane, IMU only (ui/chassis-tune.js and ui/imu-drive-cal.js through DeckFieldAuto), on a page of its own with no camera.
