@@ -68,9 +68,22 @@
 .fc-rtag-pic > img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: contain; }
 .fc-rtag > figcaption { margin-top: 6px; color: var(--muted); font-size: var(--text-sm); text-align: center; }
 .fc-ask { color: var(--text); font-weight: 600; }
+.cal-procedure-dialog { width: min(640px, calc(100% - 32px)); }
+.cal-procedure-dialog [data-proc-body] { display: grid; gap: var(--space-3); }
+.cal-procedure-dialog :is(.button-row, p, ol) { margin-block: 0; }
+.cal-procedure-dialog [data-proc-status]:not(:empty) { margin-top: var(--space-3); }
+.cal-procedure-dialog .proc-pose, .cal-procedure-dialog .proc-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(118px, 100%), 1fr)); gap: var(--space-2); margin-block: var(--space-3); }
+.cal-procedure-dialog .proc-pose { padding: 0; border: 0; }
+.cal-procedure-dialog legend { font-weight: 600; }
 .fc-auto { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 /* Calibrate → General chassis tuning: the same pane (ui/field-camera-auto.js, IMU only) on a page of its own, one column at a reading width. */
 .cal-imucal { max-width: 72ch; min-width: 0; }
+.cal-imucal .cal-phase-list { display: flex; flex-wrap: wrap; column-gap: 18px; row-gap: 4px; padding: 0; list-style: none; color: var(--muted); }
+.cal-phase-list [aria-current="step"] { color: var(--accent-text); font-weight: 600; }
+.cal-phase-list [data-state="stopped"], .cal-phase-list [data-state="incomplete"] { color: var(--warn); }
+.cal-imucal .fca-procedure { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: center; gap: 8px 14px; margin-block: 8px; }
+.cal-imucal .fca-procedure p { margin: 0; }
+@media (max-width: 600px) { .cal-imucal .fca-procedure { grid-template-columns: minmax(0, 1fr); } }
 /* Its results (the phases, the health score, what Torque found) can be longer than the window: the page scrolls inside Calibrate, which clips. */
 #cal-panel-imucal { overflow-y: auto; min-height: 0; overscroll-behavior: contain; }
 .fc-rt-robot { fill: var(--raised); stroke: var(--line-strong); stroke-width: 2; }

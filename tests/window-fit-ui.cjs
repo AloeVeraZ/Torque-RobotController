@@ -84,7 +84,8 @@ function check(along){
       ['Setup → SWYFT Programmer',()=>click('#setup-view .setup-flow [data-flow=swyft]')],
       ['Setup → Servo Test',()=>click('#setup-view .setup-flow [data-flow=servotest]')],
       ['Setup → Debug',()=>click('#setup-view .setup-flow [data-flow=debug]')],
-      ['Calibrate → Electronics',async()=>{await go('calibrate');await click('#cal-tab-electronics');}],
+      ['Calibrate → General chassis tuning',async()=>{await go('calibrate');await click('#cal-tab-imucal');}],
+      ['Calibrate → Electronics',async()=>{await go('calibrate');const sample=page.locator('#cal-gate-sim');if(await sample.isVisible())await sample.click();await click('#cal-tab-electronics');}],
       ['Calibrate → Mechanisms',()=>click('#cal-tab-mechanisms')],
       ['Calibrate → Camera',()=>click('#cal-tab-camera')],
       // The first visit waits for Simulate to load its field and robot.

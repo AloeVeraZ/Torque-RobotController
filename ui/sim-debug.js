@@ -34,14 +34,33 @@
     if(md.kind==='axonFeedback')return `${fix((1-v/span)*360,1)}°`;
     if(md.kind==='potentiometer'){/* REV: V = 445.5·(θ−270)/(θ²−270θ−36450), solved for θ (non-linear) */const a=v,b=-270*v-445.5,c=-36450*v+445.5*270;const d=b*b-4*a*c;if(!a||d<0)return '';return `${fix((-b-Math.sqrt(d))/(2*a),1)}° (REV curve)`;}
     if(md.degrees)return `${fix(v/span*md.degrees,1)}°`;return '';}
-  function create({host,api,native,project,link,retry=()=>{},holding=()=>false,onChange=()=>{},onSensing=()=>{},encoder=()=>undefined,alsoWanted=()=>false,sample=()=>null,mm={}}){
+  function create({host,api,native,project,link,sessionTarget=()=>link().host,handoff=()=>false,retry=()=>{},holding=()=>false,onChange=()=>{},onSensing=()=>{},encoder=()=>undefined,alsoWanted=()=>false,sample=()=>null,mm={}}){
     // flowing: from the robot's first line until it ends, readings are on their way.
     let flowing=false;
     let manifest=null,frame=null,frames=[],running=false,starting=false,plot=new Set(),edges={},seen={},pulse=null,lastPaint=0,paintQueued=false;
     // auto: Calibrate → Camera started this run by itself. Anything but the camera's own settings means someone is working with the outputs, so from then on it is theirs and nothing takes it away.
     let auto=false,problemText='';
-    const claim=()=>{if(auto){auto=false;void api.robotLink('debug-claim').catch(()=>{});}};
-    const send=line=>{if(!native||!running)return Promise.resolve(false);if(!/^[VDKW]\t/.test(line))claim();return api.robotLink('debug-send',{line}).catch(()=>false);};
+    let session=null;
+    const currentSession=()=>!!session&&session.target===sessionTarget();
+    // Commands and events carry the same start token across IPC, including when the old link ends late.
+    async function launch(target,data){
+      if(!target||target!==sessionTarget()||handoff())throw Error('The selected robot changed or is in Pedro AutoTune.');
+      const next={target,id:crypto.randomUUID()};session=next;manifest=null;frame=null;
+      try{await api.robotLink('debug-start',{...data,serial:link().serial,session:next.id});}
+      catch(err){if(session===next)session=null;throw err;}
+      if(session!==next||target!==sessionTarget()||handoff()){
+        await api.robotLink('debug-stop',{session:next.id}).catch(()=>false);
+        throw Error('The selected robot changed while Torque Debug was starting.');
+      }
+    }
+    function syncTarget(){
+      if(!session||currentSession())return;
+      const old=session;session=null;manifest=null;frame=null;
+      void api.robotLink('debug-stop',{session:old.id}).catch(()=>false);
+      event({ended:'lost'});
+    }
+    const claim=()=>{if(auto){auto=false;void api.robotLink('debug-claim',{session:session?.id}).catch(()=>{});}};
+    const send=line=>{if(!native||!running||!currentSession()||handoff())return Promise.resolve(false);if(!/^[VDKW]\t/.test(line))claim();return api.robotLink('debug-send',{line,session:session.id}).catch(()=>false);};
     const listeners=new Set(),cameraListeners=new Set(),endListeners=new Set();
     // Why live debug last ended and when (performance.now()), for a page that has to tell a lost connection from a restart.
     let lastEnd=null;
@@ -192,7 +211,7 @@
     function mmSpinStop(){if(!mmSpin)return;const {name}=mmSpin;mmSpin=null;mmAnswers.delete(name);mmAskPaint(name);}
     async function mmSpinRun(name){if(mmSpin||held||!native||!running)return;
       const pct=mmPct(name),spin={name};mmSpin=spin;mmAnswers.set(name,{stage:'running',pct});mmAskPaint(name);claim();
-      const ok=await api.robotLink('debug-mm-spin',{name,power:pct/100}).catch(()=>false);
+      const ok=currentSession()&&await api.robotLink('debug-mm-spin',{name,power:pct/100,session:session.id}).catch(()=>false);
       if(mmSpin!==spin)return;
       if(!host.offsetParent||document.hidden){mmSpinStop();return;}
       mmSpin=null;mmAnswers.set(name,{stage:ok?'wheel':'stopped'});mmAskPaint(name);}
@@ -294,6 +313,9 @@
       q('[data-debug-legend]').innerHTML=legend.join('');}
     // ---- events from the robot link
     function event(e){
+      if(e.target!==undefined&&e.target!==sessionTarget()||e.session!==undefined&&e.session!==session?.id)return;
+      if(session&&!currentSession()){syncTarget();return;}
+      if((e.manifest||e.frame||e.camera)&&(!currentSession()||handoff()))return;
       if(e.camera){for(const fn of cameraListeners)fn(e.camera);return;}
       if(e.manifest){manifest=e.manifest;sensed(x=>{x.read=true;for(const d of e.manifest.i2c||[])x.i2c[d.n]={kind:d.k||'',on:x.i2c[d.n]?.kind===(d.k||'')?x.i2c[d.n].on:undefined};for(const n of Object.keys(x.i2c))if(!(e.manifest.i2c||[]).some(d=>d.n===n))delete x.i2c[n];return x;});frame=null;flowing=true;rebuilt=false;frames=[];edges={};seen={};onRobot=true;for(const [n,c] of checks)if(c.state!=='pass'&&c.state!=='fail')checks.delete(n);cables.clear();cablePairs.clear();status('Live: reading the robot','live');steps();layout();checkPaint();onChange();return;}
       if(e.frame){const prev=values(frame);frame=e.frame;frames.push(frame);const cut=frame.t-(SPAN+2)*1000;while(frames.length&&frames[0].t<cut)frames.shift();
@@ -303,12 +325,12 @@
           if(counted.length||told.length)sensed(x=>{for(const n of counted)x.motors[n]=true;for(const [n,on] of told)x.i2c[n].on=on;return x;});}
         if(pulse)pulse.frames.push(frame);for(const fn of listeners)fn(frame,v);paint(false);return;}
       // Whatever was held is let go: a slider still pressed when the link drops must not send its power again when it is back.
-      if(e.ended||e.error){mmSpinStop();lastEnd={why:e.error?'error':e.ended,at:performance.now()};checkStop();zeroHolds();dialing=null;flowing=false;paint(true);running=false;starting=false;auto=false;status(e.error?e.error:{stopped:'Stopped',ended:'Torque Debug stopped on the robot',lost:'Lost the robot connection',time:'Stopped after an hour'}[e.ended]||'Stopped',e.error?'error':'');for(const fn of endListeners)fn(e);buttons();checkPaint();onChange();
+      if(e.ended||e.error){session=null;mmSpinStop();lastEnd={why:e.error?'error':e.ended,at:performance.now()};checkStop();zeroHolds();dialing=null;flowing=false;paint(true);running=false;starting=false;auto=false;status(e.error?e.error:{stopped:'Stopped',ended:'Torque Debug stopped on the robot',lost:'Lost the robot connection',time:'Stopped after an hour'}[e.ended]||'Stopped',e.error?'error':'');for(const fn of endListeners)fn(e);buttons();checkPaint();onChange();
         if(e.error&&NOT_BUILT.test(e.error)&&!rebuilt&&!lastAuto){rebuilt=true;void buildAndStart(false);}}}
     // lastAuto: the start that failed was one nobody pressed (Camera's, Calibrate's). Those are run by who asked for them, who try again their own way, so only a pressed start is built and started again here.
     let rebuilt=false,lastAuto=false;
-    async function buildAndStart(byItself){if(running||starting||installing||going)return;const {host:to,label}=link(),was=unplugs,extra=byItself?{auto:true}:{};going=true;buttons();
-      try{const ok=await install(to,extra);if(was!==unplugs||!ok)return;starting=true;buttons();status(`Starting Torque Debug on ${label}…`);await api.robotLink('debug-start',{host:to,...extra,...(lastBuild?.opMode?{opMode:lastBuild.opMode}:{})});if(was===unplugs){running=true;auto=!!byItself;}}
+    async function buildAndStart(byItself){if(handoff()||running||starting||installing||going)return;const target=sessionTarget(),{host:to,label}=link(),was=unplugs,extra=byItself?{auto:true}:{};going=true;buttons();
+      try{const ok=await install(to,extra);if(was!==unplugs||!ok)return;starting=true;buttons();status(`Starting Torque Debug on ${label}…`);await launch(target,{host:to,...extra,...(lastBuild?.opMode?{opMode:lastBuild.opMode}:{})});if(was===unplugs){running=true;auto=!!byItself;}}
       catch(e){if(was===unplugs)status(e.message,'error');}finally{going=false;starting=false;buttons();checkPaint();onChange();}}
     if(native&&api.onRobotDebug)api.onRobotDebug(event);
     // onRobot: whether the robot has this version of Torque Debug. null until asked; Start waits for true.
@@ -329,28 +351,30 @@
     let unplugs=0,installing=false;function unplugged(){mmSpinStop();unplugs++;flowing=false;paint(true);if(!starting&&!installing)return;starting=false;status('Lost the robot connection','');buttons();checkPaint();onChange();}
     const NOT_BUILT=/has no Torque Debug op mode|has no op mode/,NOT_UP=/Robot Controller app on this Control Hub is not answering/;
     async function start(){
+      syncTarget();if(handoff()||!sessionTarget())return;
       if(!native)return status('Live debug needs the installed app.','error');if(running||starting)return stop();if(going||installing)return;
-      const {host:to,label}=link(),was=unplugs;let opMode;going=true;starting=true;lastAuto=false;buttons();
+      const target=sessionTarget(),{host:to,label}=link(),was=unplugs;let opMode;going=true;starting=true;lastAuto=false;buttons();
       try{
         // Whether the robot has this version: asked every time, since a copy from another Torque, or none, looks the same from here.
-        status(`Checking ${label} for Torque Debug…`);const copy=await api.robotLink('debug-current',{host:to});if(was!==unplugs)return;onRobot=!!copy?.current;opMode=copy?.opMode||undefined;
+        status(`Checking ${label} for Torque Debug…`);const copy=await api.robotLink('debug-current',{host:to});if(was!==unplugs||target!==sessionTarget()||handoff())return;onRobot=!!copy?.current;opMode=copy?.opMode||undefined;
         let built=!onRobot;if(!onRobot){starting=false;buttons();const ok=await install(to);if(was!==unplugs||!ok)return;opMode=lastBuild?.opMode;starting=true;buttons();}
-        const begin=()=>{status(`Starting Torque Debug on ${label}…`);return api.robotLink('debug-start',{host:to,...(opMode?{opMode}:{})});};
+        const begin=()=>{status(`Starting Torque Debug on ${label}…`);return launch(target,{host:to,...(opMode?{opMode}:{})});};
         try{await begin();}catch(e){if(built||!NOT_BUILT.test(e.message))throw e;built=true;starting=false;buttons();const ok=await install(to);if(was!==unplugs||!ok)return;opMode=lastBuild?.opMode;starting=true;buttons();await begin();}
         if(was===unplugs)running=true;}
       catch(e){if(was===unplugs)status(e.message,'error');}finally{going=false;starting=false;buttons();checkPaint();onChange();}}
     async function stop({confirm=false}={}){
       if(confirm&&(starting||going||installing))return false;
-      mmSpinStop();checkStop();zeroHolds();
-      const stopped=await api.robotLink('debug-stop',{confirm}).catch(()=>false);
-      if(confirm&&!stopped)return false;
-      flowing=false;paint(true);running=false;auto=false;buttons();checkPaint();onChange();
+      const before=session;mmSpinStop();checkStop();zeroHolds();
+      const stopped=await api.robotLink('debug-stop',{confirm,session:before?.id}).catch(()=>false);
+      if(confirm&&!stopped||session&&session!==before)return false;
+      session=null;flowing=false;paint(true);running=false;auto=false;buttons();checkPaint();onChange();
       return stopped;}
     // Calibrate → Camera's way in, with nobody pressing anything: the robot's copy is asked about first and built only if it is not this one, so it builds once and not on every visit. The same install and the same start as the buttons here.
     // noStart: nobody pressed anything, so the Robot Controller app is not started (unless wake). build: build whatever the robot's copy says. mayBuild: whether a build may happen on this try at all. still: whether it is still wanted, before a build and again once it is done.
     // Answers {started}, {built:false, problem}, {cantBuild}, {error}, or {left}.
-    async function run({host:to=link().host,noStart=false,build=false,mayBuild=true,wake=false,still=()=>true}={}){
-      if(!native)return {error:'This needs the installed app.'};if(running||starting||installing)return {left:true};
+    async function run({host:to=link().host,noStart=false,build=false,mayBuild=true,wake=false,still:requested=()=>true}={}){
+      syncTarget();const target=sessionTarget(),still=()=>target===sessionTarget()&&!handoff()&&requested();
+      if(!native)return {error:'This needs the installed app.'};if(!target||handoff()||running||starting||going||installing)return {left:true};
       const was=unplugs,extra=noStart?{noStart:true}:{};let built=false;manifest=null;frame=null;starting=true;lastAuto=true;buttons();status('Getting ready…');
       try{const ask=()=>api.robotLink('debug-current',{host:to,...extra});
         // wake: opening the tab was the press, so a Robot Controller app that is not answering is started and asked again. Once in two minutes: an app that will not stay up is not started over and over.
@@ -359,8 +383,8 @@
         if(!copy?.current){if(!mayBuild){status('Torque Debug is not on this robot yet');return {cantBuild:true};}
           starting=false;const ok=await install(to,{auto:true,...extra});if(was!==unplugs)return {left:true};if(!ok)return {built:false,...lastBuild};opMode=lastBuild.opMode;built=true;starting=true;buttons();}
         if(!still()){status('Not connected');return {left:true,built};}
-        try{await api.robotLink('debug-start',{host:to,auto:true,opMode,...extra});}catch(e){if(built||!mayBuild||!NOT_BUILT.test(e.message))throw e;
-          starting=false;const ok=await install(to,{auto:true,...extra});if(was!==unplugs)return {left:true};if(!ok)return {built:false,...lastBuild};opMode=lastBuild.opMode;built=true;starting=true;buttons();await api.robotLink('debug-start',{host:to,auto:true,opMode,...extra});}
+        try{await launch(target,{host:to,auto:true,opMode,...extra});}catch(e){if(built||!mayBuild||!NOT_BUILT.test(e.message))throw e;
+          starting=false;const ok=await install(to,{auto:true,...extra});if(was!==unplugs)return {left:true};if(!ok)return {built:false,...lastBuild};opMode=lastBuild.opMode;built=true;starting=true;buttons();await launch(target,{host:to,auto:true,opMode,...extra});}
         if(was!==unplugs)return {left:true};running=true;auto=true;return {started:true,built};}
       catch(e){if(was===unplugs)status(e.message,'error');return was===unplugs?{error:e.message}:{left:true};}
       finally{starting=false;buttons();checkPaint();onChange();}}
@@ -369,10 +393,10 @@
     // warm: for a while after a Save it starts with no one looking, so it is already going when they get there.
     // warm: wanted for a while even off screen (after a Save). holdUntil: not before then, while the Robot Controller restarts with the new configuration.
     let warmUntil=0,holdUntil=0;
-    const wanted=()=>{if(root.deckHoldAuto||Date.now()<holdUntil||holding())return false;const here=!!host.offsetParent||!!alsoWanted();return here||Date.now()<warmUntil;};
+    const wanted=()=>{if(handoff()||root.deckHoldAuto||Date.now()<holdUntil||holding())return false;const here=!!host.offsetParent||!!alsoWanted();return here||Date.now()<warmUntil;};
     // Puts this version on the robot ahead of time if it has another, and only that: nothing starts. Once for a hub.
     let preparedFor=null;
-    async function prepare(to,serial){if(!native||root.deckHoldAuto||preparedFor===serial||running||starting||installing)return;preparedFor=serial;try{const copy=await api.robotLink('debug-current',{host:to,noStart:true});if(!copy?.current&&!running&&!starting&&!installing)await install(to,{auto:true,noStart:true}).catch(()=>{});}catch{}}
+    async function prepare(to,serial){if(handoff()||!native||root.deckHoldAuto||preparedFor===serial||running||starting||installing)return;preparedFor=serial;const target=sessionTarget();try{const copy=await api.robotLink('debug-current',{host:to,noStart:true});if(target===sessionTarget()&&!copy?.current&&!running&&!starting&&!installing)await install(to,{auto:true,noStart:true}).catch(()=>{});}catch{}}
     // What the last start that nobody pressed ran into, said here with Try again beside it until it starts (problem('') clears it).
     function problem(text){problemText=text||'';if(problemText)status(problemText,'error');buttons();}
     q('[data-debug-retry]').onclick=()=>{problemText='';buttons();retry();};
@@ -384,8 +408,8 @@
     document.addEventListener('keydown',e=>{if(e.code!=='Space'||e.repeat||!running||!host.offsetParent||e.target?.matches?.('textarea,[contenteditable],input:not([type]),input[type=text]'))return;e.preventDefault();e.stopPropagation();stopAll();},true);
     // lastBuild: what the last install answered, for run: {opMode} or {problem}. An error on the way, such as the crash guard's, is thrown again for run to say.
     let lastBuild=null;
-    async function install(host,extra={}){const {host:picked,label}=link(),to=host||picked,b=q('[data-debug-install]'),was=unplugs;b.disabled=true;installing=true;lastBuild=null;fixedNote('');buttons();status(`Putting Torque Debug on ${label} and building…`);
-      try{const r=await api.robotLink('debug-install',{host:to,...extra});if(was!==unplugs)return false;fixedNote(r?.fixedNote||'');lastBuild=r?.built===false?{problem:r.problem||'The robot could not build Torque Debug. Open its OnBot Java page to see why.'}:{opMode:r?.opMode};onRobot=!lastBuild.problem;status(lastBuild.problem||'Torque Debug is on the robot.',lastBuild.problem?'error':'');return !lastBuild.problem;}catch(e){if(was===unplugs){status(e.message,'error');if(host)throw e;}return false;}finally{installing=false;b.disabled=false;buttons();}}
+    async function install(host,extra={}){if(handoff())return false;const {host:picked,label}=link(),to=host||picked,b=q('[data-debug-install]'),was=unplugs;b.disabled=true;installing=true;lastBuild=null;fixedNote('');buttons();status(`Putting Torque Debug on ${label} and building…`);
+      try{const r=await api.robotLink('debug-install',{host:to,target:sessionTarget(),...extra});if(was!==unplugs)return false;fixedNote(r?.fixedNote||'');lastBuild=r?.built===false?{problem:r.problem||'The robot could not build Torque Debug. Open its OnBot Java page to see why.'}:{opMode:r?.opMode};onRobot=!lastBuild.problem;status(lastBuild.problem||'Torque Debug is on the robot.',lastBuild.problem?'error':'');return !lastBuild.problem;}catch(e){if(was===unplugs){status(e.message,'error');if(host)throw e;}return false;}finally{installing=false;b.disabled=false;buttons();}}
     function fixedNote(text){const p=q('[data-debug-fixed]');p.textContent=text;p.hidden=!text;}
     q('[data-debug-install]').onclick=()=>void install();
     // Hold-to-run: the slider sends while held and springs back to 0 when let go (pointer up, key up, focus lost). Its bar grows from the middle, the way it turns.
@@ -448,9 +472,9 @@
       checkPaint();onSensing();}
     // Start only (Calibrate's steps): a press while it is already starting or putting Torque Debug on the robot never stops it.
     function begin(){if(running||starting||going||installing)return;return start();}
-    return {reloadStored,begin,found:()=>found.slice(),sensing:()=>JSON.parse(JSON.stringify(sensing)),recheck,ready:()=>onRobot===true,known:()=>onRobot!==null,event,layout,start,run,install,stop,unplugged,wanted,prepare,warm:(ms,hold=0)=>{warmUntil=Date.now()+ms;holdUntil=Date.now()+hold;},send,pulse:pulseWatch,record,running:()=>running,shown:()=>!!host.offsetParent||!!alsoWanted(),problem,say:text=>status(text,''),
+    return {reloadStored,begin,found:()=>found.slice(),sensing:()=>JSON.parse(JSON.stringify(sensing)),recheck,ready:()=>onRobot===true,known:()=>onRobot!==null,event,layout,start,run,install,stop,unplugged,wanted,prepare,warm:(ms,hold=0)=>{warmUntil=Date.now()+ms;holdUntil=Date.now()+hold;},send,pulse:pulseWatch,record,running:()=>running&&currentSession(),syncTarget,shown:()=>!!host.offsetParent||!!alsoWanted(),problem,say:text=>status(text,''),
       // Torque's own again (see auto): whatever a test claimed it for ended when its page did.
-      release(){if(!running||auto)return;auto=true;void api.robotLink('debug-release').catch(()=>{});},state:()=>({running,starting:starting||going,installing,auto,ended:lastEnd,...said}),latest:()=>({manifest,frame}),values:()=>values(frame),onCamera(fn){cameraListeners.add(fn);return ()=>cameraListeners.delete(fn);},onEnd(fn){endListeners.add(fn);return ()=>endListeners.delete(fn);},listen(fn){listeners.add(fn);return ()=>listeners.delete(fn);}};
+      release(){if(!running||!currentSession()||auto)return;auto=true;void api.robotLink('debug-release',{session:session.id}).catch(()=>{});},state:()=>({running:running&&currentSession(),starting:starting||going,installing,auto,ended:lastEnd,...said}),latest:()=>({manifest:currentSession()?manifest:null,frame:currentSession()?frame:null}),values:()=>values(currentSession()?frame:null),onCamera(fn){cameraListeners.add(fn);return ()=>cameraListeners.delete(fn);},onEnd(fn){endListeners.add(fn);return ()=>endListeners.delete(fn);},listen(fn){listeners.add(fn);return ()=>listeners.delete(fn);}};
   }
   root.DeckLiveDebug={create,analogMeaning,i2cState,strayI2c,strayI2cWords,strayAnalog,strayAnalogWords};
 })(typeof globalThis==='object'?globalThis:this);

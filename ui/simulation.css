@@ -1018,7 +1018,7 @@
   .driver-station :is(#calibrate-view,#export-view):not([hidden]){height:calc(100vh - var(--bar-height));padding-bottom:12px;overflow:clip}
   :is(#calibrate-view,#export-view)>.cal-page{display:flex;flex-direction:column;height:100%;min-height:0}
   :is(#calibrate-view,#export-view)>.cal-page>*{flex:none}
-  :is(#calibrate-view,#export-view)>.cal-page>[role=tabpanel]:not([hidden]),#cal-panel-calibrate>[data-cal-panel]:not([hidden]){flex:1;min-height:0;display:flex;flex-direction:column}
+  :is(#calibrate-view,#export-view)>.cal-page>:is([role=tabpanel],[data-cal-top-panel]):not([hidden]),#cal-panel-calibrate>[data-cal-panel]:not([hidden]){flex:1;min-height:0;display:flex;flex-direction:column}
   #cal-electronics,#cal-links{flex:1;min-height:0;display:flex;flex-direction:column}
   :is(#calibrate-view,#export-view) .cal-elec2{flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
   :is(#calibrate-view,#export-view) .cal-elec-list,#cal-mech-pane,#cal-links .cal-elec-main>.cal-links,#cal-camera,#cal-camera .cal-cam-side,#export-auto-pane-send,#export-auto-pane-files,#export-teleop-pane-files,#export-teleop .rt-pane{min-height:0;overflow-y:auto;overscroll-behavior:contain}

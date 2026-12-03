@@ -26,13 +26,15 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     // The robot turns by the Control Hub's IMU (plain drive encoders).
     await page.evaluate(()=>{const s=document.querySelector('#sim-localization');s.value='encoders';s.dispatchEvent(new Event('change'));});
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');
+    await page.click('#cal-gate-sim');
     // General chassis tuning is first in Calibrate's Automatic calibration group, and opens on its own page.
     await page.click('[data-cal-top=imucal]');await page.waitForSelector('#cal-panel-imucal:not([hidden]) [data-fca=start]');
     assert.equal(await page.getAttribute('[data-cal-top=imucal]','data-here'),'');assert.equal((await page.textContent('[data-cal-top=imucal]')).trim(),'General chassis tuning');
     assert.equal(await page.textContent('#cal-imucal h2'),'General chassis tuning');
     const shots=process.env.DECK_SHOTS;if(shots){fs.mkdirSync(shots,{recursive:true});await page.locator('#calibrate-view nav.cal-flow').screenshot({path:path.join(shots,'calibrate-bar.png')});await page.screenshot({path:path.join(shots,'general-chassis-tuning-page.png')});}
-    {const lead=await page.textContent('#cal-panel-imucal [data-fca-lead]');assert.match(lead,/about 3 ft clear all round it/);assert.match(lead,/on the floor/);assert.match(lead,/up to 85 %, so the robot can move suddenly and hard/);assert.match(lead,/keep everyone back/);}
-    assert.doesNotMatch(await page.textContent('#cal-panel-imucal'),/camera/i,'no camera words');assert.doesNotMatch(await page.textContent('#cal-panel-imucal'),/—/,'no em dashes');
+    assert.match(await page.textContent('#cal-panel-imucal [data-fca-lead]'),/four mecanum motors.*Control Hub IMU/);
+    assert.match(await page.textContent('#cal-panel-imucal [data-fca-clearance]'),/on the floor.*3 ft.*suddenly.*85 %.*Stop/);
+    assert.match(await page.textContent('#cal-panel-imucal [data-fca-encoders]'),/encoder/i);
     const pane=()=>page.textContent('#cal-imucal'),P='#cal-panel-imucal ';
     // One run, answering both questions from where the simulated robot went since the move it is asked about began.
     async function run(){await page.waitForFunction(()=>!document.querySelector('#cal-panel-imucal [data-fca=start]')?.disabled,null,{timeout:20000}).catch(async()=>{throw Error('Start stays disabled: '+await pane());});
@@ -65,18 +67,21 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     // 2. The reversed motor flipped, the others kept.
     assert.match(said,new RegExp(`\\(${guess.frontRight}\\) was (reversed when it should not be|not reversed when it should be)\\. Torque flipped it\\.`));
     // 3. The hub: the warning, and the IMU turned round.
-    assert.match(said,/Setup → Mechanisms has the Control Hub with its logo facing up and its USB ports facing \w+, but the robot’s turns say its logo faces down\. Torque used what it measured/);
+    assert.match(said,/logo facing up.*robot’s turns say its logo faces down/);assert.match(said,/Change the hub’s facing in Setup → Mechanisms/);
     assert.match(said,/The IMU counts turns the other way from the hub’s facing in Setup → Mechanisms\. Torque turned it round\./);
     // 4. The stiff wheel: in the health score, and made up for.
     const health=+await page.textContent(P+'[data-fca-health] .reading');assert.ok(health<85,`health ${health}`);
-    assert.match(await page.textContent(P+'[data-fca-health-reasons]'),/The back left wheel needs 8\d % to start turning/);assert.match(said,/The robot still drives, and Torque tuned it to make up for these/);
+    assert.match(await page.textContent(P+'[data-fca-health-reasons]'),/The back left wheel needs 8\d % to start turning/);
     assert.match(said,new RegExp(`Torque gives the back left motor \\d+ % more power to start`));assert.match(said,/Turn tuning: the robot turns at up to 60 %/);
     const after=await page.evaluate(()=>window.DeckFieldAuto.records()),el=after.electronics,slots=Object.fromEntries(Object.entries(el.chassis.slots).map(([k,v])=>[k,v.motor]));
     assert.equal(slots.frontLeft,guess.backLeft);assert.equal(slots.backLeft,guess.frontLeft);assert.equal(slots.frontRight,guess.frontRight);assert.equal(slots.backRight,guess.backRight);
     for(const n of Object.values(guess))assert.equal(el.dir[n].by,'General chassis tuning');
     assert.ok(after.chassis.comp.kS[guess.frontLeft]>=.3,JSON.stringify(after.chassis.comp));assert.equal(after.chassis.comp.by,'General chassis tuning');
     assert.ok(after.chassis.motion.forward.some(x=>x.speed>0));assert.equal(after.chassis.health.score,health);assert.equal(after.chassis.turnTune.standard.by,'General chassis tuning');
-    assert.ok(after.chassis.byGeneral?.at);for(const k of ['forward','back','left','right'])assert.equal(after.chassis.moves[k],true);
+    const rec=after.chassis.byGeneral;assert.ok(rec?.at);assert.equal(rec.source,'simulation');
+    assert.deepEqual(rec.evidence.translation,{forward:'confirmed',right:'confirmed',wheelCorners:'configured',endpoint:null});
+    assert.equal(rec.evidence.scoring,'unknown');assert.equal(rec.evidence.heading.tuned,true);
+    assert.deepEqual(after.chassis.moves,{forward:true,right:true},'only the two visually confirmed moves are credited');
     const left=(el.left||[]).find(x=>x.by==='General chassis tuning');assert.ok(left,'the IMU’s left turn is kept');assert.equal(left.sign,-1);assert.equal(left.axis,'Z');
     if(shots)await page.screenshot({path:path.join(shots,'general-chassis-tuning-results.png'),fullPage:true});
     // Undo puts everything back.

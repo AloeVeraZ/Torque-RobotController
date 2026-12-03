@@ -62,6 +62,12 @@ test('a Robot Controller that crashes on Torque Debug gets it taken off and is s
   const down=()=>'';for(const [why,log] of [['an empty log',()=>''],['only a crash from before',()=>`${OLD}\n`],['another app’s crash',()=>`${OLD}\n${OTHER}\n`],['a log it cannot read',()=>{throw Error('no logcat');}]]){const quiet=fake(down,log);await L.usbDebugGuard({run:quiet.run,watch:60,pause:5});assert.ok(!deleted(quiet),why);assert.ok(!started(quiet),why);}
   // From before the build, so a crash during the build counts; and with no log from before, nothing can be proved.
   const during=fake(calls=>calls.some(c=>/am start/.test(c))?on:'',()=>CRASH);await assert.rejects(L.usbDebugGuard({run:during.run,watch:100,pause:5,before:[]}),/crashed when it loaded/);const blind=fake(down,()=>CRASH);await L.usbDebugGuard({run:blind.run,watch:60,pause:5,before:null});assert.ok(!deleted(blind));
+  // The USB cable can now lead to a different hub than the one that was built.
+  let watching=true;const swapped=fake(down,()=>{watching=false;return CRASH;});
+  await L.usbDebugGuard({run:swapped.run,serial:'ORIGINAL',before:[],still:()=>watching,watch:60,pause:5});
+  assert.ok(swapped.calls.some(c=>c.startsWith('-s ORIGINAL shell logcat')));
+  assert.ok(!swapped.calls.some(c=>c.startsWith('devices')||c.startsWith('-s ABC')));
+  assert.ok(!deleted(swapped));
   assert.deepEqual(L.crashLines(`x\n${CRASH}\ny\n10-30 18:32:11.123  1234  1234 F DEBUG   : pid: 1234, tid: 1234, name: main  >>> com.qualcomm.ftcrobotcontroller <<<\n${OTHER}`).length,2,'a native crash counts too');
 });
 

@@ -609,7 +609,7 @@ function servoLiveWrite(){const l=servoLive;if(!l)return;if(l.writing){l.again=t
   robotLink.servoPlan({port:l.port,hub:l.hub,enable:l.enable,live:true,us:l.us,seq:l.seq}).catch(()=>{}).finally(()=>{l.writing=false;if(servoLive===l&&l.again){l.again=false;servoLiveWrite();}});}
 const debugStop=async(confirm=false)=>{const debug=robotDebug;if(!debug)return true;debug.stop('stopped',confirm);const over=await Promise.race([debug.ended.then(why=>why,()=>null),delay(5000).then(()=>false)]);
   // Given up on: what comes next must not be reached by a late stop of this one's. The page still hears that it ended.
-  if(over===false&&!debug.told){debug.told=true;debug.abandon();emit('robot-link-debug',{ended:'stopped'});}if(robotDebug===debug)robotDebug=null;
+  if(over===false&&!debug.told){debug.told=true;debug.abandon();emit('robot-link-debug',{session:debug.session,ended:'stopped'});}if(robotDebug===debug)robotDebug=null;
   return over==='stopped'||over==='ended';};
 // A hub whose Robot Controller app really crashed on Torque Debug: it does not go on that hub again until someone presses for it. Kept on this computer, so relaunching does not try again.
 const debugTripFile=()=>path.join(app.getPath('userData'),'torque-debug-crashes.json');
@@ -617,8 +617,8 @@ const debugTrips=()=>{try{const all=JSON.parse(fs.readFileSync(debugTripFile(),'
 function debugTrip(serial,on){const all=debugTrips();if(!!all[serial]===on)return;if(on)all[serial]=new Date().toISOString();else delete all[serial];try{fs.writeFileSync(debugTripFile(),JSON.stringify(all));}catch{}}
 // The crash guard's watch after a build, beside whatever comes next. A newer build has its own. A real crash takes the program off and says so to whoever is listening, and that hub is remembered.
 let debugGuarding=null;
-function debugWatch(before,serial){const me={};debugGuarding=me;void robotLink.usbDebugGuard({before,still:()=>debugGuarding===me}).catch(e=>{if(!e.crashed)return;
-    debugTrip(serial,true);emit('robot-link-debug',{error:e.message});}).finally(()=>{if(debugGuarding===me)debugGuarding=null;});}
+function debugWatch(before,serial,target){const me={};debugGuarding=me;void robotLink.usbDebugGuard({before,serial,still:()=>debugGuarding===me}).catch(e=>{if(!e.crashed)return;
+    debugTrip(serial,true);emit('robot-link-debug',{error:e.message,target:target??null});}).finally(()=>{if(debugGuarding===me)debugGuarding=null;});}
 // The pages Torque Debug runs on by itself, over the cable or the robot's Wi-Fi: Setup, Calibrate and Simulate. Export sends code
 // to the robot and never runs it: opening Export stops it.
 const DEBUG_PAGES=new Set(['setup','calibrate','simulation']);
@@ -685,9 +685,10 @@ async function mmAction(action,host,data){const c=mmClient(host),key='mm:'+host;
     if(!DEBUG_PAGES.has(state.page)){mmSwitch.release('debug',key);throw Error('Torque left this page before the robot started.');}
     // Another start got there while this one waited: one link only, so every stop reaches it.
     if(robotDebug)throw Error('Torque Debug is busy with a test in Calibrate. Wait for the test to finish, or open Drive to stop it, then try again.');
-    const debug=mmLink.runDebug(host,{c,mode,onManifest:manifest=>emit('robot-link-debug',{manifest}),onFrame:frame=>emit('robot-link-debug',{frame})});
+    const session=data?.session??null,report=event=>emit('robot-link-debug',{...event,session});
+    const debug=mmLink.runDebug(host,{c,mode,onManifest:manifest=>report({manifest}),onFrame:frame=>report({frame})});debug.session=session;
     debug.mm=true;debug.usb=false;debug.auto=data?.auto===true;robotDebug=debug;
-    debug.ended.then(why=>{if(!debug.told)emit('robot-link-debug',{ended:why});},e=>{if(!debug.told)emit('robot-link-debug',{error:e.message});}).finally(()=>{if(robotDebug===debug)robotDebug=null;mmSwitch.release('debug',key);});
+    debug.ended.then(why=>{if(!debug.told)report({ended:why});},e=>{if(!debug.told)report({error:e.message});}).finally(()=>{if(robotDebug===debug)robotDebug=null;mmSwitch.release('debug',key);});
     return true;}
   throw Error('This is a MotionModule robot: Torque reaches it through its own pages, not a Control Hub’s.');}
 // Quitting: the team's program goes back at once rather than after the grace period, if Torque's is still selected.
@@ -728,7 +729,7 @@ async function debugInstall(data,overLink,usbOptions){const usb=data?.host==='us
   await ownSwitch.idle();ownSwitch.use('debug',data?.host);
   const before=usb?await robotLink.usbCrashes({serial}):undefined;
   const built=await robotLink.send(data?.host,{[robotLink.DEBUG_FILE]:robotLink.debugSource()},{retired:robotLink.RETIRED_FILES,still:()=>DEBUG_PAGES.has(state.page),backupDir:path.join(app.getPath('userData'),'robot-backups'),onProgress:(stage,file)=>emit('robot-link-progress',{stage,file})});
-  if(built.built&&usb)debugWatch(before,serial);
+  if(built.built&&usb)debugWatch(before,serial,data?.target);
   return {...built,opMode:robotLink.debugName(),...(built.fixed?.length?{fixedNote:robotLink.fixNote(built.fixed)}:{}),...(built.built?{}:{problem:robotLink.buildProblem(built.errors)})};}
 // What waits while that runs: a save or a restart would look like a crash to the guard, and a build is not to be interrupted. Reading the hub's files and ports does neither.
 const DEBUG_HOLDS=new Set(['check-start','debug-start','debug-current','debug-install','rc-start','read','read-all','hubs','scan','delete-config','check','activate','configure','send']);
@@ -740,7 +741,7 @@ let notesRobot=null;const notesStore={file:()=>path.join(app.getPath('userData')
 const readThrough=read=>{if(read?.deviceName)notesRobot=read.deviceName;return robotLink.notesThrough(read,notesStore);};
 // The Control Hub left the cable: what was kept for it goes, and whatever runs through it has ended, now rather than when it times out.
 function hubUnplugged(serial){robotLink.usbForget(serial);ownSwitch.unplugged('usb');
-  if(robotDebug?.usb){const debug=robotDebug;robotDebug=null;debug.told=true;debug.stop('lost');emit('robot-link-debug',{ended:'lost'});}
+  if(robotDebug?.usb&&(!robotDebug.serial||robotDebug.serial===serial)){const debug=robotDebug;robotDebug=null;debug.told=true;debug.stop('lost');emit('robot-link-debug',{ended:'lost',session:debug.session});}
   if(robotCheck?.usb){const check=robotCheck;robotCheck=null;check.told=true;check.stop('lost');emit('robot-link-check',{ended:'lost'});}
   // The Servo Test runs over the cable only: its link has gone with it (the op mode turns the port off by itself 3 s after Torque stops writing).
   servoTest?.stop('lost');}
@@ -800,6 +801,7 @@ async function robotLinkAction(action,data){
     return {usb,wifi:{ssid,robot,reachable,host:wifiHost,name:saved?.name||''},...(drive?{drive}:{})};}
   if(action==='net-log'){netWatch?.log(String(data?.line||'').slice(0,300));return true;}
   if(action==='check-press')return !!robotCheck?.press(String(data?.button||''));
+  if(data?.session&&['debug-send','debug-stop','debug-claim','debug-release','debug-mm-spin'].includes(action)&&robotDebug&&robotDebug.session!==data.session)return false;
   if(action==='debug-camera')return !!robotDebug?.camera(data?.on===true);
   if(action==='debug-mm-spin')return robotDebug?.mm&&state.page==='setup'?robotDebug.spin(data?.name,data?.power):false;
   if(action==='debug-send')return !!robotDebug?.send(String(data?.line||''));
@@ -873,9 +875,10 @@ async function robotLinkAction(action,data){
     // The page may have changed while the cable's link came up, and Live debug only runs while Setup, Calibrate or Simulate shows.
     if(!DEBUG_PAGES.has(state.page)){await socket?.close();throw Error('Torque left this page before the robot started.');}
     ownSwitch.use('debug',host);
-    const debug=robotLink.runDebug(host,{socket,opMode:typeof data?.opMode==='string'?data.opMode:null,onManifest:manifest=>emit('robot-link-debug',{manifest}),onFrame:frame=>emit('robot-link-debug',{frame}),onCamera:bytes=>emit('robot-link-debug',{camera:Uint8Array.from(bytes)})});robotDebug=debug;debug.usb=host==='usb';debug.auto=data?.auto===true;
+    const session=data?.session??null,report=event=>emit('robot-link-debug',{...event,session});
+    const debug=robotLink.runDebug(host,{socket,opMode:typeof data?.opMode==='string'?data.opMode:null,onManifest:manifest=>report({manifest}),onFrame:frame=>report({frame}),onCamera:bytes=>report({camera:Uint8Array.from(bytes)})});robotDebug=debug;debug.session=session;debug.serial=data?.serial;debug.usb=host==='usb';debug.auto=data?.auto===true;
     // However it ends (done, failed, stopped or lost), it goes off once nothing needs it.
-    debug.ended.then(why=>{if(!debug.told)emit('robot-link-debug',{ended:why});},e=>{if(!debug.told)emit('robot-link-debug',{error:e.message});}).finally(()=>{if(robotDebug===debug)robotDebug=null;if(socket)void socket.close();ownSwitch.release('debug');});
+    debug.ended.then(why=>{if(!debug.told)report({ended:why});},e=>{if(!debug.told)report({error:e.message});}).finally(()=>{if(robotDebug===debug)robotDebug=null;if(socket)void socket.close();ownSwitch.release('debug');});
     return true;}
   if(action==='onbot-read')return robotLink.readFile(data?.host,String(data?.file||''));
   if(action==='read')return overLink(o=>robotLink.readRobot(data?.host,{...o,scan:data?.scan===true}));

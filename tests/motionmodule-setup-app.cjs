@@ -122,11 +122,13 @@ const gpios=text=>[...text.matchAll(/(\d): \{"name": "\w+", "forward_gpio": (\d+
     const tuning=page.locator('#cal-imucal');
     await soon('MotionModule IMU discovered',()=>page.evaluate(()=>window.DeckFieldAuto.chassisNow()?.imu==='imu'&&window.DeckFieldAuto.chassisNow()?.imuKind==='module'));
     assert.deepEqual(await page.evaluate(()=>window.DeckFieldAuto.chassisNow().guess),{frontLeft:'front_left',frontRight:'front_right',backLeft:'rear_left',backRight:'rear_right'});
-    assert.match(await tuning.locator('[data-fca-lead]').innerText(),/no drive encoders or motor current readings/);
+    assert.match(await tuning.locator('[data-fca-encoders]').innerText(),/no drive encoders or motor current readings/);
     assert.ok(await tuning.locator('[data-fca=start]').isDisabled(),'MockGPIO has no physical IMU readings');
     assert.match(await tuning.locator('[data-fca-problem]').innerText(),/Setup → Debug/);
     assert.deepEqual(await page.evaluate(()=>window.DeckFieldAuto.startProblems({drivetrain:'mecanum',mode:'imu',imu:'imu',module:true,imuReady:true})),[]);
     await page.click('[data-cal-tab=mechanisms]');
+    assert.equal(await page.locator('#cal-mech-rail button[data-mech-pick="hub"]').count(),0,'MotionModule manual checks omit the FTC hub');
+    assert.ok(await page.locator('#cal-hub-card').isHidden());
     const imuStep=page.getByRole('button',{name:/IMU tuning/i}).filter({has:page.locator('b')});
     await imuStep.click();
     assert.match(await page.locator('#cal-chassis [data-chassis-mm=imu]').innerText(),/Control Hub.*General chassis tuning/);
@@ -138,10 +140,12 @@ const gpios=text=>[...text.matchAll(/(\d): \{"name": "\w+", "forward_gpio": (\d+
     server.kill();
     await page.evaluate(()=>window.deck.page('calibrate'));
     await page.click('[data-cal-top=imucal]');
-    await soon('offline simulator selected',()=>tuning.locator('[data-fca-sim]').isVisible(),20000);
-    assert.equal((await page.evaluate(()=>window.DeckFieldAuto.chassisNow())).names.length,4);
-    assert.match(await tuning.locator('[data-fca-lead]').innerText(),/drive motor, encoder and the IMU/);
-    assert.ok(await tuning.locator('[data-fca=start]').isEnabled(),'offline simulator supplies its own IMU and encoders');
+    await soon('disconnected MotionModule',()=>page.locator('#cal-reconnect').isVisible(),20000);
+    assert.ok(await page.locator('#cal-gate-sim').isHidden(),'MotionModule never falls back to a simulated FTC robot');
+    assert.equal(await tuning.locator('[data-fca-sim]').count(),0);
+    assert.ok(await tuning.locator('[data-fca=start]').isDisabled(),'offline tuning cannot send any commands');
+    await page.click('#cal-reconnect');
+    await soon('reconnect opens MotionModule setup',()=>page.locator('#rs-mm-hubs [data-mm-find]').isVisible());
     // A custom robot can switch controllers without losing its FTC mechanisms.
     await page.evaluate(()=>window.deck.page('setup'));await page.click('#sim-setup-new');
     await soon('custom robot',async()=>!(await saved()).setupId.startsWith('preset:'));

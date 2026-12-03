@@ -237,7 +237,7 @@
 
   // ---------------------------------------------------------------- the page
   function create(o){
-    const box=o.box;let st=settings(o.store.get()),view='camera',shown=false;
+    const box=o.box;let target=o.store.key?.(),st=settings(o.store.get()),view='camera',shown=false;
     let worker=null,busy=false,seq=0,ignoreThrough=0,sent=0,timer=0,lastDets=[],lastAt=0,size={w:0,h:0},fpsTimes=[],note='',firstAt=0,readAt=0;
     let stream=null,video=null,videoAt=-1,devices=[],camErr='',camStarting=false,piState={on:false,busy:false,said:'',error:'',width:0,height:0},piOff=null;
     let finding=null,found=null,asking=null,simClock=0,simLast=0,track={pose:null,seenAt:0,trail:[]},rec=recorder(),compare=null,recSaid='',makeSaid='',piSaid='';
@@ -258,7 +258,7 @@
     const known=()=>!!st.tags.corners.ids;
     const rid=()=>st.tags.robot.id;
     const cameraNow=()=>st.camera&&st.camera.source===sourceKey(st)?Object.assign({...st.camera.cam},S().describe(st.camera.cam)):null;
-    const save=()=>{o.store.set(JSON.parse(JSON.stringify(st)));};
+    const save=()=>{if(target===o.store.key?.())o.store.set(JSON.parse(JSON.stringify(st)));};
     // Field setup and Robot setup done, which Automatic calibration waits for.
     const fieldReady=()=>!!cameraNow()&&known()&&st.setup.fieldOk===true;
     const robotReady=()=>rid()!==null&&st.setup.robotSet===true;
@@ -417,37 +417,38 @@
       const b=pane.querySelector('[data-fc=record]');if(b){const t=rec.on?'Stop':'Start recording';if(b.textContent!==t)b.textContent=t;}}
 
     // ---- the camera on this computer, at the most it offers (4K where it can)
-    async function startLocal(){if(stream||camStarting)return;camStarting=true;camErr='';
+    async function startLocal(){if(stream||camStarting)return;const from=st;camStarting=true;camErr='';
       try{if(!navigator.mediaDevices?.getUserMedia)throw Object.assign(Error(''),{name:'NotSupportedError'});
         const ok=await o.native?.cameraAccess?.().catch(()=>'granted');if(ok&&ok!=='granted')throw Object.assign(Error(''),{name:'NotAllowedError'});
         const id=st.source.deviceId,s=await navigator.mediaDevices.getUserMedia({audio:false,video:{...(id?{deviceId:{exact:id}}:{}),width:{ideal:3840},height:{ideal:2160}}});
-        if(!active()||st.source.kind!=='local'){s.getTracks().forEach(t=>t.stop());return;}
+        if(st!==from||!active()||st.source.kind!=='local'){s.getTracks().forEach(t=>t.stop());return;}
         stream=s;video.srcObject=s;video.hidden=false;canvas.hidden=true;$('[data-fc-nopic]').hidden=true;await video.play().catch(()=>{});
+        if(st!==from)return;
         const track_=s.getVideoTracks()[0],set=track_?.getSettings?.()||{};if(set.deviceId&&set.deviceId!==st.source.deviceId){st.source.deviceId=set.deviceId;st.source.label=track_.label||'';save();}
         await listDevices();kick();}
-      catch(e){camErr=e?.name==='NotAllowedError'||e?.name==='SecurityError'?'Torque is not allowed to use the camera. On a Mac, turn on Torque in System Settings → Privacy & Security → Camera, then press Try again.'
+      catch(e){if(st!==from)return;camErr=e?.name==='NotAllowedError'||e?.name==='SecurityError'?'Torque is not allowed to use the camera. On a Mac, turn on Torque in System Settings → Privacy & Security → Camera, then press Try again.'
         :e?.name==='NotFoundError'||e?.name==='OverconstrainedError'?(st.source.deviceId?'That camera is not plugged in. Plug it in or pick another, then press Try again.':'Torque cannot find a camera on this computer. Plug one in, then press Try again.')
         :e?.name==='NotReadableError'?'Another app is using this camera. Close it, then press Try again.':e?.name==='NotSupportedError'?'This window cannot use cameras.':`The camera did not start: ${e?.message||e}`;
         await listDevices();}
-      finally{camStarting=false;render();}}
+      finally{camStarting=false;if(from!==st&&active()&&st.source.kind==='local')void startLocal();render();}}
     function stopLocal(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}if(video){video.pause?.();video.srcObject=null;video.hidden=true;}}
     async function listDevices(){try{devices=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput').map((d,i)=>({id:d.deviceId,label:d.label||`Camera ${i+1}`}));}catch{devices=[];}}
 
     // ---- a Raspberry Pi
     async function piConnect(){const n=o.native;if(!n){piState={on:false,busy:false,said:'',error:'The Raspberry Pi camera works in the Torque app only.'};return render();}
       piState={on:false,busy:true,said:'',error:''};render();
-      const idle={on:false,busy:false,said:'',error:''};
-      try{const s=await n.piStatus(st.source.pi);st.source.pi=s.address;save();if(!active()||st.source.kind!=='pi'){piState=idle;return;}
-        if(!piOff)piOff=n.onPiFrame(piFrame);await n.piStart(s.address);if(!active()||st.source.kind!=='pi'){piState=idle;void n.piStop().catch(()=>{});return;}
+      const from=st,idle={on:false,busy:false,said:'',error:''};
+      try{const s=await n.piStatus(st.source.pi);if(st!==from)return;if(!active()||st.source.kind!=='pi'){piState=idle;return;}st.source.pi=s.address;save();
+        if(!piOff)piOff=n.onPiFrame(piFrame);await n.piStart(s.address);if(st!==from)return;if(!active()||st.source.kind!=='pi'){piState=idle;void n.piStop().catch(()=>{});return;}
         piState={on:true,busy:false,width:s.width||0,height:s.height||0,said:s.ok?`Connected to ${s.camera||'the Pi’s camera'}, sending ${s.width} × ${s.height}.`:`Connected, but the Pi’s camera has a problem: ${s.error||'it is not sending pictures'}.`,error:''};}
-      catch(e){piState={on:false,busy:false,said:'',error:String(e?.message||e)};}
+      catch(e){if(st!==from)return;piState={on:false,busy:false,said:'',error:String(e?.message||e)};}
       render();}
     function piStop(){if(piState.on||piState.busy||st.source.kind==='pi')void o.native?.piStop?.().catch(()=>{});piState={...piState,on:false,busy:false};}
     async function piResolution(key){const r=PI_RES[key],n=o.native;if(!r||!n?.piSettings||!st.source.pi)return;piSaid='';piState={...piState,busy:true};render();
-      try{await n.piSettings(st.source.pi,r);piStop();resetPicture();await piConnect();}catch(e){piState={...piState,busy:false};piSaid=`The Pi did not change: ${e?.message||e}`;render();}}
+      const from=st;try{await n.piSettings(st.source.pi,r);if(st!==from)return;piStop();resetPicture();await piConnect();}catch(e){if(st!==from)return;piState={...piState,busy:false};piSaid=`The Pi did not change: ${e?.message||e}`;render();}}
     async function piFrame(f){if(!f)return;const at=time();if(f.ended){piState={on:false,busy:false,said:'',error:f.error||'The Pi stopped sending pictures.'};return render();}
       if(!active()||st.source.kind!=='pi'){void o.native?.piAck?.();return;}
-      try{let bmp=await createImageBitmap(new Blob([f.bytes],{type:'image/jpeg'}));if(flipNow())bmp=unmirror(bmp);
+      const from=st;try{let bmp=await createImageBitmap(new Blob([f.bytes],{type:'image/jpeg'}));if(from!==st||!active()||st.source.kind!=='pi'){bmp.close();return;}if(flipNow())bmp=unmirror(bmp);
         if(canvas.width!==bmp.width||canvas.height!==bmp.height){canvas.width=bmp.width;canvas.height=bmp.height;}ctx.drawImage(bmp,0,0);canvas.hidden=false;$('[data-fc-nopic]').hidden=true;
         if(!busy&&ensureWorker()&&performance.now()-sent>=1000/MAX_FPS){busy=true;sent=performance.now();flips.set(seq+1,flipNow());worker.postMessage({seq:++seq,kind:'bitmap',bitmap:bmp,ids:ids(),at},[bmp]);}else bmp.close();}
       catch{}finally{void o.native?.piAck?.().catch(()=>{});}
@@ -763,7 +764,11 @@
       if(st.source.kind==='local')void startLocal();if(st.source.kind==='pi'&&st.source.pi&&!piState.on&&!piState.busy&&!piState.error)void piConnect();kick();}
     if(typeof document!=='undefined')document.addEventListener('visibilitychange',()=>{if(!shown)return;sync();render();});
     function shownFn(on){on=!!on;if(on===shown)return;shown=on;if(!on)hideAuto();if(on){loadTagPic();laid='';st=settings(o.store.get());if(st.recording&&!compare){const run=unpack(st.recording.samples);if(run.length)compareNow(run);}piState={on:false,busy:false,said:'',error:''};drawField();render();}sync();}
-    return {shown:shownFn,refresh(){if(!shown)return;drawField();render();},field:api,state:()=>({st,view,found,asking,track,compare,recording:rec.on})};}
+    function syncTarget(){const next=o.store.key?.();if(next===target)return;
+      hideAuto();stopSources();target=next;st=settings(o.store.get());rec=recorder();finding=lastFind=compare=null;
+      recSaid=makeSaid=piSaid=camErr='';simClock=simLast=0;laid='';resetPicture();
+      if(shown){drawField();render();sync();}}
+    return {shown:shownFn,syncTarget,refresh(){if(!shown)return;drawField();render();},field:api,state:()=>({st,view,found,asking,track,compare,recording:rec.on})};}
 
   return {create,settings,robotSize,layoutOf,simLayout,simShapes,tagPx,smallTags,sizeWords,noTagWords,sizesAfterFind,numberWords,robotWords,rolesWords,fit,railFor,quality,cameraWords,decimate,pack,unpack,simPose,recorder,sourceKey,SIM,QUALITY,SIM_ORDER,SIM_TURNS};
 });

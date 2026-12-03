@@ -11,11 +11,46 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
   const shots=path.join(process.env.DECK_SHOTS||os.tmpdir(),'shots-c2');fs.mkdirSync(shots,{recursive:true});
   const app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root],env});
   try{
-    const page=await app.firstWindow(),errors=[];page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(e.message));
+    const page=await app.firstWindow(),errors=[];page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(e.stack||e.message));
     await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);await page.setViewportSize({width:1280,height:800});
     const shoot=async name=>{for(const theme of ['light','dark']){await page.evaluate(t=>{document.documentElement.dataset.theme=t;},theme);await wait(200);await page.screenshot({path:path.join(shots,`${name}-${theme}.png`)});}await page.evaluate(()=>{delete document.documentElement.dataset.theme;});};
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');
     // Calibrate's steps: Electronics, Mechanisms and Camera. What goes to the robot is Export's: Autonomous and TeleOp, each with a Save to a file sub-tab.
+    const general=page.locator('[data-cal-top=imucal]'),field=page.locator('[data-cal-top=fieldcam]');
+    async function noPhysicalProcedure(){
+      assert.equal(await page.locator('#cal-imucal [data-fca-procedure=fused]').count(),0);
+      // A stale button from an earlier live render cannot open its physical procedure on this target.
+      await page.locator('#cal-imucal').evaluate(p=>{const b=document.createElement('button');b.dataset.fcaProcedure='fused';p.append(b);b.click();b.remove();});
+      assert.equal(await page.locator('dialog.cal-procedure-dialog[open]').count(),0);
+    }
+    assert.equal(await general.getAttribute('data-here'),'','Calibrate opens on General chassis tuning');
+    assert.ok(await page.locator('#cal-gate-sim').isVisible(),'disconnected FTC offers explicit simulation');
+    assert.equal(await page.locator('#cal-imucal [data-fca-sim]').count(),0);
+    assert.ok(await page.locator('#cal-imucal [data-fca=start]').isDisabled());
+    await noPhysicalProcedure();
+    await general.focus();await page.keyboard.press('ArrowRight');assert.equal(await field.getAttribute('data-here'),'');
+    await page.keyboard.press('ArrowRight');assert.equal(await page.locator('#cal-tab-electronics').getAttribute('data-here'),'');
+    await page.keyboard.press('ArrowLeft');await page.keyboard.press('ArrowLeft');assert.equal(await general.getAttribute('data-here'),'');
+    // The physical setup has a Pi camera. Trying the simulated camera must preserve its source and tag settings.
+    await field.click();await page.click('[data-fc-view=camera]');await page.click('[data-fc-src=pi]');
+    const cameraSettings=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.fieldCamera);
+    const originalCamera=await cameraSettings();assert.equal(originalCamera.source.kind,'pi');
+    await page.click('#cal-gate-sim');assert.equal(await page.getAttribute('[data-fc-src=sim]','aria-pressed'),'true');
+    await page.click('[data-fc-place=side]');await page.click('[data-fc-quality=poor]');
+    await page.click('[data-cal-exit-sim]');assert.equal(await page.getAttribute('[data-fc-src=pi]','aria-pressed'),'true');
+    assert.deepEqual(await cameraSettings(),originalCamera);
+    await general.click();
+    await page.click('#cal-gate-sim');await page.locator('#cal-imucal [data-fca-sim]').waitFor();
+    await noPhysicalProcedure();
+    await page.locator('#cal-imucal [data-fca=start]').click();
+    await page.locator('#cal-imucal [data-fca=stop]').waitFor();
+    const savedCal=()=>page.evaluate(()=>({chassis:{},electronics:{},...JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration}));
+    const before=await savedCal();await page.click('[data-cal-exit-sim]');
+    await page.locator('#cal-imucal [data-fca=stop]').waitFor({state:'hidden'});
+    assert.ok(await page.locator('#cal-imucal [data-fca=start]').isDisabled());
+    assert.equal(await page.locator('#cal-imucal [data-fca=undo]').count(),0);
+    assert.deepEqual(await savedCal(),before,'leaving a simulated run cannot write its result into the physical robot');
+    await page.click('#cal-gate-sim');
     assert.deepEqual(await page.$$eval('#calibrate-view nav.cal-flow [data-flow]',l=>l.filter(b=>b.querySelector('.flow-num')).map(b=>b.textContent)),['1Electronics','2Mechanisms','3Camera']);
     // Automatic calibration (General chassis tuning, then Field camera) on the left, Manual calibration on the right, each under its own small label. No Debug, and no line under the bar.
     {const bar=await page.evaluate(()=>{const nav=document.querySelector('#calibrate-view nav.cal-flow'),r=k=>nav.querySelector(`[data-flow=${k}]`).getBoundingClientRect(),n=nav.getBoundingClientRect(),labels=[...nav.querySelectorAll('.flow-label')].map(l=>{const b=l.getBoundingClientRect(),c=getComputedStyle(l);return {text:l.textContent,left:b.left,bottom:b.bottom,size:parseFloat(c.fontSize),caps:c.textTransform,track:c.letterSpacing,height:b.height};});

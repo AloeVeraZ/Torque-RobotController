@@ -103,6 +103,15 @@ function bench({reverse=[],swap=null,friction=null,imuReads=1,imuSign=1,start={x
   const run=A.createRun({link,field,clock,wheels:W,names:NAMES,guess:GUESS,imu:'imu',away,pause:pause||(async()=>'stop'),ask:async q=>{asked.push(q);return ask?ask(q):'yes';},listen:null});
   return {run,robot,sent,clock,asked,prime:async()=>{await clock.wait(200);}};}
 
+test('returning the simulated robot to its starting pose clears motor power and wheel motion',()=>{
+  const {robot}=bench(),home=robot.pose();
+  robot.send('M\tleftFront\t0.4');robot.step(.1);
+  assert.notDeepEqual(robot.pose(),home);
+  robot.place(home);robot.step(.1);
+  assert.deepEqual(robot.pose(),home);
+  assert.ok(Math.abs(robot.values()['i:imu:yaw'])<1e-9);
+});
+
 test('a whole run finds two reversed motors and an IMU reading short, then goes home',async()=>{
   const b=bench({reverse:['frontRight','backLeft'],imuReads:.96});await b.prime();
   const out=await b.run.go();assert.ok(out.ok,out.text);if(process.env.SHOW)console.log('run took',b.clock.now().toFixed(1),'s',out.log.map(l=>l.step+':'+(l.id||l.name||'')+':'+(l.ok??'')).join(' '));
@@ -241,3 +250,37 @@ test('the climb’s motor data is kept as measured beside Electronics’ answers
   A.keepFound(project,{...found({ok:true,sign:1,scale:1,inRange:true}),motors:{leftBack:{label:'Back left',breakaway:.8,stiff:true}}},use);
   assert.deepEqual(project.calibration.electronics.breakaway,{leftBack:{label:'Back left',breakaway:.8,stiff:true,at:use.at,by:'field camera'}});
   A.recordsBack(project,snap,C);assert.deepEqual(project.calibration,before);});
+
+test('General tuning shows the current hardware plan, saved evidence and exclusive tuner handback',()=>{
+  const handlers={},box={innerHTML:'',addEventListener:(event,fn)=>handlers[event]=fn};
+  const plan={steps:[{id:'general',title:'General chassis tuning',detail:''},
+    {id:'fused',title:'Pinpoint',detail:'Measure its two pod axes.'}],faults:['A configured sensor is missing.']};
+  let tuner=false,opened=null;
+  const saved={byGeneral:{at:'2026-03-04T12:00:00Z',source:'control-hub',evidence:{
+    wheels:{frontLeft:{name:'leftFront'}},encoders:{leftFront:{role:'drive',status:'observed'}},
+    heading:{axis:'Z',tuned:true},translation:{forward:'confirmed',right:'confirmed',endpoint:null}}},
+    driveReference:{forwardInchesPerTick:.01,strafeInchesPerTick:.015},foresight:{current:{completed:5}},
+    endpoints:[{source:'control-hub',routeId:'alpha',leg:1,errorIn:2.7,errorDeg:1.3,scoring:'unknown'},
+      {source:'simulation',routeId:'simOnly',leg:2,scoring:'simulated'}]};
+  A.host({robotConnected:()=>true,simulationSelected:()=>false,
+    chassis:mode=>({imu:'imu',imuKind:mode==='imu'?'hub':'pinpoint',encoderNames:[]}),tuningPlan:()=>plan,savedChassis:()=>saved,
+    openProcedure:id=>opened=id,tunerActive:()=>tuner,resumeTorque:()=>{tuner=false;}});
+  const pane=A.create({box,mode:'imu'});
+  const click=(selector,dataset)=>handlers.click({target:{closest:s=>s===selector?{dataset}:null}});
+  try{
+    pane.shown(true);
+    assert.match(box.innerHTML,/four mecanum motors and the Control Hub IMU/);
+    assert.match(box.innerHTML,/Setup has no drive encoders selected/);
+    assert.match(box.innerHTML,/data-fca-procedure="fused"/);assert.doesNotMatch(box.innerHTML,/data-fca-procedure="general"/);
+    assert.match(box.innerHTML,/configured sensor is missing/);assert.match(box.innerHTML,/Front left: leftFront. Drive encoder counted/);
+    assert.match(box.innerHTML,/You confirmed forward and right/);
+    click('[data-fca-procedure]',{fcaProcedure:'fused'});assert.equal(opened,'fused');
+    plan.steps.pop();opened=null;click('[data-fca-procedure]',{fcaProcedure:'fused'});assert.equal(opened,null,'a step that lost its hardware cannot open');
+    plan.steps.push({id:'foresight',title:'Pedro Foresight'});
+    tuner=true;pane.refresh();assert.match(box.innerHTML,/Tuner stopped · resume Torque/);assert.doesNotMatch(box.innerHTML,/data-fca="start"/);
+    click('[data-fca-procedure]',{fcaProcedure:'foresight'});assert.equal(opened,'foresight');
+    assert.match(box.innerHTML,/0\.01000 in\/tick/);assert.match(box.innerHTML,/5 tuning steps saved/);
+    assert.match(box.innerHTML,/2\.7 in and 1\.3° from the goal\. Scoring: unknown/);assert.doesNotMatch(box.innerHTML,/simOnly/);
+    click('[data-fca]',{fca:'resume'});assert.match(box.innerHTML,/data-fca="start"/);
+  }finally{pane.shown(false);A.host(null);}
+});
