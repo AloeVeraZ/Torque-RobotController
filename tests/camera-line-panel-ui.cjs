@@ -10,7 +10,7 @@ function mountFixture(){
   const outer=document.createElement('main');
   outer.id='line-fixture';
   outer.style.cssText='position:fixed;inset:0;z-index:100000;background:var(--bg);overflow:auto;padding:20px';
-  outer.innerHTML='<nav id="fixture-nav"><button data-line-view="tags">Tags</button><button data-line-view="setup">Setup</button></nav><section id="fixture-panel"></section><div id="fixture-camera"></div>';
+  outer.innerHTML='<nav id="fixture-nav"><button data-line-view="setup">Camera setup</button><button data-line-view="field">Field and tag</button><button data-line-view="robot">Robot</button><button data-line-view="tags">Motion check</button></nav><section id="fixture-panel"></section><div id="fixture-camera"></div>';
   document.body.append(outer);
   const ids=['frontLeft','frontRight','backLeft','backRight'],A=DeckAutoCalibration,R=DeckFieldCalibrationReference;
   const solved=DeckFieldSolve.lookAt({position:[72,72,144],target:[72,72,0],f:360,width:720,height:720});
@@ -102,6 +102,7 @@ function mountFixture(){
     const view=id=>page.locator(`#fixture-nav [data-line-view="${id}"]`).click();
     const ready=pane.locator('[data-lane-ready]'),records=()=>page.evaluate(()=>lineFixture.projects[lineFixture.id].calibration.runs||[]);
     const options=pane.locator('[data-lane-options] > summary');
+    await view('tags');
     assert.equal(await value('x').count(),0);await options.click();await value('length').fill('12');await value('length').blur();await pane.locator('[data-lane-video]').check();await options.click();
     await act('start').click();
     await pane.getByText('Motion check saved · miss',{exact:true}).waitFor({timeout:12000});
@@ -155,7 +156,7 @@ function mountFixture(){
     await page.evaluate(()=>lineFixture.setIdentity('one'));
     await ready.getByText('Ready to score the selected time interval.').waitFor();
     assert.equal((await records()).length,4);
-    await page.reload();await mount();await options.click();await value('target').selectOption('tape');
+    await page.reload();await mount();await view('tags');await options.click();await value('target').selectOption('tape');
     await pane.getByRole('heading',{name:'Field motion check'}).waitFor();
     assert.equal(await value('point').inputValue(),'roof');
     assert.equal(await page.evaluate(()=>lineFixture.projects.one.calibration.practiceLine.stripes.length),2);

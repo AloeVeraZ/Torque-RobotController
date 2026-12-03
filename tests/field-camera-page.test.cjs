@@ -38,21 +38,19 @@ test('settings: defaults, older saves, and what cannot be used is put right',()=
   const typed=F.settings({robotSize:{height:11}});assert.deepEqual(F.robotSize(typed,{length:18}),{length:18,width:18,height:11,missing:['width','height']});
 });
 
-test('where the pictures go: the arrangement with the biggest pictures, all inside the box, none over another',()=>{
-  // The page's box at 1280 × 800, 1920 × 1080 and 1024 × 600 (measured in the app).
-  for(const [W,H,mode] of [[1232,519,'beside'],[1872,799,'beside'],[976,301,'row']]){
-    const f=F.fit(W,H,{rail:F.railFor(W)});assert.equal(f.mode,mode,`${W} × ${H}: ${JSON.stringify(f)}`);
-    const gap=16,used=f.mode==='row'?f.rail+f.paneW+f.field+f.camW+3*gap:f.rail+f.paneW+f.field+2*gap;
-    assert.ok(used<=W+1,`fits across: ${used} of ${W}`);assert.ok(f.field<=H&&f.camH<=H,'fits down');
-    if(f.mode==='beside')assert.ok(f.camH+12+260<=H+1&&f.camW<=f.paneW+.5,'the picture under the pane leaves it room');
-    assert.ok(f.paneW>=280,'the pane keeps its room');assert.ok(Math.abs(f.camW/f.camH-16/9)<.02);
+test('desktop keeps both pictures to the right and compact space scrolls in one column',()=>{
+  for(const [W,H,aspect,mode] of [[1232,467,16/9,'row'],[1872,799,16/9,'row'],[976,267,16/9,'row'],
+    [1000,1400,16/9,'stack'],[700,400,4/3,'stack'],[1232,519,3/4,'row']]){
+    const f=F.fit(W,H,{aspect});
+    assert.equal(f.mode,mode,`${W} × ${H}: ${JSON.stringify(f)}`);
+    const across=f.mode==='row'?f.paneW+f.field+f.camW+32:f.paneW+Math.max(f.field,f.camW)+16;
+    const down=f.mode==='row'?Math.max(f.field,f.camH):f.field+f.camH+12;
+    assert.equal(across,W,'fills the available width');
+    assert.ok(down<=H,'fits under the navigation');
+    assert.ok(f.paneW>=300,'the pane keeps its reading width');
+    assert.ok(Math.abs(f.camW/f.camH-aspect)<.02);
   }
-  // The field fills the height at 1280 × 800, against 327 px before.
-  assert.equal(F.fit(1232,519,{rail:224}).field,519);
-  // Tall and narrow: the field over the picture beside the pane.
-  assert.equal(F.fit(1000,1400,{rail:200}).mode,'stack');
-  // A 4:3 camera keeps its shape.
-  const four=F.fit(1232,519,{rail:224,aspect:4/3});assert.ok(Math.abs(four.camW/four.camH-4/3)<.02);
+  for(const [W,H] of [[600,950],[1100,240],[700,400]])assert.deepEqual(F.fit(W,H),{mode:'single'});
 });
 
 test('the words: corners as the drivers see them, the roles, and tags too small',()=>{

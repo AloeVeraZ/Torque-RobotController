@@ -8,17 +8,15 @@
   const select=(k,label,v,opts)=>`<label>${label}<select data-line-val="${k}">${Object.entries(opts).map(([id,name])=>`<option value="${id}"${v===id?' selected':''}>${name}</option>`).join('')}</select></label>`;
   const defaults={course:'guided',x:60,y:72,bearing:0,length:8,motion:'forward',point:'center',power:.25,repeats:1,width:1.5};
   const motions={forward:'Forward then reverse',reverse:'Reverse then forward',left:'Strafe left then right',right:'Strafe right then left'};
-  function create({box,nav,setup,camera,host,connectionNotice}){
-    const connectionHome=connectionNotice&&document.createComment('Calibration connection status');
-    if(connectionHome)connectionNotice.before(connectionHome);
+  function create({box,nav,setup,camera,host}){
     let view='tags',key='',settings={},visible=false,timer=null,trial=null,frozen=null,clicks=[],suggested=null,mode='live',msg='';
-    let guidedSetup=false,guideArmed=false;
+    let guidedSetup=false,guideArmed=false,requestedPage=null,watchSection='robot';
     let recordVideo=false;
     const field=()=>camera.state().st;
     const storeKey=()=>host.source()==='simulation'?'simPracticeLine':'practiceLine';
     const recs=()=>host.savedResults().filter(r=>r.id==='camera-'+view);
     function sync(){const k=host.targetKey();if(k===key)return;stop();key=k;frozen=null;clicks=[];suggested=null;msg='';recordVideo=false;
-      camera.syncTarget?.();camera.endGuide?.();guideArmed=false;
+      camera.syncTarget?.();camera.endGuide?.();guideArmed=false;requestedPage=null;watchSection='robot';
       const wasGuided=guidedSetup;
       guidedSetup=camera.setupProgress?.()?.complete===false;
       if(guidedSetup)view='setup';else if(wasGuided)view='tags';
@@ -34,27 +32,38 @@
     }
     function save(){host.store()[storeKey()]={...settings};host.save();}
     function stop(){trial?.cancel();}
-    function hide(){if(connectionNotice&&connectionHome)connectionHome.after(connectionNotice);visible=false;stop();clearInterval(timer);timer=null;
+    function hide(){visible=false;stop();clearInterval(timer);timer=null;
       guideArmed=false;camera.endGuide?.();camera.setLineMode(false);host.needDebug(false);}
+    function markSection(){
+      const page=camera.state().view;
+      const selected=view==='setup'?({camera:'setup',setup:'field',field:'field',robot:'robot',watch:watchSection,auto:'tags'}[page]||'setup'):'tags';
+      for(const b of nav.querySelectorAll('[data-line-view]'))b.setAttribute('aria-pressed',String(b.dataset.lineView===selected));
+    }
+    setup.addEventListener('field-camera-view',markSection);
     function show(enabled){if(enabled){sync();if(!visible&&mode==='live'&&camera.setupProgress?.()?.complete===false){view='setup';guidedSetup=true;}}
-      const slot=setup.querySelector('[data-fc-nav-slot]');
-      if(enabled&&view==='setup'&&slot){slot.append(nav);if(connectionNotice)slot.append(connectionNotice);}
-      else{box.before(nav);if(connectionNotice&&connectionHome)connectionHome.after(connectionNotice);}
       visible=enabled;nav.hidden=!enabled;box.hidden=!enabled||view==='setup';setup.hidden=enabled&&view!=='setup';
+      setup.toggleAttribute('data-field-sections',enabled);
       clearInterval(timer);timer=null;if(!enabled){hide();return;}
       camera.setLineMode(view!=='setup');host.needDebug(view!=='setup'&&mode==='live'&&host.source()==='control-hub'&&!camera.setupProgress?.()?.demo);
-      for(const b of nav.querySelectorAll('[data-line-view]'))b.setAttribute('aria-pressed',String(b.dataset.lineView===(view==='tape'?'tags':view)));
       if(view==='setup'&&guidedSetup&&!guideArmed){
         guideArmed=true;const setupKey=key;
-        camera.guideSetup?.(()=>{if(visible&&view==='setup'&&host.targetKey()===setupKey){mode='live';pick('tags');}});
+        camera.guideSetup?.(()=>{if(visible&&view==='setup'&&host.targetKey()===setupKey){mode='live';pick('tags');}},requestedPage);
         if(view!=='setup')return;
-      }
+      }else if(view==='setup'&&requestedPage)camera.setupView(requestedPage);
+      requestedPage=null;markSection();
       if(view!=='setup')draw();
       timer=setInterval(()=>{if(host.targetKey()!==key)return show(true);update();},250);
     }
-    function pick(v,guide=v==='setup'&&camera.setupProgress?.()?.complete===false){
-      if(trial)stop();camera.endGuide?.();guideArmed=false;guidedSetup=guide;view=v;frozen=null;clicks=[];suggested=null;msg='';show(true);}
-    nav.addEventListener('click',e=>{const v=e.target.closest('[data-line-view]')?.dataset.lineView;if(v)pick(v);});
+    function pick(v,guide=v==='setup'&&camera.setupProgress?.()?.complete===false,page=null){
+      if(trial)stop();camera.endGuide?.();guideArmed=false;guidedSetup=guide;requestedPage=page;view=v;frozen=null;clicks=[];suggested=null;msg='';
+      if(box.parentElement?.id==='cal-field-content')box.parentElement.scrollTop=0;
+      show(true);}
+    nav.addEventListener('click',e=>{
+      const v=e.target.closest('[data-line-view]')?.dataset.lineView;if(!v)return;
+      if(v==='tags'){pick('tags');return;}
+      watchSection='robot';
+      pick('setup',camera.setupProgress?.()?.complete===false,v==='setup'?'camera':v);
+    });
     function opts(){const fc=field(),rb=fc.robotSize?.footprint||camera.dimensions(),tag=fc.tags.robot;
       const outer=root.DeckSimConfig.footprint(host.project().robot);
       const mark=fc.knownPose,errors=[fc.camera?.within,fc.camera?.fieldErrIn,mark&&Math.hypot(mark.known.x-mark.observed.x,mark.known.y-mark.observed.y)].filter(Number.isFinite);
@@ -105,7 +114,10 @@
         ${replay?`<p>Score the timestamped positions from Watch. The robot stays still.</p><div class="proc-fields">${select('leg','Recorded leg','1',{'1':'Outward','-1':'Return'})}${input('from','Leg start (s)',0,0,rec?.seconds||999)}${input('to','Leg end (s)',rec?.seconds??'',0,rec?.seconds||999)}</div><label>Controller or OpMode (optional)<input type="text" maxlength="80" data-line-controller></label>`:
         `<div class="proc-fields">${input('power','Motor power',settings.power,.01,.35,.01)}${input('repeats','Out-and-back repeats',settings.repeats,1,3,1)}</div>
         <label class="check-row"><input type="checkbox" data-lane-video ${canVideo?'':'disabled'} ${recordVideo?'checked':''}>Save a video of this check</label><small class="hint" data-lane-video-state></small>`}
-        ${btn('watch','Open Watch recordings')}</details><div data-lane-history></div>`;
+        </details><div class="field-tools">
+          <button type="button" class="text-button" data-fc-view="watch">Watch recordings</button>
+          <button type="button" class="text-button" data-fc-view="auto">Camera-assisted chassis tuning</button>
+        </div><div data-lane-history></div>`;
       if(frozen)markPanel();history();update();
     }
     function plot(lanes){
@@ -277,11 +289,13 @@
       settings[k]=v;if(k==='width'&&settings.stripes&&v>0)settings.stripes=settings.stripes.map(s=>({...s,width:v}));
       save();if(k==='course')draw();else update();
     });
-    box.addEventListener('click',async e=>{const a=e.target.closest('[data-lane-act]')?.dataset.laneAct;if(!a)return;
+    box.addEventListener('click',async e=>{
+      const tool=e.target.closest('[data-fc-view]')?.dataset.fcView;
+      if(tool==='watch'||tool==='auto'){if(!trial){watchSection='tags';pick('setup',false,tool);}return;}
+      const a=e.target.closest('[data-lane-act]')?.dataset.laneAct;if(!a)return;
       try{if(a==='stop'){stop();return;}if(trial)return;
         if(a==='start'){await start();return;}
-        if(a==='setup'){pick('setup');if(!guidedSetup)camera.setupView('camera');return;}
-        if(a==='watch'){pick('setup',false);camera.setupView('watch');return;}
+        if(a==='setup'){watchSection='robot';pick('setup',camera.setupProgress?.()?.complete===false,camera.setupProgress?.()?.complete?'camera':null);return;}
         if(a==='use-pose'){const p=camera.linePose();if(!p)throw Error('Wait for a registered camera pose.');const d=engine().measure(engine().lane({...opts(),start:{x:60,y:72},end:{x:72,y:72}}),p).datum;
           settings.x=+d.x.toFixed(2);settings.y=+d.y.toFixed(2);settings.bearing=((p.heading+({forward:0,reverse:180,left:90,right:-90}[settings.motion])+540)%360)-180;save();draw();}
         if(a==='accept-scales'||a==='undo-scales'){if(host.source()==='simulation')throw Error('Choose the physical robot profile.');

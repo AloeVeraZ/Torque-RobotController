@@ -70,6 +70,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     await p.click('[data-hardware-back]');
     await p.locator('[data-cal-exit-sim]').click();
     await p.getByRole('tab',{name:'Field',exact:true}).click();await p.locator('[data-fc-guide]').waitFor();
+    assert.deepEqual(await p.locator('#cal-line-nav [data-line-view]').allTextContents(),['Camera setup','Field and tag','Robot','Motion check']);
     await p.click('[data-line-view=tags]');await p.locator('#cal-line-panel h2').waitFor();
     assert.equal(await p.locator('#cal-line-panel h2').textContent(),'Field motion check');assert.ok(await p.locator('[data-lane-act=start]').isDisabled());
     assert.equal(await p.locator('#cal-line-panel input:visible').count(),0);await p.click('[data-lane-options]>summary');await p.selectOption('[data-line-val=course]','custom');

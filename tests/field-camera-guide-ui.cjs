@@ -9,7 +9,26 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
   try{
     const page=await app.firstWindow(),errors=[];
     page.setDefaultTimeout(12000);page.on('pageerror',e=>errors.push(e.message));
+    await page.setViewportSize({width:1280,height:800});
     const guide=page.locator('[data-fc-guide]'),pane=page.locator('#cal-fieldcam');
+    const nav=page.locator('#cal-line-nav'),section=id=>nav.locator(`[data-line-view=${id}]`);
+    const motion=page.getByRole('heading',{name:'Field motion check'});
+    const snapshot=()=>page.evaluate(()=>{
+      const selectors=['#cal-line-nav','#cal-gate','#cal-reconnect','#cal-gate-sim'];
+      const controls=selectors.map(selector=>document.querySelector(selector));
+      const parent=controls.map(el=>el.parentElement);
+      window.fieldHeaderFixture??={controls,parent};
+      const same=controls.every((el,i)=>el===window.fieldHeaderFixture.controls[i]&&parent[i]===window.fieldHeaderFixture.parent[i]);
+      const origin=document.querySelector('.cal-page').getBoundingClientRect();
+      const positions=controls.map(el=>{const rect=el.getBoundingClientRect();return [rect.left-origin.left,rect.top-origin.top,rect.width,rect.height].map(Math.round);});
+      const content=document.querySelector('#cal-field-content');
+      const above=controls.every(el=>!content.contains(el)&&el.getBoundingClientRect().bottom<=content.getBoundingClientRect().top+1);
+      return {same,above,positions};
+    });
+    const shot=async name=>{
+      if(!process.env.DECK_FIELD_GUIDE_SHOTS)return;
+      await page.screenshot({path:path.join(process.env.DECK_FIELD_GUIDE_SHOTS,`torque-field-after-${name}.png`)});
+    };
     const ready=async(reload=false)=>{
       if(reload)await page.reload();
       await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);
@@ -17,34 +36,76 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
       await page.locator('[data-cal-top=fieldcam]').click();
     };
     const step=async(number,label)=>{
-      await guide.filter({hasText:`Step ${number} of 4 · ${label}`}).waitFor();
-      assert.equal(await page.getByRole('heading',{name:'Field motion check'}).isVisible(),false);
+      await guide.filter({hasText:`Step ${number} of 3 · ${label}`}).waitFor();
+      assert.equal(await motion.isVisible(),false);
     };
     await ready();
     await step(1,'Choose a camera');
+    assert.equal(await page.locator('[data-fc-nav-slot]').count(),0);
+    assert.equal(await pane.locator('[data-fc-fallback]:visible').count(),0,'embedded Field uses its single header navigation');
+    assert.ok(await pane.locator('[data-fc-stage]').isVisible());
+    assert.deepEqual(await nav.locator('[data-line-view]').evaluateAll(items=>items.map(el=>el.dataset.lineView)),['setup','field','robot','tags']);
+    const menu=await nav.locator('[data-line-view]').evaluateAll(items=>items.map(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y};}));
+    assert.ok(menu.every((item,i)=>Math.abs(item.y-menu[0].y)<2&&(!i||item.x>menu[i-1].x)),'Field sections share one horizontal row');
+    const shared=await snapshot();
+    assert.ok(shared.above,'navigation and connection controls sit above the scrollable Field content');
+    assert.ok(shared.positions.every(([, ,w,h])=>w>0&&h>0),'menu, notice and both connection buttons are visible');
+    const stationary=async()=>assert.deepEqual(await snapshot(),shared,'navigation and connection controls keep their identity, parents and position');
+    const keyboardSelect=async id=>{
+      const button=section(id);await button.focus();await page.keyboard.press('Enter');
+      assert.equal(await button.getAttribute('aria-pressed'),'true');
+      assert.ok(await button.evaluate(el=>el.ownerDocument.activeElement===el),'keyboard activation keeps focus in the menu');
+    };
+    await shot('setup');
+    await keyboardSelect('tags');await motion.waitFor();await stationary();await shot('motion');
+    await page.locator('[data-lane-act=setup]').click();await step(1,'Choose a camera');await stationary();
+    await keyboardSelect('tags');await motion.waitFor();
+    await keyboardSelect('setup');await step(1,'Choose a camera');await stationary();
     const demo=pane.locator('[data-fc-src=sim]');
     assert.equal(await demo.getAttribute('aria-pressed'),'false');
     await demo.click();await step(2,'Check the field corners');
+    assert.equal(await section('field').getAttribute('aria-pressed'),'true');await stationary();
     await pane.locator('[data-fc=find]').click();
     const chooseRed=pane.locator('[data-fc-red="3"]');
     await Promise.race([pane.locator('[data-fc=field-yes]').waitFor(),chooseRed.waitFor()]);
     if(await chooseRed.isVisible())await chooseRed.click();
     await pane.locator('[data-fc=field-yes]').click();await step(3,'Check the roof tag');
-    await pane.locator('[data-fc=robot-done]').click();await step(4,'Use the demo reference');
+    assert.equal(await section('robot').getAttribute('aria-pressed'),'true');await stationary();
+    await pane.locator('[data-fc=robot-done]').click();await step(3,'Use the demo reference');
+    await pane.getByRole('heading',{name:'Robot',exact:true}).waitFor();
+    assert.equal(await pane.locator('[data-fc=record]').count(),0);
+    assert.equal(await section('robot').getAttribute('aria-pressed'),'true');await stationary();
     await pane.locator('[data-fc=demo-reference]').click();
-    await page.getByRole('heading',{name:'Field motion check'}).waitFor();
+    await motion.waitFor();await stationary();
     assert.equal(await guide.isVisible(),false);
     assert.match(await page.locator('#cal-line-panel').innerText(),/simulated field/i);
     const start=page.locator('[data-lane-act=start]');
     assert.ok(!await start.isVisible()||await start.isDisabled(),'demo does not enable motion');
 
-    await page.locator('[data-line-view=setup]').click();
-    await pane.locator('[data-fc-view=watch]').click();
+    await keyboardSelect('setup');await stationary();
+    await keyboardSelect('robot');await stationary();
+    await pane.locator('[data-fc-go=watch]').click();
     assert.equal(await guide.isVisible(),false,'completed setup can be opened manually');
+    await keyboardSelect('tags');await motion.waitFor();await stationary();
     await ready(true);
-    await page.getByRole('heading',{name:'Field motion check'}).waitFor();
+    await motion.waitFor();
     assert.equal(await guide.isVisible(),false,'completed setup survives a reload');
+    await page.setViewportSize({width:1024,height:600});
+    await keyboardSelect('setup');
+    await shot('compact');
+    const content=page.locator('#cal-field-content');
+    const sizes=await content.evaluate(el=>({
+      height:el.clientHeight,scrollHeight:el.scrollHeight,width:el.clientWidth,scrollWidth:el.scrollWidth,
+      layout:el.querySelector('[data-fc-stage]').dataset.fcLayout
+    }));
+    assert.ok(sizes.scrollWidth<=sizes.width+1,'compact setup fits without horizontal scrolling');
+    console.log(`Compact Field content: ${sizes.layout}, ${sizes.height}px tall, ${sizes.scrollHeight}px scroll height.`);
+    await keyboardSelect('tags');await motion.waitFor();
+    const compact=await snapshot();
+    await page.locator('#cal-line-panel [data-fc-view=watch]').scrollIntoViewIfNeeded();
+    assert.ok(await content.evaluate(el=>el.scrollTop>0),'the compact Motion check content actually scrolls');
+    assert.deepEqual(await snapshot(),compact,'scrolling Motion check keeps the header still');
     assert.deepEqual(errors,[]);
-    console.log('Field guided demo setup required camera opt-in and all confirmations, then opened and remembered motion preview.');
+    console.log('Field navigation and connection controls stayed in place. The guided demo opened and remembered motion preview.');
   }finally{await app.close();fs.rmSync(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});

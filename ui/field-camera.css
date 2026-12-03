@@ -1,23 +1,29 @@
-/* Calibrate → Field camera (ui/sim-field-camera.js): the list, one pane, and the two pictures every entry shows: the field
-   from above, square and whole, and the camera's own picture. Neither covers the other. fit() in the script chooses where
-   they go and how big, for the room the window leaves, and sets the grid's columns, rows and areas on the element itself
-   (they beat the shared .cal-elec2 grid) with the sizes as --fc-s (the field's side), --fc-cw and --fc-ch (the picture's).
-   Every entry has the same arrangement, so moving between them moves nothing. Under 861 px wide everything is one column. The tags, the camera and the robot's trail are the accent once seen; what is
-   not seen yet is muted and dashed. Sizes in the field picture are inches (its viewBox); in the camera's picture they are
-   the camera's pixels. */
+/* Camera setup keeps the same pictures across its steps. The controls and previews share a scroll column in compact space. */
 @layer features {
 #cal-fieldcam { min-width: 0; }
-.fc.cal-elec2 { grid-template-columns: 224px minmax(0, 1fr) minmax(0, 1fr); column-gap: 16px; row-gap: 12px; align-items: start; }
-.fc > .fc-rail { grid-area: rail; }
+.fc { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "pane" "field" "cam"; column-gap: 16px; row-gap: 12px; align-items: start; }
 .fc > .fc-pane { grid-area: pane; }
 .fc > .fc-field { grid-area: field; }
 .fc > .fc-cam { grid-area: cam; }
-@media (max-width: 860px) {
-  .fc.cal-elec2 { grid-template-columns: minmax(0, 1fr); grid-template-areas: "rail" "pane" "field" "cam"; }
+.fc[data-fc-layout="row"] {
+  grid-template-columns: minmax(0, 1fr) var(--fc-s) var(--fc-cw);
+  grid-template-areas: "pane field cam";
+}
+.fc[data-fc-layout="stack"] {
+  grid-template-columns: minmax(0, 1fr) var(--fc-s);
+  grid-template-rows: var(--fc-s) var(--fc-ch);
+  grid-template-areas: "pane field" "pane cam";
+}
+.fc:is([data-fc-layout="row"],[data-fc-layout="stack"]) > .fc-pane {
+  max-block-size: var(--fc-height);
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
-/* The pane: one box of rows. ui/workspace.css (the system layer) draws .cal-card flat, so this wins over it with !important. */
-.fc-pane { box-sizing: border-box !important; display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 0 !important; padding: 14px 16px !important; border: 1px solid var(--line) !important; border-radius: var(--r-box) !important; background: var(--surface) !important; }
+/* Setup uses the same flat content surface as Motion check. */
+.fc-pane { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .fc-pane > * { margin: 0; }
 .fc-pane > h3 { margin-top: 6px; }
 .fc-pane .segmented { display: flex; width: 100%; }
@@ -101,10 +107,10 @@
 .fc-consts dt { flex: none; width: 104px; color: var(--quiet); }
 .fc-consts dd { margin: 0; color: var(--text); }
 
-/* The pictures, at the sizes fit() chose; in one column, as wide as the column. */
+/* The desktop pictures use the measured space. The single column keeps large previews readable while scrolling. */
 .fc-view { position: relative; margin: 0; overflow: clip; }
-.fc-field { width: var(--fc-s, 100%); height: var(--fc-s, auto); aspect-ratio: 1; }
-.fc-cam { width: var(--fc-cw, 100%); height: var(--fc-ch, auto); aspect-ratio: var(--fc-aspect, 16 / 9); border: 1px solid var(--line); border-radius: var(--r-box); background: var(--well); box-sizing: border-box; }
+.fc-field { width: var(--fc-s, min(100%, 30rem)); height: var(--fc-s, auto); aspect-ratio: 1; }
+.fc-cam { width: var(--fc-cw, min(100%, 44rem)); height: var(--fc-ch, auto); aspect-ratio: var(--fc-aspect, 16 / 9); border: 1px solid var(--line); border-radius: var(--r-box); background: var(--well); box-sizing: border-box; }
 .fc-view > svg, .fc-pic { display: block; width: 100%; height: 100%; }
 .fc-pic { object-fit: contain; }
 .fc-pic.fc-flip { transform: scaleX(-1); }
@@ -112,12 +118,6 @@
 .fc-nopic { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 12px; text-align: center; }
 .fc-fps { position: absolute; top: 8px; left: 8px; padding: 2px 6px; border-radius: var(--r-tag); background: var(--bg); color: var(--text); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .fc-fps:empty { display: none; }
-@media (min-width: 861px) and (min-height: 560px) {
-  #cal-fieldcam { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .fc.cal-elec2 { align-items: start; }
-  .fc > .fc-rail { align-self: stretch; }
-  .fc-pane { align-self: stretch; min-height: 0; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; }
-}
 
 /* The field from above. */
 .fc-top { overflow: hidden; font-family: var(--font); }
@@ -167,8 +167,13 @@
 }
 
 @layer features {
-  [data-fc-nav-slot] #cal-line-nav { display: grid; grid-template-columns: 1fr; width: 100%; }
-  #cal-line-nav { margin-block-end: var(--gap, 12px); flex-wrap: wrap; }
+  #cal-line-nav, .fc-rail { align-self: flex-start; flex-wrap: wrap; margin-block-end: var(--space-3); }
+  #cal-line-nav > button, .fc-rail > button { flex: 0 1 auto; }
+  [data-field-sections] > .fc-rail { display: none; }
+  #cal-field-content { flex: 1 1 auto; min-width: 0; min-height: 0; }
+  @media (min-width: 861px) and (min-height: 560px) {
+    #cal-field-content { overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+  }
   #cal-robot-nav { flex-wrap: wrap; align-self: start; margin-block-end: var(--space-3); }
   #cal-robot-nav > button { flex: 0 1 auto; }
   #cal-hardware-tests { max-inline-size: 72rem; }
@@ -191,7 +196,6 @@
   }
   #cal-hardware-tests > .button-row { margin-block: var(--space-3); }
   #cal-hardware-tests > details { padding-block: var(--space-2); }
-  #cal-line-panel { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
   #cal-line-nav { flex-shrink: 0; }
   #cal-hardware-tests [data-hardware-diagnostics] { margin-block-start: var(--space-4); border-block-start: 1px solid var(--line); padding-block-start: var(--space-3); }
   #cal-hardware-tests [data-hardware-diagnostics] > label { display: grid; margin-block: var(--space-3); gap: var(--space-1); }
@@ -204,8 +208,9 @@
   .cal-page[data-auto] > #cal-gate { flex-flow: row wrap; align-items: center; justify-content: space-between; padding-block: var(--space-2); }
   .cal-page[data-auto] #cal-gate > .ce-none { padding: 0; margin: 0; min-height: 0; }
   .cal-page[data-auto] #cal-gate > .button-row { margin: 0; }
-  #cal-line-panel { max-inline-size: 76rem; }
-  #cal-line-panel .lane-overview { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(8rem, .7fr); align-items: center; gap: var(--space-4); }
+  #cal-line-panel { min-width: 0; }
+  #cal-line-panel .lane-overview { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(8rem, .7fr); align-items: start; gap: var(--space-4); }
+  #cal-line-panel .field-tools { display: flex; flex-wrap: wrap; gap: var(--space-3); }
   #cal-line-panel h2 { margin-block: 0 var(--space-2); }
   #cal-line-panel .lane-overview p { max-inline-size: 56ch; }
   #cal-line-panel .cal-lane-preview { text-align: center; margin: 0; }
