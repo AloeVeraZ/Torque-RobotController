@@ -644,6 +644,7 @@
     const mode=()=>fixed==='imu'?'imu':'camera',needDebug=on=>(ownDebug||H().needDebug)?.(on);
     function checks(){const p=field.pose?.(),k=choice().kind;if(mode()==='imu'){const ch=H().chassis?.(mode());return startProblems({drivetrain:drivetrain(),mode:'imu',imu:ch?.imu,module:ch?.imuKind==='module',imuReady:ch?.imuReady});}
       // The simulated camera may still show the old route when its tuning robot first appears in the middle.
+      if(k==='sim'&&shown&&!running&&(!sim?.robot||sim.owner!==pane))ensureSim();
       const seen=p&&(k==='sim'?sim?.owner===pane&&p.t>=sim.startedAt:p.seen!==false);
       return startProblems({drivetrain:drivetrain(),fieldReady:!!field.fieldReady?.(),robotReady:!!field.robotReady?.(),pose:seen?p:null,now:nowS(),size:field.fieldSize||144,lostS:k==='sim'?LIMITS.simLostS:LIMITS.lostS,real:k==='robot',frameGap:frameGap()});}
     const target=()=>H().targetKey?.()??null;

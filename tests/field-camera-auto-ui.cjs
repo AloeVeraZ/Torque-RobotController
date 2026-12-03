@@ -46,7 +46,10 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     assert.equal(await page.locator('#cal-panel-fieldcam [data-fca-sim]').count(),1,'it says this is the simulated robot');
     async function startWhenSeen(){
       const start=page.locator('#cal-panel-fieldcam [data-fca=start]'),stop=page.locator('#cal-panel-fieldcam [data-fca=stop]');
-      for(let i=0;i<5&&!await stop.isVisible();i++){await start.click().catch(async e=>{throw Error(e.message+' '+await pane());});await wait(300);}
+      for(let i=0;i<5&&!await stop.isVisible();i++){await start.click().catch(async e=>{
+        const poses=await page.evaluate(()=>({sim:DeckFieldAuto.simPose(),camera:document.querySelector('[data-fc-stage]')?.dataset.pose}));
+        throw Error(e.message+' '+await pane()+' '+JSON.stringify(poses));
+      });await wait(300);}
       assert.ok(await stop.isVisible(),'Stop shows while it runs: '+await pane());
     }
     const before=await page.evaluate(()=>window.DeckFieldAuto.records());
