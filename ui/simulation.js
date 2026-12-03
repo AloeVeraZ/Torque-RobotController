@@ -5571,16 +5571,19 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   // Calibrate → Field camera (ui/sim-field-camera.js): a camera over the field tracks the robot from AprilTags. Its plan is the
   // route ticked in Export → Autonomous (Make this a Field camera run), or the active one; the run Simulate keeps for it is
   // the active route's last run or background run (runData, bgRunCache), so a route that is not active has none here.
+  const routeVersion=route=>route?.segments?.length?TU.hash([route.heading,route.segments,route.stops]):'';
+  const fieldReferenceKey=(fieldCamera,p=project)=>window.DeckAutoCalibration?.dependency({...p,calibration:{...p.calibration,fieldCamera}},'field-camera');
   const fieldPlan=()=>{const ticked=project.layouts.find(l=>l.fieldCamera&&l.id===L().id)||project.layouts.find(l=>l.fieldCamera),l=ticked||L(),active=l.id===L().id;let frames=null;
     if(active&&project.practice.mode!=='teleop'){const F=runData?.frames()||[];frames=F.length>1?F:bgRunCache?.route&&bgRunCache.route===l.route?bgRunCache.frames:null;}
     const samples=frames?frames.filter(f=>f?.truth&&[f.time,f.truth.x,f.truth.y,f.truth.heading].every(finite)).map(f=>({t:f.time,x:f.truth.x,y:f.truth.y,heading:f.truth.heading})):null;
     // While Automatic calibration drives the simulated robot (ui/field-camera-auto.js), the simulated camera draws it where
     // that robot is: a plan with no run stands still at its start.
-    const simAt=window.DeckFieldAuto?.simPose?.();if(simAt)return {id:l.id,name:l.name,ticked:!!ticked,active,start:simAt,samples:null};
-    return {id:l.id,name:l.name,ticked:!!ticked,active,start:l.start||null,samples:samples&&samples.length>2&&samples.at(-1).t-samples[0].t>.5?samples:null};};
+    const meta={id:l.id,name:l.name,ticked:!!ticked,active,version:routeVersion(l.route)};
+    const simAt=window.DeckFieldAuto?.simPose?.();if(simAt)return {...meta,start:simAt,samples:null};
+    return {...meta,start:l.start||null,samples:samples&&samples.length>2&&samples.at(-1).t-samples[0].t>.5?samples:null};};
   fieldCam=window.DeckFieldCamera&&$('#cal-fieldcam')?window.DeckFieldCamera.create({box:$('#cal-fieldcam'),native:native?api.fieldCamera||null:null,
     store:{get:()=>project.calibration?.fieldCamera||null,set:v=>{(project.calibration||(project.calibration={})).fieldCamera=v;save();}},
-    robot:()=>({length:project.robot.length,width:project.robot.width,heightIn:project.robot.heightIn}),plan:fieldPlan,
+    robot:()=>({length:project.robot.length,width:project.robot.width,heightIn:project.robot.heightIn}),plan:fieldPlan,referenceKey:fieldReferenceKey,
     fieldArt:()=>{try{return window.DeckFieldArt?.picture?.(L().field)||null;}catch{return null;}},
     toRun:async()=>{await api.page?.('simulation');selectTab('run');}}):null;
   // Calibrate → Field camera → Automatic calibration and Calibrate → General chassis tuning (ui/field-camera-auto.js): the chassis checks

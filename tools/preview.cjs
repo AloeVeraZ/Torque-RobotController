@@ -43,7 +43,7 @@ const server=http.createServer(async(req,res)=>{
   if(req.url==='/ftc-events?token='+token){res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store'});res.write(':ok\n\n');ftcClients.add(res);req.on('close',()=>ftcClients.delete(res));return;}
   if(req.url==='/ftc/preview-host.js'){res.writeHead(200,{'Content-Type':'text/javascript'});res.end(ftcJs);return;}
   if(req.url==='/preview-bridge.js'){res.writeHead(200,{'Content-Type':'text/javascript'});res.end(js);return;}
-  const files={'/auto-calibration.js':'auto-calibration.js','/pedro-calibration.js':'pedro-calibration.js','/pedro-hardware-calibration.js':'pedro-hardware-calibration.js',
+  const files={'/auto-calibration.js':'auto-calibration.js','/field-calibration-reference.js':'field-calibration-reference.js','/pedro-calibration.js':'pedro-calibration.js','/pedro-hardware-calibration.js':'pedro-hardware-calibration.js',
     '/chassis-tune.js':'chassis-tune.js','/debug-prompt.js':'debug-prompt.js',
     '/assets/motionmodule/motionmodule-complete-wiring.svg':'assets/motionmodule/motionmodule-complete-wiring.svg',
     '/assets/motionmodule/motionmodule-mini-complete-wiring.svg':'assets/motionmodule/motionmodule-mini-complete-wiring.svg',

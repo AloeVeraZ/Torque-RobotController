@@ -97,7 +97,13 @@
       robotSize:{length:size(rs.length),width:size(rs.width),height:size(rs.height)},make:{robot:makeRobot,corners:makeIds.length>=4?makeIds:[1,2,3,4].map(i=>i===makeRobot?5:i)},
       camera:null,cameraHeight:finite(r.cameraHeight)&&r.cameraHeight>0?clamp(r.cameraHeight,1,600):null,recording:null};
     const c=r.camera;if(!old&&c&&c.cam&&Array.isArray(c.cam.R)&&c.cam.R.length===3&&Array.isArray(c.cam.t)&&finite(c.cam.f))out.camera={cam:{...c.cam,mirrored:c.cam.mirrored===true},source:String(c.source||''),at:String(c.at||''),fieldErrIn:num(c.fieldErrIn,null),rmsPx:num(c.rmsPx,null),within:num(c.within,null)};
-    const rec=r.recording;if(rec&&Array.isArray(rec.samples))out.recording={at:String(rec.at||''),route:String(rec.route||''),seconds:num(rec.seconds,0),samples:rec.samples};
+    const rp=r.knownPose;const pose=p=>p&&[p.x,p.y,p.heading].every(finite)?{x:p.x,y:p.y,heading:p.heading}:null;
+    if(rp&&pose(rp.known)&&pose(rp.observed))out.knownPose={source:String(rp.source||''),dependency:String(rp.dependency||''),at:String(rp.at||''),known:pose(rp.known),observed:pose(rp.observed)};
+    const rec=r.recording;
+    if(rec&&Array.isArray(rec.samples)){
+      out.recording={at:String(rec.at||''),route:String(rec.route||''),seconds:num(rec.seconds,0),samples:rec.samples};
+      const ref=rec.reference;
+      if(ref&&typeof ref.dependency==='string')out.recording.reference={source:String(ref.source||''),dependency:ref.dependency,knownAt:String(ref.knownAt||''),routeVersion:String(ref.routeVersion||'')};}
     return out;}
   // The robot's size: Setup's (project.robot), or an older save's typed size where Setup has none. missing: what Setup lacks.
   function robotSize(st,setup){
@@ -232,9 +238,12 @@
   // ---------------------------------------------------------------- the page
   function create(o){
     const box=o.box;let st=settings(o.store.get()),view='camera',shown=false;
-    let worker=null,busy=false,seq=0,sent=0,timer=0,lastDets=[],lastAt=0,size={w:0,h:0},fpsTimes=[],note='',firstAt=0,readAt=0;
-    let stream=null,video=null,devices=[],camErr='',camStarting=false,piState={on:false,busy:false,said:'',error:'',width:0,height:0},piOff=null;
+    let worker=null,busy=false,seq=0,ignoreThrough=0,sent=0,timer=0,lastDets=[],lastAt=0,size={w:0,h:0},fpsTimes=[],note='',firstAt=0,readAt=0;
+    let stream=null,video=null,videoAt=-1,devices=[],camErr='',camStarting=false,piState={on:false,busy:false,said:'',error:'',width:0,height:0},piOff=null;
     let finding=null,found=null,asking=null,simClock=0,simLast=0,track={pose:null,seenAt:0,trail:[]},rec=recorder(),compare=null,recSaid='',makeSaid='',piSaid='';
+    let referenceRun=null,referenceSaid='',referenceFrames={key:'',samples:[]};
+    const reference=()=>globalThis.DeckFieldCalibrationReference;
+    const referenceKey=()=>o.referenceKey?.(st);
     // Tag calibration's constants open for changing (they open by themselves when a save already changed them), and the
     // example picture's facts (ui/assets/calibrate/robot-tag-top.json), once read.
     let unlocked=false,tagPic=null,tagPicOk=null;
@@ -363,13 +372,15 @@
     function unmirror(bmp){if(typeof OffscreenCanvas!=='function')return bmp;const c=new OffscreenCanvas(bmp.width,bmp.height),x=c.getContext('2d');x.setTransform(-1,0,0,1,bmp.width,0);x.drawImage(bmp,0,0);bmp.close?.();return c.transferToImageBitmap();}
     const flipNow=()=>st.source.mirrored!==flipTry;
     function post(bmp,at){const flip=flipNow();if(flip)bmp=unmirror(bmp);flips.set(seq+1,flip);worker.postMessage({seq:++seq,kind:'bitmap',bitmap:bmp,ids:ids(),at},[bmp]);}
-    async function localFrame(now){if(!video||!stream||video.readyState<2||!ensureWorker())return;busy=true;sent=now;const at=time();
-      try{const bmp=await createImageBitmap(video);if(!active()){bmp.close();busy=false;return;}post(bmp,at);}catch{busy=false;}}
+    async function localFrame(now){
+      if(!video||!stream||video.readyState<2||video.currentTime===videoAt||!ensureWorker())return;
+      videoAt=video.currentTime;busy=true;sent=now;const at=time(),from=stream;
+      try{const bmp=await createImageBitmap(video);if(!active()||stream!==from){bmp.close();busy=false;return;}post(bmp,at);}catch{busy=false;}}
     // Whether this frame was read turned back, and what that says about the camera.
     function mirrorCheck(r){const flip=flips.get(r.seq);flips.delete(r.seq);if(flips.size>50)flips.clear();if(st.source.kind==='sim'||flip===undefined)return;
       if(r.dets.length){blank=0;flipTry=false;if(flip!==st.source.mirrored){st.source.mirrored=flip;save();render();}}
       else if(++blank>=8){blank=0;flipTry=!flipTry;}}
-    function result(r){busy=false;if(active()&&st.source.kind!=='pi'){clearTimeout(timer);timer=setTimeout(loop,Math.max(0,1000/MAX_FPS-(performance.now()-sent)));}if(r.error||!shown)return;const at=finite(r.at)?r.at:time();
+    function result(r){busy=false;if(active()&&st.source.kind!=='pi'){clearTimeout(timer);timer=setTimeout(loop,Math.max(0,1000/MAX_FPS-(performance.now()-sent)));}if(r.error||!shown||r.seq<=ignoreThrough){r.bitmap?.close?.();return;}const at=finite(r.at)?r.at:time();
       if(r.bitmap){if(canvas.width!==r.bitmap.width||canvas.height!==r.bitmap.height){canvas.width=r.bitmap.width;canvas.height=r.bitmap.height;}ctx.drawImage(r.bitmap,0,0);r.bitmap.close?.();
         if(st.source.kind==='sim'){const c=simCamera();if(c.width===canvas.width)tintSim(ctx,c);}canvas.hidden=false;$('[data-fc-nopic]').hidden=true;}
       mirrorCheck(r);
@@ -383,9 +394,15 @@
       if(!d){if(rec.miss(at)==='stopped')recorded();return;}
       const p=S().robotPose(d,cam,L);if(!p)return;const pose={x:p.x,y:p.y,heading:wrap(p.heading)};
       track.pose=pose;track.seenAt=at;track.trail.push({t:at,...pose});while(track.trail.length>600)track.trail.shift();
+      const key=view==='watch'&&st.source.kind!=='sim'?referenceKey():null;
+      const trusted=key&&p.errPx<=3&&reference()?.aligned(S(),cam,L,r.dets);
+      if(key!==referenceFrames.key)referenceFrames={key,samples:[]};
+      if(trusted){
+        referenceFrames.samples=referenceFrames.samples.filter(p=>at-p.t<1);
+        referenceFrames.samples.push({t:at,...pose});}
       stage.dataset.pose=JSON.stringify({x:+pose.x.toFixed(3),y:+pose.y.toFixed(3),heading:+pose.heading.toFixed(2),truth:r.truth||null});
       if(poseFns.size){const out=posed();for(const fn of [...poseFns])try{fn({...out});}catch{}}
-      const ev=rec.push({t:at,...pose});if(ev==='started'){compare=null;recSaid='';paintCompare();renderSoon();}if(ev==='stopped')recorded();
+      const ev=rec.push({t:at,...pose,...(trusted?{referenceKey:key}:{})});if(ev==='started'){compare=null;recSaid='';paintCompare();renderSoon();}if(ev==='stopped')recorded();
       if(view==='watch')readings();}
     // With the corners found but no robot's tag yet: the first other tag that lands on the field at the robot's height is the
     // robot's, kept from then on.
@@ -395,6 +412,7 @@
       return false;}
     function readings(){const p=track.pose,lost=!p||time()-track.seenAt>.6,set=(k,v)=>{const el=pane.querySelector(`[data-fc-read="${k}"]`);if(el&&el.textContent!==v)el.textContent=v;};
       set('x',lost?'–':r1(p.x));set('y',lost?'–':r1(p.y));set('heading',lost?'–':r0(p.heading));set('speed',lost?'–':r1(rec.speed));
+      set('elapsed',rec.on&&rec.samples.length?r1(rec.samples.at(-1).t-rec.samples[0].t):'–');
       const s=pane.querySelector('[data-fc-rec]');if(s){const t=rec.on?(rec.manual?'Recording. Press Stop when the run is over.':'Recording. It stops once the robot has been still for 2 seconds.'):recSaid;if(s.textContent!==t)s.textContent=t;}
       const b=pane.querySelector('[data-fc=record]');if(b){const t=rec.on?'Stop':'Start recording';if(b.textContent!==t)b.textContent=t;}}
 
@@ -481,9 +499,15 @@
       setCorners({ids:lab.ids,turns:lab.turns,how:'press'});save();settle(solve(a.frames,lay(),a.img),a.frames,lay());}
 
     // ---- a finished recording, and the plan it is compared with
-    function recorded(){const samples=rec.take();if(samples.length<5){recSaid='';return render();}
+    function recorded(samples=rec.take(),stamp=null){if(samples.length<5){recSaid='';return render();}
       const t0=samples[0].t,run=samples.map(s=>({...s,t:s.t-t0})),plan=o.plan?.()||{};
-      st.recording={at:new Date().toISOString(),route:plan.id||'',seconds:run.at(-1).t,samples:pack(decimate(run))};save();
+      const trusted=stamp?run.filter(p=>p.referenceKey===stamp.dependency):[];
+      if(trusted.length<5)stamp=null;
+      const kept=decimate(stamp?trusted:run);
+      if(stamp&&trusted.at(-1).t-kept.at(-1).t>=.02)kept.push(trusted.at(-1));
+      if(stamp||!reference()?.available(st,referenceKey())){
+        const samples=pack(kept);
+        st.recording={at:new Date().toISOString(),route:plan.id||'',seconds:samples.at(-1).at(-1)[0],samples,...(stamp?{reference:stamp}:{})};save();}
       recSaid=`Recorded ${r1(run.at(-1).t)} s of driving.`;compareNow(run);render();}
     function compareNow(run){compare=null;const plan=o.plan?.()||{};if(!run?.length||!plan.samples||plan.samples.length<3)return;
       try{const t0=plan.samples[0].t,planned=plan.samples.map(s=>({...s,t:s.t-t0})),res=TR().routeCompare(planned,run);compare={planned,actual:run,findings:res.findings||[],problems:res.problems||[]};}catch(e){compare={planned:[],actual:run,findings:[],problems:[String(e?.message||e)]};}
@@ -609,16 +633,49 @@
       if(autoBox.parentNode!==pane||pane.childNodes.length!==1){pane.replaceChildren(autoBox);}
       if(!autoShown){autoShown=true;try{autoInst?.shown?.(true);}catch{}}else try{autoInst?.refresh?.();}catch{}}
     function hideAuto(){if(autoShown){autoShown=false;try{autoInst?.shown?.(false);}catch{}}}
+    function referencePane(){
+      const R=reference(),key=referenceKey();
+      if(!R||!key||st.source.kind==='sim')return '';
+      const registered=R.registered(st,key),available=R.available(st,key);
+      const number=(name,label)=>`<label>${label}<input type="number" step="any" inputmode="decimal" data-fc-reference="${name}"></label>`;
+      return `<h3 class="cal-group-title">Field reference</h3>
+        ${registered?'<p>Independent field mark checked. Use Start recording and Stop to keep the camera readings.</p>':''}
+        <details><summary>Check an independent field mark</summary>
+          <p>Place the robot with its center and heading on marks you measured independently. Enter the pose from the marks while the robot holds still.</p>
+          ${number('x','X (in)')}${number('y','Y (in)')}${number('heading','Heading (°)')}
+          <div class="button-row"><button type="button" class="secondary" data-fc="reference-check">Check pose</button></div>
+        </details>
+        ${available?`<details><summary>Measure a recorded move</summary>
+          <p>Choose the elapsed seconds at the still start and end of the same move in the ${r1(available.seconds)} s recording. Forward, left and counterclockwise are positive.</p>
+          ${number('from','Start time (s)')}${number('to','End time (s)')}
+          <div class="button-row"><button type="button" class="secondary" data-fc="reference-measure">Measure travel and turn</button></div>
+        </details>`:''}
+        <p class="hint" data-fc-reference-result role="status">${esc(referenceSaid)}</p>`;
+    }
+    function fieldReferenceAction(action){
+      const R=reference(),key=referenceKey(),value=name=>pane.querySelector(`[data-fc-reference="${name}"]`)?.valueAsNumber;
+      try{
+        if(action==='reference-check'){
+          st.knownPose=R.register(st,key,{x:value('x'),y:value('y'),heading:value('heading')},referenceFrames.key===key?referenceFrames.samples:[],time());
+          save();referenceSaid='The measured field mark agrees with the camera pose.';render();
+        }else{
+          const measured=R.travel(st,key,value('from'),value('to'));
+          referenceSaid=`Forward ${r1(measured.forwardIn)} in · Left ${r1(measured.leftIn)} in · Turn ${r1(measured.turnDegrees)}°.`;
+        }
+      }catch(e){referenceSaid=e.message;}
+      const message=pane.querySelector('[data-fc-reference-result]');if(message)message.textContent=referenceSaid;
+    }
     function watchPane(){const cam=cameraNow(),plan=o.plan?.()||{};
       if(!cam)return `<h2>Watch</h2><p class="hint">Do Field setup first, so Torque knows where the field is.</p><div class="button-row"><button type="button" class="primary" data-fc-go="field">Open Field setup</button></div>`;
       const r=(k,label,unit)=>`<div class="fc-reading"><dt>${label}</dt><dd><span class="reading" data-fc-read="${k}">–</span> <small>${unit}</small></dd></div>`;
       const what=plan.samples?`The run is compared with “${esc(plan.name||'the route')}” from Simulate.`:plan.ticked&&!plan.active?`“${esc(plan.name)}” is the Field camera run. Open it in Simulate → Run &amp; review and run it there, so Torque has its plan to compare with.`
         :`Run “${esc(plan.name||'the route')}” in Simulate → Run &amp; review first, so Torque has its plan to compare with.`;
       const list=compare?(compare.findings.length?`<ul class="fc-findings">${compare.findings.map(x=>`<li>${esc(x.text)}</li>`).join('')}</ul>`:compare.problems.length?compare.problems.map(p=>`<p class="notice warn">${esc(p)}</p>`).join(''):'<p class="hint">The robot drove the route as Simulate planned it.</p>'):'';
-      return `<h2>Watch</h2><dl class="fc-readings">${r('x','X','in')}${r('y','Y','in')}${r('heading','Heading','°')}${r('speed','Speed','in/s')}</dl>
+      return `<h2>Watch</h2><dl class="fc-readings">${r('x','X','in')}${r('y','Y','in')}${r('heading','Heading','°')}${r('speed','Speed','in/s')}${reference()?.registered(st,referenceKey())?r('elapsed','Recording time','s'):''}</dl>
         ${note==='size'?'<p class="notice warn">The picture is a different size from when Torque found the field. Press Find the field again.</p>':''}
         <div class="button-row"><button type="button" class="secondary" data-fc="record">${rec.on?'Stop':'Start recording'}</button></div><p class="hint" role="status" data-fc-rec>${esc(recSaid)}</p>
         <p class="hint">Recording starts when the robot moves and stops once it has been still for 2 seconds.</p>
+        ${referencePane()}
         <h3 class="cal-group-title">Compared with the plan</h3><p class="hint">${what}</p>${plan.samples?'':'<div class="button-row"><button type="button" class="secondary" data-fc-go="run">Open Run &amp; review</button></div>'}
         ${list}${compare?'<p class="hint fc-legend"><i class="fc-key-plan"></i> Planned <i class="fc-key-run"></i> Driven</p>':''}`;}
     let renderQueued=false,paneHtml='';const renderSoon=()=>{if(renderQueued)return;renderQueued=true;queueMicrotask(()=>{renderQueued=false;render();});};
@@ -660,7 +717,17 @@
       if(a==='make')return makeFiles(st.setup.kind==='one'?'one-colour':'two-colour');
       if(a==='retry'){camErr='';stopLocal();void startLocal();return render();}
       if(a==='pi-stop'){piStop();piState={on:false,busy:false,said:'',error:''};resetPicture();return render();}
-      if(a==='record'){if(rec.on){rec.stop();recorded();}else{rec.start(time());compare=null;recSaid='';paintCompare();}return readings();}
+      if(a==='reference-check'||a==='reference-measure')return fieldReferenceAction(a);
+      if(a==='record'){
+        if(rec.on){
+          const samples=rec.take(),plan=o.plan?.()||{},current=reference()?.beginRecording(st,referenceKey(),plan.version);
+          const stamp=referenceRun&&current?.dependency===referenceRun.dependency&&current.knownAt===referenceRun.knownAt&&current.routeVersion===referenceRun.routeVersion&&plan.id===referenceRun.id?current:null;
+          rec.stop();referenceRun=null;recorded(samples,stamp);
+        }else{
+          const plan=o.plan?.()||{},key=referenceKey(),stamp=time()-referenceFrames.samples.at(-1)?.t<.25&&referenceFrames.key===key&&reference()?.beginRecording(st,key,plan.version);
+          referenceRun=stamp?{...stamp,id:plan.id}:null;
+          rec.start(time());compare=null;recSaid='';paintCompare();
+        }return readings();}
       if(a==='pi-files'){piSaid='';void Promise.resolve(o.native?.savePiFiles()).then(p=>{piSaid=p?`Saved to ${p}. Copy that folder to the Pi.`:'';render();},x=>{piSaid=`They were not saved: ${x?.message||x}`;render();});return;}
 });
     // A tag in the camera's picture is pressed on pointer down: the picture is drawn again with every frame.
@@ -685,14 +752,14 @@
       try{const x=new XMLHttpRequest();x.open('GET','assets/calibrate/robot-tag-top.json');x.onload=()=>{try{const m=JSON.parse(x.responseText);
           if(!(Array.isArray(m.size)&&m.size.every(v=>v>0)))return;const img=new Image();img.onload=()=>{tagPic=m;tagPicOk=true;paneHtml='';render();};img.src='assets/calibrate/robot-tag-top.avif';}catch{}};
         x.onerror=()=>{};x.send();}catch{}}
-    function resetPicture(){lastDets=[];lastAt=0;firstAt=0;readAt=0;blank=0;flipTry=false;over.innerHTML='';canvas.hidden=true;video.hidden=true;$('[data-fc-nopic]').hidden=false;track={pose:null,seenAt:0,trail:[]};found=null;asking=null;note='';delete stage.dataset.pose;paintSeen();paintTrack();}
+    function resetPicture(){ignoreThrough=seq;videoAt=-1;referenceRun=null;referenceSaid='';referenceFrames={key:'',samples:[]};lastDets=[];lastAt=0;firstAt=0;readAt=0;blank=0;flipTry=false;over.innerHTML='';canvas.hidden=true;video.hidden=true;$('[data-fc-nopic]').hidden=false;track={pose:null,seenAt:0,trail:[]};found=null;asking=null;note='';delete stage.dataset.pose;paintSeen();paintTrack();}
     function switchSource(k){stopSources();st.source.kind=k;save();resetPicture();camErr='';piState={on:false,busy:false,said:'',error:''};drawField();sync();render();}
 
     // ---- on and off: nothing runs while the page is hidden or Calibrate is left
     const active=()=>shown&&!(typeof document!=='undefined'&&document.hidden);
     function stopSources(){stopLocal();piStop();}
     function kick(){if(active()&&!timer)timer=setTimeout(loop,0);}
-    function sync(){if(!active()){if(timer){clearTimeout(timer);timer=0;}stopSources();simLast=0;if(finding){finding=null;}if(rec.on&&rec.stop())recorded();busy=false;return;}
+    function sync(){if(!active()){if(timer){clearTimeout(timer);timer=0;}ignoreThrough=seq;videoAt=-1;referenceRun=null;stopSources();simLast=0;if(finding){finding=null;}if(rec.on&&rec.stop())recorded();busy=false;return;}
       if(st.source.kind==='local')void startLocal();if(st.source.kind==='pi'&&st.source.pi&&!piState.on&&!piState.busy&&!piState.error)void piConnect();kick();}
     if(typeof document!=='undefined')document.addEventListener('visibilitychange',()=>{if(!shown)return;sync();render();});
     function shownFn(on){on=!!on;if(on===shown)return;shown=on;if(!on)hideAuto();if(on){loadTagPic();laid='';st=settings(o.store.get());if(st.recording&&!compare){const run=unpack(st.recording.samples);if(run.length)compareNow(run);}piState={on:false,busy:false,said:'',error:''};drawField();render();}sync();}
