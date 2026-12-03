@@ -293,9 +293,9 @@ public class MyAuto implements DeckAutonomous {
         <section class="sim-setup-page" data-setup-page="mechanisms" aria-labelledby="sim-setup-step-mechanisms" hidden><h2>Mechanisms</h2><p class="hint">Add everything on your robot that moves.</p>
         <div class="sim-mech-layout"><aside class="sim-garage" aria-label="Your robot"><h3>Your robot</h3><div id="mech-rail" class="sim-garage-rail"></div><div class="sim-mech-toolbar"><button type="button" class="primary" id="mech-add" aria-expanded="false" aria-controls="mech-picker">+ Add mechanism</button><button type="button" class="secondary" id="mech-from-cad">Configure from CAD</button></div><p id="mech-demo-note" class="hint sim-mech-status" hidden></p><p id="mech-list-status" class="hint sim-mech-status" role="status"></p><p id="mech-count" class="hint sim-mech-count"></p></aside><div class="sim-mech-main"><div id="mech-stats" class="sim-stats" hidden></div>
         <div id="mech-preset" class="sim-mech-preset" hidden><p id="mech-preset-text"></p><div class="sim-preset-actions"><button type="button" class="secondary" data-preset-customize>Customize this robot</button><button type="button" class="secondary" data-preset-plan>Go to path planning</button></div></div>
-        <section id="mech-drive" class="sim-mech-part"><div class="sim-mech-head"><h4>Chassis</h4></div><div id="mech-chassis-clash" hidden></div><div class="sim-drive-group"><div class="sim-drive-pick"><div><label for="sim-drive-family">Drivetrain</label><select id="sim-drive-family"></select></div><div id="sim-drive-count-box"><label for="sim-drive-count" id="sim-drive-count-label">Motors</label><select id="sim-drive-count"></select></div><div id="sim-drive-steer-box"><label for="sim-drive-steer">Steering</label><select id="sim-drive-steer"><option value="crservo">Continuous servo</option><option value="servo">Servo (set position)</option><option value="dcmotor">DC motor</option></select></div></div><p id="sim-drive-parts" class="sim-drive-parts"></p><div class="sr-only" aria-hidden="true"><label for="sim-drivetrain">Drive model</label><select id="sim-drivetrain" tabindex="-1">${options(Object.fromEntries(Object.entries(C.drives).map(([k,v])=>[k,v.name])),project.robot.drivetrain)}</select></div><p id="sim-drive-cad" class="hint"></p><p id="sim-drive-note" class="hint"></p></div><div id="sim-drive-settings"><span class="sim-mech-label">Motors &amp; power</span><div id="sim-wheel-type-box"><label for="sim-wheel-type">Mecanum wheels</label><select id="sim-wheel-type">${MECH.KIT.wheels.map(w=>`<option value="${w.mm}">${w.name}</option>`).join('')}<option value="other">Other: type the diameter</option></select></div><div class="start-xy"><div><label for="sim-rpm">Wheel RPM</label><input id="sim-rpm" type="number" min="30" max="6000" data-slider-max="6000" step="any" data-slider-step="1" data-slider-min="50"></div><div id="sim-wheel-box"><label for="sim-wheel">Wheel diameter · mm</label><input id="sim-wheel" type="number" min="20" max="300" step="any" data-slider-min="24" data-slider-max="200"></div></div><div id="mech-wheels-find" class="sim-wheels-find" hidden></div><label for="sim-maxspeed">Default auto chassis motor power · 0–1</label><input id="sim-maxspeed" type="number" min="0" max="1" data-slider-max="1" data-slider-step="0.05" step="any"><label for="sim-drive-style">TeleOp driving style</label><select id="sim-drive-style"><option value="robot">Robot-centric</option><option value="field">Field-centric</option></select></div><div id="mech-drive-ports" class="sim-wire-block"></div></section>
+        <section id="mech-drive" class="sim-mech-part"><div class="sim-mech-head"><h4>Chassis</h4></div><div id="mech-chassis-clash" hidden></div><div class="sim-drive-group"><div class="sim-drive-pick"><div><label for="sim-drive-family">Drivetrain</label><select id="sim-drive-family"></select></div><div id="sim-drive-count-box"><label for="sim-drive-count" id="sim-drive-count-label">Motors</label><select id="sim-drive-count"></select></div><div id="sim-drive-steer-box"><label for="sim-drive-steer">Steering</label><select id="sim-drive-steer"><option value="crservo">Continuous servo</option><option value="servo">Servo (set position)</option><option value="dcmotor">DC motor</option></select></div></div><p id="sim-drive-parts" class="sim-drive-parts"></p><div class="sr-only" aria-hidden="true"><label for="sim-drivetrain">Drive model</label><select id="sim-drivetrain" tabindex="-1">${options(Object.fromEntries(Object.entries(C.drives).map(([k,v])=>[k,v.name])),project.robot.drivetrain)}</select></div><p id="sim-drive-cad" class="hint"></p><p id="sim-drive-note" class="hint"></p></div><div id="sim-drive-settings"><span id="sim-drive-label" class="sim-mech-label">Motors &amp; power</span><div id="sim-wheel-type-box"><label for="sim-wheel-type">Mecanum wheels</label><select id="sim-wheel-type">${MECH.KIT.wheels.map(w=>`<option value="${w.mm}">${w.name}</option>`).join('')}<option value="other">Other: type the diameter</option></select></div><div class="start-xy"><div><label for="sim-rpm">Wheel RPM</label><input id="sim-rpm" type="number" min="30" max="6000" data-slider-max="6000" step="any" data-slider-step="1" data-slider-min="50"></div><div id="sim-wheel-box"><label for="sim-wheel">Wheel diameter · mm</label><input id="sim-wheel" type="number" min="20" max="300" step="any" data-slider-min="24" data-slider-max="200"></div></div><div id="mech-wheels-find" class="sim-wheels-find" hidden></div><div id="sim-ftc-drive-settings"><label for="sim-maxspeed">Default auto chassis motor power · 0–1</label><input id="sim-maxspeed" type="number" min="0" max="1" data-slider-max="1" data-slider-step="0.05" step="any"><label for="sim-drive-style">TeleOp driving style</label><select id="sim-drive-style"><option value="robot">Robot-centric</option><option value="field">Field-centric</option></select></div></div><div id="mech-drive-ports" class="sim-wire-block"></div></section>
 
-        <section id="mech-controller" class="sim-mech-part sim-mech-controller"><div class="sim-pick-cards sim-controller-cards" role="group" aria-label="What runs your robot"><button type="button" class="sim-pick-card" data-controller="ftc" aria-pressed="false"><b>FTC Control Hub</b><small>The REV Control Hub that FTC robots use. Motors, servos and sensors plug into its ports, and it has a built-in IMU.</small></button><button type="button" class="sim-pick-card" data-controller="motionmodule" aria-pressed="false"><b>MotionModule</b><small>A robot run by a MotionModule instead of a Control Hub. It drives by time unless you add odometry or an OTOS.</small></button></div><p id="mech-controller-note" class="hint"></p><div id="mech-controller-body"><div id="mech-controller-imu"></div></div></section>
+        <section id="mech-controller" class="sim-mech-part sim-mech-controller"><div class="sim-pick-cards sim-controller-cards" role="group" aria-label="What runs your robot"><button type="button" class="sim-pick-card" data-controller="ftc" aria-pressed="false"><b>FTC Control Hub</b><small>The REV Control Hub that FTC robots use. Motors, servos and sensors plug into its ports, and it has a built-in IMU.</small></button><button type="button" class="sim-pick-card" data-controller="motionmodule" aria-pressed="false"><b>MotionModule</b><small>Uses fixed motor channels and its own IMU.</small></button></div><p id="mech-controller-note" class="hint"></p><div id="mech-controller-body"><div id="mech-controller-imu"></div><button type="button" id="mech-mm-configure" class="secondary" hidden>Configure motor channels</button></div></section>
         
         <div id="mech-picker" hidden></div>
         <div id="mech-intakes"></div><section id="mech-feeder" class="sim-mech-part" hidden><div class="sim-mech-head"><h4>Feeder</h4></div><div class="sim-wire-block" data-wire-for="feeder"></div><div id="mech-feeder-worked"></div><div class="sim-worked-fields" id="mech-worked-feeder" data-worked-fields="feeder" hidden><label class="check sim-with-intake" for="mech-with-intake"><input id="mech-with-intake" type="checkbox"> Turns together with the intake rollers</label><div class="start-xy"><div><label for="mech-transfer">Transfer time · s</label><input id="mech-transfer" type="number" min="0" max="10" step="any" data-slider-max="4" data-slider-step="0.05"></div><div><label for="mech-index">Indexing time · s</label><input id="mech-index" type="number" min="0" max="5" step="any" data-slider-max="2" data-slider-step="0.05"></div></div></div></section>
@@ -357,7 +357,7 @@ public class MyAuto implements DeckAutonomous {
   // Simulate need no robot plugged in, so they say nothing about one.
   const sampleBanner='<p class="sample-banner" data-sample-banner role="status" hidden><b>Simulated robot</b><span>No Control Hub is connected, so Torque simulates this robot’s hubs from Setup. Nothing you do here reaches a real robot.</span></p>';
   const flowStep_=(id,flow,n,name,extra='')=>`<button type="button"${id?` id="${id}"`:''} data-flow="${flow}"${extra}><span class="flow-num" aria-hidden="true">${n}</span>${name}</button>`;
-  const setupFlow=`<nav class="flow-steps setup-flow" aria-label="Setup steps"><div class="flow-groups"><div class="flow-group">${flowStep_('sim-setup-step-robot','robot',1,'Robot')}${flowArrow}${flowStep_('sim-setup-step-mechanisms','mechanisms',2,'Mechanisms')}${flowArrow}${flowStep_('sim-setup-step-controller','controller',2,'Chassis',' hidden')}${flowArrow}${flowStep_('','setup',3,'Hubs')}${flowArrow}${flowStep_('','configure',4,'Configure')}${flowArrow}${flowStep_('rs-tool-debug','debug',5,'Debug (optional)',' class="flow-debug"')}</div><div class="flow-group flow-tools"><button type="button" class="flow-axon flow-tool" data-flow="axon"><span class="flow-new">New</span>Axon Programmer</button><button type="button" class="flow-swyft flow-tool" data-flow="swyft">SWYFT Programmer</button><button type="button" class="flow-servotest flow-tool" data-flow="servotest">Servo Test</button></div></div></nav>`;
+  const setupFlow=`<nav class="flow-steps setup-flow" aria-label="Setup steps"><div class="flow-groups"><div class="flow-group">${flowStep_('sim-setup-step-robot','robot',1,'Robot')}${flowArrow}${flowStep_('sim-setup-step-mechanisms','mechanisms',2,'Mechanisms')}${flowArrow}${flowStep_('sim-setup-step-controller','controller',2,'Chassis',' hidden')}${flowArrow}${flowStep_('','setup',3,'Hubs')}${flowArrow}${flowStep_('','configure',4,'Configure')}${flowArrow}${flowStep_('rs-tool-debug','debug',5,'Debug (optional)',' class="flow-debug"')}</div><div class="flow-group flow-tools" role="group" aria-label="New setup tools"><span class="flow-new" aria-hidden="true">New</span><button type="button" class="flow-axon flow-tool" data-flow="axon">Axon Programmer</button><button type="button" class="flow-swyft flow-tool" data-flow="swyft">SWYFT Programmer</button><button type="button" class="flow-servotest flow-tool" data-flow="servotest">Servo Test</button></div></div></nav>`;
   const calFlow=`<nav class="flow-steps cal-flow" aria-label="Calibrate steps"><div class="flow-groups"><div class="flow-set flow-auto" role="group" aria-labelledby="cal-kind-auto"><p class="flow-label" id="cal-kind-auto">Automatic calibration</p><div class="flow-group flow-tools"><button type="button" class="flow-imucal flow-tool" data-flow="imucal" data-cal-top="imucal" aria-controls="cal-panel-imucal">General chassis tuning</button><button type="button" class="flow-fieldcam flow-tool" data-flow="fieldcam" data-cal-top="fieldcam" aria-controls="cal-panel-fieldcam">Field camera</button></div></div><div class="flow-set" role="group" aria-labelledby="cal-kind-manual"><p class="flow-label" id="cal-kind-manual">Manual calibration</p><div class="flow-group">${flowStep_('cal-tab-electronics','electronics',1,'Electronics',' role="tab" data-cal-tab="electronics" aria-controls="cal-panel-electronics"')}${flowArrow}${flowStep_('cal-tab-mechanisms','tune',2,'Mechanisms',' role="tab" data-cal-tab="mechanisms" aria-controls="cal-panel-mechanisms"')}${flowArrow}${flowStep_('cal-tab-camera','camera',3,'Camera',' role="tab" data-cal-top="camera" aria-controls="cal-panel-camera"')}</div></div></div></nav>${sampleBanner}`;
   // Export (its own app view): everything that goes to the robot or into a file for it, in two steps, Autonomous and TeleOp.
   // Each has two sub-tabs (the same tab row as Calibrate → Camera's): the first sends it to the robot, Save to a file holds
@@ -1787,10 +1787,8 @@ public class MyAuto implements DeckAutonomous {
   // its motor ports, I2C buses and whether it has a Pinpoint.
   // The demo's robot has only the mechanisms it came with: + Add mechanism and Configure from CAD stay where they are, greyed
   // out, and a mechanism added before (or saved in an older copy) is taken off it. Its chassis keeps + Add to Chassis.
-  function demoMechanisms(demo){const add=$('#mech-add'),cad=$('#mech-from-cad'),note=$('#mech-demo-note');if(!add)return;
-    add.disabled=demo;if(cad)cad.disabled=demo;if(demo)mechList?.close?.();
-    if(note){note.hidden=!demo;note.textContent=demo?`Mechanisms can’t be added to the ${project.setupName||'demo'}. To add them, press New at the top and set up your own robot.`:'';}
-    if(!demo)return;const id=project.robotPreset,T=window.DeckMechanismTypes?.TYPES||{},k=project.kinematics||{},own=new Set((window.DeckPresetRobots?.kinematics?.(id)?.joints||[]).map(j=>j.id));
+  function demoMechanisms(demo){
+    if(!demo||project.controller==='motionmodule')return;const id=project.robotPreset,T=window.DeckMechanismTypes?.TYPES||{},k=project.kinematics||{},own=new Set((window.DeckPresetRobots?.kinematics?.(id)?.joints||[]).map(j=>j.id));
     const added=j=>!own.has(j.id)&&!!T[j.kind]&&T[j.kind].signal!=='wheel'&&(!j.drive||j.drive.signal==='action'),gone=new Set((k.joints||[]).filter(added).map(j=>j.id));
     // A kit with no mechanisms keeps a switched-off set (MECH.presetMechanisms, which still lists a default intake and shooter):
     // only a set switched on is extra. Counting the switched-off one replaced it with itself on every render, and each
@@ -1896,7 +1894,8 @@ public class MyAuto implements DeckAutonomous {
     if(info){const e=info.robot;if(e.length!==r.length||e.width!==r.width)text+=` (Using ${e.length} × ${e.width} in, the closest size the physics supports.)`;}
     $('#sim-footprint').textContent=text.trim();$('#sim-footprint').title=hitbox;inputValue('#sim-clearance',L().clearance);pressed('style',C.drives[r.drivetrain].holonomic?L().style:'sharp');rotatePanel();for(const button of $$('[data-style]'))button.disabled=!C.drives[r.drivetrain].holonomic&&button.dataset.style!=='sharp';
     const d=C.drives[r.drivetrain];$('#sim-drive-note').textContent='';
-    const s=C.sensors[project.sensors.localization],motion=project.controller==='motionmodule';pressed('controller',project.controller);if(!project.controllerSet)for(const b of $$('#mech-controller [data-controller]'))b.setAttribute('aria-pressed','false');$('#mech-controller-note').textContent=!project.controllerSet?'':motion?'To track its position, a MotionModule robot needs 2 or 3 odometry pods or an OTOS. Add them with + Add to Chassis. Without them, it drives by time.':project.calibration?.hub?.config?`The Control Hub was filled in from “${project.calibration.hub.config.name}” in Setup.`:'';$('#sim-controller-now').textContent=`${motion?'Other robot':`FTC Control Hub${project.calibration?.hub?.config?`, filled in from “${project.calibration.hub.config.name}” in Setup`:''}`}. Change it in Setup → Robot.`;$('#sim-controller-note').textContent=motion?'To track its position, a MotionModule robot needs 2 or 3 odometry pods or an OTOS. Without them, it drives by time.':'';
+    const s=C.sensors[project.sensors.localization],motion=project.controller==='motionmodule';pressed('controller',project.controller);if(!project.controllerSet)for(const b of $$('#mech-controller [data-controller]'))b.setAttribute('aria-pressed','false');$('#mech-controller-note').textContent=project.controllerSet&&!motion&&project.calibration?.hub?.config?`The Control Hub was filled in from “${project.calibration.hub.config.name}” in Setup.`:'';$('#sim-controller-now').textContent=`${motion?'MotionModule':`FTC Control Hub${project.calibration?.hub?.config?`, filled in from “${project.calibration.hub.config.name}” in Setup`:''}`}. Change it in Setup → Robot.`;$('#sim-controller-note').textContent=motion?'To track its position, a MotionModule robot needs 2 or 3 odometry pods or an OTOS. Without them, it drives by time.':'';
+    $('#sim-ftc-drive-settings').hidden=motion;$('#sim-drive-label').textContent=motion?'Wheels':'Motors & power';$('#mech-mm-configure').hidden=!motion;
     const select=$('#sim-localization');if(select.dataset.forController!==project.controller){select.innerHTML=options(Object.fromEntries(C.sensorChoices(project.controller).map(k=>[k,C.sensors[k].name])),project.sensors.localization);select.dataset.forController=project.controller;}inputValue('#sim-localization',project.sensors.localization);select.disabled=false;
     const device=['fused','optical'].includes(project.sensors.localization),sources=device?{device:project.sensors.localization==='fused'?'Pinpoint integrated IMU':'OTOS integrated IMU'}:motion?{module:'MotionModule IMU',external:'Separate IMU over I²C'}:{hub:'Control Hub built-in IMU',external:'Separate IMU over I²C'};
     if(!Object.hasOwn(sources,project.imuSource))project.imuSource=Object.keys(sources)[0];const sourceKey=JSON.stringify(sources);if($('#sim-imu-source').dataset.options!==sourceKey){$('#sim-imu-source').innerHTML=options(sources,project.imuSource);$('#sim-imu-source').dataset.options=sourceKey;}inputValue('#sim-imu-source',project.imuSource);
@@ -1925,7 +1924,7 @@ public class MyAuto implements DeckAutonomous {
     const mods=optionList(fam.options?.modules??fam.options?.motors).map(String),word=fam.options?.modules?'Modules':'Motors',n=String(at.modules??at.motors??mods[0]??'');
     const cntHtml=mods.map(v=>`<option value="${v}"${v===n?' selected':''}>${v}</option>`).join('');if(cnt.dataset.html!==cntHtml){cnt.innerHTML=cntHtml;cnt.dataset.html=cntHtml;}cnt.value=n;$('#sim-drive-count-box').hidden=mods.length<2;$('#sim-drive-count-label').textContent=word;
     const steers=optionList(fam.options?.steering),stHtml=steers.map(v=>`<option value="${v}"${v===at.steering?' selected':''}>${v==='motor'?'Motor':v==='servo'?'Servo':v}</option>`).join('');if(steer.dataset.familyHtml!==stHtml){steer.innerHTML=stHtml;steer.dataset.familyHtml=stHtml;}
-    if(at.steering)steer.value=at.steering;$('#sim-drive-steer-box').hidden=!steers.length;return {F,fam,at};}
+    if(at.steering)steer.value=at.steering;$('#sim-drive-steer-box').hidden=!steers.length||project.controller==='motionmodule';return {F,fam,at};}
   const familyKey=(family,patch={})=>{const F=C,at=F.familyOf(project.robot.drivetrain)||{},fam=F.FAMILIES.find(f=>f.id===family),o=fam?.options||{},first=v=>optionList(v)[0];
     // What is not picked keeps what the robot has where the family offers it (a swerve's module count going to a differential
     // swerve), else keyOf's own default (4 modules, servo steering, 4 tank motors).
@@ -1960,7 +1959,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   $('#sim-imu-source').onchange=e=>{project.imuSource=e.target.value;save();robotPanel();reload();};
   // How the Control Hub is mounted is set in one place, its card under Chassis → Control Hub (ui/sim-wiring.js boardHtml:
   // Logo faces and USB ports face, beside where it sits).
-  for(const b of $$('[data-controller]'))b.onclick=()=>{if(project.controller===b.dataset.controller){if(!project.controllerSet){project.controllerSet=true;save();robotPanel();mechanismsPanel();}return;}project.controllerSet=true;const oldKey=project.controller==='motionmodule'?'motionSensors':'ftcSensors';project[oldKey]={...project.sensors,imuSource:project.imuSource,driveAmps:project.robot.driveAmps};const oldAmps=project.robot.driveAmps;project.controller=b.dataset.controller;project.robot.driveAmps=project.controller==='ftc'?C.current(oldAmps,'ftc'):C.electrical.motionmodule.defaultAmps;const saved=project[project.controller==='motionmodule'?'motionSensors':'ftcSensors'];if(saved?.driveAmps)project.robot.driveAmps=C.current(saved.driveAmps,project.controller);project.sensors=saved?{...saved}:{localization:C.localization(project.controller)};project.imuSource=saved?.imuSource||(project.controller==='motionmodule'?'module':'hub');if(project.controller==='motionmodule')project.program.kind='route';save();robotPanel();mechanismsPanel();programPanel();practicePanel(null);reload();};
+  for(const b of $$('[data-controller]'))b.onclick=()=>{if(project.controller===b.dataset.controller){if(!project.controllerSet){project.controllerSet=true;save();robotPanel();mechanismsPanel();}return;}project.controllerSet=true;const oldKey=project.controller==='motionmodule'?'motionSensors':'ftcSensors';project[oldKey]={...project.sensors,imuSource:project.imuSource,driveAmps:project.robot.driveAmps};const oldAmps=project.robot.driveAmps;project.controller=b.dataset.controller;project.robot.driveAmps=project.controller==='ftc'?C.current(oldAmps,'ftc'):C.electrical.motionmodule.defaultAmps;const saved=project[project.controller==='motionmodule'?'motionSensors':'ftcSensors'];if(saved?.driveAmps)project.robot.driveAmps=C.current(saved.driveAmps,project.controller);project.sensors=saved?{...saved}:{localization:C.localization(project.controller)};project.imuSource=saved?.imuSource||(project.controller==='motionmodule'?'module':'hub');if(project.controller==='motionmodule')project.program.kind='route';save();robotPanel();mechanismsPanel();programPanel();practicePanel(null);void placeModel();reload();};
   for(const [id,key]of TIMED_FIELDS)num(id,v=>project.timing[key]=v);
   // Sensors as a list: the IMU, at most one position sensor and drive encoders. The list decides the sensing the
   // simulator runs and the exports set up (2 pods → odometry, Pinpoint → its 2 pods and IMU, encoders alone → drive
@@ -2632,6 +2631,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function setupProgrammer(){return flowStep==='axon'||flowStep==='swyft';}
   // Configure is Setup's: Calibrate's links to it open Setup on that step.
   const toConfigure=()=>{flowChosen=true;flowStep='configure';flowMarks();setupRender();void api.page?.('setup');};
+  $('#mech-mm-configure').onclick=toConfigure;
   // The robot bar heads the view showing; it moves only when it is not there already (a move would end a rename being typed).
   const barTo=view=>{const page=view?.querySelector('.cal-page');if(setupBar&&page&&page.firstElementChild!==setupBar)page.prepend(setupBar);};
   // Calibrate's steps and tools are this flow's too; each step bar's buttons say where they go.
@@ -2944,11 +2944,17 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       await presetLoading.get(preset);}
     const seq=placeModel.seq=(placeModel.seq||0)+1;
     const imported=project.model,builtin=!imported&&builtins.has(project.robot.appearance)?project.robot.appearance:null,identity=imported?.id||builtin,meta=imported||(builtin?{units:'in',...(project.orientations?.[builtin]||{front:'+x',top:'+z'}),...(builtin==='strafer'?{kit:kitCad()}:{})}:null);
+    const motion=project.controller==='motionmodule'&&(builtin==='strafer'||imported&&(imported.name===window.DeckTestRobot?.NAME||!!PR()?.ofModel(imported)));
     if(!identity||!native){model=null;modelUi();draw();view3d?.setModel(null);return;}
     try{await three();if(model?.id!==identity){model=modelCache.get(identity)||null;if(!model){const data=await api.simFile(builtin?'builtin-model':'model-read',identity);if(!data){if((imported?.name===window.DeckTestRobot?.NAME||PR()?.ofModel(imported))&&placeModel.retried!==identity){placeModel.missing=identity;return placeModel();}throw Error('The saved robot model is missing. Import it again.');}const object=builtin?await M().builtin(data.bytes,data.meta):await M().fromGlb(data.bytes);if(seq!==placeModel.seq)return;model={id:identity,geometry:object,builtin,meta:data.meta};modelCache.set(identity,model);}}
-      if(seq!==placeModel.seq)return;const chassis=chassisFootprint(),key=JSON.stringify([meta,chassis]),look=JSON.stringify([meta?.front,meta?.top]);
+      if(seq!==placeModel.seq)return;const chassis=chassisFootprint(),key=JSON.stringify([meta,chassis,!!motion]),look=JSON.stringify([meta?.front,meta?.top,!!motion]);
       // The top-down picture is drawn again only when the model turns; a new chassis size only moves the hitbox.
-      if(key!==model.placeKey){model.holder=M().place(model.geometry,meta||{front:'+x',top:'+z',units:'in'},chassis);model.picture=M().silhouette(model.holder,model.look===look?model.picture:null);model.look=look;model.placeKey=key;}
+      if(key!==model.placeKey){const current=model;
+        if(motion&&!current.motionModule){placeModel.module??=api.simFile('motionmodule-model').then(bytes=>M().motionModule(bytes)).catch(e=>{placeModel.module=null;throw e;});
+          const module=await placeModel.module;if(seq!==placeModel.seq)return;current.motionModule=M().replaceController(current.geometry,module);}
+        const {geometry,controller}=(motion&&current.motionModule)||current;
+        if(current.renderGeometry!==geometry){current.renderGeometry=geometry;current.lite=undefined;}
+        current.holder=M().place(geometry,meta,chassis,controller);current.picture=M().silhouette(current.holder,current.look===look?current.picture:null);current.look=look;current.placeKey=key;}
     }catch(e){model=null;placeModel.lost=e.message;status('#start-status',e.message);}
     modelUi();draw();view3d?.setModel(fieldRig());
     // A setup whose CAD has not been traced yet (saved before this could, or a mechanism was removed): what powers what is
@@ -2962,10 +2968,10 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // so parts can still be picked there.
   function fieldBody(){
     const m=model;if(!m?.holder)return null;
-    if(m.lite===undefined){m.lite=null;const g=m.geometry,tris=g?.isObject3D?0:(g?.index?.count??g?.attributes?.position?.count??0)/3;
-      if(tris>LIGHT_TRIANGLES){m.lighten=M().lighten(g,{target:LIGHT_TRIANGLES}).catch(()=>g).then(lite=>{m.lite=lite;if(model===m)view3d?.setModel(fieldRig());});}else m.lite=g;}
-    if(!m.lite)return null;if(m.lite===m.geometry)return m.holder;
-    if(m.liteOf!==m.holder){m.liteOf=m.holder;m.liteHolder=m.holder.clone();m.liteHolder.traverse(o=>{if(o.isMesh&&o.geometry===m.geometry)o.geometry=m.lite;});}
+    const g=m.renderGeometry;if(m.lite===undefined){m.lite=null;const tris=g?.isObject3D?0:(g?.index?.count??g?.attributes?.position?.count??0)/3;
+      if(tris>LIGHT_TRIANGLES){void M().lighten(g,{target:LIGHT_TRIANGLES}).catch(()=>g).then(lite=>{if(m.renderGeometry!==g)return;m.lite=lite;if(model===m)view3d?.setModel(fieldRig());});}else m.lite=g;}
+    if(!m.lite)return null;if(m.lite===g)return m.holder;
+    if(m.liteOf!==m.holder){m.liteOf=m.holder;m.liteHolder=m.holder.clone();m.liteHolder.traverse(o=>{if(o.isMesh&&o.geometry===g)o.geometry=m.lite;});}
     return m.liteHolder;
   }
   // The body with its joints: split into moving links (DeckRobotModel.rig) for the 3D field, run videos (from the
@@ -3029,7 +3035,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     $('#sim-part-pick').hidden=!partSel;
     if(partSel){$('#sim-part-name').textContent=bare(partSel.name);$('#sim-part-path').textContent=partSel.key.split('/').slice(0,-1).map(bare).join(' › ');
       const current=choiceOf(project.model.parts?.find(p=>p.key===partSel.key));
-      $('#sim-part-roles').replaceChildren(...ROLES.map(([k,label])=>{const b=document.createElement('button');b.type='button';b.className='chip';b.textContent=label;b.setAttribute('aria-pressed',String(current===k));b.onclick=()=>assignPart(partSel,k);return b;}));
+      const roles=project.controller==='motionmodule'?ROLES.filter(([key])=>key==='chassis'||key==='other'):ROLES;
+      $('#sim-part-roles').replaceChildren(...roles.map(([k,label])=>{const b=document.createElement('button');b.type='button';b.className='chip';b.textContent=label;b.setAttribute('aria-pressed',String(current===k));b.onclick=()=>assignPart(partSel,k);return b;}));
       $('#sim-part-up').hidden=!(partSel.parent>=0&&!tree.top.includes(partSel));}
     modelPreview?.highlight(partSel?tree.under(partSel):null);
   }
@@ -3072,6 +3079,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     const out=MECH.fromCad(boxes.parts,{length:boxes.extent.length,width:boxes.extent.width,chassis:boxes.chassis?.derived?boxes.chassis:null});if(!out.found.length)return out;
     // A robot is 4 to 48 in each way: a size outside that came from the wrong part, and the size there is stays.
     const sane=v=>Number.isFinite(v)&&v>=4&&v<=48;if(out.robot&&sane(out.robot.length)&&sane(out.robot.width))Object.assign(project.robot,out.robot);
+    if(project.controller==='motionmodule')return {...out,found:out.robot?['Chassis']:[]};
     if(merge&&!replace){const r=MECH.adoptCad(project.mechanisms,out);project.mechanisms=r.mechanisms;return {...out,matched:r.matched,extra:r.extra};}
     // A choice made by clicking (replace) sets the intakes and shooters to exactly what the parts say.
     if(out.intakes.length||out.shooters.length||replace){const m=structuredClone(project.mechanisms);if(!m.enabled||replace){m.intakes=[];m.shooters=[];}
@@ -3099,8 +3107,8 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       if(!stay)showSetupStep('robot');await placeModel();const sized=sizeFromModel();reload();
       // What powers each mechanism comes from the CAD too, so the count of motors and servos is the robot's and not a guess
       // (a robot file's joints are already confirmed).
-      if(cad?.found.length&&!body.kinematics){importStatus('Finding what powers each mechanism…',true);try{await configureFromCad();}catch(e){status('#mech-list-status',`Could not read what powers each mechanism: ${e.message}`);}}
-      importStatus(`Imported ${body.parts} part${body.parts===1?'':'s'} in ${Math.round((Date.now()-began)/1000)} s${result.cached?' (from the last import of this file)':''}.${sized?` Size from the CAD: ${sized}.`:''}${cad?.found.length?` From the assembly names: ${cad.found.join('; ')}.`:body.kinematics?'':' To set the robot up from your CAD, name its assemblies Chassis, Intake, Shooter (or Turret, Pollen shooter, Nectar shooter) and Indexer.'} Use the cube to check which side is the front and which is the top.${body.kinematics?` Its ${body.kinematics.joints.filter(j=>j.type!=='fixed').length} joints come from the ${body.format?body.format+' file':'file'} (Setup → Mechanisms → Moving parts).`:''}${body.missing?.length?` Not drawn: ${body.missing.slice(0,4).join('; ')}${body.missing.length>4?'…':''}.`:''}${body.notes?.length?` Not read from the file: ${body.notes.slice(0,2).join(' ')}${body.notes.length>2?` (and ${body.notes.length-2} more)`:''}`:''}`,false,true);
+      if(project.controller==='ftc'&&cad?.found.length&&!body.kinematics){importStatus('Finding what powers each mechanism…',true);try{await configureFromCad();}catch(e){status('#mech-list-status',`Could not read what powers each mechanism: ${e.message}`);}}
+      importStatus(`Imported ${body.parts} part${body.parts===1?'':'s'} in ${Math.round((Date.now()-began)/1000)} s${result.cached?' (from the last import of this file)':''}.${sized?` Size from the CAD: ${sized}.`:''}${cad?.found.length?` From the assembly names: ${cad.found.join('; ')}.`:body.kinematics||project.controller==='motionmodule'?'':' To set the robot up from your CAD, name its assemblies Chassis, Intake, Shooter (or Turret, Pollen shooter, Nectar shooter) and Indexer.'} Use the cube to check which side is the front and which is the top.${body.kinematics&&project.controller==='ftc'?` Its ${body.kinematics.joints.filter(j=>j.type!=='fixed').length} joints come from the ${body.format?body.format+' file':'file'} (Setup → Mechanisms → Moving parts).`:''}${body.missing?.length?` Not drawn: ${body.missing.slice(0,4).join('; ')}${body.missing.length>4?'…':''}.`:''}${body.notes?.length?` Not read from the file: ${body.notes.slice(0,2).join(' ')}${body.notes.length>2?` (and ${body.notes.length-2} more)`:''}`:''}`,false,true);
     }catch(e){importStatus(`Could not import the robot: ${e.message}`);}finally{clearInterval(ticking);$('#sim-model-drop').classList.remove('busy');}
   }
   // The robot is simulated as its CAD is posed, so nothing is read until the user confirms it is the starting configuration.
@@ -3497,7 +3505,13 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     {const fly=window.DeckWiring.state(project).rows.find(r=>r.role==='flywheel'),j=fly&&project.kinematics.joints.find(x=>fly.joints?.includes(x.id));$('#mech-rpm-note').textContent=j?.rpm?`Its motor can spin it up to ${Math.round(j.rpm)} RPM.`:'';
       const together=$('#mech-with-intake'),named=MECH.onOneMotor(m);together.closest('label').hidden=!intakes.length;together.checked=MECH.chained(m);together.disabled=named;}
     $('#sim-action-list').replaceChildren(...MECH.actions(m).map(v=>new Option(v,v)));
-    queueMicrotask(stageMarks);mechList?.render();$('#mech-empty').hidden=builtin(project.setupId)||intakes.length+shooters.length+(mechList?.listed().length||0)>0;$('#mech-from-cad').disabled=!project.model||builtin(project.setupId);mechCount(intakes,shooters);
+    const motion=project.controller==='motionmodule',demo=builtin(project.setupId),add=$('#mech-add'),note=$('#mech-demo-note');
+    add.closest('.sim-mech-toolbar').hidden=motion;add.disabled=motion||demo;
+    $('#mech-from-cad').disabled=motion||demo||!project.model;$('#mech-count').hidden=motion;
+    note.hidden=!demo||motion;note.textContent=demo?`Mechanisms can’t be added to the ${project.setupName||'demo'}. To add them, press New at the top and set up your own robot.`:'';
+    $('[data-setup-page=mechanisms] > .hint').textContent=motion?'Choose a wheel to set its position.':'Add everything on your robot that moves.';
+    if(add.disabled&&mechList?.adding()!=null)mechList.close();
+    queueMicrotask(stageMarks);mechList?.render();$('#mech-empty').hidden=motion||demo||intakes.length+shooters.length+(mechList?.listed().length||0)>0;if(!motion)mechCount(intakes,shooters);
     $('#mech-from-cad').title=project.model?'Finds each mechanism in your CAD by its name':'Import your robot’s CAD in Setup → Robot first';
     wireBlocks();mechModel();garage();
   }
@@ -3507,7 +3521,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // wheelPlacing: the wheel (its key) the next click on the model places.
   let wheelsSaid='',wheelPlacing=null;
   const setWheelPos=pos=>{project.robot=C.robot({...project.robot,wheelPos:pos},project.controller);save();mechanismsPanel();};
-  const wheelKeys=()=>{try{return window.DeckWiring.state(project).rows.filter(r=>r.role==='drive'&&!/B$/.test(r.key)).map(r=>r.key.replace(/^robot\./,''));}catch{return [];}};
+  const wheelKeys=()=>{if(project.controller==='motionmodule')return C.WHEELS_OF[project.robot.drivetrain]||[];try{return window.DeckWiring.state(project).rows.filter(r=>r.role==='drive'&&!/B$/.test(r.key)).map(r=>r.key.replace(/^robot\./,''));}catch{return [];}};
   // Each drive wheel the CAD's moving parts found, given to the wheel or module it points at. Returns what it said, or '' when it found none.
   // The wheels Moving parts found, or else the CAD's own (joints.cadWheels): Find the wheels needs only the CAD.
   // On a kit (the Starter Mecanum's goBILDA CAD), its own wheels (DeckRobotModel kitParts), already in robot inches.
@@ -3565,6 +3579,11 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       const role=key==='imu'?'imu':key,named=p.board?null:(key==='imu'&&cadSensors().find(f=>f.role==='imu'&&f.kind===p.kind))||cadSensors().find(f=>f.role===role);if(named){out.leaves.push(named.leaves);return;}
       const tree=model.geometry?.userData?.parts,name=p.part;if(!tree||!name)return;const idx=window.DeckKinematics.partIndex(tree),n=idx.nodes.find(x=>x.name===name);if(n)out.leaves.push(idx.leavesUnder(n));};
     const pod=p=>{const part=podPart(p);if(part?.kit)out.kit.push(...part.kit);else if(part?.leaves)out.leaves.push(part.leaves);};
+    if(project.controller==='motionmodule'){
+      if(!item)for(const key of wheelKeys())wheel(key);
+      else if(item==='controller'){const part=parts.find(p=>p.key==='motionmodule');if(part)out.kit.push(part.uuid);}
+      else if(wheelKeys().includes(item))wheel(item);
+      return out;}
     if(!item){for(const key of wheelKeys())wheel(key);board('imu');for(const id of P.boardIds(r))if(P.boardKey(r,id)!=='imu')board(id);if(project.sensors.localization==='fused')board('pinpoint');board('otos');for(const p of podPlaces())pod(p);}
     else if(item==='controller'||P.isBoard(item))board(recOf(item));else if(item==='pinpoint'||item==='otos')board(item);
     else if(/^(pinpoint:|pod:)/.test(item)){const p=podPlaces().find(x=>x.key===item);if(p)pod(p);}
@@ -3600,7 +3619,9 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   let podView=null;
   // A robot with no CAD still shows its chassis while a chassis item is open: the outline and a mark at each wheel or module
   // (where it is placed, else at its corner of the outline), the open one in the accent; the pods' marks from below (podOverlay).
-  const noCadItem=()=>!model?.holder&&project.controller==='ftc'&&/^chassis(:|$)/.test(garagePick||'')&&garagePick!=='chassis:controller'&&!SP().isBoard((garagePick||'').slice(8))?garagePick:null;
+  const noCadItem=()=>{const k=garagePick||'',item=k.slice(8);if(model?.holder||!/^chassis(:|$)/.test(k))return null;
+    if(project.controller==='motionmodule')return k==='chassis'||wheelKeys().includes(item)?k:null;
+    return item!=='controller'&&!SP().isBoard(item)?k:null;};
   let noCadOff=null;
   function noCadSync(){const on=!!noCadItem()&&!podItem()&&!!mechPreview&&!$('#mech-model-box').hidden;if(on&&!noCadOff)noCadOff=mechPreview.onFrame(noCadMarks);else if(!on&&noCadOff){noCadOff();noCadOff=null;$('#mech-model-preview .sim-wheel-view')?.remove();}if(on)noCadMarks();}
   // A robot with no CAD flashes its marks as a CAD's parts do: the card's mark (Chassis: every one) in the accent, held, then
@@ -4046,7 +4067,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   const CHASSIS_KINDS=[{id:'odometry',group:'odometry',name:'Odometry & IMU',blurb:'How the robot knows where it is and which way it faces.',art:'goBILDAPinpoint'}];
   const chassisKinds=()=>{const P=SP();return [...P.BOARDS.map(b=>({id:b.kind,group:b.group,name:b.name,blurb:b.blurb,art:b.photo,board:true})),...CHASSIS_KINDS];};
   function chassisKindsHtml(art){const P=SP(),all=chassisKinds();return P.BOARD_GROUPS.map(([g,label])=>{const list=all.filter(k=>k.group===g);if(!list.length)return '';
-    return `${label?`<h4 class="sim-setup-group">${escText(label)}</h4>`:''}${list.map(k=>`<button type="button" class="sim-pick-card" data-add-kind="${k.id}">${art(k.art)}<b>${escText(k.name)}</b><small>${escText(k.blurb)}</small></button>`).join('')}`;}).join('');}
+    return `<section class="sim-add-group"><h4 class="sim-setup-group">${escText(label||'Hubs')}</h4>${list.map(k=>`<button type="button" class="sim-pick-card" data-add-kind="${k.id}">${art(k.art)}<b>${escText(k.name)}</b><small>${escText(k.blurb)}</small></button>`).join('')}</section>`;}).join('');}
   // A board added from + Add to Chassis: a hub or a Servo Power Module in Setup → Hubs' own record (robot.wiring.hubs),
   // any other in its own (DeckSensorPlace.addBoard). Its item opens. Past the limit nothing is added: returns what to say.
   function addChassisBoard(kind){const P=SP(),W=window.DeckWiring,H=window.DeckHardware,b=P.BOARD_OF[kind];if(!b)return '';let r=project.robot;const w=H.wiringOf(r),before=new Set(P.boardIds(r));
@@ -4076,22 +4097,25 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     setOdometry(o=>{if(v==='fused'){o.pinpoint.xOffset=X[0].y;o.pinpoint.xForward=X[0].x;o.pinpoint.yOffset=Y[0].x;o.pinpoint.yLeft=Y[0].y;}else if(v==='odometry'){o.pods.par={...o.pods.par,x:X[0].x,y:X[0].y};o.pods.perp={...o.pods.perp,x:Y[0].x,y:Y[0].y};}
       else{o.pods.par_left={...o.pods.par_left,x:X[0].x,y:X[0].y};if(X[1])o.pods.par_right={...o.pods.par_right,x:X[1].x,y:X[1].y};o.pods.perp={...o.pods.perp,x:Y[0].x,y:Y[0].y};}});
     const tc=C.turnCentre(project.robot);return v==='fused'?`From your CAD: the X pod is ${toward(X[0].y-tc.y,'y')} of the centre of the robot, the Y pod ${toward(Y[0].x-tc.x,'x')} of it.`:`From your CAD: ${X.length+Y.length} pods placed.`;}
-  function openChassisAdd(){let d=$('#mech-add-chassis');if(!d){d=document.createElement('dialog');d.id='mech-add-chassis';d.className='sim-add-dialog';d.setAttribute('aria-labelledby','mech-add-chassis-title');
+  function openChassisAdd(){if(project.controller!=='ftc')return;let d=$('#mech-add-chassis');if(!d){d=document.createElement('dialog');d.id='mech-add-chassis';d.closedBy='any';d.className='sim-add-dialog';d.setAttribute('aria-labelledby','mech-add-chassis-title');
       const art=tag=>{const a=globalThis.DeckDeviceArt;return tag?`<span class="ce-fig sim-pick-fig" data-fig="${tag}">${a?a.svg(tag,{title:false}):''}</span>`:'';};
-      d.innerHTML=`<div class="sim-add-dialog-head"><button type="button" class="text-button" data-add-back hidden>Back</button><h2 id="mech-add-chassis-title">Add to Chassis</h2><button type="button" class="icon-button" data-dialog-close aria-label="Close">×</button></div>
+      d.innerHTML=`<div class="sim-add-dialog-head"><button type="button" class="text-button" data-add-back hidden>Back</button><h2 id="mech-add-chassis-title">Add to Chassis</h2><button type="button" class="secondary dialog-close" data-dialog-close aria-label="Close"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14m0-14L5 19"/></svg></button></div>
         <div class="sim-add-kinds sim-pick-cards" data-add-kinds>${chassisKindsHtml(art)}<p class="hint" data-add-limit role="status"></p></div>
         <div data-add-step="odometry" hidden><div class="sim-add-dialog-body" data-dialog-body></div><p class="hint sim-add-cad" data-add-said role="status"></p><p class="hint">Measure offsets from the point the robot turns about, the centre of its wheels or modules, not from the Pinpoint, which can sit anywhere.</p></div>
         <div class="button-row" data-add-done hidden><button type="button" class="primary" data-dialog-done>Done</button></div>`;
       $('[data-setup-page=mechanisms]').append(d);window.DeckPartPicker?.dress?.(d.querySelector('[data-add-kinds]'));
       const step=s=>{d.querySelector('[data-add-kinds]').hidden=!!s;d.querySelector('[data-add-step="odometry"]').hidden=s!=='odometry';d.querySelector('[data-add-done]').hidden=!s;d.querySelector('[data-add-back]').hidden=!s;d.querySelector('h2').textContent=s?chassisKinds().find(k=>k.id===s).name:'Add to Chassis';};openChassisAdd.step=step;
       d.addEventListener('click',e=>{if(e.target.closest('[data-dialog-close],[data-dialog-done]'))return d.close(e.target.closest('[data-dialog-done]')?'done':'');if(e.target.closest('[data-add-back]'))return step(null);
-        const k=e.target.closest('[data-add-kind]');if(k?.dataset.addKind==='controller'){garagePick='chassis:controller';return d.close('');}
-        if(k&&SP().BOARD_OF[k.dataset.addKind]){const said=addChassisBoard(k.dataset.addKind);d.querySelector('[data-add-limit]').textContent=said;if(!said)d.close('');return;}if(k){step(k.dataset.addKind);const said=podsToOdometry();d.querySelector('[data-add-said]').textContent=said;return;}
+        const k=e.target.closest('[data-add-kind]');if(k?.dataset.addKind==='controller'){garagePick='chassis:controller';return d.close('picked');}
+        if(k&&SP().BOARD_OF[k.dataset.addKind]){const said=addChassisBoard(k.dataset.addKind);d.querySelector('[data-add-limit]').textContent=said;if(!said)d.close('picked');return;}if(k){step(k.dataset.addKind);const said=podsToOdometry();d.querySelector('[data-add-said]').textContent=said;return;}
         // A position sensor picked: its pods from the CAD, once its own handler has set it.
         if(e.target.closest('#sim-sensor-cards [data-sensor-card]'))setTimeout(()=>{const board=boardFromCad(),pods=podsToOdometry()||(model?.holder&&['fused','odometry','odometry3'].includes(project.sensors.localization)?'No pods were found in your CAD. After Done, click each pod on the model.':'');d.querySelector('[data-add-said]').textContent=[pods,board].filter(Boolean).join(' ');},0);});
       d.addEventListener('close',()=>{const sec=$('#sim-ctl-sensors'),home=openChassisAdd.home;if(sec&&home?.parent)home.parent.insertBefore(sec,home.next&&home.next.parentNode===home.parent?home.next:null);
         const v=project.sensors.localization,first=SENSE_PLACING[v]?.[0],fromCad=/^From your CAD/.test(d.querySelector('[data-add-said]').textContent);
-        if(d.returnValue==='done'&&['fused','optical','odometry','odometry3'].includes(v)){garagePick=`chassis:${v==='fused'?'pinpoint':v==='optical'?'otos':first}`;wheelPlacing=model?.holder&&first&&!fromCad?first:null;if(wheelPlacing){garagePick=`chassis:${wheelPlacing}`;joints.warmWheels();status('#mech-model-help',`Click the ${wheelLabel(wheelPlacing).toLowerCase()} on the model.`);}}mechanismsPanel();});}
+        if(d.returnValue==='done'&&['fused','optical','odometry','odometry3'].includes(v)){garagePick=`chassis:${v==='fused'?'pinpoint':v==='optical'?'otos':first}`;wheelPlacing=model?.holder&&first&&!fromCad?first:null;if(wheelPlacing){garagePick=`chassis:${wheelPlacing}`;joints.warmWheels();status('#mech-model-help',`Click the ${wheelLabel(wheelPlacing).toLowerCase()} on the model.`);}}mechanismsPanel();
+        const target=d.returnValue==='picked'||d.returnValue==='done'?`[data-garage="${CSS.escape(garagePick)}"]`:'[data-garage-add="chassis"]';
+        requestAnimationFrame(()=>{if(!d.open)$('#mech-rail')?.querySelector(target)?.focus({preventScroll:true});});
+      });}
     const sec=$('#sim-ctl-sensors');if(!sec)return;openChassisAdd.home={parent:sec.parentNode,next:sec.nextSibling};d.querySelector('[data-dialog-body]').append(sec);$('#sim-odometry')?.setAttribute('open','');
     d.querySelector('[data-add-said]').textContent='';d.querySelector('[data-add-limit]').textContent='';d.returnValue='';openChassisAdd.step(null);robotPanel();d.showModal();}
   // The pods to click one after the other once a sensor is added (and after one is placed).
@@ -4296,12 +4320,13 @@ r.sensorPlace=sp;
   // robot: another robot (a setup switched to, a new one, another CAD or preset) starts with none of it.
   // The page's own status lines go with the setup; they may already speak of a new CAD (Configure from CAD runs on import).
   let saidFor='',saidSetup=null;
-  function forgetSaid(){const key=JSON.stringify([project.setupId,project.model?.id||null,project.robotPreset||null]);if(saidFor===key)return;saidFor=key;
+  function forgetSaid(){const key=JSON.stringify([project.setupId,project.model?.id||null,project.robotPreset||null,project.controller]);if(saidFor===key)return;saidFor=key;
     wheelsSaid='';itemSaid={};chassisAdding=false;if(saidSetup!==project.setupId){if(saidSetup!==null){trainSaid=[];for(const id of ['#mech-list-status','#mech-model-help'])if($(id))$(id).textContent='';}saidSetup=project.setupId;}}
   // A model picked on a card this session stays there while it is being chosen, though Torque now knows it.
   const modelPicked=new Set();document.addEventListener('change',e=>{const k=e.target?.dataset?.wireModel;if(k&&e.target.closest('.sim-mech-main'))modelPicked.add(k);},true);
   function wireBlocks(){forgetSaid();
     hubDefaults();const W=window.DeckWiring,ftc=project.controller==='ftc',st=ftc?W.state(project):null,focus=document.activeElement?.id;
+    if(!ftc&&wheelPlacing&&!wheelKeys().includes(wheelPlacing)){wheelPlacing=null;status('#mech-model-help','');}
     for(const box of $$('[data-wire-for]')){box.hidden=!ftc;if(!ftc){box.innerHTML='';box.dataset.html='';continue;}
       const [kind,id]=box.dataset.wireFor.split(':'),part={intakeRamp:'ramp',intakeRoller:'roller'}[kind],seen=new Set(),rows=st.rows.filter(r=>r.role!=='sensor'&&(kind==='feeder'?r.role==='feeder'&&!seen.has(r.name)&&seen.add(r.name):kind==='turret'?r.role==='turret':kind==='kin'?/^kin\./.test(r.key)&&r.joints?.includes(id):part?r.key.startsWith(`intakes.${id}.`)&&r.role===part:kind==='shooter'?r.key.startsWith(`shooters.${id}.`)&&!['feeder','turret'].includes(r.role):r.key.startsWith(`${kind}s.${id}.`)));
       // A turret's servos (or motors) on its gear train: one, or two driven together.
@@ -4314,10 +4339,10 @@ r.sensorPlace=sp;
       const fly=r=>{const k=window.DeckHardware.parseKey(r.key),s=k&&project.mechanisms.shooters[k.index];return kind==='shooter'&&k?.field==='motor'&&s?countStepper('Flywheel motors',s.motor2?2:1,s.motor2?`data-flywheel-motors="${k.index}:1"`:'',s.motor2?'':`data-flywheel-motors="${k.index}:2"`):'';};
       const html=(onIntake?moreButtons(+id,kind):'')+(kind==='turret'?rows.map(second).join(''):'')+rows.map(fly).join('')+rows.map(r=>W.mechRowHtml(kind==='feeder'?{...r,label:'Feeder'}:r,st,{model:kind!=='kin',slim:true,worked:cardKey(kind,id),open:workedOpen.has(cardKey(kind,id)),modelOnCard:!r.model||modelPicked.has(r.key)})+(onIntake?moreRow(r,kind):'')).join('');
       drawCard(box,html);}
-    {const box=$('#mech-drive-ports'),rows=ftc?st.rows.filter(r=>['drive','steer'].includes(r.role)):[],sense=ftc?st.rows.filter(r=>['pod','pinpoint','otos'].includes(r.role)):[],opts=itemOpts();
+    {const box=$('#mech-drive-ports'),rows=ftc?st.rows.filter(r=>['drive','steer'].includes(r.role)):C.modulesOf(project.robot.drivetrain).map(({key,name})=>({key,label:name,role:'drive'})),sense=ftc?st.rows.filter(r=>['pod','pinpoint','otos'].includes(r.role)):[],opts=itemOpts();
       // The wheels and modules, then what tells the robot where it is: each a part of the chassis, opened from its own item under Chassis.
       // The boards (each hub, Servo Power Module and other board but the Control Hub) sit between them.
-      const html=rows.length?`${W.chassisHtml(rows,st,opts)}${W.boardsHtml(st,opts)}${sense.length?W.senseHtml(sense,st,opts):''}`:'';box.hidden=!html;drawCard(box,html);drivePicker();
+      const html=W.chassisHtml(rows,st||{project},opts)+(ftc&&rows.length?W.boardsHtml(st,opts)+W.senseHtml(sense,st,opts):'');box.hidden=!html;drawCard(box,html);drivePicker();
       // Chassis itself: under Wheel RPM, the button that finds every wheel, and how Torque names them.
       // Two items on one part, listed once at the top of Chassis.
       {const list=chassisClashes(),el=$('#mech-chassis-clash'),h=list.map(c=>`<p class="notice bad sim-clash" data-chassis-clash>${W.esc(W.clashSaid(c).replace(/ Each needs its own, so .*$/,' Each needs its own, so open either one under Chassis to fix it.'))}</p>`).join('');el.hidden=!h;drawCard(el,h);}
@@ -4487,7 +4512,7 @@ r.sensorPlace=sp;
   // Configure from CAD: one line on what it set up, and every detail in a list under it.
   $('#mech-from-cad').onclick=()=>configureFromCad();
   // Setup is optional. When it has read a Control Hub, what it read fills in the mechanisms and Robot controller.
-  async function configureFromCad(){await readCadMechanisms();}
+  async function configureFromCad(){if(project.controller==='ftc')await readCadMechanisms();}
   async function readCadMechanisms(){
     if(project.model)placeModel.tracedId=`${project.model.id}:${project.mechanisms.intakes.length+project.mechanisms.shooters.length}`;
     if(!project.model)return status('#mech-list-status','Import your robot’s CAD in Setup → Robot first.');
@@ -4644,7 +4669,7 @@ r.sensorPlace=sp;
         if(key)out.push({causes:[{name:r.name,kind,dir:1}],effect:{key,dir:1},planned:true});}}
     return out;}
   // + Add mechanism's library shows in a pop-up: the picker moves into it while it is open.
-  function mechAddDialog(on){let d=$('#mech-add-dialog');if(!d){d=document.createElement('dialog');d.id='mech-add-dialog';d.className='sim-add-dialog sim-mech-add-dialog';d.setAttribute('aria-label','Add a mechanism');$('[data-setup-page=mechanisms]').append(d);
+  function mechAddDialog(on){let d=$('#mech-add-dialog');if(!d){d=document.createElement('dialog');d.id='mech-add-dialog';d.closedBy='any';d.className='sim-add-dialog sim-mech-add-dialog';d.setAttribute('aria-label','Add a mechanism');$('[data-setup-page=mechanisms]').append(d);
       d.addEventListener('close',()=>{if(mechList?.adding?.()!==null)mechList.close();const pk=$('#mech-picker');if(pk&&mechAddDialog.home?.parent&&pk.parentNode===d)mechAddDialog.home.parent.insertBefore(pk,mechAddDialog.home.next&&mechAddDialog.home.next.parentNode===mechAddDialog.home.parent?mechAddDialog.home.next:null);});}
     const pk=$('#mech-picker');if(!pk)return;if(on){if(pk.parentNode!==d){mechAddDialog.home={parent:pk.parentNode,next:pk.nextSibling};d.append(pk);}if(!d.open)d.showModal();}else if(d.open)d.close();}
   // ---- the garage: every part of the robot as a tile. One part shows at a time, with its numbers and what to do with it. ----
@@ -4690,6 +4715,7 @@ r.sensorPlace=sp;
     for(const pass of [0,1,2]){if(pass===1)addController();for(const el of modules){if(stage(el)!==pass)continue;const k=el.dataset.module,board=el.dataset.board||null,pos=board?SP().of(project.robot)[SP().boardKey(project.robot,k)]?.placed:k.startsWith('pod:')?null:project.robot.wheelPos?.[k],sense=SENSE_ITEM.test(k),pinPod=k.startsWith('pinpoint:');
       add('chassis:'+k,el.dataset.moduleTitle||k,board?(/Hub$/.test(board)?'hub':'board'):k.startsWith('pod:')||pinPod?'pod':k==='pinpoint'||k==='otos'?k:/ module$/.test(el.dataset.moduleTitle||'')?'swerve':/ wheel$/.test(el.dataset.moduleTitle||'')?'wheel':'board',$('#mech-drive'),{module:k,parent:pinPod?'chassis:pinpoint':'chassis',...(sense||board?{tint:'part'}:{}),...(board?{board,placed:()=>!!SP().of(project.robot)[SP().boardKey(project.robot,k)]?.placed}:{}),line:()=>el.dataset.podRole?(el.dataset.podRole==='y'?'Y pod · rolls when driving sideways':'X pod · rolls when driving forward'):sense?'Tells where the robot is':pos?'Placed':'Not placed yet'});}}
     addController();
+    if(project.controller==='motionmodule')return items.map(i=>project.railNames?.[i.key]?{...i,title:project.railNames[i.key]}:i);
     let num=1;for(const el of $$('#mech-intakes>.sim-mech-part')){const n=+el.dataset.part.split(':')[1],kind=m.intakes[n]?.kind;
       // A deployable ramp and its rollers are one intake: both tiles carry that intake's number.
       if(kind==='ramp'){add(`intake:${n}:0`,`Intake ${num} · Ramp`,'ramp',el,{sub:0,tint:'intake',focus:`intakes.${n}.servo`});add(`intake:${n}:1`,`Intake ${num} · Rollers`,'rollers',el,{sub:1,tint:'intake',focus:`intakes.${n}.motor`});num++;}
@@ -4734,9 +4760,9 @@ r.sensorPlace=sp;
   function garageStats(item,mark){const m=project.mechanisms,r=project.robot,t=m.turret,k=item.key;let tip='';
     // A Chassis part that already says it on its card (a clash, or its own line on what to do) is not told twice.
     {const own=item.module?item.el?.querySelector?.(`[data-module="${CSS.escape(item.module)}"]`):null,said=own?[...own.querySelectorAll('[data-clash],[data-item-said]')].map(x=>x.textContent.trim()).filter(Boolean):[];if(mark&&(said.includes(mark[1])||mark[0]==='warn'&&said.length))mark=null;}
-    if(k==='chassis')tip=`Set the drivetrain and its numbers here. Each wheel and sensor has its own entry under Chassis on the left. Top speed is about ${Math.round(r.driveRpm/60*Math.PI*r.wheelDiameterMm/25.4)} in/s.`;
+    if(k==='chassis')tip=`Set the drivetrain and its numbers here. Each wheel${project.controller==='ftc'?' and sensor':''} has its own entry under Chassis on the left. Top speed is about ${Math.round(r.driveRpm/60*Math.PI*r.wheelDiameterMm/25.4)} in/s.`;
     else if(k==='group:intake')tip='Everything that takes pieces in. Open a part on the left to set it up on its own, or drag a mechanism onto Intake to add it.';
-    else if(k==='chassis:controller')tip=!project.controllerSet?'What runs your robot, picked in Setup → Robot. Everything on the chassis plugs into it.':project.controller==='motionmodule'?'MotionModule runs this robot.':'Where the hub sits and which way it faces.';
+    else if(k==='chassis:controller')tip=!project.controllerSet?'Pick what runs your robot.':project.controller==='motionmodule'?'':'Where the hub sits and which way it faces.';
     else if(/^chassis:(pinpoint:|pod:)/.test(k))tip='';
     else if(k==='chassis:pinpoint')tip='Where the Pinpoint sits and which way its sticker faces. Its two odometry pods are under it on the left.';
     else if(k.startsWith('chassis:'))tip=model?.holder?'':'Type where it is.';
@@ -4748,7 +4774,7 @@ r.sensorPlace=sp;
     // Where the numbers are measured from and which way they run, said once on the page of whatever has a place on the chassis.
     // A wheel is measured from the chassis's middle; everything else from the point the robot turns about (DeckSimConfig.turnCentre),
     // where a four-wheel robot's wheel diagonals cross, and its height from the floor (the CAD's 0).
-    let frame='';if(project.controller==='ftc'&&k.startsWith('chassis:')&&(k!=='chassis:controller'||project.controllerSet)){const c=C.turnCentre(r),four=(C.WHEELS_OF[r.drivetrain]||[]).length===4;
+    let frame='';if(k.startsWith('chassis:')&&(project.controller==='ftc'?(k!=='chassis:controller'||project.controllerSet):item.module)){const c=C.turnCentre(r),four=(C.WHEELS_OF[r.drivetrain]||[]).length===4;
       frame=/^(pinpoint:|pod:)/.test(item.module||'')?'Forward and left are measured from the centre of rotation, where the drive wheels’ diagonals cross.':item.module&&!SENSE_ITEM.test(item.module)&&!item.board?'Everything here is as you see the robot standing behind it. A wheel’s forward and left are measured from the middle of the chassis, as Setup → Robot places the CAD.'
         :`Everything here is as you see the robot standing behind it. Forward and left are measured from ${c.wheels&&four?'the centre of the robot, where its wheels’ diagonals cross':c.wheels?c.words:'the middle of the chassis, until every wheel is placed'}, and height from the floor.`;}
     const box=$('#mech-stats'),off=item.el?.querySelector?.(':scope>.sim-mech-head [data-mech-remove],:scope>.sim-mech-head .icon-button:not([data-fold])'),inGroup=item.parent==='group:intake',canGroup=GROUPABLE.test(item.key)&&intakeKind(item.key)&&!(inGroup&&/^kin:/.test(garageItems().find(i=>i.key===item.key)?.parent||'')),
@@ -4760,7 +4786,7 @@ r.sensorPlace=sp;
   function addTileBefore(item,items){const at=item?items.indexOf(item):items.length,prev=items[at-1];if(!prev)return '';
     // A family is its top tile: the Pinpoint's pods are Chassis's too.
     const top=i=>{let x=i;for(let n=0;n<8&&x?.parent&&/^chassis/.test(x.parent);n++)x=items.find(y=>y.key===x.parent)||{key:x.parent};return x.parent||x.key;};
-    const fam=top(prev);if(item&&top(item)===fam)return '';if((project.railFolded||[]).includes(fam))return '';
+    const fam=top(prev);if(fam==='chassis'&&project.controller==='motionmodule')return '';if(item&&top(item)===fam)return '';if((project.railFolded||[]).includes(fam))return '';
     const open=garagePick===fam||items.some(i=>i.key===garagePick&&i.parent===fam);if(fam!=='chassis'&&!(fam.startsWith('kin:')&&open))return '';
     const name=items.find(i=>i.key===fam)?.title||'it',adding=mechList?.adding?.();
     return `<button type="button" class="sim-tile sim-tile-sub sim-tile-add" data-garage-add="${escText(fam)}" aria-pressed="${fam==='chassis'?String(garagePick==='chassis'&&chassisAdding):String(adding===fam.slice(4))}"><span class="sim-tile-text"><b>+ Add to ${escText(name)}</b><small>${fam==='chassis'?'Hubs, power modules, odometry, cameras and other boards':'A mechanism that rides on it'}</small></span></button>`;}
@@ -4814,7 +4840,7 @@ r.sensorPlace=sp;
     for(const [i,scope] of scopes){if(own[i.key]?.[0]==='bad'||i.key==='chassis:controller')continue;const shown=x=>!x.closest('[hidden]')||x.closest('[hidden]')===scope,mine=x=>i.key!=='chassis'||!x.closest('[data-module],#mech-controller');
       const said=typeof i.line==='function'?String(i.line()).replace(/<[^>]*>/g,''):'',unplaced=i.placed!==undefined?!(typeof i.placed==='function'?i.placed():i.placed):i.module&&!SENSE_ITEM.test(i.module)&&!project.robot.wheelPos?.[i.module]||/^chassis/.test(i.parent||'')&&/^Not placed yet/.test(said);
       const pos=[...scope.querySelectorAll('[data-pod-pos],[data-pinpoint-pos],[data-wheel-pos]')].filter(x=>mine(x)&&shown(x)).some(x=>x.value==='');
-      if(unplaced||pos)put(i.key,'warn','It is not placed on the model yet. Press Click it on the model, then click it on the robot.');
+      if(unplaced||pos)put(i.key,'warn',project.controller==='motionmodule'&&!model?.holder?'Type the wheel’s forward and left position.':'It is not placed on the model yet. Press Click it on the model, then click it on the robot.');
       else if([...scope.querySelectorAll('[data-wheel-shape]')].some(x=>mine(x)&&shown(x)))put(i.key,'warn','The wheels do not make the drivetrain’s shape, so one may be on the wrong part.');}
     // Each item is the worst of its own and everything under it (its parts, or the Intake's members).
     const kids=i=>items.filter(x=>x.parent===i.key||i.members?.includes(x.key)),under=(i,seen=new Set())=>{if(seen.has(i.key))return [];seen.add(i.key);return kids(i).flatMap(k=>[k,...under(k,seen)]);};
@@ -4841,7 +4867,12 @@ r.sensorPlace=sp;
       const deep=i.parent&&items.find(x=>x.key===i.parent)?.parent;
       const tile=`<button type="button" class="sim-tile${i.parent?' sim-tile-sub':''}${deep?' sim-tile-sub2':''}${fam?' sim-tile-parent':''}" data-garage="${escText(i.key)}" aria-pressed="${i.key===garagePick&&!picking}"${i.key===garagePick&&!picking&&railSelected?' data-selected':''}${drag?' draggable="true"':''}${st?` data-state="${st}" title="${escText(why)}"`:''}><span class="sim-tile-icon">${garageArt(i)}</span><span class="sim-tile-text"><b>${escText(i.title)}</b><small>${line}</small></span></button>`;
       return `${addTileBefore(i,items)}${fam?`<div class="sim-tile-fam${i.parent?' sim-tile-fam-sub':''}">${tile}<button type="button" class="sim-tile-fold" data-garage-fold="${escText(i.key)}" aria-expanded="${!folded.has(i.key)}" aria-label="${folded.has(i.key)?'Show':'Hide'} the parts of ${escText(i.title)}" title="${folded.has(i.key)?'Show':'Hide'} its parts"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button></div>`:tile}`;}).join('');
-    const tail=addTileBefore(null,items),full=html+tail;if(rail.dataset.html!==full){rail.innerHTML=full;window.DeckPartPicker?.dress?.(rail);rail.dataset.html=full;}
+    const tail=addTileBefore(null,items),full=html+tail;if(rail.dataset.html!==full){
+      const focused=rail.contains(document.activeElement)?document.activeElement:null;
+      const attr=focused?.hasAttribute('data-garage-add')?'data-garage-add':'data-garage',key=focused?.getAttribute(attr);
+      rail.innerHTML=full;window.DeckPartPicker?.dress?.(rail);rail.dataset.html=full;
+      if(key)rail.querySelector(`[${attr}="${CSS.escape(key)}"]`)?.focus({preventScroll:true});
+    }
     for(const el of [$('#mech-drive'),...$$('#mech-intakes>.sim-mech-part'),$('#mech-feeder'),...$$('#mech-shooters>.sim-mech-part'),$('#mech-turret'),...$$('#mech-parts [data-mech]'),$('#mech-flywheel'),$('#mech-preloads'),$('#mech-joints'),$('#mech-picker'),$('#mech-controller')]){el.toggleAttribute('data-garage-off',!(now?.els||[now?.el]).includes(el)&&!(el.id==='mech-flywheel'&&/^shooter:/.test(now?.key||'')));if(now?.els&&now.els.includes(el)){el.toggleAttribute('data-garage-second',false);[...el.querySelectorAll(':scope>.sim-mech-sub')].forEach(c=>c.toggleAttribute('data-garage-off',false));}if(el===now?.el){const part=now.sub;el.toggleAttribute('data-garage-second',part===1);[...el.querySelectorAll(':scope>.sim-mech-sub')].forEach((c,n)=>c.toggleAttribute('data-garage-off',part!==undefined&&n!==part));}}
     $('#mech-empty').toggleAttribute('data-garage-off',now?.key!=='chassis');
     // A shooter's turret tile shows only that shooter's turret servos or motor.
@@ -4891,7 +4922,7 @@ r.sensorPlace=sp;
   // Right-click Add: what can go on that part. Each {label, run}.
   function tileAdds(key){const items=garageItems(),item=items.find(i=>i.key===key);if(!item)return [];const out=[],pick=parent=>{mechList.open(parent?{parent}:{});garagePick='picker';garage();};
     const more=(n,device)=>()=>{const b=document.querySelector(`[data-intake-more-add="${n}:${device}"]`);if(b&&!b.disabled)b.click();else setMech(m=>{const i=m.intakes[n];if(!i)return;const base=`${i.motor||i.servo||'intake'}_${device==='motor'?'motor':'servo'}`;let c=2;const taken=new Set((i.more||[]).map(x=>x.name));while(taken.has(base+c))c++;i.more=[...(i.more||[]),{name:base+c,device}];});};
-    if(key==='chassis')out.push({label:'Hubs, odometry and other boards…',run:()=>{mechList.close();openChassisAdd();}});
+    if(key==='chassis'&&project.controller==='ftc')out.push({label:'Hubs, odometry and other boards…',run:()=>{mechList.close();openChassisAdd();}});
     const im=/^intake:(\d+)(?::(\d))?$/.exec(key);
     if(im){const n=+im[1],i=project.mechanisms.intakes[n];if(i){if(i.kind==='sweeper'||i.kind==='siderollers')out.push({label:'A deployable ramp',run:()=>setMech(m=>{const x=m.intakes[n];if(x)x.kind='ramp';})});
       if(i.kind!=='kicker'&&im[2]!=='0')out.push({label:'Another motor on the rollers',run:more(n,'motor')},{label:'Another servo on the rollers',run:more(n,'crservo')});if(MECH.deploys(i.kind)&&im[2]!=='1')out.push({label:`Another servo on the ${i.kind}`,run:more(n,'servo')});}}
@@ -4904,8 +4935,8 @@ r.sensorPlace=sp;
         if(!x.device2)x.device2=base+c;else x.more=[...(x.more||[]),{device:base+c}];project.kinematics=window.DeckKinematics.sanitize(kin);save();mechanismsPanel();reload();}});
       out.push({label:'A mechanism that rides on it…',run:()=>pick(id)});}
     if(key==='group:intake')out.push({label:'A mechanism in the Intake…',run:()=>pick(null)});
-    if(item.key!=='chassis'&&!key.startsWith('chassis:')&&!item.members&&!key.startsWith('kin:'))out.push({label:'A sensor',run:()=>{garagePick=key;garage();const s=document.querySelector(`#${CSS.escape(item.el?.id||'')} [data-wire-sensor-add]`)||item.el?.querySelector?.('[data-wire-sensor-add]');s?.scrollIntoView({block:'center'});s?.focus();}});
-    if(key.startsWith('kin:'))out.push({label:'A sensor',run:()=>{garagePick=key;garage();const s=document.querySelector(`[data-mech="${CSS.escape(key.slice(4))}"] [data-wire-sensor-add]`)||item.el?.querySelector?.('[data-wire-sensor-add]');s?.scrollIntoView({block:'center'});s?.focus();}});
+    if(project.controller==='ftc'&&item.key!=='chassis'&&!key.startsWith('chassis:')&&!item.members&&!key.startsWith('kin:'))out.push({label:'A sensor',run:()=>{garagePick=key;garage();const s=document.querySelector(`#${CSS.escape(item.el?.id||'')} [data-wire-sensor-add]`)||item.el?.querySelector?.('[data-wire-sensor-add]');s?.scrollIntoView({block:'center'});s?.focus();}});
+    if(project.controller==='ftc'&&key.startsWith('kin:'))out.push({label:'A sensor',run:()=>{garagePick=key;garage();const s=document.querySelector(`[data-mech="${CSS.escape(key.slice(4))}"] [data-wire-sensor-add]`)||item.el?.querySelector?.('[data-wire-sensor-add]');s?.scrollIntoView({block:'center'});s?.focus();}});
     return out;}
   // Right-click Rename: a CAD mechanism takes the name itself (it is that part's name everywhere); any other tile keeps it as its tile's name.
   function tileRename(key,name){name=String(name||'').trim().slice(0,40);

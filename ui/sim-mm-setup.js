@@ -31,21 +31,24 @@
     // ---- Setup → MotionModule
     function where(c){const how=c.address===HOTSPOT||c.ip===HOTSPOT?'on its own hotspot':'on this Wi-Fi',ip=c.ip&&c.ip!==String(c.address).replace(/:\d+$/,'')?` (${c.ip})`:'';return `Found MotionModule at ${c.address}${ip} ${how}.`;}
     const row=(label,value,pill='')=>`<div class="rs-hub-row"><div class="rs-hub-head"><b>${esc(label)}</b>${pill}</div><div class="rs-hub-end"><span>${value}</span></div></div>`;
+    const motorWiring=(m,w=m)=>m.forwardGpio==null||m.reverseGpio==null?'GPIOs not reported':`GPIO ${m.forwardGpio} forward, GPIO ${m.reverseGpio} reverse${w?.driver?`, driver ${w.driver} output ${w.output}`:''}`;
+    const wiringGuide=`<h3 class="cal-group-title">Reference wiring</h3><p class="hint">Choose your board for its full pinout. For the wiring reported by your own robot, open Debug → Wiring on its dashboard.</p>
+      <div class="button-row"><button type="button" class="secondary" data-mm-pinout="full">MotionModule pinout</button><button type="button" class="secondary" data-mm-pinout="mini">Mini pinout</button></div>`;
     function hubsHtml(){const c=conn();
       if(!c?.mm)return `<section class="cal-card" aria-labelledby="rs-mm-title"><h2 id="rs-mm-title">MotionModule</h2><p class="rs-plug" role="status"><i class="dot"></i><span>Torque has not found a MotionModule yet.</span></p>
         <ol class="mm-steps"><li>Switch the MotionModule on and give it about a minute to start.</li><li>Join the Wi-Fi network the MotionModule is on. Or join its own hotspot, where it is at ${HOTSPOT}.</li><li>If it has another address, type it here and press Find.</li></ol>
         <form class="rs-new" data-mm-find><label class="sr-only" for="rs-mm-address">MotionModule’s address</label><input id="rs-mm-address" placeholder="motionmodule.local" spellcheck="false" autocomplete="off" maxlength="80"><button class="primary" type="submit"${finding?' disabled':''}>Find</button></form>
-        <p class="hint" role="status" data-mm-find-said>${esc(findSaid)}</p></section>`;
+        <p class="hint" role="status" data-mm-find-said>${esc(findSaid)}</p>${wiringGuide}</section>`;
       const i=info;let rows='';
       if(i){const imu=i.imu,boards=i.servos.boards||[];
         rows=row('Software',esc(i.version?`MotionModule ${i.version}`:'Not reported'))
           +row('Program in use',esc(i.torqueActive?'Torque’s own program, while Torque drives the motors. Torque selects yours again 30 seconds after.':i.active||'None selected'))
           +row('IMU',esc(imu?`${imu.chip||imu.name||'IMU'}${imu.connected?imu.calibrated?', connected and calibrated':', connected':', not answering'}`:'None reported'),imu?`<span class="rs-pill ${imu.connected?'ok':'bad'}">${imu.connected?'Answering':'Not answering'}</span>`:'')
           +row('Servo board',esc(boards.length?boards.map(b=>`PCA9685 at ${b.address}${b.available?'':`, not answering${b.error?` (${b.error})`:''}`}`).join(', '):i.servos.enabled?'None found':'Servos are turned off in hardware.py'),boards.length?`<span class="rs-pill ${boards.every(b=>b.available)?'ok':'warn'}">${boards.every(b=>b.available)?'Answering':'Check its cable'}</span>`:'');}
-      const motors=i?`<h3 class="cal-group-title">Motor channels</h3><div class="rs-hub-list">${i.motors.map(m=>row(`Channel ${m.channel}`,esc(m.name))).join('')}</div>`:'';
+      const motors=i?`<h3 class="cal-group-title">Motor channels</h3><div class="rs-hub-list">${i.motors.map(m=>row(`Channel ${m.channel}`,`${esc(m.name)}<br>${esc(motorWiring(m))}`)).join('')}</div>`:'';
       return `<section class="cal-card" aria-labelledby="rs-mm-title"><h2 id="rs-mm-title">MotionModule</h2><p class="rs-plug" role="status"><i class="dot ok"></i><span data-mm-where>${esc(where(c))}</span></p>
         ${readError?`<p class="hint" role="alert">Torque could not read it: ${esc(readError)}</p>`:''}${i?`<div class="rs-hub-list">${rows}</div>${motors}`:reading?'<p class="hint">Reading it…</p>':''}
-        <div class="button-row"><button type="button" class="secondary" data-mm-reread>Check again</button></div></section>`;}
+        <div class="button-row"><button type="button" class="secondary" data-mm-reread>Check again</button></div>${wiringGuide}</section>`;}
     // ---- Setup → Configure
     const hw=()=>info?.hardware||null;
     const motorNow=m=>({name:draft.motors[m.channel]?.name??m.name,inverted:draft.motors[m.channel]?.inverted??m.inverted});
@@ -65,7 +68,7 @@
         return `<tr data-mm-motor="${m.channel}"><td>${m.channel}</td><td><label class="sr-only" for="${id}-name">Channel ${m.channel} name</label><input id="${id}-name" class="ce-name" data-mm-name="${m.channel}" value="${esc(now.name)}" maxlength="32" spellcheck="false" autocomplete="off"></td>
           <td><label class="check"><input type="checkbox" data-mm-inverted="${m.channel}"${now.inverted?' checked':''}> Reversed</label></td>
           <td><label class="sr-only" for="${id}-use">Channel ${m.channel}: robot uses it as</label><select id="${id}-use" data-mm-use="${esc(m.name)}"><option value="">Not a drive motor</option>${list.map(x=>`<option value="${esc(x.key)}"${x.key===slot?' selected':''}>${esc(x.label)} drive</option>`).join('')}</select></td>
-          <td class="hint mm-wire">GPIO ${esc(m.forwardGpio)} forward, GPIO ${esc(m.reverseGpio)} reverse${w?.driver?`, driver ${esc(w.driver)} output ${esc(w.output)}`:''}</td></tr>`;};
+          <td class="hint mm-wire">${esc(motorWiring(m,w))}</td></tr>`;};
       const boards=[...new Set(h.servos.channels.map(s=>s.board))].sort((a,b)=>a-b);
       const servoRows=b=>h.servos.channels.filter(s=>s.board===b).sort((x,y)=>x.channel-y.channel).map(s=>{const id=`mm-s${s.board}-${s.channel}`;return `<tr data-mm-servo="${esc(s.key)}"><td>${s.channel}</td><td><label class="sr-only" for="${id}">Board ${s.board} channel ${s.channel} name</label><input id="${id}" class="ce-name" data-mm-servo-name="${esc(s.key)}" value="${esc(servoNow(s))}" maxlength="32" spellcheck="false" autocomplete="off"></td></tr>`;}).join('');
       const pulses=h.servos.minPulse&&h.servos.maxPulse?`MotionModule has no limits for each servo. Every servo uses pulses from ${h.servos.minPulse} to ${h.servos.maxPulse} µs, set for the whole board in hardware.py.`:'';
@@ -89,7 +92,7 @@
     hubs?.addEventListener('submit',async e=>{const f=e.target.closest('[data-mm-find]');if(!f)return;e.preventDefault();const address=f.querySelector('input').value.trim();finding=true;findSaid=address?`Looking for a MotionModule at ${address}…`:'Looking for a MotionModule…';paint();
       try{const r=await find(address);findSaid=r?'':address?`Nothing answered as a MotionModule at ${address}. Check the address and that this computer is on the same network.`:'No MotionModule answered. Check that it is on and that this computer is on the same network.';}
       catch(err){findSaid=err?.message||String(err);}finally{finding=false;paint();}});
-    hubs?.addEventListener('click',e=>{if(e.target.closest('[data-mm-reread]'))void refresh({force:true});});
+    hubs?.addEventListener('click',e=>{const guide=e.target.closest('[data-mm-pinout]');if(guide)return window.DeckPinoutView.showMotionModule(guide.dataset.mmPinout==='mini');if(e.target.closest('[data-mm-reread]'))void refresh({force:true});});
     config?.addEventListener('input',e=>{const t=e.target;
       if(t.dataset.mmName){const ch=t.dataset.mmName;draft.motors[ch]={...draft.motors[ch],name:t.value.trim()};buttons();}
       else if(t.dataset.mmServoName){const k=t.dataset.mmServoName;draft.servos[k]={name:t.value.trim()};buttons();}});

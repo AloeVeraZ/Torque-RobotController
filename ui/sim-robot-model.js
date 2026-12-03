@@ -228,11 +228,11 @@
   }
   // The body in the robot frame: scaled to inches, oriented, bottom on the floor, centred on the footprint
   // (on its chassis part when the CAD names one, so intakes that stick out stay where they are).
-  function place(geometry,m,footprint){
+  function place(geometry,m,footprint,controller){
     const {THREE:T}=three(),[F,L,Up]=rows(m),s=UNITS[m.units]||1,rot=new T.Matrix4().set(F[0],F[1],F[2],0,L[0],L[1],L[2],0,Up[0],Up[1],Up[2],0,0,0,0,1);
     const mesh=geometry.isObject3D?geometry.clone(true):new T.Mesh(geometry,material()),inner=new T.Group(),holder=new T.Group();
     if(m.kit&&geometry.isObject3D)kitLook(mesh,m.kit);
-    const transform=new T.Group();transform.matrixAutoUpdate=false;transform.matrix.copy(new T.Matrix4().makeScale(s,s,s).premultiply(rot));transform.add(mesh);inner.add(transform);holder.add(inner);
+    const transform=new T.Group();transform.matrixAutoUpdate=false;transform.matrix.copy(new T.Matrix4().makeScale(s,s,s).premultiply(rot));transform.add(mesh);if(controller)transform.add(controller.clone());inner.add(transform);holder.add(inner);
     // Measure after the scale and rotation reach the world matrices.
     holder.updateMatrixWorld(true);
     const box=new T.Box3().setFromObject(holder),c=box.getCenter(new T.Vector3()),f=footprint||{front:9,rear:9,half:9};
@@ -252,6 +252,41 @@
     // A build whose Strafer has its own Pinpoint and pods (deckPart, tools/simulation/finish-robot.mjs) needs no stand-ins.
     {let own=false;scene.traverse(o=>{if(o.userData.deckPart)own=true;});if(meta?.id==='strafer'&&!own)straferOdometry(scene,T);}
     scene.userData.builtin=meta?.id;return scene;
+  }
+  // Fit the reference enclosure where the stock CAD mounted its controller. The STEP is already in inches, lid up.
+  async function motionModule(bytes){
+    const scene=await parseMesh('glb',bytes);let mesh;scene.traverse(o=>{if(o.isMesh)mesh=o;});
+    if(!mesh)throw Error('MotionModule CAD has no geometry.');
+    mesh.geometry.computeBoundingBox();const box=mesh.geometry.boundingBox,c=box.getCenter(mesh.position);
+    mesh.geometry.translate(-c.x,-c.y,-box.min.z);mesh.position.set(0,0,0);
+    mesh.name='MotionModule';mesh.userData.deckPart={key:'motionmodule'};mesh.castShadow=mesh.receiveShadow=true;
+    mesh.material.roughness=.68;mesh.material.metalness=0;return mesh;
+  }
+  function replaceController(geometry,module){
+    const {THREE:T}=three(),controller=module.clone(),box=new T.Box3(),point=new T.Vector3();
+    if(geometry.isObject3D){
+      const body=geometry.clone();let hub;
+      body.traverse(o=>{if(o.userData.deckPart?.key==='hub')hub=o;});if(!hub)return {geometry};
+      box.setFromObject(hub);hub.removeFromParent();body.add(controller);geometry=body;
+    }else{
+      const ids=geometry.attributes._part,index=geometry.index,tree=geometry.userData.parts;
+      if(!ids||!index||!tree)return {geometry};
+      const parts=Kin().partIndex(tree),hub=parts.nodes.find(n=>n.name==='Control Hub');
+      if(!hub)return {geometry};
+      const leaves=new Set(parts.leavesUnder(hub)),kept=new index.array.constructor(index.count);
+      let count=0;
+      for(let i=0;i<index.count;i+=3){
+        if(leaves.has(ids.getX(index.getX(i)))){
+          for(let j=i;j<i+3;j++)box.expandByPoint(point.fromBufferAttribute(geometry.attributes.position,index.getX(j)));
+        }else for(let j=i;j<i+3;j++)kept[count++]=index.getX(j);
+      }
+      if(box.isEmpty())return {geometry};
+      const body=new T.BufferGeometry();
+      for(const [key,attr] of Object.entries(geometry.attributes))body.setAttribute(key,attr);
+      body.setIndex(new T.BufferAttribute(kept.subarray(0,count),1));body.userData=geometry.userData;geometry=body;
+    }
+    box.getCenter(controller.position);controller.position.z=box.min.z;
+    return {geometry,controller:geometry.isObject3D?null:controller};
   }
   // An older Strafer build (goBILDA's Strafer CAD, before the kit's own assembly) comes without odometry. Its two 4-Bar pods
   // (32 mm wheel) and Pinpoint are drawn where the kit's CAD has its own (DeckMechanisms.KIT: x forward, y left, inches), and
@@ -780,5 +815,5 @@
     const api={onFrame,viewNow,turnTo,fromBelow,turned,camera:()=>camera.position.clone().sub(controls.target).toArray(),update(...a){glowKey=null;glow=[];hoverKey=null;hoverGlow=[];seenKey=null;seenGlow=[];for(const L of Object.values(kitGlow)){L.key=null;L.marks=[];}const same=a[0]?.uuid===bodyKey;if(!same){hidden.clear();hideUndo.length=hideRedo.length=0;chosen=null;}const out=update(...a);if(same&&hidden.size)applyHidden();else if(chosen!==null)markChosen();if(flashing.get)flashMarks();return out;},explore,reveal,hide,hidden:()=>[...hidden],chosen:()=>chosen,look,pick,highlight,hoverMark,seeThrough,kitMark,flash,kitParts,partPoints,markers,gizmos,posed,body:()=>body,resize:draw,select(side){for(const f of cubeHost.querySelectorAll('.face'))f.classList.toggle('selected',f.dataset.side===side);},dispose(){clearTimeout(flashing.timer);cancelAnimationFrame(flashing.raf);window.removeEventListener('keydown',keys,true);themeWatch.disconnect();scheme.removeEventListener('change',schemeChange);cancelAnimationFrame(tinted);sized.disconnect();cancelAnimationFrame(raf);navigator.dispose();controls.dispose();renderer.dispose();renderer.forceContextLoss();host.replaceChildren();},glowing,screenAt};
     host.deckPreview=api;return api;
   }
-  return {partTree,meshesBox,partBoxes,AXES,UNITS,SIDES,orientation,rows,modelAxisAt,setFront,setTop,assignSide,turnBetween,meta,bodyFromImport,toGlb,fromGlb,lighten,place,silhouette,preview,viewCube,cubeGeometry,orbitCamera,builtin,animate,rig,retune,pose,gameValues,linksOf,hitboxes};
+  return {partTree,meshesBox,partBoxes,AXES,UNITS,SIDES,orientation,rows,modelAxisAt,setFront,setTop,assignSide,turnBetween,meta,bodyFromImport,toGlb,fromGlb,lighten,place,silhouette,preview,viewCube,cubeGeometry,orbitCamera,builtin,motionModule,replaceController,animate,rig,retune,pose,gameValues,linksOf,hitboxes};
 });

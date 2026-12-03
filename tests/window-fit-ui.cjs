@@ -52,15 +52,15 @@ function check(along){
     const at=document.elementFromPoint(Math.min(innerWidth-1,Math.max(0,r.left+r.width/2)),Math.min(innerHeight-1,Math.max(0,r.top+r.height/2)));if(!at||!t.contains(at))bar.push(`${label} is covered at its middle`);}
   // A row of steps or tabs breaks into even lines: each place is inside its row, and none stands alone on a line of its own.
   const rails=[];for(const rail of document.querySelectorAll('.flow-steps,.sim-tabs')){if(!shown(rail,true))continue;
-    const places=[...rail.querySelectorAll('button')].filter(b=>b.getClientRects().length),rr=rail.getBoundingClientRect(),lines=new Map();
-    for(const b of places){const r=b.getBoundingClientRect(),top=Math.round(r.top);if(!lines.has(top))lines.set(top,[]);lines.get(top).push(b);if(r.left<rr.left-.5||r.right>rr.right+.5)rails.push(`${name(b)} is cut off at the edge of its row`);}
+    const places=[...rail.querySelectorAll('button,.flow-new')].filter(b=>b.getClientRects().length),rr=rail.getBoundingClientRect(),lines=new Map();
+    for(const b of places){const r=b.getBoundingClientRect(),top=Math.round(b.matches('.flow-new')?r.top-parseFloat(getComputedStyle(b).marginTop):r.top);if(!lines.has(top))lines.set(top,[]);lines.get(top).push(b);if(r.left<rr.left-.5||r.right>rr.right+.5)rails.push(`${name(b)} is cut off at the edge of its row`);}
     if(lines.size>1)for(const l of lines.values())if(l.length===1)rails.push(`${name(l[0])} stands alone on a row of its own (${places.length} places)`);
     // The places stay clumped together from the left: each line starts at the row's edge and no place is set far from the one before it.
     for(const l of lines.values()){l.sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left);
       if(l[0].getBoundingClientRect().left-rr.left>4)rails.push(`${name(l[0])} starts ${Math.round(l[0].getBoundingClientRect().left-rr.left)}px in from its row's edge`);
-      // Within a group of places the gap is a tab's; between Calibrate's steps and its tools it is wider (36 to 200px, see the sweep below).
+      // The two groups align at opposite edges on wide screens. Within either group the tabs must stay together.
       for(let i=1;i<l.length;i++){const gap=l[i].getBoundingClientRect().left-l[i-1].getBoundingClientRect().right,groups=l[i].parentElement!==l[i-1].parentElement;
-        if(groups?gap<35.5||gap>200.5:gap>48)rails.push(`${name(l[i])} is set ${Math.round(gap)}px from ${name(l[i-1])}, apart from the rest of its row`);}}}
+        if(groups?gap<35.5:gap>48)rails.push(`${name(l[i])} is set ${Math.round(gap)}px from ${name(l[i-1])}, apart from the rest of its row`);}}}
   // Nothing in the page scrolls sideways, Drive included, but what ALONG lists.
   const sideways=[...document.querySelectorAll('body *')].filter(e=>scrolls(getComputedStyle(e).overflowX)&&e.scrollWidth>e.clientWidth+1&&!e.matches(along)&&shown(e,true)).map(e=>`${name(e)} scrolls sideways (${e.scrollWidth}px in ${e.clientWidth}px)`);
   return {stretched,bar,sideways,rails,down:Math.round(document.scrollingElement.scrollHeight-innerHeight),across:Math.round(document.scrollingElement.scrollWidth-innerWidth),cut};}
@@ -114,14 +114,14 @@ function check(along){
     // Field camera they move down, once, to start at Field camera's left edge. Dragged from 1600 to 360 wide, every 20px.
     await go('calibrate');await click('#cal-tab-electronics');
     {const sweep=[];for(let W=1600;W>=360;W-=20){await page.setViewportSize({width:W,height:800});await page.waitForTimeout(60);
-        sweep.push([W,await page.evaluate(()=>{const rail=document.querySelector('#calibrate-view .cal-flow'),q=k=>rail.querySelector(`[data-flow=${k}]`).getBoundingClientRect(),c=q('camera'),f=q('fieldcam'),e=q('electronics'),n=rail.getBoundingClientRect();return {same:Math.abs(e.top-f.top)<4,gap:e.left-f.right,lead:e.left-f.left,edge:Math.abs(c.top-f.top)<4?n.right-c.right:0};})]);}
+        sweep.push([W,await page.evaluate(()=>{const rail=document.querySelector('#calibrate-view .cal-flow'),q=k=>rail.querySelector(`[data-flow=${k}]`).getBoundingClientRect(),c=q('camera'),f=q('fieldcam'),first=q('imucal'),e=q('electronics'),n=rail.getBoundingClientRect();return {same:Math.abs(e.top-f.top)<4,gap:e.left-f.right,lead:e.left-first.left,edge:Math.abs(c.top-f.top)<4?n.right-c.right:0};})]);}
       const rows=[];let last=null,dropped=null;
       for(const [W,r] of sweep){if(r.same){if(dropped)rows.push(`${W}: the steps are back beside Field camera after moving down at ${dropped}`);
           if(r.edge>2)rows.push(`${W}: Camera is ${Math.round(r.edge)}px in from the corner`);
           if(last!==null&&r.gap>last.gap+.5)rows.push(`${W}: the gap grew, ${Math.round(last.gap)} to ${Math.round(r.gap)}`);
           if(last!==null&&last.gap-r.gap>last.step+2)rows.push(`${W}: the gap jumped, ${Math.round(last.gap)} to ${Math.round(r.gap)} for ${last.step}px of window`);
           last={gap:r.gap,step:20};}
-        else{if(!dropped)dropped=W;if(Math.abs(r.lead)>1)rows.push(`${W}: the steps start ${Math.round(r.lead)}px in, not at Field camera's left edge`);}}
+        else{if(!dropped)dropped=W;if(Math.abs(r.lead)>1)rows.push(`${W}: the steps start ${Math.round(r.lead)}px in from General chassis tuning`);}}
       assert.ok(sweep[0][1].same&&sweep[0][1].edge<=2,'at 1600 the steps stand beside Field camera, Camera in the far corner');
       assert.ok(dropped,'the steps move down in the end');assert.ok(last.gap>=39.5&&last.gap<=60,`the gap closes to about 40px before they move down: ${Math.round(last.gap)}px`);
       assert.deepEqual(rows,[],'the gap changes smoothly with the window and the steps move down once');}

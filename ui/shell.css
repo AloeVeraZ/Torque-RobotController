@@ -427,7 +427,6 @@
     #controller-calibration-view > .button-row { margin: 0 0 10px; }
     #calibration-status { margin: 0 0 8px; }
     #controller-calibration-view .button-row { gap: 8px; }
-    #controller-calibration-view .button-row > button { min-height: var(--h-md); height: auto; }
   }
   #controller-dialog[data-view=calibration] .controller-foot { display: none; }
 

@@ -163,7 +163,7 @@
       const srcs=[...(C?.VENDORS||[]).filter(v=>(C.ITEMS||[]).some(i=>i.vendor===v.id)).map(v=>[v.id,v.name])];
       const on=parentOf&&kin().joints.find(x=>x.id===parentOf);
       return `<div class="sim-mech-types" role="group" aria-label="${on?`Add to ${esc(on.name)}`:'Add a mechanism'}" data-pick-cat="${esc(pickCat||'')}" data-pick-src="${esc(pickSrc)}">
-        <div class="sim-mech-types-head"><h2>${on?`Add to ${esc(on.name)}`:'Add a mechanism'}</h2><input type="search" data-types-search aria-label="Search mechanisms" placeholder="Search: claw, Viper slide, turret, hang…"><button type="button" class="icon-button" data-m="close" aria-label="Close">×</button></div>
+        <div class="sim-mech-types-head"><h2>${on?`Add to ${esc(on.name)}`:'Add a mechanism'}</h2><input type="search" data-types-search aria-label="Search mechanisms" placeholder="Search: claw, Viper slide, turret, hang…"><button type="button" class="secondary dialog-close" data-m="close" aria-label="Close"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14m0-14L5 19"/></svg></button></div>
         ${on?`<p class="sim-mech-adding" data-adding-to="${esc(on.id)}">It rides on <b>${esc(on.name)}</b> and moves with it.</p>`:''}
         <div class="sim-mech-cats" role="tablist" aria-label="What it does">${cats.map(([k,n])=>`<button type="button" role="tab" class="sim-mech-cat" data-pick-cat="${esc(k)}" aria-selected="${k===pickCat}">${esc(n)}</button>`).join('')}${records.length?`<button type="button" class="sim-mech-cat sim-mech-filters-toggle" data-filters-toggle aria-expanded="false">Filters</button>`:''}</div>
         ${records.length?filtersHtml(records):''}

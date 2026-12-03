@@ -97,6 +97,7 @@ class SimulationHost{
     if(action==='builtin-model'){if(!KIT_ROBOTS.includes(data))throw Error('Unknown bundled robot.');const dir=path.join(__dirname,'../ui/assets/robots');
       if(!fs.existsSync(path.join(dir,data+'.glb.gz'))){if(!cachedKit(data))throw Error('This robot’s CAD is not in this build. Open a setup file saved with it.');return {bytes:new Uint8Array(fs.readFileSync(path.join(kitCache,data+'.glb'))),meta:JSON.parse(fs.readFileSync(path.join(kitCache,data+'.json'),'utf8'))};}
       const catalog=JSON.parse(fs.readFileSync(path.join(dir,'catalog.json'),'utf8'));return {bytes:new Uint8Array(require('node:zlib').gunzipSync(fs.readFileSync(path.join(dir,data+'.glb.gz')))),meta:catalog[data]};}
+    if(action==='motionmodule-model')return new Uint8Array(require('node:zlib').gunzipSync(fs.readFileSync(path.join(__dirname,'../ui/assets/robots/components/motionmodule.glb.gz'))));
     // The Test setup's robot, generated from FTC parts (ui/sim-test-robot.js, original geometry, in every build) and shaped
     // like a STEP import by the import's own functions, so the window stores, discovers and rigs it as a team's own CAD.
     if(action==='test-robot')return require('../ui/sim-test-robot.js').result(require('./sim-model.cjs'));

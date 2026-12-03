@@ -47,10 +47,18 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     assert.deepEqual(await page.evaluate(r=>window.DeckHardware.hubsOfKind(r.wiring?.hubs,'expansion'),(await project()).robot),[],'the demo has no Expansion Hub');
     assert.deepEqual(await inOrder('Starter Mecanum'),['frontLeft','frontRight','backLeft','backRight','controller','pinpoint','pinpoint:x','pinpoint:y']);
     // B.
+    await openAdd();
+    const dialog=page.locator('#mech-add-chassis'),close=dialog.getByRole('button',{name:'Close',exact:true});
+    await dialog.evaluate(d=>Promise.all(d.getAnimations().map(a=>a.finished)));
+    const bounds=await close.boundingBox();assert.ok(bounds.width>=44&&bounds.height>=44,`Close touch target measures ${bounds.width} × ${bounds.height}`);
+    await dialog.getByRole('heading',{name:'Add to Chassis'}).click();assert.ok(await dialog.isVisible(),'clicks inside stay in the picker');
+    await page.mouse.click(2,2);await dialog.waitFor({state:'hidden'});
+    await page.waitForFunction(()=>document.activeElement?.matches('[data-garage-add="chassis"]'));
+    await openAdd();await close.click();await dialog.waitFor({state:'hidden'});
     await openAdd();const kinds=await page.$$eval('#mech-add-chassis [data-add-kind]',l=>l.map(b=>b.dataset.addKind));
     assert.deepEqual(kinds.slice(0,4),['expansionHub','servoHub','spm','odometry'],'Expansion Hub and Servo Hub first, then the Servo Power Module, then odometry');
     for(const k of ['externalImu','navx','limelight','webcam','octoquad','blinkin','sparkmini'])assert.ok(kinds.includes(k),`${k} offered`);
-    assert.deepEqual(await page.$$eval('#mech-add-chassis .sim-setup-group',l=>l.map(h=>h.textContent)),['Servo power','Odometry','External IMUs','Cameras','Encoder inputs','LED and motor drivers'],'each group under its name but the hubs');
+    assert.deepEqual(await page.$$eval('#mech-add-chassis .sim-setup-group',l=>l.map(h=>h.textContent)),['Hubs','Servo power','Odometry','External IMUs','Cameras','Encoder inputs','LED and motor drivers'],'each group has a name');
     await page.waitForTimeout(1500);await shoot('dialog');await page.keyboard.press('Escape');
     assert.equal(await add('expansionHub'),'');assert.equal(await add('spm'),'');assert.equal(await add('spm'),'');
     assert.deepEqual(await inOrder('Starter Mecanum with hubs'),['frontLeft','frontRight','backLeft','backRight','controller','expansion','spm1','spm2','pinpoint','pinpoint:x','pinpoint:y']);

@@ -131,6 +131,29 @@ test('a refused command stops everything and lets go of what was held', async()=
   mm.fail=route=>route==='/api/drive/control';run.send('M\tfront_left\t0.3');await delay(60);assert.ok(mm.stops>=1);assert.deepEqual(run.held(),{});
   run.stop();await run.ended;});
 
+test('a failed drive batch stops immediately and again after a slower motor write',{timeout:3000},async t=>{
+  const mm=fakeModule();let release,firstStop,finalStop,ready;
+  const gate=new Promise(r=>{release=r;}),stopped=new Promise(r=>{firstStop=r;}),stoppedAgain=new Promise(r=>{finalStop=r;}),connected=new Promise(r=>{ready=r;});
+  const fetch=async(url,options)=>{
+    const route=new URL(url).pathname;
+    if(route==='/api/drive/control'){
+      const {name,value}=JSON.parse(options.body);
+      if(name==='m1'&&value)return new Response('',{status:400});
+      if(name==='m2'&&value)await gate;
+    }
+    const response=await mm.fetch(url,options);
+    if(route==='/api/stop')(mm.stops===1?firstStop:finalStop)();
+    return response;
+  };
+  const run=MM.runDebug('127.0.0.9',{fetch,onManifest:ready});
+  t.after(async()=>{release();run.stop();await run.ended;});await connected;
+  run.send('M\tfront_left\t0.3');run.send('M\trear_left\t0.3');
+  await stopped;
+  assert.equal(run.spin('front_left',0.2),false,'no new Spin while the old power request can still arrive');
+  release();await stoppedAgain;
+  assert.equal(mm.motors[2]??0,0);assert.deepEqual(run.held(),{});
+});
+
 test('a run that cannot reach the MotionModule rejects', async()=>{const mm=fakeModule();mm.down=true;await assert.rejects(MM.runDebug('127.0.0.9',{fetch:mm.fetch}).ended,/did not answer/);});
 
 test('Torque’s program goes on with the team’s hardware.py, remembers their program, and gives it back', async()=>{const mm=fakeModule(),c=MM.client('127.0.0.9',{fetch:mm.fetch});
@@ -153,9 +176,12 @@ test('Export’s autonomous goes on as its own folder, never over one Torque did
   mm.programs.list.push('autonomous/Theirs');await assert.rejects(MM.deployAutonomous(c,{route:'Theirs',files}),/did not put there/);
   await MM.deployAutonomous(c,{route:'Left side',files,mine:['Left_side']});assert.equal(mm.deploys.length,2,'its own folder is replaced');});
 
-test('a .local name is looked up once and its address used', async()=>{const mm=fakeModule();let looks=0;const urls=[];
-  const c=MM.client('motionmodule.local',{fetch:(u,o)=>{urls.push(u);return mm.fetch(u,o);},lookup:async()=>{looks++;return '10.0.0.7';}});
-  await c.get('/healthz');await c.get('/api/status');assert.equal(looks,1);assert.ok(urls.every(u=>u.startsWith('http://10.0.0.7/')),urls.join());});
+test('a .local name is looked up once and its address used', async()=>{
+  let looks=0;
+  const base=MM.baseAddress('robot.local:8888',async name=>{assert.equal(name,'robot.local');looks++;return '127.0.0.7';});
+  assert.deepEqual(await Promise.all([base(),base()]),['http://127.0.0.7:8888','http://127.0.0.7:8888']);
+  assert.equal(await base(),'http://127.0.0.7:8888');assert.equal(looks,1);
+});
 
 // The live robot: the service was down for a while after the deploy, and Node exited in the middle of the wait (the wait's
 // timers kept nothing alive). Each runs in a child process, so an exit part way shows as the child ending without its line.

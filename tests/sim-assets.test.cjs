@@ -2,6 +2,16 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),{gunzipSync}=require('node:zlib');
 // The robot CAD is git-ignored third-party CAD that public builds leave out, so only the robots present are checked.
 const dir=path.join(__dirname,'../ui/assets/robots'),present=['strafer'].filter(id=>fs.existsSync(path.join(dir,id+'.glb.gz')));
+test('MotionModule enclosure is available offline and retains its STEP scale',async()=>{
+  const {SimulationHost}=require('../src/sim-bridge.cjs'),host=new SimulationHost({dataDir:__dirname});
+  const glb=Buffer.from(await host.file(null,null,'motionmodule-model'));
+  assert.equal(glb.readUInt32LE(0),0x46546c67);
+  assert.equal(glb.readUInt32LE(8),glb.length);
+  const document=JSON.parse(glb.subarray(20,20+glb.readUInt32LE(12)));
+  const mesh=document.meshes[0].primitives[0],pos=document.accessors[mesh.attributes.POSITION];
+  assert.deepEqual(pos.max.map((v,i)=>Math.round((v-pos.min[i])*25.4)),[238,105,38]);
+  assert.ok(document.accessors[mesh.indices].count>1000,'controller cutouts, holes and labels are retained');
+});
 test('curated robot assets match their source catalog and have explicit drive wheels',{skip:!present.length&&'no robot CAD in this checkout (public build)'},()=>{
   const catalog=JSON.parse(fs.readFileSync(path.join(dir,'catalog.json'),'utf8'));
   for(const id of present){const bytes=fs.readFileSync(path.join(dir,id+'.glb.gz'));assert.ok([catalog[id].assetSha256].flat().includes(crypto.createHash('sha256').update(bytes).digest('hex')));assert.match(catalog[id].stepSha256,/^[0-9a-f]{64}$/);

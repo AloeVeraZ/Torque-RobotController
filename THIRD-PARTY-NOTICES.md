@@ -57,6 +57,11 @@ SDK code. The FTC SDK itself (BSD 3-Clause Clear, by FIRST) is not included; tea
 own copy of [FtcRobotController](https://github.com/FIRST-Tech-Challenge/FtcRobotController)
 when they build for a real robot.
 
+## MotionModule reference enclosure and wiring
+
+The MotionModule enclosure mesh comes from [AloeVeraZ's reference-build CAD](https://github.com/AloeVeraZ/MotionModule/blob/30adfdfd8dc82b8e6224479da45b9b1748e437e4/cad/motion-module.step).
+Torque bundles a tessellated copy at its original scale for offline rendering. The STEP source remains with MotionModule. The two offline wiring sheets are the project’s [full-size and Mini reference diagrams](https://github.com/AloeVeraZ/MotionModule/tree/98fbb66c1a7a9e491b830c8ddf9491e62876942d/docs/images).
+
 ## App
 
 | Component | Author | License |

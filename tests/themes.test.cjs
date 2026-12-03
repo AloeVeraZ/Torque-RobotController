@@ -50,6 +50,15 @@ test('the built-in themes and colours are the ones Settings lists',()=>{
   assert.equal(T.COLOURS[0].dark.accent,'#31d78c','Torque keeps ui/tokens.css\'s accent');
 });
 
+test('the light palettes distinguish page ground, surfaces, fields and primary actions',()=>{
+  for(const {id,light:t} of T.COLOURS){
+    assert.ok(L(t.surface)>L(t.bg)&&T.contrast(t.surface,t.bg)>=1.1,`${id}: a visibly lighter working surface`);
+    assert.ok(T.contrast(t.field,t.bg)>=3&&T.contrast(t.field,t.surface)>=3,`${id}: readable field edges`);
+    assert.ok(T.contrast(t.text,t.bg)>=4.5&&T.contrast(t.muted,t.surface)>=4.5,`${id}: readable text`);
+    assert.ok(T.contrast(t.accent,t.bg)>=4.5&&T.contrast(t.accent,t['on-accent'])>=4.5,`${id}: readable green or colour action`);
+  }
+});
+
 test('an own colour keeps its accent readable, from very dark, very light, grey and saturated colours',()=>{
   for(const accent of ['#000000','#050505','#ffffff','#fafafa','#808080','#ffff00','#0000ff','#00ffff','#ff00ff','#31d78c','#7f55ce']){
     const c=T.colour({name:'Test',accent,for:'app'});assert.ok(T.validColour(c),accent);

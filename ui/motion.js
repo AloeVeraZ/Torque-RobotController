@@ -13,6 +13,10 @@
   function apply(){
     const pick=saved(),on=pick?pick==='on':!!system?.matches,was=reduced();
     html.toggleAttribute('data-reduce-motion',on);html.setAttribute('data-motion-known','');
+    // Restoring CSS animations would replay the entrance of every visible page, menu and row.
+    if(was&&!on)for(const animation of doc.getAnimations()){
+      if(animation instanceof root.CSSAnimation&&Number.isFinite(animation.effect.getComputedTiming().endTime))animation.finish();
+    }
     if(on!==was)for(const fn of [...listeners]){try{fn(on);}catch(e){console.error(e);}}
   }
   // on: true or false keeps the choice; null forgets it and follows the computer again.

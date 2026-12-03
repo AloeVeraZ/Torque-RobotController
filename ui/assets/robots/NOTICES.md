@@ -36,6 +36,11 @@ User imports never receive these curated groups: they are merged into one rigid 
 
 All simulator engine notices remain in `ui/vendor/licenses/` and `sim-runtime/`.
 
+The MotionModule controller is a separate mesh from
+[MotionModule's enclosure STEP](https://github.com/AloeVeraZ/MotionModule/blob/30adfdfd8dc82b8e6224479da45b9b1748e437e4/cad/motion-module.step).
+The source STEP SHA-256 is `97187d15ed53ebf51022f9c4c2d9074fa45d8b3dd51c311f400d65f1b2a6f370`.
+The enclosure replaces the stock Control Hub visually when the setup uses MotionModule.
+
 ## Rebuilding locally
 
 Cache the exact STEP sources above under `.cache/simulation-cad/`. Use a local Python
@@ -51,3 +56,7 @@ into `.cache/cad-build-deps`. Then, for each `strafer` / `swechanum`:
 
 `inspect-robot.mjs` can inspect the intermediate assembly names and bounds. Only the curated
 named wheel compounds and measured lower-pod height ranges are separated for animation.
+
+For the MotionModule enclosure, run `tools/simulation/prepare-robot.py <STEP file> motionmodule` with the same
+Python environment. Run `gzip -n -9 -c .cache/simulation-cad/motionmodule-native.glb > ui/assets/robots/components/motionmodule.glb.gz`
+to store the mesh. The output coordinates are inches, with +Z up.

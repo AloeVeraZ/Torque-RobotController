@@ -340,10 +340,20 @@ test('how a robot can follow its route comes from what Calibrate checked, never 
   assert.match(panel,/add it as an I2C device on bus \$\{bus\} \(bus 0 has the Control Hub’s IMU\)/);
 });
 
-test('a chassis is good to use once its wheels are checked: it asks for no distance measuring and no field map',()=>{
-  const src=fs.readFileSync(path.join(__dirname,'../ui/sim-chassis-cal.js'),'utf8');
-  assert.doesNotMatch(src,/\['roll',|\['field',/,'How far it rolls and Where it is on the field are not chassis steps');assert.match(src,/,\['wheels',together\],\.\.\.\(imuTuned\(c\)&&!c\.swerve\?\[\['imu',imuDone\(r\)\]\]:\[\]\)\];/,'then IMU tuning, which is required (not on a swerve of any kind: its wheels steer)');assert.match(src,/ok\?'pass':extra\?'optional':'todo';if\(!ok&&!extra\)\{open=false;/,'an extra not done holds nothing up');
-  assert.match(src,/s\.filter\(x=>!x\.extra\)\.every\(x=>x\.state==='pass'\)\?`<span class="rs-pill ok">\$\{s\.every\(x=>x\.state==='pass'\)\?'Calibrated':'Good to use'\}<\/span>`/);
+test('checked wheels are enough on MotionModule; a Control Hub with a heading sensor also requires its turn tune',()=>{
+  const ui={document:{},performance,DeckLinks:require('../ui/sim-links.js'),DeckHardware:require('../ui/sim-hardware.js'),DeckChassisTeleop:T};
+  require('node:vm').runInNewContext(fs.readFileSync(path.join(__dirname,'../ui/sim-chassis-cal.js'),'utf8'),ui);
+  for(const [kind,module,required] of [['mecanum',false,true],['mecanum',true,false],['kiwiSwerve',false,false]]){
+    const project={robot:{drivetrain:kind},calibration:{chassis:{}}},ch=K.chassisOf(project,C),rec=project.calibration.chassis;
+    rec.pods=Object.fromEntries(ch.motors.map(m=>[m.key,{drive:true}]));
+    rec.moves=Object.fromEntries(K.togetherMoves(ch).map(m=>[m.id,true]));
+    const box={dataset:{},addEventListener(){},querySelector(){return null;},querySelectorAll(){return [];}};
+    const panel=ui.DeckChassisCal.create({C,box,project:()=>project,devices:()=>({actuators:ch.motors,sensors:[{name:ch.imu}]}),motionModule:()=>module});
+    panel.refresh();assert.doesNotMatch(box.innerHTML,/<h4>[^<]*(?:How far it rolls|Where it is on the field)/);
+    assert.equal(panel.needsImu(),required);assert.equal(box.innerHTML.includes('data-chassis-required'),required);
+    if(module){assert.match(box.innerHTML,/data-state="optional"/);assert.match(box.innerHTML,/Good to use/);}
+    if(required)assert.doesNotMatch(box.innerHTML,/Good to use|>Calibrated</);
+  }
   assert.match(fs.readFileSync(path.join(__dirname,'../ui/simulation.js'),'utf8'),/counts:st!=='info'&&st!=='optional'/,'an extra is not counted as left to do');
 });
 

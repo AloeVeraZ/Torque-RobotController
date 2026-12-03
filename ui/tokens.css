@@ -190,12 +190,12 @@
 /* Light theme: chosen in Settings, or followed from the system when set to System. */
 :root[data-theme=light] {
   color-scheme: light;
-  --bg: #f2f5f3; --surface: #fbfdfc; --well: #eaeeec; --raised: #e3e7e5; --control: #e3e7e5; --hover: #d9dedb;
-  --line: #d9dedb; --line-strong: #b9c0bc; --field: #808884; --input-hover: #59605b;
+  --bg: #e4e9e5; --surface: #f2f5f2; --well: #dce3de; --raised: #d6ded8; --control: #d6ded8; --hover: #cfd5d1;
+  --line: #cdd4cf; --line-strong: #aeb5b0; --field: #737a75; --input-hover: #59605b;
   --text: #141a16; --muted: #4a524d; --quiet: #59605b; --placeholder: #59605b;
-  --ink: #141a16; --ink-hover: #28302b; --ink-active: #060a08; --on-ink: #fbfdfc;
-  --accent: #037f4e; --accent-text: #037f4e; --accent-soft: #d5e7df; --accent-bg: #d5e7df; --accent-hover: #007040; --accent-active: #006435; --on-accent: #fff;
-    --selected: #dde3df; --thumb: #fbfdfc; --track: #c6cdc9; --ring: #037f4e66;
+  --ink: #141a16; --ink-hover: #28302b; --ink-active: #060a08; --on-ink: #f2f5f2;
+  --accent: #006e43; --accent-text: #006e43; --accent-soft: #d0e4d9; --accent-bg: #d0e4d9; --accent-hover: #005f39; --accent-active: #005330; --on-accent: #ffffff;
+  --selected: #d2d9d4; --thumb: #f2f5f2; --track: #bfc5c1; --ring: #006e4366;
   --ok: #006d42; --ok-bg: #def8e7; --ok-line: #b1dec2; --ok-fill: #007e4c;
   --warn: #8d5400; --warn-bg: #ffeed3; --warn-line: #eecb95; --warn-fill: #d78c00;
   --bad: #b51f1f; --bad-bg: #ffe9e6; --bad-line: #fcc0ba; --bad-fill: #d72828;
@@ -204,17 +204,17 @@
   --series-1: #2a78d6; --series-2: #eb6834; --series-3: #1baf7a; --series-4: #eda100; --series-5: #e87ba4;
   --scrollbar-thumb: #141a1633; --scrollbar-thumb-hover: #141a1659;
   --shadow: 0 0 0 1px #141a1614, 0 10px 30px #141a1626; --backdrop: #141a1666;
-  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234a524d' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E"); --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23fbfdfc' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.5 8.5 3 3 6-7'/%3E%3C/svg%3E");
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234a524d' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E"); --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.5 8.5 3 3 6-7'/%3E%3C/svg%3E");
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme=dark]) {
     color-scheme: light;
-    --bg: #f2f5f3; --surface: #fbfdfc; --well: #eaeeec; --raised: #e3e7e5; --control: #e3e7e5; --hover: #d9dedb;
-    --line: #d9dedb; --line-strong: #b9c0bc; --field: #808884; --input-hover: #59605b;
+    --bg: #e4e9e5; --surface: #f2f5f2; --well: #dce3de; --raised: #d6ded8; --control: #d6ded8; --hover: #cfd5d1;
+    --line: #cdd4cf; --line-strong: #aeb5b0; --field: #737a75; --input-hover: #59605b;
     --text: #141a16; --muted: #4a524d; --quiet: #59605b; --placeholder: #59605b;
-    --ink: #141a16; --ink-hover: #28302b; --ink-active: #060a08; --on-ink: #fbfdfc;
-    --accent: #037f4e; --accent-text: #037f4e; --accent-soft: #d5e7df; --accent-bg: #d5e7df; --accent-hover: #007040; --accent-active: #006435; --on-accent: #fff;
-    --selected: #dde3df; --thumb: #fbfdfc; --track: #c6cdc9; --ring: #037f4e66;
+    --ink: #141a16; --ink-hover: #28302b; --ink-active: #060a08; --on-ink: #f2f5f2;
+    --accent: #006e43; --accent-text: #006e43; --accent-soft: #d0e4d9; --accent-bg: #d0e4d9; --accent-hover: #005f39; --accent-active: #005330; --on-accent: #ffffff;
+    --selected: #d2d9d4; --thumb: #f2f5f2; --track: #bfc5c1; --ring: #006e4366;
     --ok: #006d42; --ok-bg: #def8e7; --ok-line: #b1dec2; --ok-fill: #007e4c;
     --warn: #8d5400; --warn-bg: #ffeed3; --warn-line: #eecb95; --warn-fill: #d78c00;
     --bad: #b51f1f; --bad-bg: #ffe9e6; --bad-line: #fcc0ba; --bad-fill: #d72828;
@@ -223,7 +223,7 @@
     --series-1: #2a78d6; --series-2: #eb6834; --series-3: #1baf7a; --series-4: #eda100; --series-5: #e87ba4;
     --scrollbar-thumb: #141a1633; --scrollbar-thumb-hover: #141a1659;
     --shadow: 0 0 0 1px #141a1614, 0 10px 30px #141a1626; --backdrop: #141a1666;
-    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234a524d' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E"); --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23fbfdfc' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.5 8.5 3 3 6-7'/%3E%3C/svg%3E");
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234a524d' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E"); --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.5 8.5 3 3 6-7'/%3E%3C/svg%3E");
   }
 }
 

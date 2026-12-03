@@ -60,13 +60,31 @@ const root=path.join(__dirname,'..');
     assert.equal(await page.isChecked('#studio-reduce-motion'),true,'the Video editor shows Reduce motion on');
     await page.waitForFunction(()=>document.querySelector('#studio-loading').hidden,null,{timeout:30000});
     await page.click('#studio-play');await page.waitForTimeout(600);await page.click('#studio-play');
+    await page.fill('#studio-name','Unsaved practice edit');await page.press('#studio-name','Tab');
+    await page.click('#studio-end');
+    const editState=()=>page.evaluate(()=>({
+      page:state.page,tab:document.querySelector('#sim-tab-video').getAttribute('aria-selected'),
+      name:document.querySelector('#studio-name').value,time:document.querySelector('#studio-time').textContent,
+      undo:!document.querySelector('#studio-undo').disabled
+    }));
+    const edit=await editState();assert.equal(edit.undo,true,'the editor has an unsaved change to preserve');
+    await page.evaluate(()=>{
+      window.studioMotionReplays=[];
+      window.DeckMotion.watch(on=>{
+        if(!on)window.studioMotionReplays.push(document.querySelector('#simulation-view').getAnimations()
+          .some(a=>a.animationName==='view-in'&&a.playState==='running'));
+      });
+    });
     await page.uncheck('#studio-reduce-motion');assert.equal(await on(),false,'the Video editor’s box turns it off');
+    assert.deepEqual(await editState(),edit,'the Video editor’s box preserves the open edit and playhead');
     await page.evaluate(()=>document.querySelector('#more').click());assert.equal(await page.getAttribute('#menu-motion','aria-checked'),'false','the menu shows the change');await page.evaluate(()=>document.querySelector('#more').click());
     await page.check('#studio-reduce-motion');assert.equal(await on(),true,'and on again');
 
     // Off again from the menu: things move again.
     await page.evaluate(()=>document.querySelector('#more').click());await page.click('#menu-motion');
     assert.equal(await on(),false,'the menu turns Reduce motion off');await page.evaluate(()=>{if(!document.querySelector('#menu').hidden)document.querySelector('#more').click();});
+    assert.deepEqual(await editState(),edit,'the menu preserves the open edit and playhead');
+    assert.deepEqual(await page.evaluate(()=>window.studioMotionReplays),[false,false],'neither switch replays the current view’s entrance');
     assert.ok((await stir()).length>0,'with Reduce motion off again, things move');
     assert.ok(await page.evaluate(()=>parseFloat(getComputedStyle(document.querySelector('#more')).transitionDuration)>0),'buttons ease their colour again');
     await go('settings');assert.equal(await background(),true,'DEV’s background moves again');

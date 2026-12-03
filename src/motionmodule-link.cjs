@@ -58,16 +58,18 @@ function loopback(name){const n=name.replace(/^\[|\]$/g,'');return n==='localhos
 // fetch: injectable for tests. timeout: ms a request may take before it counts as failed.
 // A .local name is looked up once (mDNS can take seconds on some systems, longer than a command may) and its address used
 // until a request fails; lookup: injectable for tests.
-function client(host,{fetch=null,timeout=1500,lookup=name=>dns.promises.lookup(name,{family:4}).then(r=>r.address)}={}){host=checkHost(host);let token=null,tokenAsk=null,ip=null,ipAsk=null;
-  const agent=fetch?null:new http.Agent({keepAlive:true,maxSockets:6});fetch||=(url,o)=>httpFetch(url,{...o,agent});
+function baseAddress(host,lookup){let ip=null,ipAsk=null;
   const local=/\.local(:\d+)?$/i.test(host),port=/:(\d+)$/.exec(host)?.[1];
-  async function base(){if(!local)return `http://${host}`;if(!ip)ip=await (ipAsk||=Promise.race([lookup(host.replace(/:\d+$/,'')),delay(5000).then(()=>null)]).catch(()=>null).finally(()=>{ipAsk=null;}));
-    return ip?`http://${ip}${port?':'+port:''}`:`http://${host}`;}
+  return async function base(){if(!local)return `http://${host}`;if(!ip)ip=await (ipAsk||=Promise.race([lookup(host.replace(/:\d+$/,'')),delay(5000).then(()=>null)]).catch(()=>null).finally(()=>{ipAsk=null;}));
+    return ip?`http://${ip}${port?':'+port:''}`:`http://${host}`;};
+}
+function client(host,{fetch=null,timeout=1500,lookup=name=>dns.promises.lookup(name,{family:4}).then(r=>r.address)}={}){host=checkHost(host);let token=null,tokenAsk=null,base=baseAddress(host,lookup);
+  const agent=fetch?null:new http.Agent({keepAlive:true,maxSockets:6});fetch||=(url,o)=>httpFetch(url,{...o,agent});
   async function call(method,route,{body,form,auth=false,ms=timeout,text=false,raw=false,still=null}={},again=true){
     const headers={};if(body!==undefined)headers['Content-Type']='application/json';if(auth)headers['X-MotionModule-Token']=await readToken();
     let r;try{const url=await base()+route;if(still&&!still())return null;
       r=await fetch(url,{method,headers,body:form||(body!==undefined?JSON.stringify(body):undefined),signal:AbortSignal.timeout(ms)});}
-    catch(e){if(e?.name!=='TimeoutError')ip=null;const err=Error(e?.name==='TimeoutError'||e?.name==='AbortError'?`MotionModule did not answer ${route} in time.`:`Could not reach MotionModule (${e?.cause?.code||e?.message||e}).`);err.code='UNREACHABLE';throw err;}
+    catch(e){if(e?.name!=='TimeoutError')base=baseAddress(host,lookup);const err=Error(e?.name==='TimeoutError'||e?.name==='AbortError'?`MotionModule did not answer ${route} in time.`:`Could not reach MotionModule (${e?.cause?.code||e?.message||e}).`);err.code='UNREACHABLE';throw err;}
     // A 403 on a command is an old token (the service restarted): read it once more and try again.
     if(r.status===403&&auth&&again){token=null;return call(method,route,{body,form,auth,ms,text,raw,still},false);}
     if(raw&&r.ok)return Buffer.from(await r.arrayBuffer());
@@ -176,10 +178,15 @@ function runDebug(host,{onManifest=()=>{},onFrame=()=>{},mode='own',imuName='imu
       // anything sent after X.
       if(restop){restop=false;await c.stop().catch(()=>{});sent.clear();continue;}
       if(!batch.length&&!servoBatch.length){await nap(Math.min(holdMs,25));continue;}
-      try{busy=true;await Promise.all([...batch.map(([n,p])=>setMotor(n,p).then(()=>sent.set(n,p))),...servoBatch.map(([n,p])=>setServo(n,p))]);
+      busy=true;
+      const writes=[...batch.map(([n,p])=>setMotor(n,p)),...servoBatch.map(([n,p])=>setServo(n,p))];
+      try{await Promise.all(writes);for(const [n,p] of batch)sent.set(n,p);
         if(batch.length)lastFeed=now();if(servoBatch.length)servoFed=now();failures=0;}
-      // A command that failed stops everything: nothing is left half done. Three in a row, and the link is lost.
-      catch(e){busy=false;if(over)break;pulse?.cancel();held.clear();servos.clear();sent.clear();await c.stop().catch(()=>{});if(++failures>=3){finish('lost');break;}await nap(holdMs);}
+      catch{pulse?.cancel();held.clear();servos.clear();sent.clear();
+        // Stop immediately, then stop again after any sibling command that could arrive late.
+        const stop=c.stop().catch(()=>{});await Promise.allSettled(writes);await stop;
+        if(writes.length>1)await c.stop().catch(()=>{});
+        if(over)break;if(++failures>=3){finish('lost');break;}await nap(holdMs);}
       finally{busy=false;}}}
   async function poll(){let lastOk=now();const start=now();
     while(!over){const at=now();
@@ -335,4 +342,4 @@ async function saveHardware(c,{edits,previous,expectedProgram,expectedHardware,w
   if(after.active!==expectedProgram)throw Error(`MotionModule restarted with ${after.active||'no program'} selected. Check ${expectedProgram} on MotionModule’s page before driving.`);
   return {program:expectedProgram,changed:true,files:Object.keys(out).length,renamed:gone};}
 
-module.exports={httpFetch,MAX_POWER,TEST_POWER,OWN_NAME,OWN_ID,DEFAULT_HOSTS,checkHost,loopback,client,find,manifestOf,frameOf,parseLine,runDebug,ownStamp,ownFiles,ownCurrent,activeStamp,programs,deployOwn,select,selectOwn,selectBack,untilBack,deployForm,autoName,autoWrapper,deployAutonomous,info,hardwareEdited,saveHardware};
+module.exports={httpFetch,MAX_POWER,TEST_POWER,OWN_NAME,OWN_ID,DEFAULT_HOSTS,checkHost,baseAddress,loopback,client,find,manifestOf,frameOf,parseLine,runDebug,ownStamp,ownFiles,ownCurrent,activeStamp,programs,deployOwn,select,selectOwn,selectBack,untilBack,deployForm,autoName,autoWrapper,deployAutonomous,info,hardwareEdited,saveHardware};

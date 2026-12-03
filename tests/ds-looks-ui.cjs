@@ -25,7 +25,6 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/ds-look
     const page=await app.firstWindow(),errors=[];page.setDefaultTimeout(20000);page.on('pageerror',e=>errors.push(e.message));
     await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);
     const window=await app.browserWindow(page),size=(w,h)=>window.evaluate((bw,[w,h])=>{bw.setMinimumSize(0,0);bw.setContentSize(w,h);},[w,h]);await size(1280,800);
-    await page.evaluate(()=>{localStorage.setItem('deck-theme','dark');document.documentElement.dataset.theme='dark';});
     // Two Driver Station colours whose long names differ only at the end.
     const long=['Robotics Team Midnight Gold Variant One','Robotics Team Midnight Gold Variant Two'];
     await page.evaluate(names=>{for(const [i,name] of names.entries())colours.push(DeckThemes.colour({name,accent:i?'#3a7bd5':'#e0a030',for:'station'}));saveColours();applyLooks();},long);
@@ -43,6 +42,15 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/ds-look
       ds.on('pageerror',e=>errors.push('Driver Station: '+e.message));await ds.waitForFunction(()=>!document.querySelector('#ds-looks').hidden&&document.querySelector('#link-text').textContent==='Robot Connected',null,{timeout:15000});
       return ds;};
     let ds=await openStation();await record(ds);
+    await ds.emulateMedia({colorScheme:'light'});
+    const light=Themes.COLOURS[0].light;
+    assert.deepEqual(await ds.evaluate(()=>{
+      const root=document.documentElement,css=getComputedStyle(root);
+      return [root.dataset.look,root.dataset.theme??null,css.getPropertyValue('--bg').trim(),
+        css.getPropertyValue('--surface').trim(),css.getPropertyValue('--accent').trim(),css.getPropertyValue('--font').split(',')[0].trim()];
+    }),['torque',null,light.bg,light.surface,light.accent,'Inter'],'a fresh Driver Station follows the system and inherits Torque’s appearance');
+    await ds.emulateMedia({colorScheme:'no-preference'});
+    await page.evaluate(()=>{localStorage.setItem('deck-theme','dark');document.documentElement.dataset.theme='dark';});
     // Escape as the keyboard sends it, through main (which decides about fullscreen) to the page.
     const escape=async(view='ui/ftc/index.html')=>{await app.evaluate(({BrowserWindow},view)=>{const w=BrowserWindow.getAllWindows()[0],v=w.contentView.children.find(v=>v.webContents.getURL().includes(view));v.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});v.webContents.sendInputEvent({type:'keyUp',keyCode:'Escape'});},view);await page.waitForTimeout(300);};
     const fullscreen=()=>page.evaluate(()=>state.robotFullscreen);

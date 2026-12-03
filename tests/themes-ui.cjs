@@ -35,8 +35,6 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     const lastLook=async(want=()=>true)=>{for(let i=0;i<50;i++){const l=await app.evaluate(()=>global.__looks.at(-1));if(l&&want(l))return l;await page.waitForTimeout(100);}return app.evaluate(()=>global.__looks.at(-1));};
     // What main would send the app: a pick from the Driver Station's Theme and colour menu, or whether the window can be seen.
     const fromMain=(channel,value)=>app.evaluate(({BrowserWindow},[c,v])=>BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('ui/index.html'))?.webContents.send(c,v),[channel,value]);
-    // Dark, so the colours read back are the dark ones.
-    const dark=()=>page.evaluate(()=>{localStorage.setItem('deck-theme','dark');document.documentElement.dataset.theme='dark';});await dark();
     const names=list=>page.locator(`${list} :is(.theme-name,.font-name)`).allTextContents();
     const checked=list=>page.locator(`${list} [role=radio][aria-checked=true] :is(.theme-name,.font-name)`).textContent();
     const pick=async(tile,files)=>{const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.locator(tile).click()]);await chooser.setFiles(files);};
@@ -50,6 +48,21 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     const card=(list,name)=>page.locator(`${list} [role=radio]`,{hasText:name});
     const BUILT=['Torque','Purple','Orange','Mono'];
     const clean=()=>page.evaluate(()=>{for(const k of Object.keys(localStorage))if(/^torque-(app|station)-|^torque-colours$/.test(k))localStorage.removeItem(k);colours=[];applyLooks();});
+
+    // A new profile follows the system scheme and shows Torque green, the Torque theme and Inter.
+    assert.equal(await pref('deck-theme'),null);
+    for(const [list,name] of [['#themes-app','Torque'],['#colours-app','Torque'],['#fonts','Inter'],['#themes-station','Same as the app'],['#colours-station','Same as the app']]){
+      assert.equal(await checked(list),name);
+    }
+    await page.emulateMedia({colorScheme:'light'});
+    const tokens=(selector,keys)=>page.locator(selector).evaluate((e,keys)=>keys.map(k=>getComputedStyle(e).getPropertyValue(k).trim()),keys);
+    const light=Themes.COLOURS[0].light,lightKeys=['bg','surface','field','accent'];
+    assert.deepEqual(await tokens('html',lightKeys.map(k=>'--'+k)),lightKeys.map(k=>light[k]));
+    assert.deepEqual(await tokens('#colours-app [data-id=torque] .theme-preview',['--p-bg','--p-surface','--p-accent']),[light.bg,light.surface,light.accent]);
+    assert.match((await tokens('html',['--font']))[0],/^Inter,/);
+    await page.emulateMedia({colorScheme:'no-preference'});
+    // Dark, so the colours read back in the remaining checks are the dark ones.
+    const dark=()=>page.evaluate(()=>{localStorage.setItem('deck-theme','dark');document.documentElement.dataset.theme='dark';});await dark();
 
     // Old preferences move over once. A colour picked as a theme is the colour now, with the Torque theme (Orange for the
     // Driver Station, whose theme is Torque and not Same as the app, so it never picks up a theme the app has on); Blue and

@@ -35,11 +35,35 @@ const gpios=text=>[...text.matchAll(/(\d): \{"name": "\w+", "forward_gpio": (\d+
     assert.deepEqual(step,{hidden:false,text:'MotionModule'});assert.equal(await page.evaluate(()=>document.querySelector('#setup-view .setup-flow [data-flow=configure]').hidden),false);
     await page.click('#setup-view .setup-flow [data-flow=setup]');
     await soon('its page',()=>page.evaluate(()=>!document.querySelector('#rs-mm-hubs').hidden&&document.querySelector('#rs-step-setup').hidden&&/Channel 8/.test(document.querySelector('#rs-mm-hubs').textContent)));
+    for(const variant of ['full','mini']){
+      await page.click(`[data-mm-pinout="${variant}"]`);const pinout=page.locator('#sim-pinout[open]');
+      await pinout.locator('img').evaluate(img=>img.decode());
+      assert.match(await pinout.locator('h2').innerText(),variant==='mini'?/MotionModule Mini$/:/MotionModule$/);
+      await pinout.getByRole('button',{name:'100%',exact:true}).click();
+      assert.equal(await pinout.locator('img').evaluate(img=>img.clientWidth),3800,'all pin labels can be viewed at full size');
+      await pinout.getByRole('button',{name:'Close the pinout'}).click();
+    }
     const hubs=await page.evaluate(()=>document.querySelector('#rs-mm-hubs').innerText);
     const ip=host.split(':')[0];assert.match(hubs,new RegExp(`Found MotionModule at ${host.replace(/\./g,'\\.')} on this Wi-Fi\\.`));assert.ok(!hubs.includes(`(${ip})`),'an address that is already a number is not said twice');
-    for(const want of [/Software\s+MotionModule \d/,/Program in use\s+teleop\/Mecanum/,/IMU/,/Servo board/,/Channel 1\s+front_left/,/Channel 4\s+rear_right/])assert.match(hubs,want);
+    for(const want of [/Software\s+MotionModule \d/,/Program in use\s+teleop\/Mecanum/,/IMU/,/Servo board/,/Channel 1\s+front_left/,/Channel 2\s+rear_left\s+GPIO 13 forward, GPIO 6 reverse, driver 1 output B/,/Channel 4\s+rear_right/])assert.match(hubs,want);
+    // The initial FTC setup still has its hub wiring and Pinpoint when switched to MotionModule.
+    const saved=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')));
+    const kept=(await saved()).robot.wiring;
+    assert.ok(kept.devices['robot.frontLeft'],'the setup has an FTC port assignment to preserve');
+    await page.click('#sim-setup-step-mechanisms');
+    const chassis=page.locator('#mech-rail [data-garage=chassis]');await chassis.click();
+    assert.deepEqual(await page.locator('#mech-rail [data-garage^="chassis:"]').evaluateAll(tiles=>tiles.map(t=>t.dataset.garage)),['chassis:frontLeft','chassis:frontRight','chassis:backLeft','chassis:backRight','chassis:controller']);
+    assert.equal(await page.locator('[data-garage-add=chassis]').count(),0);
+    for(const id of ['sim-drive-family','sim-rpm','sim-wheel-type'])assert.ok(await page.locator('#'+id).isVisible(),id);
+    for(const id of ['sim-maxspeed','sim-drive-style','sim-drive-steer-box','mech-chassis-clash'])assert.ok(await page.locator('#'+id).isHidden(),id);
+    await chassis.click({button:'right'});assert.equal(await page.locator('#mech-tile-menu [data-tile-add]').count(),0);await page.keyboard.press('Escape');
+    await page.click('#mech-rail [data-garage="chassis:frontLeft"]');
+    const place=page.locator('[data-wheel-pos=frontLeft][data-wheel-axis=x]');
+    await place.fill('6.75');await place.press('Tab');
+    assert.equal((await saved()).robot.wheelPos.frontLeft.x,6.75);
+    assert.deepEqual((await saved()).robot.wiring,kept,'a wheel edit leaves the older FTC wiring in the setup');
     // ---- Setup → Configure: Reversed off on channel 2, channel 5 renamed, Robot uses it as for channel 1; then Save.
-    await page.click('#setup-view .setup-flow [data-flow=configure]');
+    await page.click('#mech-rail [data-garage="chassis:controller"]');await page.click('#mech-mm-configure');
     await soon('hardware.py read',()=>page.evaluate(()=>!document.querySelector('#rs-mm-configure').hidden&&!!document.querySelector('#rs-mm-configure [data-mm-motor="8"]')));
     const row=await page.evaluate(()=>{const r=document.querySelector('#rs-mm-configure [data-mm-motor="2"]');return {name:r.querySelector('[data-mm-name]').value,rev:r.querySelector('[data-mm-inverted]').checked,wire:r.lastElementChild.textContent,use:r.querySelector('[data-mm-use]').value};});
     assert.deepEqual(row,{name:'rear_left',rev:true,wire:'GPIO 13 forward, GPIO 6 reverse, driver 1 output B',use:'backLeft'});
@@ -118,6 +142,22 @@ const gpios=text=>[...text.matchAll(/(\d): \{"name": "\w+", "forward_gpio": (\d+
     assert.equal((await page.evaluate(()=>window.DeckFieldAuto.chassisNow())).names.length,4);
     assert.match(await tuning.locator('[data-fca-lead]').innerText(),/drive motor, encoder and the IMU/);
     assert.ok(await tuning.locator('[data-fca=start]').isEnabled(),'offline simulator supplies its own IMU and encoders');
+    // A custom robot can switch controllers without losing its FTC mechanisms.
+    await page.evaluate(()=>window.deck.page('setup'));await page.click('#sim-setup-new');
+    await soon('custom robot',async()=>!(await saved()).setupId.startsWith('preset:'));
+    await page.click('#sim-setup-step-mechanisms');await page.click('#mech-add');
+    await page.click('#mech-picker button[data-pick-cat="lift"]');
+    await page.click('#mech-picker [data-m="add"][data-v="cat:gb-viper-2s-336"]');
+    const lift=page.locator('#mech-rail [data-garage^="kin:"]').first();await lift.waitFor();
+    const liftKey=await lift.getAttribute('data-garage'),custom=await saved();
+    const choose=async kind=>{await page.click('#sim-setup-step-robot');await page.locator('.sim-big-toggle [data-controller='+kind+']').click();await page.click('#sim-setup-step-mechanisms');};
+    await choose('motionmodule');
+    assert.ok(await page.locator('#mech-add').isHidden());assert.ok(await page.locator('#mech-from-cad').isHidden());
+    assert.equal(await page.locator('#mech-rail [data-garage]:not([data-garage^="chassis"]),#mech-rail [data-garage-add]').count(),0);
+    assert.deepEqual((await saved()).kinematics,custom.kinematics);
+    await choose('ftc');
+    assert.ok(await page.locator('#mech-add').isEnabled());assert.ok(await page.locator('#mech-rail [data-garage="'+liftKey+'"]').isVisible());
+    assert.deepEqual((await saved()).kinematics,custom.kinematics);
     assert.deepEqual(errors,[]);
     console.log(`PASS: MotionModule Setup in the app (Debug started ${started}): the two choices named, its page found it and lists software, program, IMU, servo board and channels, Configure saved a Reversed and a name through a deploy with GPIOs untouched and a backup kept, Debug showed the IMU, Spin ran front_left at 40 % and stopped, and the answer said what to change in Configure and opened it.`);
   }catch(e){console.error(stderr.slice(-3000));throw e;}

@@ -16,7 +16,52 @@
   const FIRST_INKS={dark:['#ff4a50','#f2f2f2','#4a9cf0'],light:['#d71920','#8f8f8f','#0062ad']};
   const THEMES=[{id:'torque',name:'Torque'},{id:'dev',name:'DEV',motion:'ascii',scene:'tau'},
     {id:'first',name:'FIRST',motion:'ascii',scene:'first',inks:FIRST_INKS},{id:'nyc-first',name:'NYC FIRST',motion:'ascii',scene:'nyc',inks:FIRST_INKS}];
-  const COLOURS=[{"id":"torque","name":"Torque","dark":{"bg":"#0c0f0d","surface":"#131715","well":"#0f1311","raised":"#1d221f","control":"#1d221f","hover":"#282d2a","line":"#242926","line-strong":"#393f3b","field":"#5e6561","input-hover":"#8d9490","text":"#ebf0ed","muted":"#acb3af","quiet":"#8d9490","placeholder":"#8d9490","ink":"#ebf0ed","ink-hover":"#fafcfb","ink-active":"#cdd3cf","on-ink":"#0c0f0d","selected":"#232825","track":"#343a36","accent":"#31d78c","on-accent":"#0c0f0d","accent-hover":"#45e498","accent-active":"#05c77d","accent-soft":"#122f21","ring":"#31d78c80","thumb":"#ebf0ed"},"light":{"bg":"#f2f5f3","surface":"#fbfdfc","well":"#eaeeec","raised":"#e3e7e5","control":"#e3e7e5","hover":"#d9dedb","line":"#d9dedb","line-strong":"#b9c0bc","field":"#808884","input-hover":"#59605b","text":"#141a16","muted":"#4a524d","quiet":"#59605b","placeholder":"#59605b","ink":"#141a16","ink-hover":"#28302b","ink-active":"#060a08","on-ink":"#fbfdfc","selected":"#dde3df","track":"#c6cdc9","accent":"#037f4e","on-accent":"#ffffff","accent-hover":"#007040","accent-active":"#006435","accent-soft":"#d5e7df","ring":"#037f4e66","thumb":"#fbfdfc"}},{"id":"purple","name":"Purple","dark":{"bg":"#0e0d11","surface":"#16151a","well":"#121116","raised":"#212026","control":"#212026","hover":"#2c2b31","line":"#28272d","line-strong":"#3e3c44","field":"#63626a","input-hover":"#929199","text":"#efeef4","muted":"#b1b0b8","quiet":"#929199","placeholder":"#929199","ink":"#efeef4","ink-hover":"#fcfbfd","ink-active":"#d2d0d8","on-ink":"#0e0d11","selected":"#27262c","track":"#39373f","accent":"#bfa6ff","on-accent":"#0e0d11","accent-hover":"#ccb3ff","accent-active":"#af96ee","accent-soft":"#2a2537","ring":"#bfa6ff80","thumb":"#efeef4"},"light":{"bg":"#f4f3f7","surface":"#fdfcfe","well":"#edecf1","raised":"#e6e5ea","control":"#e6e5ea","hover":"#dddce2","line":"#dddce2","line-strong":"#bebdc5","field":"#86848e","input-hover":"#5e5c66","text":"#19171f","muted":"#504e58","quiet":"#5e5c66","placeholder":"#5e5c66","ink":"#19171f","ink-hover":"#2e2c36","ink-active":"#09080d","on-ink":"#fdfcfe","selected":"#e2e0e8","track":"#cbcad2","accent":"#7f55ce","on-accent":"#ffffff","accent-hover":"#7145bd","accent-active":"#6639b0","accent-soft":"#e6e0f2","ring":"#7f55ce66","thumb":"#fdfcfe"}},{"id":"orange","name":"Orange","dark":{"bg":"#110d0b","surface":"#191512","well":"#15110e","raised":"#251f1c","control":"#251f1c","hover":"#302a27","line":"#2c2623","line-strong":"#433c37","field":"#69615c","input-hover":"#98908b","text":"#f3edea","muted":"#b7afaa","quiet":"#98908b","placeholder":"#98908b","ink":"#f3edea","ink-hover":"#fdfbfa","ink-active":"#d7d0cb","on-ink":"#110d0b","selected":"#2b2522","track":"#3e3732","accent":"#ff9b5a","on-accent":"#110d0b","accent-hover":"#ffa867","accent-active":"#ee8b4a","accent-soft":"#372418","ring":"#ff9b5a80","thumb":"#f3edea"},"light":{"bg":"#f7f3f1","surface":"#fefcfb","well":"#f0ece9","raised":"#e9e5e2","control":"#e9e5e2","hover":"#e1dbd8","line":"#e1dbd8","line-strong":"#c4bcb7","field":"#8d847e","input-hover":"#655c57","text":"#1e1712","muted":"#574e48","quiet":"#655c57","placeholder":"#655c57","ink":"#1e1712","ink-hover":"#352c26","ink-active":"#0c0805","on-ink":"#fefcfb","selected":"#e7e0db","track":"#d1c9c4","accent":"#af5504","on-accent":"#ffffff","accent-hover":"#9f4600","accent-active":"#913a00","accent-soft":"#eee0d5","ring":"#af550466","thumb":"#fefcfb"}},{"id":"mono","name":"Mono","dark":{"bg":"#0e0e0e","surface":"#161616","well":"#121212","raised":"#212121","control":"#212121","hover":"#2c2c2c","line":"#282828","line-strong":"#3d3d3d","field":"#636363","input-hover":"#929292","text":"#eeeeee","muted":"#b1b1b1","quiet":"#929292","placeholder":"#929292","ink":"#eeeeee","ink-hover":"#fbfbfb","ink-active":"#d1d1d1","on-ink":"#0e0e0e","selected":"#272727","track":"#383838","accent":"#eeeeee","on-accent":"#0e0e0e","accent-hover":"#f5f5f5","accent-active":"#dedede","accent-soft":"#323232","ring":"#eeeeee80","thumb":"#eeeeee"},"light":{"bg":"#f4f4f4","surface":"#fcfcfc","well":"#ededed","raised":"#e6e6e6","control":"#e6e6e6","hover":"#dcdcdc","line":"#dcdcdc","line-strong":"#bebebe","field":"#868686","input-hover":"#5e5e5e","text":"#181818","muted":"#505050","quiet":"#5e5e5e","placeholder":"#5e5e5e","ink":"#181818","ink-hover":"#2e2e2e","ink-active":"#090909","on-ink":"#fcfcfc","selected":"#e1e1e1","track":"#cbcbcb","accent":"#181818","on-accent":"#fcfcfc","accent-hover":"#161616","accent-active":"#0b0b0b","accent-soft":"#dadada","ring":"#18181866","thumb":"#fcfcfc"}}];
+  const COLOURS=[
+    {id:'torque',name:'Torque',
+      dark:{bg:'#0c0f0d',surface:'#131715',well:'#0f1311',raised:'#1d221f',control:'#1d221f',hover:'#282d2a',
+        line:'#242926','line-strong':'#393f3b',field:'#5e6561','input-hover':'#8d9490',
+        text:'#ebf0ed',muted:'#acb3af',quiet:'#8d9490',placeholder:'#8d9490',
+        ink:'#ebf0ed','ink-hover':'#fafcfb','ink-active':'#cdd3cf','on-ink':'#0c0f0d',selected:'#232825',track:'#343a36',
+        accent:'#31d78c','on-accent':'#0c0f0d','accent-hover':'#45e498','accent-active':'#05c77d','accent-soft':'#122f21',ring:'#31d78c80',thumb:'#ebf0ed'},
+      light:{bg:'#e4e9e5',surface:'#f2f5f2',well:'#dce3de',raised:'#d6ded8',control:'#d6ded8',hover:'#cfd5d1',
+        line:'#cdd4cf','line-strong':'#aeb5b0',field:'#737a75','input-hover':'#59605b',
+        text:'#141a16',muted:'#4a524d',quiet:'#59605b',placeholder:'#59605b',
+        ink:'#141a16','ink-hover':'#28302b','ink-active':'#060a08','on-ink':'#f2f5f2',selected:'#d2d9d4',track:'#bfc5c1',
+        accent:'#006e43','on-accent':'#ffffff','accent-hover':'#005f39','accent-active':'#005330','accent-soft':'#d0e4d9',ring:'#006e4366',thumb:'#f2f5f2'}},
+    {id:'purple',name:'Purple',
+      dark:{bg:'#0e0d11',surface:'#16151a',well:'#121116',raised:'#212026',control:'#212026',hover:'#2c2b31',
+        line:'#28272d','line-strong':'#3e3c44',field:'#63626a','input-hover':'#929199',
+        text:'#efeef4',muted:'#b1b0b8',quiet:'#929199',placeholder:'#929199',
+        ink:'#efeef4','ink-hover':'#fcfbfd','ink-active':'#d2d0d8','on-ink':'#0e0d11',selected:'#27262c',track:'#39373f',
+        accent:'#bfa6ff','on-accent':'#0e0d11','accent-hover':'#ccb3ff','accent-active':'#af96ee','accent-soft':'#2a2537',ring:'#bfa6ff80',thumb:'#efeef4'},
+      light:{bg:'#e8e7ec',surface:'#f4f3f7',well:'#e1e0e7',raised:'#dcdae3',control:'#dcdae3',hover:'#d4d2d8',
+        line:'#d2d1d8','line-strong':'#b3b2b9',field:'#78777e','input-hover':'#5e5d64',
+        text:'#19171d',muted:'#504e56',quiet:'#5e5d64',placeholder:'#5e5d64',
+        ink:'#19171d','ink-hover':'#2e2c34','ink-active':'#09080c','on-ink':'#f4f3f7',selected:'#d7d6dd',track:'#c4c2c8',
+        accent:'#794fc7','on-accent':'#ffffff','accent-hover':'#6d41b8','accent-active':'#6234ab','accent-soft':'#e0dbf0',ring:'#794fc766',thumb:'#f4f3f7'}},
+    {id:'orange',name:'Orange',
+      dark:{bg:'#110d0b',surface:'#191512',well:'#15110e',raised:'#251f1c',control:'#251f1c',hover:'#302a27',
+        line:'#2c2623','line-strong':'#433c37',field:'#69615c','input-hover':'#98908b',
+        text:'#f3edea',muted:'#b7afaa',quiet:'#98908b',placeholder:'#98908b',
+        ink:'#f3edea','ink-hover':'#fdfbfa','ink-active':'#d7d0cb','on-ink':'#110d0b',selected:'#2b2522',track:'#3e3732',
+        accent:'#ff9b5a','on-accent':'#110d0b','accent-hover':'#ffa867','accent-active':'#ee8b4a','accent-soft':'#372418',ring:'#ff9b5a80',thumb:'#f3edea'},
+      light:{bg:'#ece6e3',surface:'#f7f3f1',well:'#e7dfdb',raised:'#e2dad5',control:'#e2dad5',hover:'#d8d2ce',
+        line:'#d8d0cc','line-strong':'#b9b1ad',field:'#7e7672','input-hover':'#645c58',
+        text:'#1d1713',muted:'#564e49',quiet:'#645c58',placeholder:'#645c58',
+        ink:'#1d1713','ink-hover':'#342c27','ink-active':'#0c0806','on-ink':'#f7f3f1',selected:'#ddd5d1',track:'#c8c2be',
+        accent:'#a54f00','on-accent':'#ffffff','accent-hover':'#924500','accent-active':'#823d00','accent-soft':'#ebdbd1',ring:'#a54f0066',thumb:'#f7f3f1'}},
+    {id:'mono',name:'Mono',
+      dark:{bg:'#0e0e0e',surface:'#161616',well:'#121212',raised:'#212121',control:'#212121',hover:'#2c2c2c',
+        line:'#282828','line-strong':'#3d3d3d',field:'#636363','input-hover':'#929292',
+        text:'#eeeeee',muted:'#b1b1b1',quiet:'#929292',placeholder:'#929292',
+        ink:'#eeeeee','ink-hover':'#fbfbfb','ink-active':'#d1d1d1','on-ink':'#0e0e0e',selected:'#272727',track:'#383838',
+        accent:'#eeeeee','on-accent':'#0e0e0e','accent-hover':'#f5f5f5','accent-active':'#dedede','accent-soft':'#323232',ring:'#eeeeee80',thumb:'#eeeeee'},
+      light:{bg:'#e7e7e7',surface:'#f4f4f4',well:'#e1e1e1',raised:'#dbdbdb',control:'#dbdbdb',hover:'#d3d3d3',
+        line:'#d2d2d2','line-strong':'#b3b3b3',field:'#787878','input-hover':'#5e5e5e',
+        text:'#181818',muted:'#505050',quiet:'#5e5e5e',placeholder:'#5e5e5e',
+        ink:'#181818','ink-hover':'#2e2e2e','ink-active':'#090909','on-ink':'#f4f4f4',selected:'#d7d7d7',track:'#c3c3c3',
+        accent:'#181818','on-accent':'#f4f4f4','accent-hover':'#292929','accent-active':'#090909','accent-soft':'#cfcfcf',ring:'#18181866',thumb:'#f4f4f4'}}
+  ];
   // BUILT_IN is the older name for the colours; it stays so callers from before the split keep working.
   const BUILT_IN=COLOURS,TOKENS=Object.keys(COLOURS[0].dark);
   // The most a list (App or Driver Station) holds, its built-in ones counted.
