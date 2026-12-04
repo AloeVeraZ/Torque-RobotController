@@ -46,7 +46,7 @@ const LIME={iface:'eth0',hubAddress:'172.29.0.23',address:'172.29.0.1',scanKey:'
     const toDebug=async()=>{await page.evaluate(()=>document.querySelector('#rs-tool-debug').click());await page.waitForFunction(()=>state.page==='setup'&&!document.querySelector('#rs-step-debug').hidden);};
     // Choose the simulated Control Hub and inspect its configured hardware in Electronics.
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('#cal-gate-sim');
-    assert.match(await text('#calibrate-view [data-sample-banner]'),/^Simulated robot[\s\S]*results stay in this session/i);
+    assert.match(await text('#calibrate-view [data-sample-banner]'),/^Simulated robot[\s\S]*Practice checks are labeled as simulated/i);
     assert.equal(await page.getAttribute('#cal-tab-imucal','aria-selected'),'true');await openCalibrationSection(page,'electronics');
     assert.equal(await page.locator('#cal-gate').isVisible(),false);assert.equal(await page.getAttribute('#cal-robot-electronics','aria-pressed'),'true');
     assert.deepEqual(await page.$$eval('#calibrate-view .flow-steps [data-flow]',l=>l.map(b=>[b.dataset.flow,b.hasAttribute('data-locked')])),[['imucal',false],['fieldcam',false]]);

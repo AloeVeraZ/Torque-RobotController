@@ -6,7 +6,7 @@
 // from another listing or photo than the one Deck names now is fetched again, and shown until the new one arrives.
 const fs=require('node:fs'),path=require('node:path');
 const Art=require('../ui/ftc/device-art.js');
-const TYPES={'image/png':'png','image/jpeg':'jpg','image/webp':'webp','image/gif':'gif'},MAX=4*1024*1024,UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36 DeckDriverStation';
+const TYPES={'image/avif':'avif','image/png':'png','image/jpeg':'jpg','image/webp':'webp','image/gif':'gif'},MAX=4*1024*1024,UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36 DeckDriverStation';
 // A listing's main product image: its og:image (attributes in either order), else its twitter:image.
 function productImage(html,page){
   for(const m of String(html).matchAll(/<meta\b[^>]*>/gi)){const tag=m[0],key=/(?:property|name)\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1]?.toLowerCase(),value=/content\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1];
@@ -54,6 +54,6 @@ class DevicePhotos {
     await Promise.all(Array.from({length:4},async()=>{while(queue.length)await this.photo(queue.shift());}));return Object.keys(Art.PHOTOS).filter(t=>this.file(t)).length;}
 }
 const readJson=f=>{try{return JSON.parse(fs.readFileSync(f,'utf8'));}catch{return {};}};
-const MIME={'.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.gif':'image/gif'};
+const MIME={'.avif':'image/avif','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.gif':'image/gif'};
 const dataUrl=f=>`data:${MIME[path.extname(f)]||'application/octet-stream'};base64,${fs.readFileSync(f).toString('base64')}`;
 module.exports={DevicePhotos,productImage};

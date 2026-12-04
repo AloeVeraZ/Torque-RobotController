@@ -399,19 +399,21 @@
       const pending=held?'The Quickstart tuner has the robot.':source==='disconnected'?live.hub:
         plan.checks.find(i=>i.blocked)?.blocked||'';
       const needsIdentity=source==='control-hub'&&!live.motion&&hub.locked.size&&host.physicalDriveKey&&!host.physicalDriveKey();
-      const next=`<div class="hardware-mode"><h2>Chassis tuning</h2>
-          <button type="button" class="text-button" data-hardware-clear${inUse||!selectedCount?' disabled':''}>Clear selection</button></div>
+      const next=`${source==='control-hub'&&poweredHub?`<p class="hint">${esc(floor)}</p>`:''}
+        <div class="hardware-mode"><h2>Chassis tuning</h2>
+          <div class="hardware-actions">
+            <button type="button" class="text-button" data-hardware-clear${inUse||!selectedCount?' disabled':''}>Clear selection</button>
+            ${button('general','general','Run chassis tuning',inUse||!!pending||plan.unavailable||!selectedCount,true)}
+          </div></div>
         <div class="hardware-columns">
           <div data-hardware-column="hub">${checksHtml(hub,inUse)}</div>
           ${sensors.length?`<div data-hardware-column="sensors" role="group" aria-label="Installed sensors">${sensors.map(g=>checksHtml(g,inUse)).join('')}</div>`:''}
         </div>
         ${needsIdentity?'<p class="hint">To reuse these readings next time, confirm the active robot configuration and run the latest Torque Debug from Setup → Debug.</p>':''}
         ${poweredHub&&!plan.checks.some(i=>i.id==='imu-still')?'<p class="hint">Torque checks for a steady heading before moving the wheels.</p>':''}
-        ${source==='control-hub'&&poweredHub?`<p class="hint">${esc(floor)}</p>`:''}
         ${pending&&source!=='disconnected'?`<p class="hint" data-hardware-ready>${esc(pending)}</p>`:!selectedCount?'<p class="hint">Select at least one check.</p>':''}
         ${held?'<button type="button" class="secondary" data-hardware-resume>Resume Torque Debug</button>':''}
-        <div class="button-row">${button('general','general','Run chassis tuning',inUse||!!pending||plan.unavailable||!selectedCount,true)}
-          <button type="button" class="text-button" data-hardware-setup${inUse?' disabled':''}>Change hardware in Setup</button></div>
+        <div class="button-row"><button type="button" class="text-button" data-hardware-setup${inUse?' disabled':''}>Change hardware in Setup</button></div>
         ${lastGeneral?`<p class="hint">${describe(lastGeneral)} · ${esc(sourceName)}</p>`:''}
         <details data-hardware-diagnostics>
           <summary>Run an individual hardware test</summary>

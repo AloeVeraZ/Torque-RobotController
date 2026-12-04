@@ -89,7 +89,7 @@ function mountFixture(){
   const camera={state:()=>({st:project().calibration.fieldCamera}),setLineMode:()=>{},dimensions:()=>({length:18,width:18}),
     lineVideo:{available:()=>true,begin:()=>({finish:()=>Promise.resolve({blob:new Blob(['clip']),ext:'webm',bytes:4,startedAt:new Date().toISOString()})})},
     linePose:()=>cameraPose,field:{onPose:fn=>listen(poseOn,fn)},lineFrame:()=>({camera:solved,image,dependency:fieldKey(),at:new Date().toISOString()})};
-  const host={project,targetKey:()=>test.id,source:()=>'control-hub',fieldKey,debug:()=>debug,chassis:()=>({imu:'imu',imuKind:'hub',up:{axis:'Z',sign:1},mount:{hubLogo:'up',hubUsb:'forward'}}),
+  const host={project,targetKey:()=>test.id,physicalDriveKey:()=>test.id,verifiedGeneral:()=>test.otherHub?null:project().calibration.chassis.byGeneral,source:()=>'control-hub',fieldKey,debug:()=>debug,chassis:()=>({imu:'imu',imuKind:'hub',up:{axis:'Z',sign:1},mount:{hubLogo:'up',hubUsb:'forward'}}),
     isVisible:()=>true,needDebug:()=>{},store:()=>project().calibration,save:persist,saveCameraVideo:async file=>{if(test.active)throw Error('Save before motion released');test.video={id:file.runId,bytes:file.blob.size};return {name:'test.webm'};},
     startUse:()=>{if(test.active)return null;test.active++;return ()=>{test.active--;test.leases++;};},
     saveResult:(id,r,source)=>{DeckCalibrationHistory.append(project(),id,r,source);persist();},
@@ -114,6 +114,10 @@ function mountFixture(){
     const ready=pane.locator('[data-lane-ready]'),records=()=>page.evaluate(()=>lineFixture.projects[lineFixture.id].calibration.runs||[]);
     const options=pane.locator('[data-lane-options] > summary');
     await view('tags');
+    await page.evaluate(()=>{lineFixture.otherHub=true;});
+    await ready.getByText(/Confirm the four wheel directions/).waitFor();
+    assert.ok(await act('start').isDisabled());
+    await page.evaluate(()=>{lineFixture.otherHub=false;});
     assert.equal(await value('x').count(),0);await options.click();await value('length').fill('12');await value('length').blur();await pane.locator('[data-lane-video]').check();await options.click();
     await act('start').click();
     await pane.getByText('Field check saved · miss',{exact:true}).waitFor({timeout:12000});

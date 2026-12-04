@@ -516,7 +516,7 @@
     else if(run.imuKind==='pinpoint')out.push({changed:false,text:'The Pinpoint supplied the heading for these turns.'});
     else if(run.hub?.agree)out.push({changed:false,text:'The measured turn axis agrees with the Control Hub mounting in Setup.'});
     out.push(run.imuFlipped?{changed:true,text:`The ${what} counts turns the other way from ${run.upFrom==='left'?'the left turn kept in Calibrate → Electronics':module?'its initial heading direction':'the hub’s facing in Setup → Mechanisms'}. Torque turned it round.`}:{changed:false,text:`The ${what} counts turns the right way round.`});
-    const t=run.turn;if(t?.best)out.push({changed:true,text:`Turn tuning: the robot turns at up to ${pc(t.best.power)}, starts slowing ${Math.round(t.best.slowFrom)}° before the angle it is turning to, and stopped within ${(+t.best.worst).toFixed(1)}°. ${module?'Torque kept this turn profile.':'IMU tuning in Mechanisms uses it.'}`});
+    const t=run.turn;if(t?.best)out.push({changed:true,text:`Turn tuning: the robot turns at up to ${pc(t.best.power)}, starts slowing ${Math.round(t.best.slowFrom)}° before the angle it is turning to, and stopped within ${(+t.best.worst).toFixed(1)}°. ${module||run.headingForExport&&run.headingForExport!==run.imuKind?'Torque saved this turn profile with the chassis results.':'IMU tuning in Mechanisms uses it.'}`});
     else if(t)out.push({changed:false,text:`Turn tuning did not finish: ${t.problem||'no turn power stopped inside the tolerance'} ${module?'Open Calibrate → Robot to try again.':'To try again, open Calibrate → Robot → Mechanisms, press Show all calibration steps, and select IMU tuning.'}`});
     if(t?.relative)for(const text of globalThis.DeckRobotHardwareTests?.resultLines('relative-turn',t.relative)||[])out.push({changed:false,text});
     if(finite(run.still?.sd)&&finite(run.still.rate))out.push({changed:false,text:`At rest, the IMU heading drifted ${run.still.rate.toFixed(2)}°/s with a standard deviation of ${run.still.sd.toFixed(2)}°.`});
@@ -805,7 +805,7 @@
         <p>This works only for a mecanum robot. Keep everyone clear of the field, and start with the robot at least ${LIMITS.startWallIn} in from every wall. Stop is on screen the whole time.</p><p class="hint" data-fca-imucal>To tune the chassis using just the IMU, open Calibrate → Robot → Chassis tuning.</p>${pick.kind==='sim'?'<p class="hint" data-fca-sim>No robot is connected, so this runs on the simulated robot in the middle of the field. Some of its motors are wired the wrong way on purpose, to show what Torque finds.</p>':''}`;
       let body='';
       // paused: {text, choices: [[answer, label]], resolve}: Continue after a stop, or Yes and No for a question. Stop is always there.
-      if(running)body=`<p role="status" data-fca-status>${esc(said||'Starting…')}</p>${paused?`<p class="notice warn" role="status" data-fca-paused>${esc(paused.text)}</p>${paused.number?`<label>${esc(paused.number)}<input type="number" step="any" inputmode="decimal" required data-fca-number value="${esc(paused.value||'')}"></label>`:''}`:''}
+      if(running)body=`<p role="status" data-fca-status>${esc(said||'Starting…')}</p>${paused?`<p class="notice warn" role="status" data-fca-paused>${paused.observation?`<span data-fca-observation>${esc(paused.observation)}</span> `:''}${esc(paused.text)}</p>${paused.number?`<label>${esc(paused.number)}<input type="number" step="any" inputmode="decimal" required data-fca-number value="${esc(paused.value||'')}"></label>`:''}`:''}
         <div class="button-row">${paused?paused.choices.map(([a,l],i)=>`<button type="button" class="${i?'secondary':'primary'}" data-fca-answer="${a}">${esc(l)}</button>`).join(''):''}<button type="button" class="${paused?'secondary':'primary'}" data-fca="stop">Stop</button></div>${imuOnly?phaseList():''}`;
       else if(result?.ok&&!undone)body=`${result.general?phaseList()+healthHtml(result.health):''}<h3>What Torque found</h3><ul class="fca-results" data-fca-results>${result.summary.lines.map(l=>`<li${l.changed?' data-changed':''}>${esc(l.text)}</li>`).join('')}</ul>
         <p class="hint">${result.partial?'Selected check readings are saved separately from accepted chassis settings.':result.sim?'This was the simulated robot, so only the simulated robot’s checks changed.':result.general?'Calibrate → Electronics and Mechanisms show these checks as done by General chassis tuning.':result.mode==='imu'?'Calibrate → Electronics and Mechanisms show these checks as done.':'Calibrate → Electronics and Mechanisms show these checks as done by the field camera.'}</p>
@@ -863,15 +863,22 @@
         link={running:()=>sameLink()&&!!d.running(),send:l=>sameLink()?d.send(l):Promise.resolve(false),values:()=>sameLink()?d.values?.()||{}:{}};
         listen=fn=>d.listen?.(fn)||(()=>{});}
       const demo=pick.kind==='sim'?sim.robot:null,demoStart=demo?.pose();
+      let moveStart=null;
+      const observation=sideways=>{
+        if(!moveStart||!demo)return '';
+        const {dx,dy}=relative(moveStart,demo.pose()),inches=sideways?-dy:dx;
+        if(sideways&&Math.abs(inches)<1)return 'The simulated robot moved less than an inch sideways.';
+        return `The simulated robot moved ${Math.abs(inches).toFixed(1)} in ${sideways?(inches>0?'right':'left'):(inches>0?'forward':'backward')}.`;
+      };
       const pausing=async text=>{
         const answer=await new Promise(resolve=>{paused={text,choices:[['continue',demo?'Return to start and continue':'Continue']],resolve};paint();});
         if(answer!=='continue'||!demo||!sameTarget())return answer;
         const placedAt=nowS();demo.place(demoStart);
         while(shown&&sameTarget()&&nowS()-placedAt<2){const p=field.pose?.();if(p?.seen&&p.t>=placedAt)return 'continue';await clockWait(50);}
         return 'stop';
-      },asking=text=>new Promise(resolve=>{paused={text,choices:[['yes','Yes'],['no','No']],resolve};paint();});
+      },asking=text=>new Promise(resolve=>{paused={text,observation:observation(false),choices:[['yes','Yes'],['no','No']],resolve};paint();});
       const saying=t=>{said=t;const s=box.querySelector('[data-fca-status]');if(s)s.textContent=t;else paint();};
-      const choosing=(text,choices)=>new Promise(resolve=>{paused={text,choices,resolve};paint();});
+      const choosing=(text,choices)=>new Promise(resolve=>{paused={text,observation:observation(true),choices,resolve};paint();});
       const askingOdometry=prompt=>new Promise(resolve=>{
         const number=prompt.phase==='finish'?(['in','inches'].includes(prompt.unit)?'Signed travel (inches)':'Signed turn (degrees)'):null;
         const numberLabel=prompt.number?.label||number;
@@ -895,6 +902,7 @@
           saveReusableCheck:(id,record)=>{if(current()&&!module)H().saveReusableCheck?.(id,record,demo?'simulation':'control-hub',checkTarget);},
           clearReusableCheck:id=>{if(current()&&!module)H().clearReusableCheck?.(id,demo?'simulation':'control-hub',checkTarget);},
           stillReusable:id=>!!H().reusableChecks?.()?.[id],
+          onMove:demo?()=>{moveStart=demo.pose();}:null,
           headingSignFor:axis=>axis===up.axis||pin?up.sign:1,tune:TUNE(),teleop:TELEOP(),turnGains:CHASSIS().turnGains,link,clock,names,kind:'mecanum',host:H(),imuName:ch.imu,
           yaw:IMU().yawReader(pin?'pinpoint':'hub',ch.imu,up),...(watch?{upAxis:up.axis,watch:(v,t)=>watch.feed(v,t),axisSums:watch.sums,yawFor:axis=>IMU().yawReader('hub',ch.imu,axis===up.axis?up:{axis,sign:1})}:{}),
           hub:hubSeen,inPerTick:pick.kind==='sim'?H().inPerTick?.():NaN,noEncoders:module,phase:id=>{phaseNow=id;phasesDone.push(id);const l=box.querySelector('[data-fca-phases]');if(l)l.outerHTML=phaseList();},

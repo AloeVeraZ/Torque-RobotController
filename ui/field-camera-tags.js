@@ -468,14 +468,16 @@
     return out;
   }
 
-  // synth({width, height, project(x,y,z) → [u,v] or null, background: 'field' | grey | none, shapes: [{points, shade}],
+  // synth({width, height, project(x,y,z) → [u,v] or null, background: 'field' | grey | Uint8ClampedArray backdrop | none, shapes: [{points, shade}],
   //   tags: [{id, corners: four [x,y,z] in AprilTag order, at any height}], blur, noise, gradient, seed, codes}).
   // World units are inches; the field's frame has its origin at the bottom-left corner, +X right, +Y up, +Z up.
   function synth(o={}){
     const W=o.width|0,H=o.height|0,project=o.project,seed=o.seed??1;
     if(!(W>0&&H>0))throw new Error('Field camera tags: synth needs a width and a height');
     if(typeof project!=='function')throw new Error('Field camera tags: synth needs project(x,y,z) → [u,v]');
-    const buf=new Float32Array(W*H).fill(LEVEL.sky);
+    const cached=o.background instanceof Uint8ClampedArray;
+    if(cached&&o.background.length!==W*H)throw new Error('The background size must match the camera frame.');
+    const buf=cached?new Float32Array(o.background):new Float32Array(W*H).fill(LEVEL.sky);
     if(o.background==='field'){
       const r=rng(seed^0x9e3779b9),tone=new Float32Array(36);for(let i=0;i<36;i++)tone[i]=LEVEL.tile+(r()-.5)*14;
       // 6 in mesh over the floor and a 48 in surround, so lens distortion bends the seams

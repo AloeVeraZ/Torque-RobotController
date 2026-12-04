@@ -9,7 +9,7 @@
 // Reply: {seq, width, height, dets:[{id, corners, center}], ms, truth, at, bitmap? (the simulated picture, to show)} or {seq, error}.
 importScripts('field-camera-36h11.js','field-camera-tags.js','field-camera-solve.js');
 const Tags=self.DeckFieldTags,Solve=self.DeckFieldSolve;
-let canvas=null,ctx=null,shown=null,showCtx=null;
+let canvas=null,ctx=null,shown=null,showCtx=null,backdropKey='',backdrop=null;
 function surface(w,h){if(!canvas||canvas.width!==w||canvas.height!==h){canvas=new OffscreenCanvas(w,h);ctx=canvas.getContext('2d',{willReadFrequently:true});}return ctx;}
 // Grey from RGBA, the usual luma weights in integers.
 function grey(rgba,n){const g=new Uint8Array(n);for(let i=0,j=0;i<n;i++,j+=4)g[i]=(rgba[j]*77+rgba[j+1]*150+rgba[j+2]*29)>>8;return g;}
@@ -26,7 +26,12 @@ self.onmessage=e=>{
     let g,w,h,bitmap=null;
     if(m.kind==='sim'){
       w=m.camera.width;h=m.camera.height;
-      g=Tags.synth({width:w,height:h,project:(x,y,z)=>Solve.project(m.camera,[x,y,z]),tags:m.tags,shapes:m.shapes||[],background:'field',noise:2,blur:.6,gradient:.12,seed:m.seed||1});
+      const project=(x,y,z)=>Solve.project(m.camera,[x,y,z]),key=JSON.stringify([m.camera,m.shapes]);
+      if(key!==backdropKey){
+        backdrop=Tags.synth({width:w,height:h,project,shapes:m.shapes||[],background:'field'});
+        backdropKey=key;
+      }
+      g=Tags.synth({width:w,height:h,project,tags:m.tags,background:backdrop,noise:2,blur:.6,gradient:.12,seed:m.seed||1});
       bitmap=picture(g,w,h);
     }else if(m.kind==='bitmap'){
       w=m.bitmap.width;h=m.bitmap.height;const c=surface(w,h);c.drawImage(m.bitmap,0,0);m.bitmap.close?.();

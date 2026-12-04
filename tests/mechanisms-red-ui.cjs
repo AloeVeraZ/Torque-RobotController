@@ -33,17 +33,17 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     const theme=t=>page.evaluate(t=>{document.documentElement.dataset.theme=t;},t);
     const shots=async name=>{for(const t of ['dark','light']){await theme(t);await page.waitForTimeout(250);await page.screenshot({path:path.join(out,`${name}-${t}.png`)});}};
     const gate=()=>page.evaluate(()=>{const v=document.querySelector('#calibrate-view'),g=v.querySelector('#cal-gate');return {gated:v.querySelector('.cal-page').hasAttribute('data-gated'),shown:!g.hidden,text:g.firstChild.textContent,
-      items:[...v.querySelectorAll('#cal-gate-items [data-gate-item]')].map(b=>b.dataset.gateItem),open:[...v.querySelectorAll('.cal-page>:not(.flow-steps):not(.cal-gate):not(.sim-setup-bar):not(.sample-banner)')].filter(e=>e.getClientRects().length).length};});
+      items:[...v.querySelectorAll('#cal-gate-items [data-gate-item]')].map(b=>b.dataset.gateItem),open:[...v.querySelectorAll('[data-cal-top-panel=calibrate]')].filter(e=>e.getClientRects().length).length};});
     const rail=()=>page.evaluate(()=>{const b=document.querySelector('#sim-setup-step-mechanisms');return {step:b.dataset.state||'',why:b.title,tiles:Object.fromEntries([...document.querySelectorAll('#mech-rail [data-garage]')].map(t=>[t.dataset.garage,t.dataset.state||''])),notice:document.querySelector('#mech-stats .notice')?.textContent||''};});
     const toMech=async()=>{await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');await page.click('#sim-setup-step-mechanisms');await page.waitForTimeout(800);};
-    const toCal=async()=>{await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.waitForTimeout(800);};
+    const toCal=async()=>{await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');if(await page.locator('#cal-gate-sim').isVisible())await page.click('#cal-gate-sim');await page.click('[data-robot-section=mechanisms]');await page.waitForTimeout(800);};
     // One rule: the step is red exactly when an item is red.
     const agree=(r,what)=>{const bad=Object.entries(r.tiles).filter(([,s])=>s==='bad').map(([k])=>k);assert.equal(r.step==='incomplete',bad.length>0,`${what}: step ${r.step||'clear'}, red items ${bad.join(', ')||'none'}`);
       for(const [k,s] of Object.entries(r.tiles))assert.ok(['done','warn','bad',''].includes(s),`${what}: ${k} has a state`);return bad;};
 
     // A. Nine servos over the eight R503 allows. Calibrate is opened first, before Mechanisms is drawn on this launch.
     await extraServos(9);
-    await toCal();{const g=await gate();assert.ok(g.gated&&g.shown,`Calibrate is locked: ${JSON.stringify(g)}`);assert.match(g.text,/Setup → Mechanisms is marked red/);assert.equal(g.open,0,'Calibrate shows nothing but the list');assert.ok(g.items.length>0,'it lists the red items');}
+    await toCal();{const g=await gate();assert.ok(g.gated&&g.shown,`Calibrate is locked: ${JSON.stringify(g)}`);assert.match(g.text,/Fix these parts in Setup → Mechanisms/);assert.equal(g.open,0,'Calibrate shows nothing but the list');assert.ok(g.items.length>0,'it lists the red items');}
     await shots('locked-calibrate');
     const listed=(await gate()).items;
     await toMech();{const r=await rail(),bad=agree(r,'over the limit');assert.equal(r.step,'incomplete');assert.match(r.why,/servos.*R503/);assert.ok(bad.length>=listed.length);
@@ -63,7 +63,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
 
     // D. Back under the limit: nothing red, and Calibrate opens.
     await extraServos(0);
-    await toCal();{const g=await gate();assert.doesNotMatch(g.text,/Mechanisms is marked red/,'Calibrate is not held by Mechanisms');assert.deepEqual(g.items,[]);}
+    await toCal();{const g=await gate();assert.doesNotMatch(g.text,/Fix these parts in Setup → Mechanisms/,'Calibrate is not held by Mechanisms');assert.deepEqual(g.items,[]);}
     await shots('open-calibrate');
     await toMech();{const r=await rail(),bad=agree(r,'under the limit');assert.deepEqual(bad,[],'nothing is red');assert.notEqual(r.step,'incomplete');}
     await shots('open-mechanisms');

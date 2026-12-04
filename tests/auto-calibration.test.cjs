@@ -12,13 +12,13 @@ function general(p,source='control-hub'){
     const n=rows.find(r=>r.key==='robot.'+k).name;
     wheels[k]={name:n,driveSign:i%2?-1:1};encoders[n]={role:'drive',status:'observed',sign:1};
   }
-  p.calibration.chassis.byGeneral={source,hardware:A.dependency(p,'drive'),evidence:{wheels,encoders}};
+  p.calibration.chassis.byGeneral={source,physicalDriveKey:'test-hub',hardware:A.dependency(p,'drive'),evidence:{wheels,encoders}};
 }
 function live(p){
   const rows=W.state(p).rows,motors=rows.filter(r=>r.role==='drive'||r.role==='pod').map(r=>r.via||r.name);
   const i2c=rows.filter(r=>['imu','pinpoint','otos'].includes(r.role)).map(r=>({n:r.name,k:r.role}));
   const values=Object.fromEntries(motors.map(n=>['m:'+n+':pos',0]));
-  return {source:'control-hub',manifest:{motors,i2c},frame:{on:i2c.map(()=>1),i:i2c.map(()=>({v:{yaw:0,h:0,ex:0,ey:0,x:0,y:0}}))},values};
+  return {source:'control-hub',physicalDriveKey:'test-hub',manifest:{motors,i2c},frame:{on:i2c.map(()=>1),i:i2c.map(()=>({v:{yaw:0,h:0,ex:0,ey:0,x:0,y:0}}))},values};
 }
 function measure(p,axis,direction,scale=1,source='control-hub'){
   const signs=axis==='strafe'?[-1,-1,1,1]:[1,-1,1,-1];
@@ -151,11 +151,13 @@ test('a virtual Debug pulse measures powered strafe, and a broken link invalidat
     for(const fn of listeners)fn(f,values);
   },25);
   try{
-    const cap=A.captureDrive(p,{debug,axis:'strafe',direction:1,source:'control-hub'});await cap.done;
+    assert.throws(()=>A.captureDrive(p,{debug,physicalDriveKey:()=>'different-hub',axis:'strafe',direction:1,source:'control-hub'}),/this Control Hub/);
+    assert.deepEqual(lines,[]);
+    const cap=A.captureDrive(p,{debug,physicalDriveKey:()=>'test-hub',axis:'strafe',direction:1,source:'control-hub'});await cap.done;
     const trial=cap.finish({inches:5,kind:'marks'});assert.ok(trial.ticks>0);assert.equal(trial.method,'powered');
     assert.equal(lines.filter(l=>l.startsWith('A\t')).length,1);assert.equal(lines.at(-1),'X');
     command=null;
-    const stopped=A.captureDrive(p,{debug,axis:'forward',direction:1,source:'control-hub'});
+    const stopped=A.captureDrive(p,{debug,physicalDriveKey:()=>'test-hub',axis:'forward',direction:1,source:'control-hub'});
     connected=false;for(const end of [...ends])end();
     await assert.rejects(stopped.done,/stopped/);assert.throws(()=>stopped.finish({kind:'marks',inches:5}),/did not finish/);
     assert.equal(p.calibration.chassis.driveReference,undefined);assert.equal(listeners.size,0);

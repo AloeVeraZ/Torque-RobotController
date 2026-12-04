@@ -33,9 +33,12 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/configu
     await flow('configure');await page.waitForSelector(`${cfg} [data-ce-family="motor"]`);
     await page.click('#sim-setup');await page.locator('.sim-setup-option[data-setup-id="preset:startermecanum"]').click();
     await until('the demo',()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).setupId==='preset:startermecanum');await page.waitForTimeout(1500);
-    assert.deepEqual(await page.$$eval('#setup-view .setup-flow [data-flow]:not([hidden])',l=>l.map(b=>b.textContent)),['1Robot','2Mechanisms','3Hubs','4Configure'],'Setup runs in order');
+    assert.deepEqual(await page.$$eval('#setup-view .setup-flow .flow-group:not(.flow-tools) [data-flow]:not([hidden])',l=>l.map(b=>b.textContent)),['1Robot','2Mechanisms','3Hubs','4Configure'],'Setup runs in order');
     await flow('configure');await page.waitForSelector(`${cfg} [data-ce-family="motor"]`);
     assert.match(await page.textContent(`${cfg} .ce-bar`),/Starter Mecanum demo/);
+    await page.locator('#sim-setup').click({button:'right'});await page.click('[data-setup-act=clone]');
+    const name=page.getByRole('textbox',{name:'Setup name'});await name.fill('Expansion Hub fixture');await name.press('Enter');
+    await flow('setup');await page.click('#rs-wire-more-expansion');await flow('configure');
     // B. A goBILDA motor on the Expansion Hub's motor port 0, used as the front left drive motor. With no name, it takes Setup's.
     const hubs=await page.$$eval(`${cfg} [data-ce-hub]`,l=>l.map(b=>b.textContent));const exp=hubs.findIndex(t=>/^Expansion Hub/.test(t));assert.ok(exp>0,`an Expansion Hub to use: ${hubs}`);
     await family(exp,'motor');await page.click(`${cfg} [data-ce-type="0"]`);await page.click('.ce-menu [data-pick="goBILDA5202SeriesMotor"]');
@@ -54,11 +57,11 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/configu
     await family(exp,'motor');assert.equal(await page.isChecked(`${cfg} [data-ce-encoder="0"]`),true);assert.equal(await hasEnc(),true);
     await page.uncheck(`${cfg} [data-ce-encoder="0"]`);await until('no encoder',()=>!JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.wiring.sensors.some(s=>s.for==='robot.frontLeft'&&s.model==='motor-encoder'));
     await page.click(`${cfg} [data-ce-save]`);await page.waitForTimeout(500);
-    await page.click('#calibrate-tab');await page.waitForSelector('#calibrate-view [data-elec-pick="front_left"]');
+    await page.click('#calibrate-tab');if(await page.locator('#cal-gate-sim').isVisible())await page.click('#cal-gate-sim');await openCalibrationSection(page,'electronics');await page.waitForSelector('#calibrate-view [data-elec-pick="front_left"]');
     assert.match(await page.textContent('#calibrate-view [data-elec-pick="front_left"]'),/Expansion Hub/,'Calibrate has it on the Expansion Hub');
     // Calibrate → Electronics → Wheels says each wheel's encoder cable as Configure does.
     await page.click('#calibrate-view [data-elec-pick="@setup"]');await page.waitForSelector('#calibrate-view [data-elec-cable]');
-    assert.equal(await page.$$eval('#calibrate-view .cal-elec-slots tbody tr',l=>l.find(r=>r.querySelector('[data-elec-field=motor]')?.value==='front_left')?.querySelector('[data-elec-cable]')?.textContent),'Not plugged in');
+    assert.equal(await page.locator('[data-elec-cable-tick="front_left"]').isChecked(),false);
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');await flow('configure');
     await family(exp,'motor');assert.equal(await page.isChecked(`${cfg} [data-ce-encoder="0"]`),false,'the tick stays off');
     await page.check(`${cfg} [data-ce-encoder="0"]`);await until('the encoder back',()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.wiring.sensors.some(s=>s.for==='robot.frontLeft'&&s.model==='motor-encoder'));
@@ -88,13 +91,13 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/configu
       assert.deepEqual(r.fl,{address:2,port:0},'the exported configuration has front_left on the Expansion Hub’s port 0');assert.equal(r.backRight,1,'and back_right once');
       assert.ok(r.pods.includes('back_right'),`the exported code reads the strafe pod through back_right: ${r.pods}`);assert.ok(r.motors.includes('front_left'));
       const fused=await page.evaluate(p=>window.DeckSimFtc.hardware(p.robot,'fused'),p);assert.match(JSON.stringify(fused),/"odo"/,'the Pinpoint’s name in the exported code');}
-    await page.click('#calibrate-tab');await page.waitForSelector('#calibrate-view [data-elec-pick="back_right"]');assert.match(await page.textContent('#calibrate-view [data-elec-pick="front_left"]'),/Expansion Hub/);
+    await page.click('#calibrate-tab');if(await page.locator('#cal-gate-sim').isVisible())await page.click('#cal-gate-sim');await openCalibrationSection(page,'electronics');await page.waitForSelector('#calibrate-view [data-elec-pick="back_right"]');assert.match(await page.textContent('#calibrate-view [data-elec-pick="front_left"]'),/Expansion Hub/);
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');await flow('mechanisms');
     for(const tile of ['chassis:frontLeft','chassis:pod:perp']){await page.click(`[data-garage="${tile}"]`);await page.waitForTimeout(200);
       assert.equal(await page.locator('#mech-drive-ports select:visible, #mech-drive-ports code:visible, #mech-drive-ports [data-wire-encoder]').count(),0,`${tile}: no port, name or encoder tick`);}
     assert.doesNotMatch(await page.locator('#mech-rail').innerText(),/plugged in/,'no plugged-in counts on the tiles');
     // G. A new robot, end to end.
-    await page.evaluate(()=>document.querySelector('#sim-setup-new').click());await until('a new robot',()=>!/^preset:/.test(JSON.parse(localStorage.getItem('deck-simulation-project-v2')).setupId));await page.waitForTimeout(800);
+    const previousId=(await project()).setupId;await page.evaluate(()=>document.querySelector('#sim-setup-new').click());await page.waitForFunction(id=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).setupId!==id,previousId);await page.waitForTimeout(800);
     assert.equal(await page.isDisabled('#sim-setup-step-mechanisms'),false,'Mechanisms opens before the CAD is in');assert.match(await page.getAttribute('#sim-setup-step-robot','title'),/Import your robot’s CAD/,'Robot says what is still to do');
     await flow('mechanisms');await page.waitForSelector('[data-garage="chassis:frontLeft"]');
     await flow('setup');await page.waitForTimeout(500);await flow('configure');await page.waitForSelector(`${cfg} [data-ce-family="motor"]`);await family(0,'motor');
@@ -121,7 +124,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/configu
       const text=fs.readFileSync(file,'utf8'),saved=JSON.parse(text);let n=0;const walk=o=>{if(!o||typeof o!=='object')return;if(o.robot&&typeof o.robot==='object'&&o.robot.drivetrain){const w=o.robot.wiring||{};o.robot.wiring={...w,devices:{...(w.devices||{}),'robot.frontLeft':{hub:'control',port:3},'robot.frontRight':{hub:'control',port:3}}};n++;}for(const v of Object.values(o))walk(v);};walk(saved);assert.ok(n>0,'the file has a robot');
       fs.writeFileSync(file,JSON.stringify(saved));page.once('dialog',d=>void d.accept());await page.evaluate(()=>document.querySelector('#sim-open').click());await page.waitForFunction(()=>/^Opened /.test(document.querySelector('#start-status').textContent),null,{timeout:60000});await page.waitForTimeout(800);}
     assert.equal((await project()).robot.wiring.devices['robot.frontRight'].port,3,'the clash was loaded');
-    await page.click('#calibrate-tab');await openCalibrationSection(page,'mechanisms');await page.waitForSelector('#cal-mech-sim:not([hidden])');
+    await page.click('#calibrate-tab');if(await page.locator('#cal-gate-sim').isVisible())await page.click('#cal-gate-sim');await openCalibrationSection(page,'mechanisms',{all:true});await page.waitForSelector('#cal-mech-sim:not([hidden])');
     assert.match(await page.textContent('#cal-mech-sim [data-mech-sim]'),/^Setup → Configure has this to fix: Control Hub motor port 3 is used by Front left drive motor and Front right drive motor\./);
     assert.doesNotMatch(await page.textContent('#cal-mech-sim [data-mech-sim]'),/Setup → Mechanisms/);
     await page.click('#cal-mech-sim [data-mech-sim-open]');await page.waitForFunction(()=>state.page==='setup');await page.waitForSelector(`${cfg} [data-ce-family="motor"]:visible`);

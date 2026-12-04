@@ -17,7 +17,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
       await tile.click({button:'right'});await p.click('#mech-tile-menu [data-tile-act=delete]');
       await tile.waitFor({state:'detached'});
     };
+    await p.setViewportSize({width:1024,height:600});
     await calibrate();
+    const runBox=await p.locator('[data-hardware-general]').boundingBox();
+    assert.ok(runBox&&runBox.y>=0&&runBox.y+runBox.height<=600,'Run fits above the checklist on a small laptop');
     assert.ok(await p.locator('[data-hardware-general]').isDisabled(),'offline Run is blocked');
     assert.equal(await p.locator('[data-hardware-general]').textContent(),'Run chassis tuning');
     const hubChecked=p.locator('[data-hardware-column=hub] [data-hardware-check]:checked');
@@ -89,6 +92,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     await p.locator('#cal-imucal [data-fca=stop]').waitFor();
     assert.equal(await p.locator('#cal-imucal [data-fca=start]').count(),0,'one Run starts the guided checks');
     await p.click('#cal-imucal [data-fca=stop]');await p.click('[data-hardware-back]');
+    assert.ok(await p.locator('#cal-hardware-tests').evaluate(home=>home.contains(document.activeElement)),'Back restores focus to the checklist even while stopping');
     await p.getByRole('button',{name:'Clear selection'}).click();
     assert.ok(await p.locator('[data-hardware-general]').isDisabled());
     await p.locator('[data-hardware-check=turn]').check();

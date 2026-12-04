@@ -154,7 +154,8 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
       for(let i=0;i<5;i++){const p=JSON.parse(await page.getAttribute('[data-fc-stage]','data-pose'));assert.ok(p.truth,'the simulated pose comes with it');
         const off=Math.hypot(p.x-p.truth.x,p.y-p.truth.y);assert.ok(off<1,`tracked ${p.x},${p.y} vs simulated ${p.truth.x},${p.truth.y}: ${off.toFixed(2)} in`);
         assert.ok(Math.abs(((p.heading-p.truth.heading)%360+540)%360-180)<3,`heading ${p.heading} vs ${p.truth.heading}`);await wait(400);}
-      assert.match(await page.textContent('[data-fc-read=x]'),/^\d+\.\d$/);assert.equal(await page.locator('.fc-top [data-fc-robot]:not([hidden])').count(),1);
+      await page.waitForFunction(()=>/^\d+\.\d$/.test(document.querySelector('[data-fc-read=x]')?.textContent||'')&&
+        !!document.querySelector('.fc-top [data-fc-robot]:not([hidden])'),null,{timeout:10000});
       await shoot(`watch-${placement}-${quality}`);
     }
     // A poor camera reads no tags, and says so in a plain sentence.
@@ -218,7 +219,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.click('#export-tab');await page.waitForFunction(()=>state.page==='export');
     const before=await page.getAttribute('[data-fc-stage]','data-pose');await wait(800);assert.equal(await page.getAttribute('[data-fc-stage]','data-pose'),before,'nothing runs once Calibrate is left');
     // Export → Autonomous: the tick box is saved with the route.
-    await page.click('#export-tab-auto');await page.waitForSelector('[data-at-fieldcam]');await page.check('[data-at-fieldcam]');
+    await page.click('#export-tab-auto');await page.click('#export-auto-tab-send');await page.check('[data-at-fieldcam]');
     await page.waitForFunction(()=>{const p=JSON.parse(localStorage.getItem('deck-simulation-project-v2'));return p.layouts.find(l=>l.id===p.active)?.fieldCamera===true;});
     await shoot('autonomous-tick');
     assert.deepEqual(errors,[]);console.log('Calibrate → Field camera: all passed');

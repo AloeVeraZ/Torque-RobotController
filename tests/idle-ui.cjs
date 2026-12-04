@@ -24,7 +24,13 @@ const MOST=12;
       setTimeout(()=>{o.disconnect();done({changes:n,frames:window.__frames-f0,most:Object.entries(count).sort((a,b)=>b[1]-a[1]).slice(0,5)});},2000);}));
     const check=async(where,still)=>{await page.waitForTimeout(4000);const r=await idle();if(still)assert.ok(!r.most.some(([k])=>k.includes(still)),`${still} is written again and again while idle on ${where}: ${JSON.stringify(r.most)}`);console.log(`${where}: ${r.changes} changes, ${r.frames} frames in 2 s idle${r.changes?` (${r.most.map(([k,n])=>`${k} ×${n}`).join(', ')})`:''}`);
       assert.ok(r.changes<=MOST,`${where} churns while idle: ${r.changes} changes in 2 s, most from ${JSON.stringify(r.most)}`);assert.ok(r.frames<=4,`${where} asks for ${r.frames} animation frames in 2 s idle`);};
-    for(const p of ['drive','setup','calibrate','simulation','settings']){await page.evaluate(n=>window.deck.page(n),p);await check(p);}
+    for(const p of ['drive','setup','calibrate','simulation','settings']){await page.evaluate(n=>window.deck.page(n),p);
+      if(p==='simulation'){
+        // The first visit loads the field and plans both demonstration paths before it can idle.
+        await page.waitForFunction(()=>document.querySelector('#sim-obstacles').hasChildNodes()&&
+          !/planning|calculating/i.test(document.querySelector('#sim-plan-status').textContent),null,{timeout:60000});
+      }
+      await check(p);}
     // Setup → Mechanisms on the Starter Mecanum demo (its Control Hub), where the loop was.
     await page.evaluate(()=>window.deck.page('setup'));await page.click('#sim-setup-step-mechanisms');await page.click('[data-garage="chassis:controller"]');await check('Setup → Mechanisms → Control Hub');
     // Setup → Configure with no robot: the hub's list, then its Motors with Robot uses it as on each port.

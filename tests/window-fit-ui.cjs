@@ -57,9 +57,12 @@ function check(along){
     const places=[...rail.querySelectorAll('button')].filter(b=>b.getClientRects().length),rr=rail.getBoundingClientRect(),lines=new Map();
     for(const b of places){const r=b.getBoundingClientRect(),top=Math.round(r.top);if(!lines.has(top))lines.set(top,[]);lines.get(top).push(b);if(r.left<rr.left-.5||r.right>rr.right+.5)rails.push(`${name(b)} is cut off at the edge of its row`);}
     if(lines.size>1)for(const l of lines.values())if(l.length===1)rails.push(`${name(l[0])} stands alone on a row of its own (${places.length} places)`);
-    // The places stay clumped together from the left: each line starts at the row's edge and no place is set far from the one before it.
+    // The places stay together. Setup's tools align to the right when they wrap onto their own line.
     for(const l of lines.values()){l.sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left);
-      if(l[0].getBoundingClientRect().left-rr.left>4)rails.push(`${name(l[0])} starts ${Math.round(l[0].getBoundingClientRect().left-rr.left)}px in from its row's edge`);
+      const last=l.at(-1),toolsOnly=l.every(button=>button.closest('#setup-tools'));
+      if(toolsOnly){
+        if(Math.abs(rr.right-last.getBoundingClientRect().right-parseFloat(getComputedStyle(last).marginRight))>4)rails.push(`${name(last)} is not aligned with Robot tools`);
+      }else if(l[0].getBoundingClientRect().left-rr.left>4)rails.push(`${name(l[0])} starts ${Math.round(l[0].getBoundingClientRect().left-rr.left)}px in from its row's edge`);
       // The two groups align at opposite edges on wide screens. Within either group the tabs must stay together.
       for(let i=1;i<l.length;i++){const gap=l[i].getBoundingClientRect().left-l[i-1].getBoundingClientRect().right,groups=l[i].parentElement!==l[i-1].parentElement;
         if(groups?gap<35.5:gap>48)rails.push(`${name(l[i])} is set ${Math.round(gap)}px from ${name(l[i-1])}, apart from the rest of its row`);}}}

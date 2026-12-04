@@ -20,7 +20,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/cad-tab
     const project=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')));
     // A. One screen. The robot's pages are Setup's steps now: Robot (its CAD) first, then Mechanisms, Hubs and Configure.
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');
-    assert.deepEqual(await page.$$eval('#setup-view .setup-flow [data-flow]:not([hidden])',l=>l.map(b=>b.textContent)),['1Robot','2Mechanisms','3Hubs','4Configure'],'Robot, with its CAD, is step 1');
+    assert.deepEqual(await page.$$eval('#setup-view .setup-flow .flow-group:not(.flow-tools) [data-flow]:not([hidden])',l=>l.map(b=>b.textContent)),['1Robot','2Mechanisms','3Hubs','4Configure'],'Robot, with its CAD, is step 1');
     await page.click('#sim-setup-step-robot');await page.waitForTimeout(500);
     const fits=async(height,label)=>{await page.setViewportSize({width:1280,height});await page.waitForTimeout(300);
       const r=await page.evaluate(()=>{const box=s=>{const e=document.querySelector(s);if(!e||e.hidden||e.closest('[hidden]'))return null;const b=e.getBoundingClientRect();return {left:b.left,right:b.right,top:b.top,bottom:b.bottom,h:b.height};};
@@ -109,7 +109,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/cad-tab
       await page.click('#sim-model-remove');await page.keyboard.press('Escape');await page.waitForTimeout(400);assert.equal(await has(),true,'Escape keeps the CAD');
       await page.click('#sim-model-remove');await page.click('#sim-remove-yes');}
     await page.waitForFunction(()=>document.querySelector('#sim-model-box').hidden);
-    {const r=await page.evaluate(()=>({doc:document.documentElement.scrollHeight,win:innerHeight,remove:document.querySelector('#sim-model-remove').hidden,drop:document.querySelector('#sim-model-drop').getBoundingClientRect().height,parts:document.querySelector('#sim-parts').hidden}));assert.equal(r.remove,true,'nothing to remove');assert.ok(r.doc<=r.win,'one screen');assert.ok(r.drop>200,`the drop zone fills it: ${r.drop}`);assert.equal(r.parts,true);}
+    {const r=await page.evaluate(()=>({doc:document.documentElement.scrollHeight,win:innerHeight,remove:document.querySelector('#sim-model-remove').hidden,drop:document.querySelector('#sim-model-drop').getBoundingClientRect().height,dimensions:document.querySelector('#sim-length').getBoundingClientRect().height,parts:document.querySelector('#sim-parts').hidden}));assert.equal(r.remove,true,'nothing to remove');assert.ok(r.doc<=r.win,'one screen');assert.ok(r.drop>=44&&r.dimensions>0,'the drop target and inline dimensions are available with no CAD');assert.equal(r.parts,true);}
     await page.screenshot({path:path.join(out,'cad-empty.png')});
     // C. The kit: no CAD and no Mechanisms step, so wheels and power stay beside its size.
     await page.click('#sim-setup');const all=await page.locator('.sim-setup-option').evaluateAll(l=>l.map(o=>[o.dataset.setupId,o.textContent]));const kit=all.find(o=>/Starter Mecanum/.test(o[1]));

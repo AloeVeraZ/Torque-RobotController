@@ -42,11 +42,21 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/hub-pla
     await page.waitForFunction(()=>document.querySelector('#mech-model-preview')?.deckPreview?.kitParts().length>0,null,{timeout:60000});await page.waitForTimeout(1500);
     // A. Quiet while nobody touches it, once the card's flash has faded.
     await page.waitForFunction(()=>{const f=document.querySelector('#mech-model-preview').deckPreview.glowing().flash;return !f.on&&!f.running;},null,{timeout:5000});await page.waitForTimeout(300);
-    const quiet=()=>page.evaluate(()=>new Promise(done=>{let n=0;const o=new MutationObserver(l=>{n+=l.length;});o.observe(document.querySelector('#setup-view'),{subtree:true,childList:true,attributes:true,characterData:true});setTimeout(()=>{o.disconnect();done(n);},1500);}));
-    assert.equal(await quiet(),0,'Setup is not drawn again while nobody touches it');
+    // Device photos may still arrive after the CAD finishes. Once the first paint settles,
+    // the pane must stay completely still for at least 1.5 seconds.
+    const quiet=()=>page.evaluate(()=>new Promise(done=>{
+      const pane=document.querySelector('#setup-view'),started=performance.now();let lastChange=started;
+      const observer=new MutationObserver(()=>{lastChange=performance.now();});
+      observer.observe(pane,{subtree:true,childList:true,attributes:true,characterData:true});
+      const timer=setInterval(()=>{
+        const now=performance.now(),still=now-lastChange>=1500;
+        if(still||now-started>=10000){clearInterval(timer);observer.disconnect();done(still);}
+      },100);
+    }));
+    assert.ok(await quiet(),'Setup stays still while nobody touches it');
     // C. Placement only: the connection pickers are gone, and Configure is named as where they are.
     for(const gone of ['#sense-imu-kind','[id="wire-port-robot.imu"]','[data-sense-kind]'])assert.equal(await page.locator(`${card} ${gone}`).count(),0,`${gone} is not on the card`);
-    assert.doesNotMatch(await page.locator(card).innerText(),/Plugged into|Which IMU/);assert.match(await page.textContent('[data-setup-page=mechanisms] h2+.hint'),/Which port each part is plugged into, its name in the robot’s configuration and which IMU the robot uses are set in Setup → Configure\./,'the page says where, once');
+    assert.doesNotMatch(await page.locator(card).innerText(),/Plugged into|Which IMU/);assert.match(await page.textContent('[data-setup-page=mechanisms] h2+.hint'),/Set their ports, names and the robot’s IMU in Setup → Configure\./,'the page says where, once');
     // B. Every facing, by both pairs of pickers.
     assert.deepEqual(await page.$$eval('#setup-view select',l=>l.filter(s=>s.offsetParent&&[...s.options].some(o=>o.value==='backward')).map(s=>s.id)),['sense-face-imu-a','sense-face-imu-b'],'one pair of facing pickers on the page');
     assert.equal(await page.locator('#sim-hub-logo, #sim-hub-usb, #sim-hub-mount').count(),0,'the second pair is gone');
@@ -82,19 +92,26 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/hub-pla
     // been still for a second, as a team's pointer would arrive after it.
     await page.evaluate(()=>new Promise(done=>{const p=document.querySelector('#mech-model-preview').deckPreview,u=p.update;let last=performance.now();p.update=function(...a){last=performance.now();return u.apply(this,a);};
       const end=performance.now()+20000,look=()=>{if(performance.now()-last>1000||performance.now()>end){p.update=u;done();}else setTimeout(look,100);};look();}));
-    const at=await page.evaluate(()=>{const p=document.querySelector('#mech-model-preview').deckPreview,w=p.kitParts().filter(x=>x.kind==='wheel').sort((a,b)=>(b.lo[0]+b.hi[0])+(b.lo[1]+b.hi[1])-(a.lo[0]+a.hi[0])-(a.lo[1]+a.hi[1]))[0],c=[0,1,2].map(i=>(w.lo[i]+w.hi[i])/2);return {...p.screenAt([c[0],w.hi[1],c[2]]),c};});
-    await page.mouse.move(at.x,at.y);await page.waitForTimeout(400);assert.deepEqual((await lit()).hover,['wheel'],'the wheel under the pointer lights up whole');
+    await page.locator('#mech-model-preview canvas').first().scrollIntoViewIfNeeded();
+    const wheelPoint=()=>page.evaluate(()=>{const p=document.querySelector('#mech-model-preview').deckPreview,w=p.kitParts().filter(x=>x.kind==='wheel').sort((a,b)=>(b.lo[0]+b.hi[0])+(b.lo[1]+b.hi[1])-(a.lo[0]+a.hi[0])-(a.lo[1]+a.hi[1]))[0],c=[0,1,2].map(i=>(w.lo[i]+w.hi[i])/2);return {...p.screenAt([c[0],w.hi[1],c[2]]),c};});
+    let at=await wheelPoint();await page.mouse.move(at.x,at.y);await page.waitForFunction(()=>document.querySelector('#mech-model-preview').deckPreview.glowing().hover.length===1);assert.deepEqual((await lit()).hover,['wheel'],'the wheel under the pointer lights up whole');
     {const c=(await page.evaluate(()=>document.querySelector('#mech-model-preview').deckPreview.glowing())).colors;const ends=[c.ink,c.onInk].sort((a,b)=>a-b),got=[c.hover.dark,c.hover.light].sort((a,b)=>a-b);assert.deepEqual(got,ends,'what the pointer is over is washed and outlined in the ink and the colour on it, not the accent');assert.ok(!got.includes(c.accent));}
     assert.match(await page.textContent('#mech-model-help'),/click to take the 104 mm mecanum wheel/);
     // In both themes: the hovered wheel shows, repainted for the theme (the light one on its black tyre, outlined in the dark one).
-    for(const theme of ['dark','light']){await page.evaluate(t=>{document.documentElement.dataset.theme=t;},theme);await page.waitForTimeout(400);await page.screenshot({path:path.join(out,`wheel-hover-${theme}.png`)});
-      const c=(await page.evaluate(()=>document.querySelector('#mech-model-preview').deckPreview.glowing())).colors;assert.deepEqual([c.hover.dark,c.hover.light].sort((a,b)=>a-b),[c.ink,c.onInk].sort((a,b)=>a-b),`repainted for the ${theme} theme`);}
+    for(const theme of ['dark','light']){
+      await page.evaluate(t=>{document.documentElement.dataset.theme=t;},theme);
+      await page.waitForFunction(()=>{
+        const c=document.querySelector('#mech-model-preview').deckPreview.glowing().colors;
+        return c.hover&&[c.hover.dark,c.hover.light].sort().join() === [c.ink,c.onInk].sort().join();
+      });
+      await page.screenshot({path:path.join(out,`wheel-hover-${theme}.png`)});
+    }
     await page.evaluate(()=>{delete document.documentElement.dataset.theme;});await page.waitForTimeout(300);
     // From the wheel onto the frame: the wheel goes dark, and the line says a click places it at that point.
     {const pts=await page.evaluate(()=>{const p=document.querySelector('#mech-model-preview').deckPreview;return [[0,-7.6,3.2],[0,7.6,3.2],[-6.6,0,3.2],[0,0,3.2],[-3,-7.6,3.2],[3,7.6,3.2]].map(q=>p.screenAt(q));});let off=null;
       for(const q of pts){await page.mouse.move(q.x,q.y);await page.waitForTimeout(250);if(/click to place it here/.test(await page.textContent('#mech-model-help'))){off=q;break;}}
       assert.ok(off,'a point on the frame was found');assert.deepEqual((await lit()).hover,[],'the wheel is no longer lit once the pointer is on the frame');
-      await page.mouse.move(at.x,at.y);await page.waitForTimeout(400);assert.deepEqual((await lit()).hover,['wheel'],'and lights again back on the wheel');}
+      at=await wheelPoint();await page.mouse.move(at.x,at.y);await page.waitForFunction(()=>document.querySelector('#mech-model-preview').deckPreview.glowing().hover.length===1);assert.deepEqual((await lit()).hover,['wheel'],'and lights again back on the wheel');}
     await page.mouse.down();await page.mouse.up();await page.waitForTimeout(600);
     {const p=(await robot()).wheelPos.frontLeft;assert.ok(Math.abs(p.x-at.c[0])<.01&&Math.abs(p.y-at.c[1])<.01,`the wheel's centre is taken: ${JSON.stringify([p,at.c])}`);assert.ok(Math.abs(p.x-6.614)<.05&&Math.abs(p.y-8.15)<.05,`it is the front left wheel: ${JSON.stringify(p)}`);}
     assert.deepEqual(errors,[]);console.log('hub place UI: ok');

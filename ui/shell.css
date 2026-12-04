@@ -565,7 +565,7 @@
     .saved-row { grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; }
     .saved-actions { grid-column: 1 / -1; justify-content: flex-start; }
     .connect-empty { flex-direction: column; align-items: flex-start; }
-    .wifi-popover { position: fixed; top: calc(var(--bar-height) - var(--h-lg) + 4px); right: 8px; left: 8px; width: auto; }
+    .wifi-popover { left: 8px; width: auto; }
     .menu-sub-wrap { position: relative; }
     .menu-sub { right: 0; left: auto; top: calc(100% + 4px); width: min(300px, calc(100vw - 24px)); max-height: max(160px, calc(100dvh - 344px)); }
     #drive-view > footer > #device { display: none; }
@@ -598,14 +598,15 @@
 
   /* A narrow window's bar has two rows (--bar-rows, set below with its height): the name and what the station is
      connected to, then the four places across the whole width, each a quarter of it, so none is ever out of sight or
-     needs scrolling to. Menus open under the first row. */
+     needs scrolling to. Menus open below both rows. */
   @container style(--bar-rows: 2) {
     body.driver-station > header { display: grid; grid-template: "brand right" minmax(0, 1fr) "nav nav" var(--h-lg) / minmax(0, 1fr) auto; gap: 0 8px; padding: 0 4px 0 12px; }
     .brand { grid-area: brand; justify-self: start; min-width: 0; overflow: hidden; }
     .header-right { grid-area: right; }
     header nav { grid-area: nav; gap: 0; margin: 0 -4px 0 -12px; }
     .tab { flex: 1 1 0; justify-content: center; padding: 0 4px; text-align: center; }
-    header > .menu { top: calc(var(--bar-height) - var(--h-lg) - 4px); right: 4px; }
+    header > .menu { top: var(--bar-height); right: 4px; }
+    .wifi-popover { position: fixed; top: var(--bar-height); right: 8px; max-height: calc(100dvh - var(--bar-height) - 8px); overflow-y: auto; }
   }
 }
 

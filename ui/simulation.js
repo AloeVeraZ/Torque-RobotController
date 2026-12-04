@@ -410,7 +410,7 @@ public class MyAuto implements DeckAutonomous {
   if(calRoot)calRoot.innerHTML=`<div class="cal-page">${calFlow}${robotNav}<div id="cal-gate" class="cal-gate" role="status" hidden><p class="hint ce-none"></p><ul id="cal-gate-items" class="cal-gate-items" hidden></ul><div class="button-row"><button id="cal-reconnect" class="primary" type="button" hidden>Connect robot</button><button id="cal-gate-sim" class="secondary" type="button" hidden>Use simulated robot</button></div></div><div id="cal-debug-banner" class="notice cal-debug-banner" role="status" aria-live="polite" hidden><p data-banner-text></p><button type="button" class="secondary" data-banner-retry hidden>Try again</button></div>
     <p id="cal-told" class="rs-told" role="status" hidden></p>
     <div id="cal-panel-camera" role="tabpanel" aria-labelledby="cal-robot-camera" data-cal-top-panel="camera" hidden><div class="cal-elec2 cal-cam2"><aside class="sim-garage cal-elec-list" id="cal-cam-rail" aria-label="Cameras, and what to measure"></aside><section class="cal-card" id="cal-camera"></section></div></div>
-    <div id="cal-panel-imucal" role="tabpanel" data-cal-top-panel="imucal" aria-labelledby="cal-tab-imucal" hidden><div data-hardware-home><section class="cal-card" id="cal-hardware-tests"></section><details class="cal-card"><summary>Settings used in autonomous</summary><div id="cal-auto-values"></div></details></div><div class="hardware-run-layout"><section class="cal-card cal-imucal" id="cal-imucal" aria-label="General chassis tuning" tabindex="-1"></section><section data-hardware-run-plan aria-labelledby="hardware-run-title" hidden><div class="hardware-mode"><h2 id="hardware-run-title">Checks for this run</h2><button type="button" class="text-button" data-hardware-back hidden>Back to chassis tuning</button></div><div data-hardware-run-items></div></section></div><section class="cal-card" data-hardware-manual hidden><h2>Chassis tuning</h2><p>Check your drivetrain’s installed parts in Mechanisms.</p><button type="button" class="primary" data-hardware-manual-open>Open chassis checks</button></section></div>
+    <div id="cal-panel-imucal" role="tabpanel" data-cal-top-panel="imucal" aria-labelledby="cal-tab-imucal" hidden><div data-hardware-home><section class="cal-card" id="cal-hardware-tests" aria-label="Chassis tuning" tabindex="-1"></section><details class="cal-card"><summary>Settings used in autonomous</summary><div id="cal-auto-values"></div></details></div><div class="hardware-run-layout"><section class="cal-card cal-imucal" id="cal-imucal" aria-label="General chassis tuning" tabindex="-1"></section><section data-hardware-run-plan aria-labelledby="hardware-run-title" hidden><div class="hardware-mode"><h2 id="hardware-run-title">Checks for this run</h2><button type="button" class="text-button" data-hardware-back hidden>Back to chassis tuning</button></div><div data-hardware-run-items></div></section></div><section class="cal-card" data-hardware-manual hidden><h2>Chassis tuning</h2><p>Check your drivetrain’s installed parts in Mechanisms.</p><button type="button" class="primary" data-hardware-manual-open>Open chassis checks</button></section></div>
     <div id="cal-panel-fieldcam" role="tabpanel" data-cal-top-panel="fieldcam" aria-labelledby="cal-tab-fieldcam" hidden>${fieldNav}<div id="cal-field-content"><div id="cal-line-panel" class="cal-card"></div><div id="cal-fieldcam" class="fc-host"></div></div></div>
     <div id="cal-panel-calibrate" data-cal-top-panel="calibrate" hidden>
     <div id="cal-panel-electronics" role="tabpanel" aria-labelledby="cal-robot-electronics" data-cal-panel="electronics"><div id="cal-electronics"><div id="cal-links"></div></div></div>
@@ -1566,7 +1566,8 @@ public class MyAuto implements DeckAutonomous {
   // The OnBot Java check TeleOp goes beside the autonomous on every export.
   const beside=format=>{if(format!=='onbot'||!L().route)return undefined;const check=teamCode(L().route,true).check;return [{name:check.name,text:check.source}];};
   async function exportRoute(format){
-    try{const text=exportText(format),name=exportName(format);
+    try{if(format==='onbot'||format==='motionmodule'||format==='timed')await ready();
+      const text=exportText(format),name=exportName(format);
       const r=await api.simFile('export-save',{key:L().id,format,text,name,keep:project.export.keep,companion:companion(format),beside:beside(format)});
       if(r)status('#sim-export-status',(project.export.keep?`Exported ${r.name}. It updates whenever this route changes.`:`Exported ${r.name}.`)+(r.beside?.length?` It comes with ${r.beside.join(', ')}, a TeleOp that tests each device on the robot. Upload both to OnBot Java.`:'')+(r.created?` Created ${r.created} for your action code.`:''));}
     catch(e){status('#sim-export-status',e.message);}
@@ -1653,14 +1654,14 @@ public class MyAuto implements DeckAutonomous {
       if(/^[ABXY]$/.test(key))out.push({button:key.toLowerCase(),text:`${key} · ${label}`});
       else{const pad=/^D-pad ((?:up|down|left|right)(?:\/(?:up|down|left|right))*)$/.exec(key);if(pad)for(const dir of pad[1].split('/'))out.push({button:'dpad_'+dir,text:`${ARROWS[dir]} ${label}`});}}
     return out;}
-  $('#sim-export-teamcode').onclick=async()=>{try{if(!L().route||L().route.unclear?.length)throw Error(noRoute());const out=teamCode(L().route),r=await api.simFile('teamcode-save',{files:out.files,keep:out.keep,retire:out.retire});if(r)status('#sim-export-status',`Wrote ${r.count} TeamCode files under ${r.name}${r.kept?.length?` (kept your ${r.kept.join(', ')})`:''}.${r.retired?.length?` Took the empty ${r.retired.join(', ')} out of your RobotActions.java, because Torque runs ${r.retired.length>1?'those actions':'that action'} itself now (the old file is beside it, as RobotActions.java.bak).`:''} Op mode: ${out.opMode.split('.').pop()}. Put your mechanism code in RobotActions.java.`);}catch(e){status('#sim-export-status',e.message);}};
+  $('#sim-export-teamcode').onclick=async()=>{try{await ready();if(!L().route||L().route.unclear?.length)throw Error(noRoute());const out=teamCode(L().route),r=await api.simFile('teamcode-save',{files:out.files,keep:out.keep,retire:out.retire});if(r)status('#sim-export-status',`Wrote ${r.count} TeamCode files under ${r.name}${r.kept?.length?` (kept your ${r.kept.join(', ')})`:''}.${r.retired?.length?` Took the empty ${r.retired.join(', ')} out of your RobotActions.java, because Torque runs ${r.retired.length>1?'those actions':'that action'} itself now (the old file is beside it, as RobotActions.java.bak).`:''} Op mode: ${out.opMode.split('.').pop()}. Put your mechanism code in RobotActions.java.`);}catch(e){status('#sim-export-status',e.message);}};
   // Pedro Pathing 3: the route, its OpMode and action slots for a TeamCode built from the Pedro Quickstart.
   function pedroCode(route){const l=L(),lay={name:l.name,field:l.field,fieldName:GAMES[l.field],width:l.width,height:l.height,start,zones:l.zones};if(!info)throw Error('Wait for the simulation to load.');
     const calibration=window.DeckAutoCalibration,measuredTuning=window.DeckPedroCalibration?.measured(project.calibration?.chassis,calibration?.dependency(project,'foresight'));
     const measuredHardware=window.DeckPedroHardwareCalibration?.measured(project),ftc=window.DeckSimFtc;
     const hardware=ftc.hardwareIfSupported(project.robot,project.sensors.localization)?ftc.autonomousHardware(project):null;
     return window.DeckSimPedro.files({route,layout:lay,mechanisms:robotMechanisms(),kinematics:project.kinematics,localization:project.sensors.localization,target:info.target,robot:info.robot,setupName:project.setupName,packageName:project.export.packageName,className:exportClass(),defaultPower:project.tuning.maxPathSpeed??.8,hardware,tuning:info.tuning,measuredTuning,driveCalibration:hardware?.drive.reference,measuredHardware});}
-  $('#sim-export-pedro').onclick=async()=>{try{if(!L().route||L().route.unclear?.length)throw Error(noRoute());const out=pedroCode(L().route),r=await api.simFile('teamcode-save',{files:out.files,keep:out.keep,retire:out.retire});if(r){status('#sim-export-status',`Wrote ${r.count} Pedro Pathing ${window.DeckSimPedro.PEDRO_VERSION} files under ${r.name}${r.kept?.length?` (kept your ${r.kept.join(', ')})`:''}. Op mode: ${out.opMode.split('.').pop()}. It uses the Follower from your Quickstart’s pedro/Constants.java.`);const ready=$('#sim-export-ready');ready.dataset.pedro='1';checklist(out.checklist);ready.open=true;}}catch(e){status('#sim-export-status',e.message);}};
+  $('#sim-export-pedro').onclick=async()=>{try{await ready();if(!L().route||L().route.unclear?.length)throw Error(noRoute());const out=pedroCode(L().route),r=await api.simFile('teamcode-save',{files:out.files,keep:out.keep,retire:out.retire});if(r){status('#sim-export-status',`Wrote ${r.count} Pedro Pathing ${window.DeckSimPedro.PEDRO_VERSION} files under ${r.name}${r.kept?.length?` (kept your ${r.kept.join(', ')})`:''}. Op mode: ${out.opMode.split('.').pop()}. It uses the Follower from your Quickstart’s pedro/Constants.java.`);const ready=$('#sim-export-ready');ready.dataset.pedro='1';checklist(out.checklist);ready.open=true;}}catch(e){status('#sim-export-status',e.message);}};
   // What an export proves and what the team still has to do, shown under the export buttons.
   // The Control Hub checklist for the current route; re-read when opened, since the route may have been re-planned.
   function exportChecklist(){try{const route=L().route;checklist(project.controller==='motionmodule'?[]:window.DeckSimFtc.checklist({mechanisms:info?.mechanisms?.enabled?info.mechanisms:null,actions:route?exporter.actions(route):[]}));}catch{checklist([]);}}
@@ -2819,10 +2820,10 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
       else if(s.installing)text='Putting Torque Debug on the robot. The first build takes about a minute…';
       else if(doing)text='Starting Torque Debug on the robot…';
       else text='Waiting for the robot to be ready…';}
-    b.hidden=!text;b.classList.toggle('warn',kind==='warn');b.classList.toggle('bad',kind==='bad');const p=b.querySelector('[data-banner-text]');if(p.textContent!==text)p.textContent=text;
-    b.querySelector('[data-banner-retry]').hidden=kind!=='bad';
+    setHidden(b,!text);b.classList.toggle('warn',kind==='warn');b.classList.toggle('bad',kind==='bad');const p=b.querySelector('[data-banner-text]');if(p.textContent!==text)p.textContent=text;
+    setHidden(b.querySelector('[data-banner-retry]'),kind!=='bad');
     // Debug's own headline and Try again give way to the banner; its three steps stay.
-    const head=$('#cal-debug [data-debug-status]')?.closest('.cal-debug-state'),again=$('#cal-debug [data-debug-retry]');if(head)head.hidden=!!text;if(again&&text)again.hidden=true;
+    const head=$('#cal-debug [data-debug-status]')?.closest('.cal-debug-state'),again=$('#cal-debug [data-debug-retry]');if(head)setHidden(head,!!text);if(again&&text)setHidden(again,true);
     for(const id of ['#cal-panel-calibrate','#cal-panel-camera']){const el=$(id);if(!el)continue;if(el.inert!==busy)el.inert=busy;el.toggleAttribute('data-debug-locked',busy);}}
   // Setup → Debug's own gate, as Calibrate's (calGate): a robot with no active configuration has nothing to read yet, so the
   // panel says so and shows nothing else. The sample robot (no Control Hub) shows its boxes instead.
@@ -3602,7 +3603,6 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     add.closest('.sim-mech-toolbar').hidden=motion;add.disabled=motion||demo;
     $('#mech-from-cad').disabled=motion||demo||!project.model;$('#mech-count').hidden=motion;
     note.hidden=!demo||motion;note.textContent=demo?`Mechanisms can’t be added to the ${project.setupName||'demo'}. To add them, press New at the top and set up your own robot.`:'';
-    $('[data-setup-page=mechanisms] > .hint').textContent=motion?'Choose a wheel to set its position.':'Add everything on your robot that moves.';
     if(add.disabled&&mechList?.adding()!=null)mechList.close();
     queueMicrotask(stageMarks);mechList?.render();$('#mech-empty').hidden=motion||demo||intakes.length+shooters.length+(mechList?.listed().length||0)>0;if(!motion)mechCount(intakes,shooters);
     $('#mech-from-cad').title=project.model?'Finds each mechanism in your CAD by its name':'Import your robot’s CAD in Setup → Robot first';
@@ -5099,7 +5099,7 @@ r.sensorPlace=sp;
     {const b=setupRoot?.querySelector('.setup-flow [data-flow=setup]');if(b){const name=ftc?'Hubs':'MotionModule',t=[...b.childNodes].find(n=>n.nodeType===3);if(t&&t.textContent!==name)t.textContent=name;}}flowNumbers();
     const after=s=>shown[shown.indexOf(s)+1]||(setupConn?'hubs':'plan'),before=s=>shown[shown.indexOf(s)-1];
     for(const [s,dir] of [['robot','next'],['robot','back'],['mechanisms','next'],['mechanisms','back'],['controller','next'],['controller','back']]){const b=document.querySelector(`[data-setup-page=${s}] .sim-setup-nav ${dir==='next'?'.primary':'.secondary'}`);if(!b)continue;const to=dir==='next'?after(s):before(s);if(dir==='back'){b.hidden=!to;if(!to)continue;}b.dataset.setupGo=to;b.textContent=dir==='next'?(to==='plan'?'Start path planning':to==='hubs'?(ftc?'Next: hubs':'Next: MotionModule'):`Next: ${stepName(to).toLowerCase()}`):'Back';}
-    page.querySelector('h2+.hint').textContent=`Add everything on your robot that moves. Each part starts where your CAD has it, and that position counts as 0.${ftc?' Which port each part is plugged into, its name in the robot’s configuration and which IMU the robot uses are set in Setup → Configure.':''}`;
+    page.querySelector('h2+.hint').textContent=ftc?'Add the parts that move. Set their ports, names and the robot’s IMU in Setup → Configure.':'Choose a wheel to set its position.';
     page.dataset.game=String(game);for(const id of ['#mech-flywheel','#mech-preloads'])if(!game)$(id).hidden=true;
   }
   // Asked by the main process before the window closes: the setup being set up (Setup open, Path planning not yet), or null.
@@ -5554,7 +5554,11 @@ r.sensorPlace=sp;
   }
   $('[data-hardware-manual-open]').onclick=()=>{calSelect('mechanisms','mechanisms');
     const parts=mechParts().filter(p=>p.group==='Chassis'),next=parts.find(p=>!p.done&&!p.locked)||parts[0];if(next)mechGo(next.key);};
-  $('[data-hardware-back]').onclick=()=>{generalOpen=false;calAutoShown();$('#cal-hardware-tests [data-hardware-general]')?.focus();};
+  $('[data-hardware-back]').onclick=()=>{
+    generalOpen=false;calAutoShown();
+    const home=$('#cal-hardware-tests');
+    (home.querySelector('[data-hardware-general]:enabled')||home).focus();
+  };
   for(const b of $$('[data-cal-top]')){
     b.onclick=()=>calSelect(b.dataset.calTop);
     b.onkeydown=e=>{
@@ -5866,7 +5870,8 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     function tuningPlan(options){
       const p=autoTarget(),held=tunerActive()&&tunerPlan?.target===calTargetKey();
       const evidence=held?tunerPlan.evidence:liveTuningEvidence(),manifest=evidence?.manifest;
-      const plan=window.DeckAutoCalibration.plan(p,evidence,options);
+      const verified=!held&&evidence?.source==='control-hub'?{...evidence,physicalDriveKey:physicalDriveKey()}:evidence;
+      const plan=window.DeckAutoCalibration.plan(p,verified,options);
       // Quickstart owns the hub. Imports and Undo can still change which procedures apply.
       if(held)return {steps:plan.steps.filter(s=>['general','mecanum','fused','optical','odometry','odometry3','octoquad','foresight','tests'].includes(s.id)),faults:[]};
       if(!evidence||p.controller!=='ftc'||p.robot?.drivetrain!=='mecanum')return plan;
@@ -5885,7 +5890,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       if(tuningSource()!=='control-hub'||!host||debugBusy()||debugAuto.going||imuCal?.state().running)return false;
       const evidence=liveTuningEvidence();
       if(!evidence)return false;
-      tunerPlan={target:calTargetKey(),evidence:structuredClone(evidence)};
+      tunerPlan={target:calTargetKey(),evidence:{...structuredClone(evidence),physicalDriveKey:physicalDriveKey()}};
       tunerHost=host;
       try{if(await liveDebug.stop({confirm:true})&&calConnection()?.host===host)return true;}
       catch{/* The caller reports an unconfirmed release. */}

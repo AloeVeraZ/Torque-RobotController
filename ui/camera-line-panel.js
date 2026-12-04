@@ -147,7 +147,7 @@
     }
     const clock={now:()=>performance.now()/1000,wait:ms=>new Promise(r=>setTimeout(r,ms))};
     function drive(){
-      const p=host.project(),ch=host.chassis(),record=p.calibration?.chassis?.byGeneral,debug=host.debug();
+      const p=host.project(),ch=host.chassis(),record=host.verifiedGeneral?.(),debug=host.debug();
       if(host.source()!=='control-hub'||!debug?.running()||debug.latest()?.manifest?.chassisPulse!==true)throw Error('Connect the Control Hub and start current Torque Debug for a powered run.');
       if(record?.source!=='control-hub'||record.hardware!==root.DeckAutoCalibration.dependency(p,'drive'))throw Error('Confirm the four wheel directions in Calibrate → Robot → Chassis tuning before driving this lane.');
       const wheels=['frontLeft','frontRight','backLeft','backRight'].map(k=>record.evidence?.wheels?.[k]);
@@ -247,7 +247,7 @@
       let turnsSkipped='';
       const away=()=>{
         const p=camera.linePose();
-        return cancelled||!host.isVisible()||original!==host.targetKey()||mode!=='live'||!io.running()||!reference()||
+        return cancelled||!identity||host.physicalDriveKey()!==identity||!host.isVisible()||original!==host.targetKey()||mode!=='live'||!io.running()||!reference()||
           stamp.reference.dependency!==host.fieldKey()||stamp.reference.knownAt!==field().knownPose?.at||
           clock.now()-stamp.startClockS>engine().LIMITS.run||!p||Math.hypot(p.x-first.x,p.y-first.y)>engine().LIMITS.home;
       };

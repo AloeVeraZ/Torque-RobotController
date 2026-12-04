@@ -534,7 +534,7 @@
       const P=drivePowers(climbed.map(m=>m.breakaway)),T=pulseFor(Math.max(...P)),drive=Object.fromEntries(names.map((n,i)=>[n,P[i]]));
       let rows=[],sel,d,flip=false,turners2,hub,turns,slide={};
       const swaps=[],straight=[],fwdEnc={};
-      const move=async(id,lbl,pattern)=>{say(`${lbl}.`);const r=await pulse(pattern,T,P);if(id==='forward')names.forEach((nm,i)=>{if(encoderEvidence[nm]?.role==='drive'&&encoderEvidence[nm].status==='observed'&&finite(r.e0[i])&&finite(r.e1[i]))fwdEnc[nm]=r.e1[i]-r.e0[i];});return r;};
+      const move=async(id,lbl,pattern)=>{o.onMove?.(id);say(`${lbl}.`);const r=await pulse(pattern,T,P);if(id==='forward')names.forEach((nm,i)=>{if(encoderEvidence[nm]?.role==='drive'&&encoderEvidence[nm].status==='observed'&&finite(r.e0[i])&&finite(r.e1[i]))fwdEnc[nm]=r.e1[i]-r.e0[i];});return r;};
       if(measureDirections){
         probing='directions';begin('directions');enter('hub');let n=0;
         for(const [a,b] of PAIRS){for(const p of [a,b]){n++;say(`Test pulse ${n} of 16.`);const r=await pulse(p,T,P);rows.push({pattern:p,dYaw:r.dYaw,power:P,ran:r.ran});}await trim(rows);}

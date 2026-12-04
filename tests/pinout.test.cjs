@@ -99,6 +99,15 @@ test('a product photo is the listing’s og:image, fetched once and kept',async 
   const n=asked.length;assert.equal(await photos.photo('RevRobotics40HDHexMotor'),null);assert.equal(asked.length,n,'a failure waits before trying again');
 });
 
+test('a camera photo negotiated as AVIF stays available offline',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'deck-photos-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const bytes=Buffer.from('000000206674797061766966','hex'),tag='#Limelight3A',url='data:image/avif;base64,'+bytes.toString('base64');
+  const online=new DevicePhotos(dir,{fetch:async()=>new Response(bytes,{headers:{'content-type':'image/avif'}})});
+  assert.equal(await online.photo(tag),url);
+  const offline=new DevicePhotos(dir,{fetch:async()=>{throw Error('offline');}});
+  assert.equal(await offline.photo(tag),url);
+});
+
 test('a photo Deck names is fetched directly, and replaces one saved from an older choice',async t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'deck-photos-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const tag='NeveRest40Gearmotor',{page,image}=A.photoOf(tag),old=Buffer.from('ffd8ffe0','hex'),png=Buffer.from('89504e470d0a1a0a','hex');

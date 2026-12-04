@@ -166,11 +166,12 @@
     const hub=imu&&findDevice(imu.name,'imu');
     if(!hub)faults.push('The configured hub IMU is not reporting. Check its name and live readings.');
     const rec=project.calibration?.chassis?.byGeneral;
-    const general=rec?.hardware===dependency(project,'drive')&&rec?.source===source?rec:null;
+    const sameHub=source!=='control-hub'||!!live.physicalDriveKey&&rec?.physicalDriveKey===live.physicalDriveKey;
+    const general=sameHub&&rec?.hardware===dependency(project,'drive')&&rec?.source===source?rec:null;
     if(!general&&!individual)return {steps,faults};
     let xy=false;
     const physical=source==='control-hub';
-    const encoders=hub && feedback(project,source);
+    const encoders=hub&&general&&feedback(project,source);
     if(encoders && drive.every(r=>mnames.includes(r.name))){
       add(...referenceStep);
       xy=!!driveCalibration(project)&&['gyro','encoders'].includes(loc);
@@ -260,6 +261,9 @@
     const hardware=dependency(project,'drive'),motors=feedback(project,source),samples=[];
     if(!['forward','strafe'].includes(axis)||!sign(direction)||source!=='control-hub'||!motors||!debug.running())
       return fail('Connect the Control Hub and verify the four drive encoders before starting a reference move.');
+    const identity=physicalDriveKey?.();
+    if(!identity||identity!==project.calibration.chassis.byGeneral.physicalDriveKey)
+      return fail('Run chassis tuning on this Control Hub before measuring drive encoder travel.');
     const manifest=debug.latest()?.manifest;
     if(manifest?.chassisPulse!==true)return fail('Install the current Torque Debug in Setup to run a bounded drive reference.');
     const imu=wiring().state(project).rows.find(x=>x.role==='imu')?.name;
@@ -267,10 +271,11 @@
     const names=slots.map(k=>motors[k].name),evidence=project.calibration.chassis.byGeneral.evidence;
     const pattern=slots.map((k,i)=>direction*evidence.wheels[k].driveSign*(axis==='strafe'&&[0,3].includes(i)?-1:1));
     const sameRobot=()=>debug.running()&&debug.latest()?.manifest===manifest;
+    const unavailable=()=>!sameRobot()||away()||physicalDriveKey()!==identity;
     const link={running:sameRobot,values:()=>sameRobot()?debug.values():{},send:line=>sameRobot()?debug.send(line):false};
     const run=IC.createRun({general:true,boundedPulse:true,link,listen:fn=>debug.listen(fn),
       clock:{now:()=>performance.now()/1000,wait:ms=>new Promise(resolve=>setTimeout(resolve,ms))},
-      names,imuName:imu,imuKind:'hub',yaw:IC.yawReader('hub',imu,up),away:()=>away()||!sameRobot()});
+      names,imuName:imu,imuKind:'hub',yaw:IC.yawReader('hub',imu,up),away:unavailable});
     const yaw=IC.yawReader('hub',imu,up);
     let canceled=false,complete=false,off,end,lastAt=0;
     const detach=()=>{off?.();end?.();};
@@ -283,22 +288,22 @@
       samples.push({t:f.t,counts,heading});lastAt=performance.now();
     });
     end=debug.onEnd(cancel);
-    const pulse={seconds:.5,power:.25},identity=physicalDriveKey?.();
+    const pulse={seconds:.5,power:.25};
     const done=(async()=>{
       try{
         const started=performance.now();
         while(!canceled&&!samples.length&&performance.now()-started<500)await new Promise(resolve=>setTimeout(resolve,20));
-        if(canceled||!samples.length||away()||!sameRobot())return fail('Live readings stopped before the reference move.');
+        if(canceled||!samples.length||unavailable())return fail('Live readings stopped before the reference move.');
         const result=await run.sample(pattern,pulse.seconds,pulse.power);
-        if(!result.ok||canceled||!sameRobot()||away()||performance.now()-lastAt>500||hardware!==dependency(project,'drive'))
+        if(!result.ok||canceled||unavailable()||performance.now()-lastAt>500||hardware!==dependency(project,'drive'))
           return fail(result.text||'The reference move stopped. Start it again.');
         complete=true;off();return true;
       }catch(e){cancel();throw e;}
     })();
     return {cancel,done,finish(reference){
-      if(!complete||canceled||!sameRobot()||away()){cancel();return fail('This reference move did not finish on the connected robot.');}
+      if(!complete||canceled||unavailable()){cancel();return fail('This reference move did not finish on the connected robot.');}
       detach();complete=false;return {...driveTrial(project,{axis,source,hardware,samples,method:'powered',reference}),pulse,
-        ...(identity&&physicalDriveKey()===identity?{physicalDriveKey:identity}:{})};
+        physicalDriveKey:identity};
     }};
   }
   // Video and Debug arrive on separate clocks. Pair stationary windows by renderer time at both ends.

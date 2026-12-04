@@ -18,7 +18,7 @@ const only=process.argv[2]?new RegExp(process.argv[2],'i'):null;
 function probe(){
   const scope=document.querySelector('dialog[open]')||document.body,found={};
   const add=(rule,what)=>{(found[rule]||=new Set()).add(what);};
-  const seen=e=>{if(!e.getClientRects().length)return false;const cs=getComputedStyle(e);if(cs.visibility==='hidden'||+cs.opacity===0)return false;const r=e.getBoundingClientRect();return r.width>=2&&r.height>=2&&r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth;};
+  const seen=e=>{if(e.closest('details:not([open]) > :not(summary)')||!e.getClientRects().length)return false;const cs=getComputedStyle(e);if(cs.visibility==='hidden'||+cs.opacity===0)return false;const r=e.getBoundingClientRect();return r.width>=2&&r.height>=2&&r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth;};
   const name=e=>(e.tagName.toLowerCase()+(e.id?'#'+e.id:'')+(e.classList.length?'.'+[...e.classList].slice(0,3).join('.'):'')).slice(0,70);
   const ink=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
   const colour=s=>{const m=/rgba?\(([^)]+)\)/.exec(s||'');if(m){const p=m[1].split(/[ ,/]+/).filter(Boolean).map(Number);return {r:p[0],g:p[1],b:p[2],a:p.length>3?p[3]:1};}ink.clearRect(0,0,1,1);ink.fillStyle='#000';ink.fillStyle=s;ink.fillRect(0,0,1,1);const d=ink.getImageData(0,0,1,1).data;return {r:d[0],g:d[1],b:d[2],a:d[3]/255};};
@@ -87,6 +87,8 @@ function probe(){
       ['Simulate → Field',async()=>{await go('simulation');if(!loaded){await page.waitForFunction(()=>document.querySelector('#sim-telemetry')?.children.length>0,null,{timeout:120000});loaded=true;}await simTab('field');}],['Simulate → Path planning',()=>simTab('plan')],['Simulate → Run & review',()=>simTab('run')],
       ['Simulate → Video editor',async()=>{await page.waitForFunction(()=>document.querySelector('#sim-tab-video')?.dataset.state==='done',null,{timeout:120000}).catch(()=>{});await simTab('video');await page.waitForTimeout(400);if(await page.locator('#sim-video-run[open]').count())await page.click('#sim-video-run button[value=no]');}],
       ['Export → Autonomous',async()=>{await go('export');await click('#export-tab-auto');await click('#export-auto-tab-send');}],['Export → Autonomous → Save to a file',()=>click('#export-auto-tab-files')],
+      ['Export → Autonomous → More formats',async()=>{await go('export');await click('#export-tab-auto');await click('#export-auto-tab-files');
+        const formats=page.locator('#sim-export-formats');if(await formats.getAttribute('open')===null)await formats.locator('summary').click();}],
       ['Export → TeleOp',async()=>{await click('#export-tab-teleop');await click('#export-teleop-tab-controls');}],['Export → TeleOp → Save to a file',()=>click('#export-teleop-tab-files')],
     ];
     const problems=[],report={};let cases=0;

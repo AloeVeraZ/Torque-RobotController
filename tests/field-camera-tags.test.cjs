@@ -47,6 +47,17 @@ function roundTrip(project,list,frame={},opts={}){
 }
 const report=(name,errs)=>{const worst=Math.max(...errs.map(e=>e.rms));console.log(`# ${name}: worst corner RMS ${worst.toFixed(3)} px`,JSON.stringify(errs));return worst;};
 
+test('drawing a moving tag on a saved camera backdrop preserves the projected field',()=>{
+  const params={width:160,height:160,project:(x,y)=>[x,y],seed:1};
+  const backdrop=tags.synth({...params,background:'field'});
+  const tag=flatTag(7,70,75,18);
+  const drawn=tags.synth({...params,tags:[tag],background:backdrop});
+  const original=tags.synth({...params,tags:[tag],background:'field'});
+  assert.deepEqual(drawn,original);
+  assert.deepEqual(tags.synth({...params,background:'field'}),backdrop);
+  assert.throws(()=>tags.synth({...params,width:120,background:backdrop}),/background size/);
+});
+
 test('cells() draws exactly what three-view draws for ids 30–45',()=>{
   const src=fs.readFileSync(path.join(__dirname,'../ui/vendor/three-view.js'),'utf8');
   const m=src.match(/var sX=\[[^\]]*\],aX=\[[^\]]*\],rX=\{[^}]*\};function wY\(g\)\{.*?return I\}/);

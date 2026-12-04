@@ -46,8 +46,10 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');
     await page.click('#sim-setup-step-robot');await page.click('#rs-control-card [data-controller="ftc"]').catch(()=>{});await page.waitForTimeout(300);
     await app.evaluate(({dialog},file)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[file]});},path.join(__dirname,'fixtures/probe_swerve.urdf'));
-    await page.click('#sim-model-open');await page.waitForTimeout(1500);
-    for(let n=0;n<6;n++){const open=await page.evaluate(()=>[...document.querySelectorAll('dialog[open]')].map(d=>d.id));if(!open.length)break;if(open.includes('sim-start-confirm'))await page.click('#sim-start-yes');else if(!await page.evaluate(()=>{const b=document.querySelector('dialog[open] button.primary');b?.click();return !!b;}))break;await page.waitForTimeout(1500);}
+    await page.click('#sim-model-open');
+    await page.waitForSelector('#sim-major-confirm[open],#sim-start-confirm[open]');
+    if(await page.locator('#sim-major-confirm').isVisible())await page.click('#sim-major-this');
+    await page.click('#sim-start-yes');
     await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).model?.name==='probe_swerve.urdf',null,{timeout:60000});await page.waitForTimeout(2000);
     if((await project()).controller!=='ftc'){await page.click('#sim-setup-step-robot');await page.click('#rs-control-card [data-controller="ftc"]');await page.waitForTimeout(300);}
     await page.click('#sim-setup-step-mechanisms');await page.waitForTimeout(800);await page.click('[data-garage="chassis"]');

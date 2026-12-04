@@ -265,7 +265,7 @@ input.axon-drive-slider { flex: none; width: 100%; height: var(--h-md); min-heig
   .axon-side { margin-right: -4px; padding-right: 4px; overflow-y: auto; }
 }
 /* A short window keeps every Advanced setting in view by closing the rows up a little. */
-@media (min-width: 861px) and (max-height: 760px) {
+@media (min-width: 861px) and (max-height: 800px) {
   .axon-top { margin-bottom: 8px; }
   .axon-picks { margin-bottom: 10px; }
   .axon-settings { padding-top: 8px; }
@@ -277,6 +277,14 @@ input.axon-drive-slider { flex: none; width: 100%; height: var(--h-md); min-heig
   .axon-test-steps { gap: 3px; }
   :is(.axon-test-step, .axon-test-pick) select { height: 28px; min-height: 28px; }
   .axon-test-pair > button { min-height: var(--h-sm); }
+}
+@media (min-width: 1121px) and (max-height: 760px) {
+  .axon-picks { margin-bottom: 6px; }
+  .axon-picks > section { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+  .axon-settings-body[data-level=advanced] .axon-row { min-height: 27px; }
+  .axon-settings-body[data-level=advanced] .axon-group { margin: 4px 0 2px; padding-bottom: 2px; }
+  .axon-settings-body[data-level=advanced] .axon-column > .axon-group:first-child { margin-top: 0; }
+  .axon-settings-body[data-level=advanced] + .hint { min-height: 0; margin-top: 4px; }
 }
 @media (min-width: 861px) and (max-height: 640px) {
   .axon-settings-body[data-level=advanced] .axon-row { min-height: 26px; }

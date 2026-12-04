@@ -9,6 +9,7 @@ const root=path.join(__dirname,'..'),out=path.join(root,'test-results','controll
  const app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args,env});
  try{
   const page=await app.firstWindow(),errors=[];page.setDefaultTimeout(15000);page.on('pageerror',e=>{errors.push(e.message);console.error('Renderer error:',e.message);});await page.waitForFunction(()=>typeof state==='object'&&!!window.__deckGamepadTest);
+  await page.click('#more');await page.click('#menu-advanced');await page.keyboard.press('Escape');
   await page.evaluate(()=>window.__deckGamepadTest.set([]));
   await page.locator('#controller-1').click();
   await page.getByRole('button',{name:'Keyboard',exact:true}).click();

@@ -50,8 +50,8 @@ const root=path.resolve(__dirname,'..');
     // Settled: the window has nothing running or waiting, the app and the station agree, and it stays so for a moment.
     const read=async()=>({robot:await page.evaluate(()=>state.robotFullscreen),window:await app.evaluate(()=>global.__window.full),station:await ds.evaluate(()=>document.body.classList.contains('fullscreen')),
       busy:await app.evaluate(()=>global.__window.moving!==null||global.__window.queue.length>0)});
-    const settle=async()=>{let last='',same=0;for(let i=0;i<60;i++){const now=await read(),key=JSON.stringify(now);same=key===last&&!now.busy?same+1:0;last=key;if(same>=3){delete now.busy;return now;}await gap(150);}throw Error('The fullscreen never settled: '+last);};
-    const expect=async(name,robot,window)=>{const got=await settle();assert.deepEqual(got,{robot,window,station:robot},name);};
+    const settle=async(want)=>{let last='',same=0;for(let i=0;i<60;i++){const now=await read(),key=JSON.stringify(now);same=key===last&&!now.busy&&(!want||now.window===want.window&&now.robot===want.robot&&now.station===want.robot)?same+1:0;last=key;if(same>=3){delete now.busy;return now;}await gap(150);}throw Error('The fullscreen never settled: '+last);};
+    const expect=async(name,robot,window)=>{const got=await settle({robot,window}).catch(e=>{throw Error(name+' — '+e.message);});assert.deepEqual(got,{robot,window,station:robot},name);};
     const reset=async mode=>{await page.evaluate(()=>window.deck.robotFullscreen(false));await settle();await app.evaluate((_e,mode)=>global.__window.reset(mode),mode);await gap(50);};
 
     for(const mode of [{mode:'mac',leaveMask:'end'},{mode:'mac',leaveMask:'start'},{mode:'instant'}]){
