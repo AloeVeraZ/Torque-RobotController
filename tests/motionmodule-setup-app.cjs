@@ -26,10 +26,9 @@ const gpios=text=>[...text.matchAll(/(\d): \{"name": "\w+", "forward_gpio": (\d+
     assert.equal(await app.evaluate(()=>process.env.DECK_NO_MOTIONMODULE),'1');
     // ---- Setup → Robot: the two choices by their own names.
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');await page.click('#setup-view [data-flow=robot]');
-    assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('#mech-controller [data-controller] b')].map(b=>b.textContent)),['FTC Control Hub','MotionModule']);
-    assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('.sim-big-toggle [data-controller]')].map(b=>b.textContent)),['FTC Control Hub','MotionModule']);
-    await page.evaluate(()=>document.querySelector('#mech-controller [data-controller=motionmodule]').click());
-    await soon('MotionModule picked',()=>page.evaluate(()=>document.querySelector('#mech-controller [data-controller=motionmodule]').getAttribute('aria-pressed')==='true'));
+    assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('.sim-big-toggle [data-controller]')].map(b=>b.textContent)),['Control Hub','MotionModule']);
+    await page.click('#rs-control-card [data-controller=motionmodule]');
+    await soon('MotionModule picked',()=>page.evaluate(()=>document.querySelector('#rs-control-card [data-controller=motionmodule]').getAttribute('aria-pressed')==='true'));
     await soon('Setup finds it',()=>page.evaluate(()=>/Connected to MotionModule/.test(document.querySelector('#rs-plug span')?.textContent||'')));
     // ---- Setup → MotionModule
     const step=await page.evaluate(()=>{const b=document.querySelector('#setup-view .setup-flow [data-flow=setup]');return {hidden:b.hidden,text:b.textContent.replace(/^\d+/,'')};});

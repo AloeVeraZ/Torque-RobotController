@@ -74,7 +74,6 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/setup-o
     {const kit=await page.evaluate(()=>window.DeckMechanisms.PRESETS.startermecanum.robot.odometry.pinpoint),want=[kit.xOffset,kit.yOffset];
       const pods=async()=>{const o=(await project()).robot.odometry.pinpoint;return [o.xOffset,o.yOffset];};
       const width=async w=>{await page.click('#sim-setup-step-robot');
-        if(!await page.locator('#sim-width').isVisible())await page.click('#sim-edit-measurements > summary');
         await page.fill('#sim-width',String(w));await page.press('#sim-width','Tab');await page.waitForFunction(w=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.width===w,w);};
       assert.deepEqual(await pods(),want,'the demo starts with the kit’s pods');
       for(const w of [24,12]){await width(w);assert.deepEqual(await pods(),want,`at ${w} in wide the pods stay where the kit has them`);}

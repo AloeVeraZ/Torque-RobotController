@@ -270,12 +270,13 @@ public class MyAuto implements DeckAutonomous {
         
         <section class="sim-setup-page" data-setup-page="robot" aria-labelledby="sim-setup-step-robot" hidden>
         <header class="setup-task"><h2>Set up a robot</h2><p class="hint">Enter your robot’s size and weight, or import its CAD model to fill in the dimensions.</p></header>
+      <section id="rs-control-card" aria-labelledby="rs-control-title"><h2 id="rs-control-title">Robot controller</h2><div class="sim-big-toggle">${segmented('controller',{ftc:'Control Hub',motionmodule:'MotionModule'},'Robot controller')}</div></section>
         <div id="sim-presets" class="sim-choice-cards sim-presets">${Object.entries(MECH.PRESETS).map(([id,p])=>`<button type="button" class="sim-choice" data-preset="${id}" aria-pressed="false"><strong>${p.name}</strong><span>${p.blurb}<br>${p.drive||C.drives[p.robot.drivetrain].name} · ${p.robot.length} × ${p.robot.width} in · ${p.robot.driveRpm} RPM<br>${MECH.summary(MECH.presetMechanisms(id)).replace(/, starts with \d+$/,'')}</span></button>`).join('')}</div>
         <div id="sim-preset-lock" class="sim-mech-preset" hidden><p id="sim-preset-lock-text"></p><dl id="sim-preset-about" class="sim-preset-about" hidden></dl><p id="sim-preset-note" class="hint"></p><div class="sim-preset-actions"><button type="button" class="secondary" data-preset-customize>Customize this robot</button><button type="button" class="secondary" data-preset-plan>Go to path planning</button></div></div>
         <div id="sim-robot-custom">
         <div class="sim-robot-layout"><aside class="sim-robot-specs" aria-label="Robot settings">
-        <h3>Robot size and weight</h3><p id="sim-measurements-summary" class="reading" hidden></p>
-        <p id="sim-mesh-size" hidden></p><details id="sim-edit-measurements" hidden><summary>Edit measurements</summary></details>
+        <h3>Dimensions and weight</h3>
+        <p id="sim-mesh-size" hidden></p>
         <div id="sim-measurements" class="start-xy sim-hitbox"><div><label for="sim-length">Length · in</label><input id="sim-length" type="number" min="4" max="48" step="any" data-slider-min="4" data-slider-max="48" data-slider-step="0.25"></div><div><label for="sim-width">Width · in</label><input id="sim-width" type="number" min="4" max="48" step="any" data-slider-min="4" data-slider-max="48" data-slider-step="0.25"></div><div><label for="sim-height">Height · in</label><input id="sim-height" type="number" min="1" max="48" step="any" data-slider-min="1" data-slider-max="36" data-slider-step="0.25"></div><div><label for="sim-mass">Mass · lb</label><input id="sim-mass" type="number" min="1" max="150" step="any" data-slider-min="0.5" data-slider-max="100" data-slider-step="0.1"></div></div><p id="sim-footprint" class="hint"></p>
         <div id="sim-parts" class="sim-parts" hidden><h3>Your robot’s parts</h3><p class="hint">Click a part on the model or pick one from the list, then say what it is. Click a part again to pick one inside it.</p><div id="sim-part-pick" class="sim-part-pick" hidden><p><b id="sim-part-name"></b> <span id="sim-part-path" class="hint"></span></p><div id="sim-part-roles" class="chips" role="group" aria-label="What this part is"></div><div class="sim-part-nav"><button type="button" class="text-button" id="sim-part-up">↑ Whole assembly</button><button type="button" class="text-button" id="sim-part-clear">Done</button></div></div><ul id="sim-part-list" class="sim-part-list"></ul></div></aside>
         <div class="sim-robot-cad"><div class="sim-cad-head"><div class="button-row"><button id="sim-model-open" class="secondary" type="button">Import CAD…</button><button id="sim-model-remove" class="secondary" type="button" hidden>Remove model</button></div></div>
@@ -303,7 +304,7 @@ public class MyAuto implements DeckAutonomous {
         <div id="mech-preset" class="sim-mech-preset" hidden><p id="mech-preset-text"></p><div class="sim-preset-actions"><button type="button" class="secondary" data-preset-customize>Customize this robot</button><button type="button" class="secondary" data-preset-plan>Go to path planning</button></div></div>
         <section id="mech-drive" class="sim-mech-part"><div class="sim-mech-head"><h4>Chassis</h4></div><div id="mech-chassis-clash" hidden></div><div class="sim-drive-group"><div class="sim-drive-pick"><div><label for="sim-drive-family">Drivetrain</label><select id="sim-drive-family"></select><button type="button" id="sim-customize-drive" class="text-button" hidden></button></div><div id="sim-drive-count-box"><label for="sim-drive-count" id="sim-drive-count-label">Modules</label><select id="sim-drive-count"></select></div><div id="sim-drive-steer-box"><label for="sim-drive-steer">Steering</label><select id="sim-drive-steer"><option value="crservo">Continuous servo</option><option value="servo">Servo (set position)</option><option value="dcmotor">DC motor</option></select></div></div><p id="sim-drive-parts" class="sim-drive-parts"></p><div class="sr-only" aria-hidden="true"><label for="sim-drivetrain">Drive model</label><select id="sim-drivetrain" tabindex="-1">${Object.entries(C.drives).map(([k,drive])=>`<option value="${k}"${C.driveOffered(k)?'':' disabled'}>${drive.name}</option>`).join('')}</select></div><p id="sim-drive-cad" class="hint"></p><p id="sim-drive-note" class="hint"></p></div><div id="sim-drive-settings"><span id="sim-drive-label" class="sim-mech-label">Motors &amp; power</span><div id="sim-wheel-type-box"><label for="sim-wheel-type">Mecanum wheels</label><select id="sim-wheel-type">${MECH.KIT.wheels.map(w=>`<option value="${w.mm}">${w.name}</option>`).join('')}<option value="other">Other: type the diameter</option></select></div><div class="start-xy"><div><label for="sim-rpm">Wheel RPM</label><input id="sim-rpm" type="number" min="30" max="6000" data-slider-max="6000" step="any" data-slider-step="1" data-slider-min="50"></div><div id="sim-wheel-box"><label for="sim-wheel">Wheel diameter · mm</label><input id="sim-wheel" type="number" min="20" max="300" step="any" data-slider-min="24" data-slider-max="200"></div></div><div id="mech-wheels-find" class="sim-wheels-find" hidden></div><div id="sim-ftc-drive-settings"><label for="sim-maxspeed">Default auto chassis motor power · 0–1</label><input id="sim-maxspeed" type="number" min="0" max="1" data-slider-max="1" data-slider-step="0.05" step="any"><label for="sim-drive-style">TeleOp driving style</label><select id="sim-drive-style"><option value="robot">Robot-centric</option><option value="field">Field-centric</option></select></div></div><div id="mech-drive-ports" class="sim-wire-block"></div></section>
 
-        <section id="mech-controller" class="sim-mech-part sim-mech-controller"><div class="sim-pick-cards sim-controller-cards" role="group" aria-label="What runs your robot"><button type="button" class="sim-pick-card" data-controller="ftc" aria-pressed="false"><b>FTC Control Hub</b><small>The REV Control Hub that FTC robots use. Motors, servos and sensors plug into its ports, and it has a built-in IMU.</small></button><button type="button" class="sim-pick-card" data-controller="motionmodule" aria-pressed="false"><b>MotionModule</b><small>Uses fixed motor channels and its own IMU.</small></button></div><p id="mech-controller-note" class="hint"></p><div id="mech-controller-body"><div id="mech-controller-imu"></div><button type="button" id="mech-mm-configure" class="secondary" hidden>Configure motor channels</button></div></section>
+        <section id="mech-controller" class="sim-mech-part sim-mech-controller"><p id="mech-controller-note" class="hint"></p><div id="mech-controller-body"><div id="mech-controller-imu"></div><button type="button" id="mech-mm-configure" class="secondary" hidden>Configure motor channels</button></div></section>
         
         <div id="mech-picker" hidden></div>
         <div id="mech-intakes"></div><section id="mech-feeder" class="sim-mech-part" hidden><div class="sim-mech-head"><h4>Feeder</h4></div><div class="sim-wire-block" data-wire-for="feeder"></div><div id="mech-feeder-worked"></div><div class="sim-worked-fields" id="mech-worked-feeder" data-worked-fields="feeder" hidden><label class="check sim-with-intake" for="mech-with-intake"><input id="mech-with-intake" type="checkbox"> Turns together with the intake rollers</label><div class="start-xy"><div><label for="mech-transfer">Transfer time · s</label><input id="mech-transfer" type="number" min="0" max="10" step="any" data-slider-max="4" data-slider-step="0.05"></div><div><label for="mech-index">Indexing time · s</label><input id="mech-index" type="number" min="0" max="5" step="any" data-slider-max="2" data-slider-step="0.05"></div></div></div></section>
@@ -392,7 +393,6 @@ public class MyAuto implements DeckAutonomous {
   // Setup (its own app view): the electronics on the robot and what is plugged into them, typed in or read from the Control
   // Hub's configuration. Simulate and Calibrate work from this.
   if(setupRoot)setupRoot.innerHTML=`<div class="cal-page">${setupFlow}<section class="start-controls sim-panel sim-robot-panel" id="rs-step-robot" aria-label="Robot setup" hidden></section><div class="cal-grid" id="rs-step-setup" hidden><div class="cal-flow">
-      <section class="cal-card" id="rs-control-card" aria-labelledby="rs-control-title"><h2 id="rs-control-title">Robot control system</h2><div class="sim-big-toggle">${segmented('controller',{ftc:'FTC Control Hub',motionmodule:'MotionModule'},'Robot control system')}</div></section>
       <section class="cal-card" id="rs-robot-card" aria-labelledby="rs-robot-title"><h2 id="rs-robot-title">Your robot</h2><p id="rs-plug" class="rs-plug" role="status"><i class="dot"></i><span>Plug the Control Hub into this computer with a USB-C cable, or join its Wi-Fi, with the robot switched on.</span></p>
         <ul id="rs-checks" class="rs-checks" hidden></ul><p id="rs-status" class="hint" role="status"></p><p id="rs-scan-stuck" class="hint" role="status" hidden></p><p id="rs-matched" hidden></p>
         <div class="button-row"><button id="rs-read" class="secondary" type="button">Check again</button><button id="rs-scan" class="secondary" type="button">Scan</button></div></section>
@@ -420,7 +420,7 @@ public class MyAuto implements DeckAutonomous {
   {const host=document.createElement('div');host.id='sim-dialogs';document.body.append(host);for(const view of [root,setupRoot,calRoot,exportRoot].filter(Boolean))for(const d of view.querySelectorAll('dialog'))host.append(d);roots.push(host);}
   // The robot's pages are Simulate's markup and share its code, shown in Setup's view; Robot opens with the control system.
   function showSetupTools(open){$('#setup-tools').hidden=!open;$('#setup-tools-toggle').setAttribute('aria-expanded',String(open));}
-  if(setupRoot){const pages=$('#sim-panel-setup');$('#rs-step-robot').append(pages);pages.querySelector('#sim-robot-custom').after($('#rs-control-card'));
+  if(setupRoot){const pages=$('#sim-panel-setup');$('#rs-step-robot').append(pages);
     const toolToggle=$('#setup-tools-toggle');
     toolToggle.onclick=()=>showSetupTools($('#setup-tools').hidden);
   }
@@ -1784,13 +1784,12 @@ public class MyAuto implements DeckAutonomous {
     // An adjustable kit shows its measurements below. A built-in demo's card lists its own.
     const r=project.robot;$('#sim-preset-note').textContent=preset?`${C.drives[r.drivetrain].name}, ${r.length} × ${r.width} in, ${r.massLb} lb, ${r.driveRpm} RPM wheels; ${MECH.summary(project.mechanisms).replace(/\.$/,'')}.`:'';$('#sim-preset-note').hidden=!preset||adjust||builtin(project.setupId);
     $('#sim-preset-lock').hidden=!lock;$('#ctl-preset').hidden=!lock;$('#mech-preset').hidden=!fixed;
-    // The Robot step shows a preset as its card alone; one a team builds itself (adjustable: the Starter Mecanum kit)
-    // also shows its size, weight, wheels and power, and its wiring stays open in Robot controller.
+    // The kit keeps its own CAD and drivetrain while students edit its measurements.
     document.querySelector('[data-setup-page=robot]').dataset.preset=!lock?'':adjust?'adjust':'fixed';
     if(lock){const route=builtin(project.setupId)&&L().pins.length?' Its route is planned and optimized, so you can press Run in Simulate → Run & review.':'';
       const kept=project.customRobot?` Your own robot${project.customRobot.model?.name?` (${project.customRobot.model.name})`:''} is kept. Choose Custom robot to bring it back.`:'';
-      $('#sim-preset-lock-text').textContent=adjust?`This mecanum setup starts with goBILDA Strafer dimensions. Check them against your robot. Add odometry in Mechanisms → Chassis.${kept}`:
-        builtin(project.setupId)?`${project.setupName} is ready to run. To set up your own robot, press New.`:
+      $('#sim-preset-lock-text').textContent=adjust?`This kit starts with goBILDA Strafer dimensions. ${builtin(project.setupId)?'Changing the controller creates an editable copy.':'You can change the controller to customize this setup.'}${kept}`:
+        builtin(project.setupId)?`${project.setupName} is ready to run. Editing its dimensions or controller creates a custom copy.`:
         `${preset.name} is ready to drive.${route}${kept} Choose Customize this robot to make your own copy.`;
       $('#ctl-preset-text').textContent=adjust?`The ${preset.name} runs on one Control Hub and uses its built-in IMU. Below, say where each motor is plugged in, whether its encoder cable is connected and whether odometry is plugged in, or set them up from your Control Hub.`
         :`These are the ${preset.name} preset’s controller, sensors and wiring, and they can’t be changed. To change them, choose Customize this robot (Custom robot, in Setup → Robot).`;
@@ -1802,14 +1801,7 @@ public class MyAuto implements DeckAutonomous {
     // names and the robot's configuration are Setup → Configure's.
     {const cols=$('#sim-ctl-cols'),body=$('#mech-controller-body'),imu=$('#mech-controller-imu');
       if(cols.parentElement!==body)body.append(cols);if(body.firstElementChild!==imu)body.prepend(imu);}
-    $('#sim-robot-custom').toggleAttribute('data-locked',lock);{const card=$('#rs-control-card');if(card){card.inert=lock;card.toggleAttribute('data-locked',lock);}}const ctl=document.querySelector('[data-setup-page=controller]');
-    $('#sim-robot-custom .sim-robot-specs').inert=fixed;
-    const disclosure=$('#sim-edit-measurements'),fields=$('#sim-measurements'),measurementsKey=`${project.setupId}/${id||''}`;
-    const starter=adjust&&id==='startermecanum';
-    disclosure.hidden=$('#sim-measurements-summary').hidden=!starter;
-    if(disclosure.dataset.setup!==measurementsKey){disclosure.dataset.setup=measurementsKey;disclosure.open=false;}
-    if(starter&&fields.parentElement!==disclosure)disclosure.append(fields);
-    if(!starter&&fields.parentElement===disclosure)disclosure.after(fields);
+    $('#sim-robot-custom').toggleAttribute('data-locked',lock);const ctl=document.querySelector('[data-setup-page=controller]');
     // A kit's size, weight, wheel speed and wheel size start as goBILDA's Strafer and are open, so any team's mecanum chassis runs its route.
     for(const el of [document.querySelector('#sim-robot-custom .sim-hitbox'),$('#sim-rpm')?.closest('.start-xy')])if(el){el.inert=false;el.toggleAttribute('data-kit-fixed',false);}
     // Its odometry, when it has any, sits where goBILDA's pods go: set values, shown and not asked for.
@@ -1912,6 +1904,13 @@ public class MyAuto implements DeckAutonomous {
       if(a==='cancel'){presetPicking=false;presetPanel();setupSteps();return;}if(a==='new')return switchSetup('preset:'+id);}
     await usePreset(id);}
   // A preset's built-in setup is customized as a copy, so the preset stays as it is.
+  async function editPresetOnRobotPage(){
+    if(!builtin(project.setupId)){customRobot();return true;}
+    if(project.setups.length>=20){robotPanel(true);status('#sim-footprint','The robot library is full. Remove a saved robot before editing a copy.');return false;}
+    const section=$('[data-setup-page=robot]');section.inert=true;
+    try{return !!await cloneSetup(project.setupId,false);}
+    finally{section.inert=false;}
+  }
   async function customizeBuiltin(){await cloneSetup(project.setupId);}
   for(const b of $$('[data-robot-source]'))b.onclick=()=>{if(b.dataset.robotSource==='preset'){if(!project.robotPreset){presetPicking=true;presetPanel();setupSteps();}return;}
     if(presetPicking&&!project.robotPreset){presetPicking=false;presetPanel();setupSteps();return;}if(builtin(project.setupId))return void customizeBuiltin();if(project.robotPreset)void restoreCustom();};
@@ -1927,13 +1926,12 @@ public class MyAuto implements DeckAutonomous {
     wheelTypePanel();
     $('#sim-confirm-measurements').hidden=!project.needsCad||!!project.model;
     const r=project.robot;for(const [id,value] of Object.entries({'#sim-drivetrain':r.drivetrain,'#sim-length':r.length,'#sim-width':r.width,'#sim-height':r.heightIn,'#sim-mass':r.massLb,'#sim-rpm':r.driveRpm,'#sim-wheel':r.wheelDiameterMm,'#sim-drive-style':r.driveStyle,'#sim-appearance':r.appearance,'#sim-localization':project.sensors.localization,'#sim-maxspeed':project.tuning.maxPathSpeed??.8}))inputValue(id,value,committed);
-    $('#sim-measurements-summary').textContent=`${r.length} in long, ${r.width} in wide, ${r.heightIn} in high · ${r.massLb} lb`;
     const f=geometry().footprint,hitbox=C.chassisHitbox(r)?`Hitbox: the chassis, ${(f.front+f.rear).toFixed(2)} × ${(f.half*2).toFixed(2)} in.`:`Hitbox: ${f.front.toFixed(2)} in front, ${f.rear.toFixed(2)} in rear, ${f.half.toFixed(2)} in each side.`;let text='';
     const ext=field.extents(start.heading,C.footprint(r)),bounds=geometry().bounds;if(ext[1]-ext[0]>bounds.x1-bounds.x0||ext[3]-ext[2]>bounds.y1-bounds.y0)text+='This robot does not fit on this field at the chosen heading. Make the field bigger or the robot smaller.';
     if(info){const e=info.robot;if(e.length!==r.length||e.width!==r.width)text+=` (Using ${e.length} × ${e.width} in, the closest size the physics supports.)`;}
     $('#sim-footprint').textContent=text.trim();$('#sim-footprint').title=hitbox;inputValue('#sim-clearance',L().clearance);pressed('style',C.drives[r.drivetrain].holonomic?L().style:'sharp');rotatePanel();for(const button of $$('[data-style]'))button.disabled=!C.drives[r.drivetrain].holonomic&&button.dataset.style!=='sharp';
     const d=C.drives[r.drivetrain];$('#sim-drive-note').textContent='';
-    const s=C.sensors[project.sensors.localization],motion=project.controller==='motionmodule';pressed('controller',project.controller);if(!project.controllerSet)for(const b of $$('#mech-controller [data-controller]'))b.setAttribute('aria-pressed','false');$('#mech-controller-note').textContent=project.controllerSet&&!motion&&project.calibration?.hub?.config?`The Control Hub was filled in from “${project.calibration.hub.config.name}” in Setup.`:'';$('#sim-controller-now').textContent=`${motion?'MotionModule':`FTC Control Hub${project.calibration?.hub?.config?`, filled in from “${project.calibration.hub.config.name}” in Setup`:''}`}. Change it in Setup → Robot.`;$('#sim-controller-note').textContent=motion?'To track its position, a MotionModule robot needs 2 or 3 odometry pods or an OTOS. Without them, it drives by time.':'';
+    const s=C.sensors[project.sensors.localization],motion=project.controller==='motionmodule';pressed('controller',project.controller);$('#mech-controller-note').textContent=project.controllerSet&&!motion&&project.calibration?.hub?.config?`The Control Hub was filled in from “${project.calibration.hub.config.name}” in Setup.`:'';$('#sim-controller-now').textContent=`${motion?'MotionModule':`FTC Control Hub${project.calibration?.hub?.config?`, filled in from “${project.calibration.hub.config.name}” in Setup`:''}`}. Change it in Setup → Robot.`;$('#sim-controller-note').textContent=motion?'To track its position, a MotionModule robot needs 2 or 3 odometry pods or an OTOS. Without them, it drives by time.':'';
     $('#sim-ftc-drive-settings').hidden=motion;$('#sim-drive-label').textContent=motion?'Wheels':'Motors & power';$('#mech-mm-configure').hidden=!motion;
     const select=$('#sim-localization');if(select.dataset.forController!==project.controller){select.innerHTML=options(Object.fromEntries(C.sensorChoices(project.controller).map(k=>[k,C.sensors[k].name])),project.sensors.localization);select.dataset.forController=project.controller;}inputValue('#sim-localization',project.sensors.localization);select.disabled=false;
     const device=['fused','optical'].includes(project.sensors.localization),sources=device?{device:project.sensors.localization==='fused'?'Pinpoint integrated IMU':'OTOS integrated IMU'}:motion?{module:'MotionModule IMU',external:'Separate IMU over I²C'}:{hub:'Control Hub built-in IMU',external:'Separate IMU over I²C'};
@@ -1946,9 +1944,20 @@ public class MyAuto implements DeckAutonomous {
     transport();queueMicrotask(stageMarks);
   }
   const settle=()=>{project=sanitize(project);save();changed('robot');reload();};
-  const num=(id,set)=>{$(id).onchange=e=>{const v=e.target.valueAsNumber,min=parseFloat(e.target.min),max=parseFloat(e.target.max);e.target.setCustomValidity('');if(!finite(v)||finite(min)&&v<min||finite(max)&&v>max){e.target.setCustomValidity(`Enter a number${finite(min)?` at least ${min}`:''}${finite(max)?` and no more than ${max}`:''}.`);e.target.reportValidity();return;}set(v);settle();robotPanel(true);};$(id).oninput=e=>e.target.setCustomValidity('');};
-  $('#sim-edit-measurements').addEventListener('toggle',e=>{
-    const box=e.currentTarget;if(!box.hidden&&!box.open&&[...box.querySelectorAll('input[type=number]')].some(unusable))box.open=true;});
+  function num(id,set){
+    const field=$(id);
+    field.oninput=()=>field.setCustomValidity('');
+    field.onchange=async()=>{
+      const v=field.valueAsNumber,min=parseFloat(field.min),max=parseFloat(field.max);
+      field.setCustomValidity('');
+      if(!finite(v)||finite(min)&&v<min||finite(max)&&v>max){
+        field.setCustomValidity(`Enter a number${finite(min)?` at least ${min}`:''}${finite(max)?` and no more than ${max}`:''}.`);
+        field.reportValidity();return;
+      }
+      if(field.closest('#sim-measurements')&&project.robotPreset&&!MECH.PRESETS[project.robotPreset].adjustable&&!await editPresetOnRobotPage())return;
+      set(v);settle();robotPanel(true);
+    };
+  }
   // Bundled chassis CAD is only in personal local builds; public releases show the plain footprint.
 
   const chassisFor=drive=>{const id=drive==='mecanum'?'strafer':'plain';return builtins.has(id)?id:'plain';};
@@ -1980,7 +1989,7 @@ public class MyAuto implements DeckAutonomous {
   // CAD, hub, Pinpoint and pods stay where they are.
   const manual=()=>{if(project.model)project.model.autoSize=false;const kit=MECH.PRESETS[project.robotPreset];if(kit?.adjustable)project.robot=C.robot({...project.robot,...kitFix(kit,project.robot)},project.controller);};
   num('#sim-length',v=>{project.robot.length=v;manual();});num('#sim-width',v=>{project.robot.width=v;manual();});num('#sim-mass',v=>{project.robot.massLb=v;entered('mass');});num('#sim-rpm',v=>{project.robot.driveRpm=v;entered('rpm');});
-  num('#sim-height',v=>project.robot.heightIn=v);num('#sim-wheel',v=>{project.robot.wheelDiameterMm=v;wheelTypePanel.other=!MECH.KIT.exact(v);entered('wheel');});
+  num('#sim-height',v=>{project.robot.heightIn=v;manual();});num('#sim-wheel',v=>{project.robot.wheelDiameterMm=v;wheelTypePanel.other=!MECH.KIT.exact(v);entered('wheel');});
   // Mecanum wheels: the three sets the kit's CAD has, or Other for a typed diameter (the only time the diameter box shows).
   // On the kit a set brings its own size over the wheels, where it still has the last set's, and lifts or lowers the
   // typed heights of its hub and Pinpoint with the axles.
@@ -1998,7 +2007,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   $('#sim-imu-source').onchange=e=>{project.imuSource=e.target.value;save();robotPanel();reload();};
   // How the Control Hub is mounted is set in one place, its card under Chassis → Control Hub (ui/sim-wiring.js boardHtml:
   // Logo faces and USB ports face, beside where it sits).
-  for(const b of $$('[data-controller]'))b.onclick=()=>{if(project.controller===b.dataset.controller){if(!project.controllerSet){project.controllerSet=true;save();robotPanel();mechanismsPanel();}return;}project.controllerSet=true;const oldKey=project.controller==='motionmodule'?'motionSensors':'ftcSensors';project[oldKey]={...project.sensors,imuSource:project.imuSource,driveAmps:project.robot.driveAmps};const oldAmps=project.robot.driveAmps;project.controller=b.dataset.controller;project.robot.driveAmps=project.controller==='ftc'?C.current(oldAmps,'ftc'):C.electrical.motionmodule.defaultAmps;const saved=project[project.controller==='motionmodule'?'motionSensors':'ftcSensors'];if(saved?.driveAmps)project.robot.driveAmps=C.current(saved.driveAmps,project.controller);project.sensors=saved?{...saved}:{localization:C.localization(project.controller)};project.imuSource=saved?.imuSource||(project.controller==='motionmodule'?'module':'hub');if(project.controller==='motionmodule')project.program.kind='route';save();robotPanel();mechanismsPanel();programPanel();practicePanel(null);void placeModel();reload();};
+  for(const b of $$('[data-controller]'))b.onclick=async()=>{if(project.controller===b.dataset.controller){if(!project.controllerSet){project.controllerSet=true;save();robotPanel();mechanismsPanel();}return;}if(project.robotPreset&&!await editPresetOnRobotPage())return;project.controllerSet=true;const oldKey=project.controller==='motionmodule'?'motionSensors':'ftcSensors';project[oldKey]={...project.sensors,imuSource:project.imuSource,driveAmps:project.robot.driveAmps};const oldAmps=project.robot.driveAmps;project.controller=b.dataset.controller;project.robot.driveAmps=project.controller==='ftc'?C.current(oldAmps,'ftc'):C.electrical.motionmodule.defaultAmps;const saved=project[project.controller==='motionmodule'?'motionSensors':'ftcSensors'];if(saved?.driveAmps)project.robot.driveAmps=C.current(saved.driveAmps,project.controller);project.sensors=saved?{...saved}:{localization:C.localization(project.controller)};project.imuSource=saved?.imuSource||(project.controller==='motionmodule'?'module':'hub');if(project.controller==='motionmodule')project.program.kind='route';save();robotPanel();mechanismsPanel();programPanel();practicePanel(null);void placeModel();reload();};
   for(const [id,key]of TIMED_FIELDS)num(id,v=>project.timing[key]=v);
   // Sensors as a list: the IMU, at most one position sensor and drive encoders. The list decides the sensing the
   // simulator runs and the exports set up (2 pods → odometry, Pinpoint → its 2 pods and IMU, encoders alone → drive
@@ -3374,15 +3383,15 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   function openSetupAt(){flowChosen=true;const resume=!project.setupDone;setupStep=resume&&project.setupStep||'robot';if(stepHidden(setupStep))setupStep=SETUP_ORDER.find(s=>!stepHidden(s))||'robot';flowStep=setupStep;setupStepPanel();flowMarks();if(!resume)project.setupFocus='';if(!setupShown)void api.page?.('setup');}
   function resumePlace(){const id=!project.setupDone&&project.setupFocus;if(!id)return;
     setTimeout(()=>{const el=document.getElementById(id);if(!el||!el.closest(`[data-setup-page=${setupStep}]`)||el.closest('[hidden]'))return;for(let d=el.closest('details');d;d=d.parentElement?.closest('details'))d.open=true;el.scrollIntoView({block:'center'});el.focus({preventScroll:true});},150);}
-  // A clone is "<name> copy", placed after the original and opened for editing (its name first).
-  async function cloneSetup(id){
+  // Keep the original when a built-in robot is customized, and give each copy its own field IDs.
+  async function cloneSetup(id,rename=true){
     save();if(project.setups.length>=20)return status('#start-status','You can have up to 20 robots.');const source=project.setups.find(s=>s.id===id);if(!source||!keepVirtualDraft())return;
     const names=new Set(project.setups.map(s=>s.name)),base=source.name.slice(0,32);let name=`${base} copy`;for(let n=2;names.has(name);n++)name=`${base} copy ${n}`;
     // The copy gets its own field ids, so it never updates the original's kept export file.
     const data=JSON.parse(JSON.stringify(source.data));for(const l of data.layouts||[]){const old=l.id;l.id=newId();if(data.active===old)data.active=l.id;}if(data.export)data.export.keep=false;
     const entry={id:newId(),name,data};project.setups.splice(project.setups.indexOf(source)+1,0,entry);
     // A demo's copy is a robot of your own: everything on it can be changed (its CAD is made when the copy opens).
-    await switchSetup(entry.id);if(builtin(id)){customRobot();setupSteps();}status('#start-status',`Cloned “${source.name}”. You are editing the copy; the original is unchanged.`);renameSetup();
+    await switchSetup(entry.id);if(project.setupId!==entry.id)return;if(builtin(id)){customRobot();setupSteps();}status('#start-status',`Cloned “${source.name}”. You are editing the copy; the original is unchanged.`);if(rename)renameSetup();return entry.id;
   }
   function deleteSetup(id){
     if(project.setups.length<2||builtin(id))return;if(id!==project.setupId){project.setups=project.setups.filter(s=>s.id!==id);save();setupPanel();return;}

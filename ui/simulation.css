@@ -287,7 +287,7 @@
 /* A preset robot: its settings shown but locked (inert), the CAD preview without its editing controls. */
 .sim-mech-preset p{flex:1 1 320px}.sim-preset-actions{display:flex;gap:8px;flex-wrap:wrap}
 #sim-robot-custom[data-locked] :is(.sim-side-assignments,#sim-units-box,#sim-model-help,#sim-orientation-summary,#sim-part-pick,#sim-model-remove){display:none!important}
-#sim-robot-custom .sim-robot-specs[inert],.sim-setup-page .sim-setup-cols[inert]{opacity:.72}
+.sim-setup-page .sim-setup-cols[inert]{opacity:.72}
 .sim-mech-preset{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}.sim-mech-preset p{margin:0;font-size:var(--text-md)}
 /* Sensors list */
 .sim-robot-file{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 12px}.sim-robot-file .hint{flex-basis:100%;margin:0}
@@ -498,12 +498,12 @@
 #setup-view #setup-tools-toggle{display:inline-flex;align-items:center;gap:4px;flex:none;margin-inline-start:auto;min-height:var(--h-lg);white-space:nowrap}
 #setup-tools-toggle[aria-expanded=true] .ui-icon{rotate:180deg}
 #setup-tools{margin-inline-start:auto;text-align:end}
-:is([data-setup-page=robot][data-preset=adjust],[data-setup-page=robot][data-preset=fixed]) :is(.setup-task,#rs-control-card,[data-preset-plan]){display:none!important}
+:is([data-setup-page=robot][data-preset=adjust],[data-setup-page=robot][data-preset=fixed]) :is(.setup-task,[data-preset-plan]){display:none!important}
 [data-setup-page=mechanisms]>h2+.hint{display:none}
 [data-setup-page=mechanisms]:has(#mech-add:disabled,#mech-add[hidden])>.setup-task>span{display:none}
 .setup-task h2{margin:0 0 4px}.setup-task p{margin:0 0 14px}
 #sim-panel-setup p.setup-task{margin:0 0 10px}
-#rs-control-card{margin-block:16px 0}
+#rs-control-card{margin-block:0 var(--space-3)}
 .sim-setup-nav{flex-wrap:wrap}
 @media(min-width:1000px) and (min-height:560px){
   #setup-view:has(#rs-step-robot:not([hidden]) [data-setup-page=robot]:not([hidden],[data-preset=adjust],[data-preset=fixed]) #sim-model-box[hidden]){height:auto}
@@ -515,8 +515,8 @@
 .sim-big-toggle{margin:4px 0 14px}.driver-station .sim-big-toggle .segmented>button{min-height:52px;font-size:var(--text-base)}
 .driver-station .sim-choice:hover:not(:where([data-touch] *)){border-color:var(--text)}.sim-choice[aria-pressed=true] strong::after{content:' ✓';color:var(--accent)}
 .sim-presets{margin-bottom:12px}#sim-preset-lock #sim-preset-note{margin:6px 0 0}
-/* A preset robot is its card alone; the adjustable one (Starter Mecanum) also shows its size, weight, wheels and power. */
-[data-setup-page=robot][data-preset=fixed] #sim-robot-custom{display:none}
+/* Fixed presets show the editable measurements and controller alongside their preset information. */
+[data-setup-page=robot][data-preset=fixed] :is(.sim-robot-cad,#sim-parts){display:none}
 /* The kit: its CAD shows and turns as any robot's does, but is not swapped, re-sided or re-scaled; the numbers goBILDA lists are greyed. */
 [data-setup-page=robot][data-preset=adjust] :is(#sim-parts,.sim-drive-group,#sim-mesh-size,.sim-robot-save,.sim-cad-head .button-row,#sim-model-drop,.sim-side-assignments,#sim-units-box){display:none!important}
 [data-kit-fixed]{opacity:.6}
@@ -918,7 +918,7 @@
 .sim-mech-type-warn{color:var(--warn,#b7791f)!important}
 .sim-mech-add-dialog .sim-mech-types{border:0;padding:0;margin:0;background:none;box-shadow:none}
 /* Chassis → Robot controller: Control Hub or MotionModule, then its settings in one column. Position sensing has its own tiles. */
-#mech-controller .sim-ctl-choice,#mech-controller #sim-ctl-sensors{display:none}#mech-controller .sim-setup-cols{display:block}#mech-controller[data-unset] #mech-controller-body,#mech-controller[data-unset] #mech-controller-note{display:none}.sim-controller-cards{grid-template-columns:repeat(2,minmax(0,1fr))}#mech-controller #sim-hub-mount{margin:4px 0 8px}
+#mech-controller .sim-ctl-choice,#mech-controller #sim-ctl-sensors{display:none}#mech-controller .sim-setup-cols{display:block}#mech-controller[data-unset] #mech-controller-body,#mech-controller[data-unset] #mech-controller-note{display:none}#mech-controller #sim-hub-mount{margin:4px 0 8px}
 #mech-controller .sim-imu-port{margin:4px 0 10px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-box)}#mech-controller .sim-imu-port .hint{margin:6px 0 0}
 #mech-controller .sim-imu-port .start-xy{grid-template-columns:1fr}
 
@@ -1022,11 +1022,10 @@
 /* Hubs with no Control Hub: this robot's own hubs, + and − on the counts. */
 #rs-hubs .rs-sample-stepper{gap:10px;align-items:center}.driver-station #rs-hubs .rs-sample-stepper>button{flex:0 0 32px;width:32px;height:32px;border:1px solid var(--line-strong);border-radius:50%;background:var(--control)}.driver-station #rs-hubs .rs-sample-stepper>button:disabled{opacity:.4}
 /* What runs the robot is picked once, in Setup → Robot. */
-#mech-controller .sim-controller-cards{display:none}
 /* Setup → Robot opens with the control system on one row, so the model keeps its room on a Steam Deck. A narrow window
    puts the choice under its title instead of squeezing it. */
-#setup-view #rs-control-card{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:6px 6px 6px 16px}#setup-view #rs-control-card>h2{flex:none;margin:0}#setup-view #rs-control-card>.sim-big-toggle{flex:1 1 320px;min-width:0;margin:0}
-@media (max-width:860px){#setup-view #rs-control-card{padding:10px 12px}}
+#setup-view #rs-control-card{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:0}#setup-view #rs-control-card>h2{flex:none;margin:0}#setup-view #rs-control-card>.sim-big-toggle{flex:1 1 320px;min-width:0;margin:0}
+
 /* The standalone programmers use their own USB device. Keep just Setup's title and tools above them. */
 #setup-view:has(:is(#rs-step-axon,#rs-step-swyft):not([hidden])) :is(.sim-setup-bar > :not(#workspace-title,#setup-tools-toggle),.sample-banner){display:none}
 #setup-view :is(.rs-axon,.rs-swyft)[hidden]{display:none}
