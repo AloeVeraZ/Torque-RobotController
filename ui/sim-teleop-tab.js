@@ -138,14 +138,16 @@
       files(b,can,src);auto(b);if(dom)kick();}
     // Save to a file: the TeleOp, the calibration class and the robot configuration, each saved or copied for the team's own code.
     function files(b,can,src){if(!o.filesBox)return;const values=o.values?.()||null,config=!!o.config?.can?.();
-      const html=`<h3 class="cal-group-title">TeleOp</h3><p class="hint">This is the code Send to robot puts on the robot as “${esc(b.tele.opMode||b.state.name||T.FULL_OP_MODE)}”. Save it as a file or copy it to use in your team’s own code.</p>
+      const extraOpen=o.filesBox.querySelector?.('.rt-file-options')?.open??(dom&&document.documentElement.dataset.workspaceMode==='advanced');
+      const html=`<h2>Save TeleOp code</h2><p class="hint">Save “${esc(b.tele.opMode||b.state.name||T.FULL_OP_MODE)}” to use in your team’s own code.</p>
         ${b.tele.error?`<p class="cal-sense-note bad">${esc(b.tele.error)}</p>`:''}
-        <div class="button-row"><button type="button" class="secondary" data-rt="save"${can?'':' disabled'}>Save as a file…</button><button type="button" class="secondary" data-rt="copy"${can?'':' disabled'}>Copy</button><span class="hint" role="status" data-rt-saved>${esc(savedNote)}</span></div>
+        <div class="button-row"><button type="button" class="primary" data-rt="save"${can?'':' disabled'}>Save source file…</button><button type="button" class="secondary" data-rt="copy"${can?'':' disabled'}>Copy code</button><span class="hint" role="status" data-rt-saved>${esc(savedNote)}</span></div>
         ${src?`<details class="usb-facts"><summary>See the code</summary><pre class="cal-cam-code cal-chassis-code" data-rt-code>${esc(src)}</pre></details>`:''}
+        <details class="sim-fold rt-file-options" data-workspace-details${extraOpen?' open':''}><summary>${config?'Calibration and robot configuration':'Calibration files'}</summary>
         <h3 class="cal-group-title">Calibration code</h3>${values?`<p class="hint">TorqueCalibration.java holds everything Calibrate measured on this robot. Save the Java class, or save the raw numbers as JSON.</p>
         <div class="button-row"><button type="button" class="secondary" data-rt="values-java">Save the Java class…</button><button type="button" class="secondary" data-rt="values-json">Save as JSON…</button><button type="button" class="secondary" data-rt="values-copy">Copy</button><span class="hint" role="status" data-rt-values-saved>${esc(valuesSaved)}</span></div>`:'<p class="hint">Nothing is measured yet. Measure the robot in Calibrate → Mechanisms and Calibrate → Camera first.</p>'}
         ${config?`<h3 class="cal-group-title">Robot configuration</h3><p class="hint">The robot’s configuration from Setup, with every device on its port, as an .xml file.</p>
-        <div class="button-row"><button type="button" class="secondary" data-rt="config">Save as a file…</button><span class="hint" role="status" data-rt-config-saved>${esc(configNote)}</span></div>`:''}`;
+        <div class="button-row"><button type="button" class="secondary" data-rt="config">Save configuration…</button><span class="hint" role="status" data-rt-config-saved>${esc(configNote)}</span></div>`:''}</details>`;
       if(html!==filesDrawn){filesDrawn=html;o.filesBox.innerHTML=html;}}
     // Sent by itself: when the tab is showing, a robot is connected, nothing else is using it, and what is on the robot
     // is not what is written now. It waits a moment, so a run of changes goes as one.

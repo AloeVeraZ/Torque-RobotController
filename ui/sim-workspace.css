@@ -48,6 +48,8 @@
 .sim-plan-checks .sim-diagnostics li:is(.sim-issue,.warn){border:0!important;box-shadow:none;background:var(--danger-bg);color:var(--text)}
 .sim-plan-checks .sim-diagnostics li.warn{background:var(--warning-bg)}
 #sim-plan-diagnostics>.hint{font-size:var(--text-xs);line-height:1.4;margin:8px 0 0;padding-top:10px;border-top:1px solid var(--line);color:var(--muted)}
+:root[data-workspace-mode=simple] #sim-plan-diagnostics:not(:has(li:is(.sim-issue,.warn))),
+:root[data-workspace-mode=simple] #sim-plan-diagnostics>.hint{display:none}
 #sim-live-status[hidden]+#sim-plan-diagnostics{display:none}
 /* What the export proves and what is left to do on the robot: folded under the checks until asked for. */
 /* Stacked layouts put the card over the field, so it folds to its head and opens on a tap. */
@@ -374,6 +376,16 @@ body.sim-workspace{overflow:hidden}
 .sim-path-bar .sim-edit-tools{flex:1;min-width:0;margin:0}
 .sim-workspace #sim-route-step .sim-settings-page>.sim-settings-unit:first-child>h2{display:none}
 .sim-path-bar .primary{flex:none;min-height:34px;padding:4px 12px;white-space:nowrap}
+.sim-path-guide{display:none}
+:root[data-workspace-mode=simple] #sim-route-step:has(.sim-path-row) .sim-path-guide{display:block;margin:6px 0 10px}
+.sim-path-bar .sim-edit-tools>button{flex:1;white-space:normal}
+#sim-demo-note{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding-block:8px}
+#sim-demo-note p{flex:1 1 180px;margin:0}
+.sim-path-tools{margin-top:0}
+.sim-path-tools [data-tool=draw][aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft)}
+.sim-path-list .sim-path-options{margin-top:8px;padding-top:4px}
+.sim-path-list .sim-stop-row .sim-path-options{margin-top:4px;border:0}
+.sim-path-list .sim-stop-row>.sim-path-body:has(details:not([open])){padding-bottom:0}
 /* Editing help: opens over the path list from the ? beside + Add path. */
 #sim-route-step .sim-settings-page{position:relative}
 .sim-path-bar .sim-help-button{flex:none;min-width:34px;min-height:34px;padding:4px;font-weight:600}
@@ -551,6 +563,14 @@ body.sim-workspace{overflow:hidden}
 .sim-route-space #sim-plan-status{margin:8px 0 0;font-size:var(--text-xs);line-height:1.4;color:var(--muted);min-height:0}
 .sim-route-space #sim-plan-status:empty,.sim-route-space .sim-tested:empty{display:none}
 .sim-route-space .sim-tested{margin-top:6px;font-size:var(--text-xs)}
+.sim-route-space .sim-route-options{margin-top:4px;padding-top:4px}
+.sim-route-space .sim-route-options>summary{font-size:var(--text-sm)}
+:root[data-workspace-mode=simple] #simulation-view #sim-route-space{width:100%!important}
+:root[data-workspace-mode=simple] .sim-route-options{border-top:0}
+#sim-export-recommended:has(.sim-format:not([hidden])){margin-top:16px}
+#sim-export-status:empty{display:none}
+:root[data-workspace-mode=simple] :is(#export-auto-pane-send,#export-auto-pane-files,#export-teleop-pane-files)>:first-child{max-width:720px}
+:root[data-workspace-mode=simple] #sim-export-recommended .sim-format strong::after{content:none}
 .driver-station #sim-plan-next.blocked{background:var(--warning-bg);border-color:var(--warning);color:var(--text)}
 #sim-route-step .button-row{margin-top:8px}
 #sim-wheel-box[hidden],#sim-wheel-type-box[hidden]{display:none!important}#sim-wheel-type-box{margin-bottom:10px}

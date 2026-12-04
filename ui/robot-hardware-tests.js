@@ -300,7 +300,7 @@
 
   function create({box,host}){
     let active=null,notice='',noticeTarget=null,markup='',selected=catalog[0].id,optional='';
-    let custom=false,disabledChecks=new Set(),selectionKey='';
+    let custom=false,runChoice='',disabledChecks=new Set(),selectionKey='';
     const currentSource=()=>host.source?.()||'disconnected';
     const chassis=()=>host.chassis?.('imu')||{};
     const liveState=(project,ch,debug,source)=>{
@@ -323,8 +323,9 @@
       const project=host.project(),source=currentSource(),key=project.setupId;
       if(selectionKey!==key){
         selectionKey=key;disabledChecks=new Set(host.excludedChecks?.()||[]);
-        custom=(localStorage.getItem('torque-chassis-view')||(disabledChecks.size?'custom':'guided'))==='custom';
+        runChoice=localStorage.getItem('torque-chassis-view');
       }
+      if(!active)custom=runChoice?runChoice==='custom':disabledChecks.size>0||document.documentElement.dataset.workspaceMode==='advanced';
       const evidence={...host.evidence?.(),source};
       live??=liveState(project,chassis(),host.debug(),source);
       const hub=imuCal().CHECKS.map(item=>({...item,blocked:source==='control-hub'?(item.id==='imu-still'?live.hub:live.motion):''}));
@@ -395,8 +396,7 @@
       const pending=held?'The Quickstart tuner has the robot.':source==='disconnected'?live.hub:
         plan.checks.find(i=>i.blocked)?.blocked||'';
       const runLabel=!custom?'Run chassis tuning':missing.length?'Run with required checks':selectedCount===1?'Run 1 check':selectedCount?`Run ${selectedCount} checks`:'Run selected checks';
-      const next=`<h2>Chassis tuning</h2>
-        <div class="hardware-mode"><div class="segmented" role="group" aria-label="Tuning mode">${[['guided','Guided'],['custom','Advanced']].map(([key,label])=>`<button type="button" data-hardware-mode="${key}" aria-pressed="${custom===(key==='custom')}"${inUse?' disabled':''}>${label}</button>`).join('')}</div>
+      const next=`<div class="hardware-mode"><h2>${custom?'Choose chassis checks':'Chassis tuning'}</h2>
           ${custom?`<button type="button" class="text-button" data-hardware-clear${inUse||!selectedCount?' disabled':''}>Clear selection</button>`:''}</div>
         ${custom?`<div class="hardware-columns">
           <div data-hardware-column="hub">${checksHtml(hub,inUse)}</div>
@@ -408,6 +408,7 @@
         ${pending&&source!=='disconnected'?`<p class="hint" data-hardware-ready>${esc(pending)}</p>`:!selectedCount?'<p class="hint">Select at least one check.</p>':''}
         ${held?'<button type="button" class="secondary" data-hardware-resume>Resume Torque Debug</button>':''}
         <div class="button-row">${button('general','general',runLabel,inUse||!!pending||!selectedCount,true)}
+          ${button('mode',custom?'guided':'custom',custom?'Use guided run':'Choose checks',inUse)}
           ${custom?`<button type="button" class="text-button" data-hardware-setup${inUse?' disabled':''}>Change hardware in Setup</button>`:''}</div>
         ${lastGeneral?`<p class="hint">${describe(lastGeneral)} · ${esc(sourceName)}</p>`:''}
         ${custom?`<details data-hardware-diagnostics>
@@ -527,7 +528,8 @@
       if(!d)return;
       if(d.hardwareMode){
         if(active||host.blocked?.())return;
-        custom=d.hardwareMode==='custom';localStorage.setItem('torque-chassis-view',d.hardwareMode);paint();return;
+        runChoice=d.hardwareMode;localStorage.setItem('torque-chassis-view',runChoice);paint();
+        (custom&&box.querySelector('[data-hardware-group]:not(:disabled)')||box.querySelector('[data-hardware-mode]'))?.focus({preventScroll:true});return;
       }
       if(d.hardwareClear!==undefined&&custom&&!active&&!host.blocked?.()){
         for(const group of checklist())for(const check of group.items)disabledChecks.add(check.id);
@@ -551,6 +553,7 @@
         if(checks.length||odometry.length)host.openGeneral?.({checks:checks.map(i=>i.id),odometry});
       }
     });
+    box.ownerDocument.addEventListener('workspace-mode-change',paint);
     return {refresh(){if(host.isVisible?.()===false)stop();else paint();},stop,busy:()=>!!active};
   }
   return {create,availability,hubImuName,association,turnMetrics,poseError,linePlan,diagnostic,positionSource,resultLines,optionalReadiness};

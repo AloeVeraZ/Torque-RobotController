@@ -20,7 +20,7 @@
       images.push({name:file.name||`picture-${images.length+1}.png`,data:await base64(file),url:URL.createObjectURL(file)});say('');}
     renderImages();}
   function reset(){for(const image of images)URL.revokeObjectURL(image.url);images=[];$('#bug-form').reset();$('#bug-browser').hidden=true;$('#bug-send').hidden=false;$('#bug-send').disabled=false;$('#bug-cancel').textContent='Cancel';say('');renderImages();}
-  function close(){dialog.close();reset();void api.overlay(false).catch(()=>{});}
+  function close(){dialog.close();reset();$('#more').focus();void api.overlay(false).catch(()=>{});}
   const open=()=>{$('#menu').hidden=true;$('#more').setAttribute('aria-expanded','false');reset();dialog.showModal();void api.overlay(true).catch(()=>{});$('#bug-title').focus();};
   $('#bug-quick').onclick=open;
   $('#bug-cancel').onclick=close;dialog.addEventListener('cancel',e=>{e.preventDefault();close();});

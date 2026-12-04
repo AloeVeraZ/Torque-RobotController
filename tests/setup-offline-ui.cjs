@@ -20,12 +20,25 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/setup-o
     const project=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')));
     const loc=()=>project().then(p=>p.sensors.localization);
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');
+    await page.click('#sim-setup-step-robot');
+    const mode=page.locator('#workspace-mode'),tools=page.locator('#setup-tools-toggle'),debug=page.locator('#rs-tool-debug');
+    const firstRobotSection=()=>page.locator('.sim-robot-layout').evaluate(layout=>layout.firstElementChild.className);
+    assert.equal(await mode.inputValue(),'simple');
+    assert.equal(await firstRobotSection(),'sim-robot-specs');
+    assert.equal(await debug.isVisible(),false);
+    await tools.click();assert.equal(await debug.isVisible(),true);await tools.click();
+    await mode.selectOption('advanced');assert.equal(await firstRobotSection(),'sim-robot-cad');assert.equal(await debug.isVisible(),true);
+    await mode.selectOption('simple');assert.equal(await firstRobotSection(),'sim-robot-specs');assert.equal(await debug.isVisible(),false);
     await page.click('#sim-setup');await page.locator('.sim-setup-option[data-setup-id="preset:startermecanum"]').click();
     await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).setupId==='preset:startermecanum');await page.waitForTimeout(1500);
     // A. The same steps and the same Your robot list as a new robot.
     const mainSteps=page.locator('#setup-view .setup-flow .flow-group:not(.flow-tools) > [data-flow]:not(.flow-debug):visible');
     assert.deepEqual(await mainSteps.allTextContents(),['1Robot','2Mechanisms','3Hubs','4Configure'],'no kit-only Chassis step');
     await page.click('#sim-setup-step-mechanisms');await page.waitForSelector('[data-garage="chassis:controller"]');
+    const next=page.locator('[data-setup-page=mechanisms] .sim-setup-nav .primary');
+    assert.equal(await next.getAttribute('data-setup-go'),'plan');
+    await mode.selectOption('advanced');assert.equal(await next.getAttribute('data-setup-go'),'hubs');
+    await mode.selectOption('simple');assert.equal(await next.getAttribute('data-setup-go'),'plan');
     const tiles=await page.$$eval('#mech-rail [data-garage],#mech-rail [data-garage-add]',l=>l.map(b=>b.dataset.garage||'+'+b.dataset.garageAdd));
     for(const t of ['chassis','chassis:controller','chassis:frontLeft','chassis:frontRight','chassis:backLeft','chassis:backRight','chassis:pinpoint','+chassis'])assert.ok(tiles.includes(t),`${t} in ${tiles}`);
     assert.equal(await loc(),'fused','the Pinpoint is on');

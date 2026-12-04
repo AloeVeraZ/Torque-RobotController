@@ -199,7 +199,7 @@ public class MyAuto implements DeckAutonomous {
   // Run & review's side views (Results, Program and log) and the Results parts shown before and after a run.
   let runViews=null,resultsReady=null,replayBox=null,reportShown=-1;
   // Export (its own app view) shows, and which of its tabs.
-  let exporting=false,exportTab='auto';const exportSub={auto:'send',teleop:'controls'};
+  let exporting=false,exportTab='auto',autoExportPicked=false;const exportSub={auto:'send',teleop:'controls'};
   // The run report's chosen path ({index, pin}): its breakdown shows under the time bar and Run & review marks it on the field.
   let reviewLeg=null;
   let tab='field',planningStep='pins',setupStep=(s=>s==='controller'&&!MECH.PRESETS[project.robotPreset]?.adjustable?'mechanisms':s)(!project.setupDone&&project.setupStep||'robot'),runAttempt=0,loadError='';
@@ -230,14 +230,14 @@ public class MyAuto implements DeckAutonomous {
     <dialog id="sim-video-run" aria-labelledby="sim-video-run-title"><form method="dialog"><h2 id="sim-video-run-title">Run the autonomous first</h2><p>The video editor needs a run to film. Run this robot’s autonomous now, and the editor opens when it finishes.</p><div class="button-row"><button type="submit" value="run" class="primary" id="sim-video-run-yes">Run it</button><button type="submit" value="no" class="secondary">Not now</button></div></form></dialog>
     <dialog id="sim-major-confirm" aria-labelledby="sim-major-title"><form method="dialog"><h2 id="sim-major-title"></h2><p id="sim-major-text"></p><div class="button-row"><button type="submit" value="new" class="primary" id="sim-major-new">Make a new robot</button><button type="submit" value="this" class="secondary" id="sim-major-this">Use it in this robot</button><button type="submit" value="cancel" class="secondary">Cancel</button></div></form></dialog>
     <nav class="sim-navigation" aria-label="Autonomous setup"><div class="sim-tabs" role="tablist">${Object.entries({field:'Field',plan:'Path planning',run:'Run & review'}).map(([k,t],i)=>`<button type="button" role="tab" data-tab="${k}" id="sim-tab-${k}" aria-controls="sim-panel-${k}"><span>${i+1}</span>${t}</button>`).join('')}<button type="button" role="tab" data-tab="video" id="sim-tab-video" aria-controls="sim-panel-video" title="Edit the run into a video"><span>4</span>Video editor</button></div></nav>
-    <div class="sim-setup-bar"><span class="sim-setup-label" id="sim-setup-label">Robot</span><div class="sim-setup-picker"><button id="sim-setup" type="button" class="sim-setup-current" aria-haspopup="listbox" aria-expanded="false" aria-controls="sim-setup-list" aria-labelledby="sim-setup-label sim-setup"><span class="sim-setup-text"><strong></strong><small></small></span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+    <div class="sim-setup-bar"><h1 id="workspace-title">Simulate</h1><span class="sim-setup-label" id="sim-setup-label">Robot</span><div class="sim-setup-picker"><button id="sim-setup" type="button" class="sim-setup-current" aria-haspopup="listbox" aria-expanded="false" aria-controls="sim-setup-list" aria-labelledby="sim-setup-label sim-setup"><span class="sim-setup-text"><strong></strong><small></small></span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
       <div id="sim-setup-list" class="sim-setup-list" role="listbox" aria-labelledby="sim-setup-label" hidden></div></div>
-      <div class="sim-setup-actions" role="group" aria-label="Manage setups"><button id="sim-setup-new" type="button" title="Start a new robot. To clone, rename or delete a robot, right-click it in the robot list.">${ICON.add}New</button></div>
-      <div class="sim-setup-actions" role="group" aria-label="Setup file"><button id="sim-open" type="button" title="Open a robot saved as a file, with its CAD, mechanisms, calibration and paths">${ICON.open}Open file…</button><button id="sim-save" type="button" title="Save this robot as one file, with its CAD, mechanisms, calibration and paths">${ICON.save}Save file…</button></div><span class="hint" id="sim-saved" role="status">Saves automatically on this computer</span>
+      <div class="sim-setup-actions" role="group" aria-label="Manage setups"><button id="sim-setup-new" type="button" title="Start a new robot. To clone, rename or delete a robot, right-click it in the robot list.">${ICON.add}New robot</button></div>
+      <details class="workspace-files" data-workspace-details><summary>Robot files</summary><div class="sim-setup-actions" role="group" aria-label="Setup file"><button id="sim-open" type="button" title="Open a robot saved as a file, with its CAD, mechanisms, calibration and paths">${ICON.open}Open file…</button><button id="sim-save" type="button" title="Save this robot as one file, with its CAD, mechanisms, calibration and paths">${ICON.save}Save file…</button></div></details><span class="hint" id="sim-saved" role="status">Saves automatically on this computer</span>
       <div id="sim-setup-menu" class="sim-setup-menu" role="menu" aria-label="Setup actions" hidden><button type="button" role="menuitem" data-setup-act="open">Open</button><button type="button" role="menuitem" data-setup-act="clone">Clone</button><button type="button" role="menuitem" data-setup-act="rename">Rename</button><button type="button" role="menuitem" data-setup-act="delete" class="danger">Delete</button></div></div>
     <div class="simulation-layout"><section class="field-area" aria-label="Simulation field">
       <div class="sim-toolbar">
-        ${segmented('tool',{select:'Select',rect:'Box',circle:'Circle',triangle:'Triangle',shape:'Shape',pin:'Click to add',draw:'Draw path'},'Field tool')}
+        ${segmented('tool',{select:'Select',rect:'Box',circle:'Circle',triangle:'Triangle',shape:'Shape',pin:'Place on field',draw:'Draw path'},'Field tool')}
         <div class="sim-transport"><div class="sim-run-buttons" role="group" aria-label="Run"><button type="button" id="sim-play" class="secondary">Play</button><button type="button" id="sim-stop" class="secondary">Stop</button><button type="button" id="sim-reset" class="secondary">Reset</button></div><div class="sim-view-controls"><button type="button" id="sim-hitboxes" class="secondary" aria-pressed="false" hidden>Hitboxes</button><div class="segmented sim-seg sim-zoom" role="group" aria-label="Field zoom"><button type="button" data-zoom="out" aria-label="Zoom out" title="Zoom out (-)">−</button><button type="button" data-zoom="fit" aria-label="Fit the whole field" title="Fit the whole field (0)">Fit</button><button type="button" data-zoom="in" aria-label="Zoom in" title="Zoom in (+). You can also scroll or pinch to zoom, and drag an empty part of the field to move around.">+</button></div>${segmented('view',{'2d':'2D','3d':'3D'},'View')}</div></div>
       </div>
       <div class="sim-stage" id="sim-stage">
@@ -265,11 +265,12 @@ public class MyAuto implements DeckAutonomous {
         <p id="sim-setup-resume" class="sim-demo-note" role="status" hidden></p><div id="sim-setup-flags" class="sim-setup-flags" role="status" hidden></div>
         
         <section class="sim-setup-page" data-setup-page="robot" aria-labelledby="sim-setup-step-robot" hidden>
+        <header class="setup-simple setup-task"><h2>Set up a robot</h2><p class="hint">Enter your robot’s size and weight, or import its CAD model to fill in the dimensions.</p></header>
         <div id="sim-presets" class="sim-choice-cards sim-presets">${Object.entries(MECH.PRESETS).map(([id,p])=>`<button type="button" class="sim-choice" data-preset="${id}" aria-pressed="false"><strong>${p.name}</strong><span>${p.blurb}<br>${p.drive||C.drives[p.robot.drivetrain].name} · ${p.robot.length} × ${p.robot.width} in · ${p.robot.driveRpm} RPM<br>${MECH.summary(MECH.presetMechanisms(id)).replace(/, starts with \d+$/,'')}</span></button>`).join('')}</div>
         <div id="sim-preset-lock" class="sim-mech-preset" hidden><p id="sim-preset-lock-text"></p><dl id="sim-preset-about" class="sim-preset-about" hidden></dl><p id="sim-preset-note" class="hint"></p><div class="sim-preset-actions"><button type="button" class="secondary" data-preset-customize>Customize this robot</button><button type="button" class="secondary" data-preset-plan>Go to path planning</button></div></div>
         <div id="sim-robot-custom">
         <div class="sim-robot-layout"><div class="sim-robot-cad"><div class="sim-cad-head"><div class="button-row"><button id="sim-model-open" class="primary" type="button">Import CAD…</button><button id="sim-model-remove" class="secondary" type="button" hidden>Remove model</button></div></div>
-        <div id="sim-model-drop" class="sim-drop"><p>Drop a CAD file here to fill in the robot’s dimensions, or enter them beside the preview.</p><p id="sim-model-import-status" class="sim-import-status" role="status"></p></div>
+        <div id="sim-model-drop" class="sim-drop"><p>Drop a CAD file here to fill in the robot’s dimensions.</p><p id="sim-model-import-status" class="sim-import-status" role="status"></p></div>
         <div hidden><label for="sim-appearance">Robot model</label><select id="sim-appearance">${options({strafer:'goBILDA Strafer · mecanum',plain:'Simple footprint',custom:'Your imported model'},project.robot.appearance)}</select><p id="sim-model-credit" class="hint"></p></div>
         <div id="sim-model-box" hidden><div id="sim-model-preview" class="sim-model-preview"></div><p id="sim-model-lost" class="sim-model-lost" role="status" hidden></p>
           <p id="sim-model-help" class="hint" role="status"></p>
@@ -293,7 +294,7 @@ public class MyAuto implements DeckAutonomous {
           <label class="check" for="sim-timed-measured"><input id="sim-timed-measured" type="checkbox"> Use numbers measured on my real robot instead</label>
           <div id="sim-timed-manual" hidden><p class="hint">Drive the robot at the default autonomous power for 1 second, then for 2 seconds, and measure how far it went each time after it stopped. The difference between the two is how far it goes in a second.</p><h4 class="sim-setup-group">Speed</h4><div class="start-xy"><div><label for="sim-timed-forward">Forward speed at full power · in/s</label><input id="sim-timed-forward" type="number" min="0.000001" data-slider-max="500" step="any" data-slider-step="1" data-slider-min="1"></div><div><label for="sim-timed-strafe">Sideways speed at full power · in/s</label><input id="sim-timed-strafe" type="number" min="0.000001" data-slider-max="500" step="any" data-slider-step="1" data-slider-min="1"></div></div><h4 class="sim-setup-group">Starting and stopping</h4><div class="start-xy"><div><label for="sim-timed-startup">Speed-up time · s</label><input id="sim-timed-startup" type="number" min="0" data-slider-max="3" step="any"></div><div><label for="sim-timed-stopping">Coasting time · s</label><input id="sim-timed-stopping" type="number" min="0" data-slider-max="2" step="any"></div></div><div class="start-xy"><div><label for="sim-timed-strafe-stopping">Sideways coasting time · s</label><input id="sim-timed-strafe-stopping" type="number" min="0" data-slider-max="2" step="any"></div><div><label for="sim-timed-heading">Heading correction strength</label><input id="sim-timed-heading" type="number" min="0" data-slider-max="10" step="any"></div></div></div><p id="sim-timed-status" class="hint" role="status"></p></section><section class="sim-advanced" hidden></section></div></div>
         <div class="sim-setup-nav"><button type="button" class="secondary" data-setup-go="mechanisms">Back</button><button type="button" class="primary" id="sim-setup-next">Next: path planning</button></div></section>
-        <section class="sim-setup-page" data-setup-page="mechanisms" aria-labelledby="sim-setup-step-mechanisms" hidden><h2>Mechanisms</h2><p class="hint">Add everything on your robot that moves.</p>
+        <section class="sim-setup-page" data-setup-page="mechanisms" aria-labelledby="sim-setup-step-mechanisms" hidden><h2>Mechanisms</h2><p class="hint">Add everything on your robot that moves.</p><p class="hint setup-simple setup-task">Pick a part under Your robot to edit it.<span> Use + Add mechanism for moving parts such as an intake or a lift.</span></p>
         <div class="sim-mech-layout"><aside class="sim-garage" aria-label="Your robot"><h3>Your robot</h3><div id="mech-rail" class="sim-garage-rail"></div><div class="sim-mech-toolbar"><button type="button" class="primary" id="mech-add" aria-expanded="false" aria-controls="mech-picker">+ Add mechanism</button><button type="button" class="secondary" id="mech-from-cad">Configure from CAD</button></div><p id="mech-demo-note" class="hint sim-mech-status" hidden></p><p id="mech-list-status" class="hint sim-mech-status" role="status"></p><p id="mech-count" class="hint sim-mech-count"></p></aside><div class="sim-mech-main"><div id="mech-stats" class="sim-stats" hidden></div>
         <div id="mech-preset" class="sim-mech-preset" hidden><p id="mech-preset-text"></p><div class="sim-preset-actions"><button type="button" class="secondary" data-preset-customize>Customize this robot</button><button type="button" class="secondary" data-preset-plan>Go to path planning</button></div></div>
         <section id="mech-drive" class="sim-mech-part"><div class="sim-mech-head"><h4>Chassis</h4></div><div id="mech-chassis-clash" hidden></div><div class="sim-drive-group"><div class="sim-drive-pick"><div><label for="sim-drive-family">Drivetrain</label><select id="sim-drive-family"></select></div><div id="sim-drive-count-box"><label for="sim-drive-count" id="sim-drive-count-label">Motors</label><select id="sim-drive-count"></select></div><div id="sim-drive-steer-box"><label for="sim-drive-steer">Steering</label><select id="sim-drive-steer"><option value="crservo">Continuous servo</option><option value="servo">Servo (set position)</option><option value="dcmotor">DC motor</option></select></div></div><p id="sim-drive-parts" class="sim-drive-parts"></p><div class="sr-only" aria-hidden="true"><label for="sim-drivetrain">Drive model</label><select id="sim-drivetrain" tabindex="-1">${options(Object.fromEntries(Object.entries(C.drives).map(([k,v])=>[k,v.name])),project.robot.drivetrain)}</select></div><p id="sim-drive-cad" class="hint"></p><p id="sim-drive-note" class="hint"></p></div><div id="sim-drive-settings"><span id="sim-drive-label" class="sim-mech-label">Motors &amp; power</span><div id="sim-wheel-type-box"><label for="sim-wheel-type">Mecanum wheels</label><select id="sim-wheel-type">${MECH.KIT.wheels.map(w=>`<option value="${w.mm}">${w.name}</option>`).join('')}<option value="other">Other: type the diameter</option></select></div><div class="start-xy"><div><label for="sim-rpm">Wheel RPM</label><input id="sim-rpm" type="number" min="30" max="6000" data-slider-max="6000" step="any" data-slider-step="1" data-slider-min="50"></div><div id="sim-wheel-box"><label for="sim-wheel">Wheel diameter · mm</label><input id="sim-wheel" type="number" min="20" max="300" step="any" data-slider-min="24" data-slider-max="200"></div></div><div id="mech-wheels-find" class="sim-wheels-find" hidden></div><div id="sim-ftc-drive-settings"><label for="sim-maxspeed">Default auto chassis motor power · 0–1</label><input id="sim-maxspeed" type="number" min="0" max="1" data-slider-max="1" data-slider-step="0.05" step="any"><label for="sim-drive-style">TeleOp driving style</label><select id="sim-drive-style"><option value="robot">Robot-centric</option><option value="field">Field-centric</option></select></div></div><div id="mech-drive-ports" class="sim-wire-block"></div></section>
@@ -316,16 +317,17 @@ public class MyAuto implements DeckAutonomous {
           <div id="mech-model-box" class="sim-mech-model" hidden><div id="mech-model-preview" class="sim-model-preview"></div><ul id="mech-model-key" class="sim-mech-key"></ul><p id="mech-model-help" class="hint"></p></div>
         </aside></div>
         <div class="sim-setup-nav"><button type="button" class="secondary" data-setup-go="robot">Back</button><button type="button" class="primary" data-setup-go="plan">Next: path planning</button></div></section></div>
-      <div data-panel="plan" id="sim-panel-plan" role="tabpanel" aria-labelledby="sim-tab-plan" hidden><p id="sim-demo-note" class="sim-demo-note" hidden></p>
+      <div data-panel="plan" id="sim-panel-plan" role="tabpanel" aria-labelledby="sim-tab-plan" hidden><div id="sim-demo-note" class="sim-demo-note" hidden><p></p><button id="sim-demo-new-route" type="button" class="primary">New route</button></div>
         <div class="sim-planning-steps" role="tablist" aria-label="Planning step"><button id="sim-step-zones" role="tab" type="button" class="secondary">1 · Field obstacles</button><button id="sim-step-pins" role="tab" type="button" class="secondary">2 · Paths</button></div>
         <div id="sim-start-step" hidden></div>
       <div id="sim-obstacle-step"><h2>Set up the field</h2><p class="hint">Draw zones around places your robot must stay out of. The game’s own structures are already marked. Your zones are saved with this route.</p><div id="sim-shape-bar" class="sim-shape-bar" hidden><p id="sim-shape-status" class="hint" role="status"></p><div class="sim-row"><button id="sim-shape-finish" class="primary" type="button">Finish shape</button><button id="sim-shape-undo" class="secondary" type="button">Undo corner</button><button id="sim-shape-cancel" class="text-button" type="button">Cancel</button></div></div><button id="sim-zones-next" class="primary" type="button">Next: paths</button></div>
         <div id="sim-route-step" hidden><h2>Paths</h2>
         <p class="hint sim-legend"><span class="key-hold">● Hold</span><span class="key-power">● Power</span><span class="key-rotation">● Rotation</span><span class="key-track">● Target</span><span class="key-action">● Action</span><span>A dashed line runs an action. Hover over a path to see all its settings.</span></p>
-        <p class="hint">Each path drives the robot from the end of the one before to its own end point. To add a path, click the field or press + Add path. Drag an end point to move it, and click a path to edit it in the list. An end point inside a red area moves to the nearest clear spot. Draw path turns a line you drag into paths. Give a path an action, such as intaking or shooting, to run it while the robot drives; each action you name gets its own labelled slot in the exported code. Ctrl+Z undoes a change and Ctrl+Shift+Z redoes it.</p>
+        <p class="hint">Each path drives the robot from the end of the one before to its own endpoint. Choose Place on field to pick an endpoint or Add path to place one nearby. Drag an endpoint to move it, and select a path in the list to edit it. Use Drawing and file tools to draw a route or import a path file.</p>
         <p class="hint sim-shortcuts"><strong>Keys.</strong> Click the field first. The arrow keys move the selected end point or obstacle 1 in, or 0.1 in with Shift. Delete removes it, or the open path. Enter edits it. Hold Shift while you drag a curve handle to snap it to 0.5 in. [ and ] turn an obstacle. Escape cancels. Ctrl+Z undoes and Ctrl+Shift+Z redoes. Scroll, pinch, or press +, − or 0 to zoom. To move around a zoomed field, drag an empty part of it (or drag with the middle button, or hold Space and drag), or click the small map in its corner.</p>
         <div id="sim-zone-editor" class="sim-editor" hidden></div>
-        <div class="sim-path-bar"><button id="sim-add-path" class="primary" type="button" title="Add a path from the last point">+ Add path</button></div>
+        <div class="sim-path-bar"><button id="sim-add-path" class="primary" type="button" title="Add a path from the last point">Add path</button></div>
+        <p class="hint sim-path-guide">Drag an endpoint to move it. Select a path in the list to edit it.</p>
         <ol id="sim-pin-list" class="sim-list sim-path-list"></ol>
         <div id="sim-preview-row" class="sim-preview-row" hidden><button id="sim-preview-play" class="secondary" type="button"><span aria-hidden="true">▶</span> Preview</button><input id="sim-preview" type="range" min="0" max="1000" step="1" value="0" aria-label="Robot position along the route" title="Moves an outline of the robot along the planned route to show its shape. Run & review drives it with real physics and timing."><output id="sim-preview-note" class="hint" for="sim-preview"></output></div>
         <label>Route shape</label>${segmented('style',STYLES,'Route shape')}
@@ -361,7 +363,7 @@ public class MyAuto implements DeckAutonomous {
   // Simulate need no robot plugged in, so they say nothing about one.
   const sampleBanner=cal=>`<p class="sample-banner" data-sample-banner role="status" hidden><b>Simulated robot</b><span>${cal?'Practice checks are labeled as simulated.':'No Control Hub is connected, so Torque simulates this robot’s hubs from Setup. Nothing you do here reaches a real robot.'}</span>${cal?'<button type="button" class="text-button" data-cal-exit-sim>Return to robot</button>':''}</p>`;
   const flowStep_=(id,flow,n,name,extra='')=>`<button type="button"${id?` id="${id}"`:''} data-flow="${flow}"${extra}><span class="flow-num" aria-hidden="true">${n}</span>${name}</button>`;
-  const setupFlow=`<nav class="flow-steps setup-flow" aria-label="Setup steps"><div class="flow-groups"><div class="flow-group">${flowStep_('sim-setup-step-robot','robot',1,'Robot')}${flowArrow}${flowStep_('sim-setup-step-mechanisms','mechanisms',2,'Mechanisms')}${flowArrow}${flowStep_('sim-setup-step-controller','controller',2,'Chassis',' hidden')}${flowArrow}${flowStep_('','setup',3,'Hubs')}${flowArrow}${flowStep_('','configure',4,'Configure')}${flowArrow}${flowStep_('rs-tool-debug','debug',5,'Debug (optional)',' class="flow-debug"')}</div><div class="flow-group flow-tools" role="group" aria-label="New setup tools"><span class="flow-new" aria-hidden="true">New</span><button type="button" class="flow-axon flow-tool" data-flow="axon">Axon Programmer</button><button type="button" class="flow-swyft flow-tool" data-flow="swyft">SWYFT Programmer</button><button type="button" class="flow-servotest flow-tool" data-flow="servotest">Servo Test</button></div></div></nav>`;
+  const setupFlow=`<nav class="flow-steps setup-flow" aria-label="Setup steps"><div class="flow-groups"><div class="flow-group">${flowStep_('sim-setup-step-robot','robot',1,'Robot')}${flowArrow}${flowStep_('sim-setup-step-mechanisms','mechanisms',2,'Mechanisms')}${flowArrow}${flowStep_('sim-setup-step-controller','controller',2,'Chassis',' hidden')}${flowArrow}${flowStep_('','setup',3,'Hubs')}${flowArrow}${flowStep_('','configure',4,'Configure')}<button type="button" id="setup-tools-toggle" class="setup-simple flow-tool" aria-expanded="false" aria-controls="rs-tool-debug setup-tools">Robot tools</button>${flowArrow}${flowStep_('rs-tool-debug','debug',5,'Debug (optional)',' class="flow-debug"')}</div><div class="flow-group flow-tools" id="setup-tools" role="group" aria-label="Robot tools"><button type="button" class="flow-axon flow-tool" data-flow="axon">Axon Programmer</button><button type="button" class="flow-swyft flow-tool" data-flow="swyft">SWYFT Programmer</button><button type="button" class="flow-servotest flow-tool" data-flow="servotest">Servo Test</button></div></div></nav>`;
   const robotSections={chassis:'Chassis tuning',electronics:'Electronics',mechanisms:'Mechanisms',camera:'Onboard camera'};
   const robotNav=`<nav id="cal-robot-nav" class="segmented" aria-label="Robot calibration" hidden>${Object.entries(robotSections).map(([id,name])=>`<button type="button" data-robot-section="${id}" id="cal-robot-${id}" aria-pressed="${id==='chassis'}">${name}</button>`).join('')}</nav>`;
   const calFlow=`<nav class="flow-steps cal-flow" aria-label="Calibrate"><div class="flow-groups" role="tablist" aria-label="Calibration procedures"><div class="flow-set flow-auto" role="group" aria-labelledby="cal-kind-auto"><p class="flow-label" id="cal-kind-auto">Automatic calibration</p><div class="flow-group flow-tools"><button type="button" id="cal-tab-imucal" role="tab" class="flow-imucal flow-tool" data-flow="imucal" data-cal-top="imucal" aria-controls="cal-panel-imucal">Robot</button><button type="button" id="cal-tab-fieldcam" role="tab" class="flow-fieldcam flow-tool" data-flow="fieldcam" data-cal-top="fieldcam" aria-controls="cal-panel-fieldcam">Field</button></div></div><div class="flow-set" role="group" aria-labelledby="cal-kind-manual"><p class="flow-label" id="cal-kind-manual">Manual calibration</p><div class="flow-group">${flowStep_('cal-tab-electronics','electronics',1,'Electronics',' role="tab" data-cal-tab="electronics" aria-controls="cal-panel-electronics"')}${flowArrow}${flowStep_('cal-tab-mechanisms','tune',2,'Mechanisms',' role="tab" data-cal-tab="mechanisms" aria-controls="cal-panel-mechanisms"')}${flowArrow}${flowStep_('cal-tab-camera','camera',3,'Camera',' role="tab" data-cal-top="camera" aria-controls="cal-panel-camera"')}</div></div></div></nav>${sampleBanner(true)}`;
@@ -377,7 +379,7 @@ public class MyAuto implements DeckAutonomous {
   if(exportRoot)exportRoot.innerHTML=`<div class="cal-page">${exportFlow}<p id="export-link" class="notice export-link" role="status"></p>
     <div id="export-panel-auto" role="tabpanel" aria-labelledby="export-tab-auto" data-export-panel="auto"><div class="cal-field at-pick" hidden><label for="at-route-pick">Route</label><select id="at-route-pick"></select></div>${exportSubs('auto','Autonomous',[['send','Send to robot'],['files','Save to a file']])}
       ${exportPane('auto','send','<div id="export-auto" class="rt at"></div>')}
-      ${exportPane('auto','files','<section class="cal-card export-card" id="sim-export-files" aria-label="Save the autonomous to a file"><div id="export-auto-files"></div><h3 class="cal-group-title">Every file format</h3></section>',true)}</div>
+      ${exportPane('auto','files','<section class="cal-card export-card" id="sim-export-files" aria-label="Save the autonomous to a file"><div id="export-auto-files"></div><div class="sim-format-grid" id="sim-export-recommended"></div><details id="sim-export-formats" class="sim-fold" data-workspace-details><summary>More formats and file options</summary></details></section>',true)}</div>
     <div id="export-panel-teleop" role="tabpanel" aria-labelledby="export-tab-teleop" data-export-panel="teleop" hidden>${exportSubs('teleop','TeleOp',[['controls','Controls and sending'],['files','Save to a file']])}
       ${exportPane('teleop','controls','<div id="export-teleop" class="rt"></div>')}
       ${exportPane('teleop','files','<section class="cal-card export-card" id="export-teleop-files" aria-label="Save the TeleOp to a file"></section>',true)}</div></div>`;
@@ -399,10 +401,10 @@ public class MyAuto implements DeckAutonomous {
     <div id="rs-step-configure" class="rs-configure" hidden></div><div id="rs-mm-hubs" class="rs-mm" hidden></div><div id="rs-mm-configure" class="rs-mm" hidden></div><div id="rs-step-axon" class="rs-axon" hidden></div><div id="rs-step-swyft" class="rs-swyft" hidden></div><div id="rs-step-servotest" class="rs-swyft rs-servotest" hidden></div><div id="rs-step-debug" class="rs-debug" hidden>${sampleBanner(false)}<div id="rs-debug-gate" class="cal-gate" role="status" hidden><p class="hint ce-none"></p></div><section class="cal-card cal-debug" id="cal-debug" aria-labelledby="cal-debug-title"></section><section class="cal-card" id="cal-usb" aria-labelledby="cal-usb-title"></section></div></div>
     <dialog id="rs-active-confirm" aria-labelledby="rs-active-title"><form method="dialog"><h2 id="rs-active-title"></h2><p id="rs-active-text"></p><div class="button-row"><button id="rs-active-yes" class="primary" type="button">Yes, make it active</button><button id="rs-active-no" class="secondary" type="button">No</button></div></form></dialog>`;
   // Calibrate (its own app view): run the guided check, and the other things to measure on the real robot.
-  if(calRoot)calRoot.innerHTML=`<div class="cal-page">${calFlow}${robotNav}<div id="cal-gate" class="cal-gate" role="status" hidden><p class="hint ce-none"></p><ul id="cal-gate-items" class="cal-gate-items" hidden></ul><div class="button-row"><button id="cal-reconnect" class="primary" type="button" hidden>Reconnect</button><button id="cal-gate-sim" class="secondary" type="button" hidden>Use simulated robot</button></div></div><div id="cal-debug-banner" class="notice cal-debug-banner" role="status" aria-live="polite" hidden><p data-banner-text></p><button type="button" class="secondary" data-banner-retry hidden>Try again</button></div>
+  if(calRoot)calRoot.innerHTML=`<div class="cal-page">${calFlow}${robotNav}<div id="cal-gate" class="cal-gate" role="status" hidden><p class="hint ce-none"></p><ul id="cal-gate-items" class="cal-gate-items" hidden></ul><div class="button-row"><button id="cal-reconnect" class="primary" type="button" hidden>Connect robot</button><button id="cal-gate-sim" class="secondary" type="button" hidden>Use simulated robot</button></div></div><div id="cal-debug-banner" class="notice cal-debug-banner" role="status" aria-live="polite" hidden><p data-banner-text></p><button type="button" class="secondary" data-banner-retry hidden>Try again</button></div>
     <p id="cal-told" class="rs-told" role="status" hidden></p>
     <div id="cal-panel-camera" role="tabpanel" aria-labelledby="cal-tab-camera" data-cal-top-panel="camera" hidden><div class="cal-elec2 cal-cam2"><aside class="sim-garage cal-elec-list" id="cal-cam-rail" aria-label="Cameras, and what to measure"></aside><section class="cal-card" id="cal-camera"></section></div></div>
-    <div id="cal-panel-imucal" role="tabpanel" data-cal-top-panel="imucal" aria-labelledby="cal-tab-imucal" hidden><div data-hardware-home><section class="cal-card" id="cal-hardware-tests"></section><section class="cal-card" id="cal-auto-values"></section></div><button type="button" class="secondary" data-hardware-back hidden>Back to chassis tuning</button><section class="cal-card cal-imucal" id="cal-imucal" aria-label="General chassis tuning"></section></div>
+    <div id="cal-panel-imucal" role="tabpanel" data-cal-top-panel="imucal" aria-labelledby="cal-tab-imucal" hidden><div data-hardware-home><section class="cal-card" id="cal-hardware-tests"></section><details class="cal-card" data-workspace-details><summary>Settings used in autonomous</summary><div id="cal-auto-values"></div></details></div><button type="button" class="secondary" data-hardware-back hidden>Back to chassis tuning</button><section class="cal-card cal-imucal" id="cal-imucal" aria-label="General chassis tuning"></section></div>
     <div id="cal-panel-fieldcam" role="tabpanel" data-cal-top-panel="fieldcam" aria-labelledby="cal-tab-fieldcam" hidden><nav id="cal-line-nav" class="segmented" aria-label="Field sections"><button type="button" data-line-view="setup">Setup</button><button type="button" data-line-view="tags">Check</button></nav><div id="cal-field-content"><div id="cal-line-panel" class="cal-card"></div><div id="cal-fieldcam" class="fc-host"></div></div></div>
     <div id="cal-panel-calibrate" data-cal-top-panel="calibrate" hidden>
     <div id="cal-panel-electronics" role="tabpanel" aria-labelledby="cal-tab-electronics" data-cal-panel="electronics"><div id="cal-electronics"><div id="cal-links"></div></div></div>
@@ -411,7 +413,8 @@ public class MyAuto implements DeckAutonomous {
   // shows: they live in a host of their own on the page, searched by $ like the views.
   {const host=document.createElement('div');host.id='sim-dialogs';document.body.append(host);for(const view of [root,setupRoot,calRoot,exportRoot].filter(Boolean))for(const d of view.querySelectorAll('dialog'))host.append(d);roots.push(host);}
   // The robot's pages are Simulate's markup and share its code, shown in Setup's view; Robot opens with the control system.
-  if(setupRoot){const pages=$('#sim-panel-setup');$('#rs-step-robot').append(pages);pages.querySelector('[data-setup-page=robot]').prepend($('#rs-control-card'));}
+  if(setupRoot){const pages=$('#sim-panel-setup');$('#rs-step-robot').append(pages);pages.querySelector('.setup-task').after($('#rs-control-card'));
+    const toolToggle=$('#setup-tools-toggle');toolToggle.onclick=()=>toolToggle.setAttribute('aria-expanded',String(toolToggle.getAttribute('aria-expanded')!=='true'));}
   const graph=$('#simulation-field'),robotGlyph=$('#field-robot'),estimateShape=$('#sim-estimate'),targetMark=$('#sim-target'),elementsLayer=$('#sim-elements');
   function svg(tag,attributes,text){const node=document.createElementNS(ns,tag);for(const [key,value] of Object.entries(attributes))node.setAttribute(key,value);if(text!==undefined)node.textContent=text;return node;}
   let fieldArtKey='';
@@ -747,13 +750,10 @@ public class MyAuto implements DeckAutonomous {
   const unclearText=u=>`Path to pin ${u.pin+1} ${({clearance:'ends where the robot does not fit',turn:'ends with a turn that sweeps into something',after:'starts where the robot does not fit',path:'has no clear way round what is in the way'})[u.code]||'cannot keep clear'}. Run drives it as drawn, so the robot hits what is in the way.`;
   // A path the route check or the planner flagged; its row in the path list glows amber.
   const pathNeedsChange=i=>diagnostics.some(d=>d.pin===i)||!!planError&&blockedPin===i;
-  // A Route options setting a run report tip names (Optimize, Space around obstacles): open it in Path planning,
-  // on the page of the view that holds it when short screens split it, and focus it.
+  // A run report tip can take you straight to the setting it names.
   function openSetting(key){
-    const el=$(key==='optimize'?'#sim-optimize':'#sim-clearance');selectTab('plan');setStep('pins');[...$('#sim-route-step').querySelectorAll('[role=tab]')].find(b=>b.textContent==='Route options')?.click();
-    requestAnimationFrame(()=>{const unit=el.closest('.sim-settings-unit'),bar=unit?.parentElement?.querySelector(':scope>.sim-section-pages');
-      if(unit&&bar)for(const pager of [bar.firstElementChild,bar.lastElementChild])for(let i=0;i<8&&unit.hidden&&!pager.disabled;i++)pager.click();
-      el.scrollIntoView({block:'nearest'});el.focus();});
+    const el=$(key==='optimize'?'#sim-optimize':'#sim-clearance');selectTab('plan');setStep('pins');el.closest('details').open=true;
+    requestAnimationFrame(()=>{el.scrollIntoView({block:'nearest'});el.focus();});
   }
   function showRunView(i){if(!runViews)return;runViews.choose(i);runViews.panes[i].pane.scrollTop=0;}
   // Results before a run: what Run does in this practice mode and what this view will show. Once the run's clock
@@ -1351,7 +1351,8 @@ public class MyAuto implements DeckAutonomous {
   let openPart='path';
   // The cards that are open (by path number). They stay open until closed, so several can be edited and previewed.
   const openCards=new Set();
-  function choosePath(i,part='path'){selected=i<0?null:{kind:'pin',index:i};openPart=part;pinPanel();draw();if(i>=0)$(`#sim-pin-list [data-${part==='pin'?'pin':'path'}="${i}"]`)?.scrollIntoView({block:'nearest'});}
+  const advancedWorkspace=()=>document.documentElement.dataset.workspaceMode==='advanced';
+  function choosePath(i,part='path'){selected=i<0?null:{kind:'pin',index:i};openPart=part;pinPanel();draw();if(i>=0){const row=$(`#sim-pin-list [data-${part==='pin'?'pin':'path'}="${i}"]`);if(part==='pin'&&row)row.querySelector('details').open=true;row?.scrollIntoView({block:'nearest'});}}
   const xy=p=>`(${field.round(p.x)}, ${field.round(p.y)})`;
   function pinPanel(){
     const list=$('#sim-pin-list'),l=L(),open=openPath(),holonomic=C.drives[project.robot.drivetrain].holonomic,p=l.pins[open];
@@ -1359,7 +1360,8 @@ public class MyAuto implements DeckAutonomous {
     // Rebuild only when the rows or the open card's fields change, so typing and Tab keep their place.
     // Selecting a pin or a path (on the field, or from a route check) opens its card as well. Adding, removing or
     // reordering paths renumbers them, so the open set starts again from the selected one.
-    if(openCards.layout!==l.id||openCards.count!==l.pins.length){openCards.clear();openCards.layout=l.id;openCards.count=l.pins.length;openCards.last=-1;}
+    const sameRoute=openCards.layout===l.id&&openCards.count===l.pins.length;
+    if(!sameRoute){openCards.clear();openCards.layout=l.id;openCards.count=l.pins.length;openCards.last=-1;}
     if(open>=0&&open!==openCards.last)openCards.add(open);openCards.last=open;
     const opened=[...openCards].filter(i=>l.pins[i]).sort((a,b)=>a-b),key=q=>[q.path?.rotate,q.path?.style,finite(q.turn)?q.turnMode||'absolute':'keep',q.action,q.path?.action,q.steps,q.path?.steps,q.path?.controls?.length||0];
     const shape=JSON.stringify([l.id,l.pins.length,opened,holonomic,project.tuning.maxPathSpeed,JSON.stringify(stepCatalog()),opened.map(i=>key(l.pins[i]))]);
@@ -1372,12 +1374,16 @@ public class MyAuto implements DeckAutonomous {
     first.querySelector('[data-edit-start]').onclick=()=>{placeStart.open=!placeStart.open;if(placeStart.open)void setView('2d');tool=placeStart.open?'start':'pin';preview={...start};placeStart();draw();if(placeStart.open)$('#start-x').focus();};
     // The form is one element that moves between the card and its step: take it out before the card is rebuilt.
     $('#sim-start-step').prepend($('#sim-start-controls'));
-    list.replaceChildren(first,...l.pins.map((q,i)=>{const card=pathRow(q,i,openCards.has(i),holonomic);card.append(pinRow(q,i,openCards.has(i)));return card;}));
-    if(!l.pins.length){const li=document.createElement('li');li.className='hint sim-path-empty';li.textContent='Choose Click to add, then click where the robot should go first. Or press + Add path to place an end point for you.';list.append(li);}
+    list.replaceChildren(first,...l.pins.map((q,i)=>{
+      const previous=list.querySelector(`[data-path="${i}"]`),isOpen=openCards.has(i);
+      const wasOpen=part=>(sameRoute?previous?.querySelector(`[data-path-options="${part}"]`)?.open:undefined)??advancedWorkspace();
+      const card=pathRow(q,i,isOpen,holonomic,wasOpen('drive'));card.append(pinRow(q,i,isOpen,wasOpen('pin')));return card;
+    }));
+    if(!l.pins.length){const li=document.createElement('li');li.className='hint sim-path-empty';li.textContent='Choose Place on field to pick the first endpoint, or Add path to place one nearby.';list.append(li);}
     placeStart();syncPaths();syncPreviewButtons();if(focus)document.getElementById(focus)?.focus({preventScroll:true});
   }
   const anchorAt=e=>{const r=e.target.getBoundingClientRect();return {clientX:r.left,clientY:r.top};};
-  function pathRow(p,i,isOpen,holonomic){
+  function pathRow(p,i,isOpen,holonomic,detailsOpen){
     const l=L(),li=document.createElement('li'),name=`Path ${i+1}`;li.className='sim-path-row'+(isOpen?' selected':'');li.dataset.path=i;
     li.innerHTML=`<div class="sim-path-head"><button type="button" class="sim-path-pick" aria-expanded="${isOpen}"><span class="sim-path-swatch"></span><span class="sim-path-title">${name}</span><span class="sim-path-at" data-at></span></button><button type="button" class="icon-button" data-move="-1" aria-label="Move ${name} earlier" title="Move earlier"${i===0?' disabled':''}><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button><button type="button" class="icon-button" data-move="1" aria-label="Move ${name} later" title="Move later"${i===l.pins.length-1?' disabled':''}><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button><button type="button" class="icon-button" data-duplicate aria-label="Duplicate ${name}" title="Make a copy right after it"${l.pins.length>=32?' disabled':''}><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9h11v11H9zM5 15H4V4h11v1"/></svg></button><button type="button" class="icon-button" data-remove aria-label="Delete ${name} and its pin" title="Delete path and its pin"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><p class="sim-pin-summary hint"></p>`;
     const toggle=()=>{if(!isOpen)return choosePath(i,'path');openCards.delete(i);if(previewOnly===i)previewStop();if(['pin','path'].includes(selected?.kind)&&selected.index===i)selected=null;pinPanel();draw();};
@@ -1392,8 +1398,9 @@ public class MyAuto implements DeckAutonomous {
     if(!isOpen)return li;
     const path=p.path=planner.pathEffects(p.path),body=document.createElement('div');body.className='sim-path-body';
     const row=(label,inner,id='')=>`<div class="sim-edit-row${label==='Actions'?' wide':''}"><span class="sim-field-label"${id?` id="${id}"`:''}>${label}</span><div class="sim-field-main">${inner}</div></div>`;
-    body.innerHTML=`<div class="sim-part-head"><h4><span class="sim-part-n" aria-hidden="true">1</span>Drive there</h4><span class="sim-part-tools"><button type="button" class="secondary sim-path-preview" data-preview="${i}" title="Shows an outline of the robot driving this path, and what happens at its pin">▶ Preview</button><button type="button" class="text-button" data-reset title="Go back to a plain path: default power, heading and shape, and no actions">Reset</button></span></div>
+    body.innerHTML=`<div class="sim-part-head"><h4>Drive there</h4><span class="sim-part-tools"><button type="button" class="secondary sim-path-preview" data-preview="${i}" title="Shows an outline of the robot driving this path, and what happens at its pin">▶ Preview</button><button type="button" class="text-button" data-reset title="Go back to a plain path: default power, heading and shape, and no actions">Reset</button></span></div>
       <div class="sim-grid3 sim-path-top"><div><label for="path-x">End X · in</label><input id="path-x" type="number" step="any"></div><div><label for="path-y">End Y · in</label><input id="path-y" type="number" step="any"></div><div><label for="path-power">Power · 0–1</label><input id="path-power" type="number" min="0" max="1" step="any" placeholder="${project.tuning.maxPathSpeed??.8}" title="Motor power for this path. Leave it empty to use the default from Setup, ${project.tuning.maxPathSpeed??.8}."></div></div>
+      <details class="sim-fold sim-path-options" data-workspace-details data-path-options="drive"${detailsOpen?' open':''}><summary>Heading, shape and actions</summary>
       ${row('Heading',choiceChips('path-heading','Heading while driving',Object.keys(HEADINGS).map(k=>[k,HEADING_CHIPS[k],HEADINGS[k],!holonomic&&k!=='keep']),path.rotate)
         +(HEADING_VALUE[path.rotate]?`<label for="path-heading-value">${HEADING_VALUE[path.rotate][1]}</label><input id="path-heading-value" type="number" step="${path.rotate==='spin'?1:'any'}">`:'')
         +(path.rotate==='track'?'<div class="sim-grid2"><div><label for="path-target-x">Target X · in</label><input id="path-target-x" type="number" step="any"></div><div><label for="path-target-y">Target Y · in</label><input id="path-target-y" type="number" step="any"></div></div>':'')
@@ -1401,7 +1408,7 @@ public class MyAuto implements DeckAutonomous {
       ${row('Shape',choiceChips('path-shape','Path shape',[['sharp','Straight','A straight line to the end point'],['spline','Curve','A smooth curve through the end point',!holonomic],['custom','Custom','Your own curve. Drag its two handles on the field to shape it.',!holonomic]],path.controls?'custom':holonomic?path.style||l.style||'sharp':'sharp')
         +(path.controls?path.controls.map((_,j)=>`<div class="sim-grid2"><div><label for="path-c${j}x">Handle ${j+1} X · in</label><input id="path-c${j}x" type="number" step="any"></div><div><label for="path-c${j}y">Handle ${j+1} Y · in</label><input id="path-c${j}y" type="number" step="any"></div></div>`).join(''):''))}
       ${row('Actions','<div class="sim-steps" id="path-steps" title="These run while the robot drives this path"></div>')}
-      ${row('Note','<input id="path-note" type="text" maxlength="160" placeholder="What this path is for (optional)" aria-label="Path note">')}`;
+      ${row('Note','<input id="path-note" type="text" maxlength="160" placeholder="What this path is for (optional)" aria-label="Path note">')}</details>`;
     li.append(body);for(const e of body.querySelectorAll('[id]'))e.id+=`-${i}`;for(const e of body.querySelectorAll('label[for]'))e.htmlFor+=`-${i}`;
     const q=s=>body.querySelector(s.replace(/^#([\w-]+)$/,`#$1-${i}`));
     const number=(input,assign,min=-Infinity,max=Infinity,optional=false)=>{input.onchange=e=>{const raw=e.target.value.trim(),v=e.target.valueAsNumber;
@@ -1425,7 +1432,7 @@ public class MyAuto implements DeckAutonomous {
     return li;
   }
   // The pin a path ends at: where the robot stops (unless nothing happens there) and what it does, in order.
-  function pinRow(p,i,isOpen){
+  function pinRow(p,i,isOpen,detailsOpen){
     const li=document.createElement('div'),name=`Pin ${i+1}`;li.className='sim-stop-row'+(isOpen?' selected':'');li.dataset.pin=i;
     li.innerHTML=`<div class="sim-path-head"><button type="button" class="sim-path-pick sim-pin-pick" aria-expanded="${isOpen}"><span class="sim-pin-badge" aria-hidden="true">${i+1}</span><span class="sim-path-title">${name}</span><span class="sim-path-at" data-at></span></button></div><p class="sim-pin-summary hint"></p>`;
     li.querySelector('.sim-pin-pick').onclick=()=>choosePath(i,'pin');
@@ -1434,13 +1441,14 @@ public class MyAuto implements DeckAutonomous {
     // In the order it happens: the robot arrives, turns (if set), pauses, runs its steps one after another, drives on.
     const mode=finite(p.turn)?p.turnMode||'absolute':'keep';
     const row=(label,inner)=>`<div class="sim-edit-row${label==='Actions'?' wide':''}"><span class="sim-field-label">${label}</span><div class="sim-field-main">${inner}</div></div>`;
-    body.innerHTML=`<div class="sim-part-head"><h4><span class="sim-part-n" aria-hidden="true">2</span>At pin ${i+1}</h4><button type="button" class="text-button" data-reset title="Go back to a plain pin: no turn, no pause and no actions">Reset</button></div>
+    body.innerHTML=`<details class="sim-fold sim-path-options" data-workspace-details data-path-options="pin"${detailsOpen?' open':''}><summary>At the endpoint</summary>
       ${row('Turn',choiceChips('pin-turn','Turn at this pin',Object.entries(PIN_TURNS).map(([k,[text,tip]])=>[k,text,tip]),mode)
         +(mode==='absolute'?'<label for="pin-turn-value">Field heading · °</label><input id="pin-turn-value" type="number" step="any">':mode==='relative'?'<label for="pin-turn-value">Turn by · ° (+ left, − right)</label><input id="pin-turn-value" type="number" step="any">':'')
         +(mode==='track'?'<div class="sim-grid2"><div><label for="pin-target-x">Target X · in</label><input id="pin-target-x" type="number" step="any"></div><div><label for="pin-target-y">Target Y · in</label><input id="pin-target-y" type="number" step="any"></div></div>':''))}
       ${row('Pause','<span class="sim-short-field"><input id="pin-wait" type="number" min="0" step="any" aria-label="Pause at this pin, in seconds"><span>s, before the actions</span></span>')}
       ${row('Actions','<div class="sim-steps" id="pin-steps" title="These run one after another once the robot reaches the pin"></div>')}
-      ${row('Note','<input id="pin-note" type="text" maxlength="160" placeholder="What happens at this pin (optional)" aria-label="Pin note">')}`;
+      ${row('Note','<input id="pin-note" type="text" maxlength="160" placeholder="What happens at this pin (optional)" aria-label="Pin note">')}
+      <div class="button-row"><button type="button" class="text-button" data-reset title="Go back to a plain pin: no turn, no pause and no actions">Reset endpoint</button></div></details>`;
     li.append(body);for(const e of body.querySelectorAll('[id]'))e.id+=`-${i}`;for(const e of body.querySelectorAll('label[for]'))e.htmlFor+=`-${i}`;
     const q=s=>body.querySelector(s.replace(/^#([\w-]+)$/,`#$1-${i}`));
     onChoice(body,'pin-turn',m=>{p.turnMode=m==='keep'?'absolute':m;p.turn=m==='keep'?null:m==='relative'?90:m==='absolute'?field.heading(Math.round(start.heading)):0;
@@ -1644,7 +1652,7 @@ public class MyAuto implements DeckAutonomous {
     const measuredHardware=window.DeckPedroHardwareCalibration?.measured(project),ftc=window.DeckSimFtc;
     const hardware=ftc.hardwareIfSupported(project.robot,project.sensors.localization)?ftc.autonomousHardware(project):null;
     return window.DeckSimPedro.files({route,layout:lay,mechanisms:robotMechanisms(),kinematics:project.kinematics,localization:project.sensors.localization,target:info.target,robot:info.robot,setupName:project.setupName,packageName:project.export.packageName,className:exportClass(),defaultPower:project.tuning.maxPathSpeed??.8,hardware,tuning:info.tuning,measuredTuning,driveCalibration:hardware?.drive.reference,measuredHardware});}
-  $('#sim-export-pedro').onclick=async()=>{try{if(!L().route||L().route.unclear?.length)throw Error(noRoute());const out=pedroCode(L().route),r=await api.simFile('teamcode-save',{files:out.files,keep:out.keep,retire:out.retire});if(r){status('#sim-export-status',`Wrote ${r.count} Pedro Pathing ${window.DeckSimPedro.PEDRO_VERSION} files under ${r.name}${r.kept?.length?` (kept your ${r.kept.join(', ')})`:''}. Op mode: ${out.opMode.split('.').pop()}. It uses the Follower from your Quickstart’s pedro/Constants.java.`);$('#sim-export-ready').dataset.pedro='1';checklist(out.checklist);}}catch(e){status('#sim-export-status',e.message);}};
+  $('#sim-export-pedro').onclick=async()=>{try{if(!L().route||L().route.unclear?.length)throw Error(noRoute());const out=pedroCode(L().route),r=await api.simFile('teamcode-save',{files:out.files,keep:out.keep,retire:out.retire});if(r){status('#sim-export-status',`Wrote ${r.count} Pedro Pathing ${window.DeckSimPedro.PEDRO_VERSION} files under ${r.name}${r.kept?.length?` (kept your ${r.kept.join(', ')})`:''}. Op mode: ${out.opMode.split('.').pop()}. It uses the Follower from your Quickstart’s pedro/Constants.java.`);const ready=$('#sim-export-ready');ready.dataset.pedro='1';checklist(out.checklist);ready.open=true;}}catch(e){status('#sim-export-status',e.message);}};
   // What an export proves and what the team still has to do, shown under the export buttons.
   // The Control Hub checklist for the current route; re-read when opened, since the route may have been re-planned.
   function exportChecklist(){try{const route=L().route;checklist(project.controller==='motionmodule'?[]:window.DeckSimFtc.checklist({mechanisms:info?.mechanisms?.enabled?info.mechanisms:null,actions:route?exporter.actions(route):[]}));}catch{checklist([]);}}
@@ -1820,10 +1828,12 @@ public class MyAuto implements DeckAutonomous {
     // Of the route step only the route's own controls hold still: its export, Send to robot and Next stay usable, so the demo's route can go on a robot.
     // Its help (?) stays open to everyone: only the bar's editing controls hold still.
     const pathBar=$('#sim-add-path')?.closest('.sim-path-bar');if(pathBar)pathBar.inert=false;
-    for(const el of [$('#sim-zone-editor'),...(pathBar?[...pathBar.children].filter(c=>!c.matches('.sim-help-button')):[]),$('#sim-pin-list'),$('#sim-clearance')?.closest('.start-xy'),$('#sim-import-pp')?.closest('.button-row')])if(el)el.inert=locked;
+    for(const el of [$('#sim-zone-editor'),...(pathBar?[...pathBar.children].filter(c=>!c.matches('.sim-help-button')):[]),$('.sim-path-tools'),$('#sim-pin-list'),$('#sim-clearance')?.closest('.start-xy')])if(el)el.inert=locked;
     $('.sim-toolbar [data-tool]').parentElement.classList.toggle('sim-demo-locked',locked);root.toggleAttribute('data-demo',locked);
     document.querySelector('[data-setup-page=controller]').toggleAttribute('data-demo',kit);kitSensingPanel();demoMechanisms(demo);
-    const note=$('#sim-demo-note');note.hidden=!locked;note.textContent=locked?`This is the demo’s own route, so it can’t be changed. Run it in Run & review, or make your own with Route → + New route.`:'';}
+    const note=$('#sim-demo-note'),full=project.layouts.length>=MAX_PATHS;note.hidden=!locked;
+    note.querySelector('p').textContent=full?'Run the demo in Run & review. Delete one of your other routes to make room for a new one.':'Run the demo in Run & review, or create your own route on this field.';
+    $('#sim-demo-new-route').disabled=full;}
   // A mecanum kit (the Starter Mecanum, its demo too) runs the same route on motors alone (by time), with its drive encoders,
   // or with a Pinpoint. What Calibrate checked on the real robot decides which it can have: Electronics moves each drive
   // motor and watches its encoder count, and watches a Pinpoint answer while its pods are rolled; Mechanisms checks the
@@ -2838,7 +2848,9 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   // A rail too long for its window scrolls sideways (ui/workspace.css). Keep the place you are at in view, moving only
   // the rail: scrollIntoView would also move the page.
   function railFit(){for(const nav of $$('.flow-steps,.sim-tabs')){if(nav.scrollWidth<=nav.clientWidth+1)continue;const b=nav.querySelector('[data-here]')||nav.querySelector('[aria-selected=true]');if(!b)continue;const n=nav.getBoundingClientRect(),r=b.getBoundingClientRect();if(r.right>n.right)nav.scrollLeft+=r.right-n.right+16;else if(r.left<n.left)nav.scrollLeft-=n.left-r.left+16;}}
-  function flowMarks(){{const on=sampleOn();for(const b of $$('[data-sample-banner]'))b.hidden=!on;}if(gateLive)calGate();const calHere=robotSection?'imucal':calTop==='calibrate'?({electronics:'electronics',mechanisms:'tune'})[calTab]:calTop,exportHere='export-'+exportTab;for(const b of $$('.flow-steps [data-flow]')){const here=b.closest('#calibrate-view')?calHere:b.closest('#export-view')?exportHere:flowStep;b.toggleAttribute('data-here',b.dataset.flow===here);}
+  function flowMarks(){{const on=sampleOn();for(const b of $$('[data-sample-banner]'))b.hidden=!on;}if(gateLive)calGate();const calHere=robotSection?'imucal':calTop==='calibrate'?({electronics:'electronics',mechanisms:'tune'})[calTab]:calTop,exportHere='export-'+exportTab;for(const b of $$('.flow-steps [data-flow]')){const here=b.closest('#calibrate-view')?calHere:b.closest('#export-view')?exportHere:flowStep;
+    if(here===b.dataset.flow&&!b.hasAttribute('data-here')&&SETUP_TOOLS.includes(here))$('#setup-tools-toggle')?.setAttribute('aria-expanded','true');
+    b.toggleAttribute('data-here',b.dataset.flow===here);}
     if(setupRoot){const mm=project.controller==='motionmodule';$('#rs-step-robot').hidden=!SETUP_ORDER.includes(flowStep);$('#rs-step-setup').hidden=mm||flowStep!=='setup';$('#rs-step-configure').hidden=mm||flowStep!=='configure';$('#rs-mm-hubs').hidden=!mm||flowStep!=='setup';$('#rs-mm-configure').hidden=!mm||flowStep!=='configure';if(mm&&['setup','configure'].includes(flowStep))mmSetup?.paint();for(const k of SETUP_TOOLS)$('#rs-step-'+k).hidden=flowStep!==k;}railFit();}
   // The Axon Programmer tab: its programmer is only touched while the tab shows, and the Control Hub's USB watch rests meanwhile.
   const axonShown=()=>window.DeckAxon?.shown(setupShown&&flowStep==='axon');
@@ -3398,6 +3410,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
   async function newPath(copy=false){if(project.layouts.length>=MAX_PATHS)return;const from=L(),name=uniquePathName(copy?`${from.name} copy`:`Route ${project.layouts.length+1}`);
     const next=copy?cleanLayout({...JSON.parse(JSON.stringify(from)),id:newId(),name}):cleanLayout({...layout(from.field,name),alliance:from.alliance,elements:from.elements,width:from.width,height:from.height});
     next.className=pathClassName(name);next.classAuto=true;project.layouts.push(next);await switchPath(next.id);if(tab==='field'||!copy)selectTab(copy?tab:'plan');renamePath();}
+  $('#sim-demo-new-route').onclick=()=>void newPath();
   function renamePath(){const sel=$('#sim-active-path>button');if(!sel||pathLocked())return;const input=document.createElement('input');input.value=L().name;input.maxLength=40;input.setAttribute('aria-label','Route name');sel.hidden=true;sel.after(input);input.focus();input.select();let done=false;
     const finish=keep=>{if(done)return;done=true;const v=input.value.trim();if(keep&&v&&v!==L().name){L().name=uniquePathName(v,L().id);if(L().classAuto)L().className=pathClassName(L().name,L().id);}input.remove();sel.hidden=false;save();pathPanel();setupPanel();void exportPanel();};input.onblur=()=>finish(true);input.onkeydown=e=>{if(e.key==='Enter')finish(true);if(e.key==='Escape')finish(false);};}
   async function deletePath(){const l=L();if(project.layouts.length<2||pathIsDemo(l.id))return;if(!confirm(`Delete the route “${l.name}”? Its pins and paths go with it, and this cannot be undone.`))return;
@@ -5060,14 +5073,20 @@ r.sensorPlace=sp;
   // Each step bar numbers the steps it shows (not the tools beside them).
   function flowNumbers(){for(const nav of $$('.flow-steps')){let n=0;for(const b of nav.querySelectorAll('button:not(.flow-tool)')){if(b.hidden)continue;n++;const num=b.querySelector('.flow-num');if(num&&num.textContent!==String(n))num.textContent=String(n);}}}
   function setupSteps(){const game=L().field==='biobuzz',page=document.querySelector('[data-setup-page=mechanisms]');
-    const shown=SETUP_ORDER.filter(s=>!stepHidden(s)),ftc=project.controller==='ftc';for(const s of SETUP_ORDER){const b=$(`#sim-setup-step-${s}`);if(b)b.hidden=stepHidden(s);}
+    const simple=document.documentElement.dataset.workspaceMode==='simple',shown=SETUP_ORDER.filter(s=>!stepHidden(s)),ftc=project.controller==='ftc';for(const s of SETUP_ORDER){const b=$(`#sim-setup-step-${s}`);if(b)b.hidden=stepHidden(s);}
+    const layout=$('.sim-robot-layout'),cad=$('.sim-robot-cad'),specs=$('.sim-robot-specs');
+    const lead=simple?specs:cad;if(layout.firstElementChild!==lead)layout.prepend(lead);
+    const controller=$('#rs-control-card'),above=simple?$('#sim-robot-custom'):$('.setup-task');
+    if(controller&&above.nextElementSibling!==controller)above.after(controller);
+    $('#sim-model-open').classList.toggle('primary',!simple);$('#sim-model-open').classList.toggle('secondary',simple);
     // Hubs and Configure: a Control Hub's, or for a MotionModule its own page (named MotionModule) and its hardware.py (ui/sim-mm-setup.js).
     {const b=setupRoot?.querySelector('.setup-flow [data-flow=setup]');if(b){const name=ftc?'Hubs':'MotionModule',t=[...b.childNodes].find(n=>n.nodeType===3);if(t&&t.textContent!==name)t.textContent=name;}}flowNumbers();
-    const after=s=>shown[shown.indexOf(s)+1]||'hubs',before=s=>shown[shown.indexOf(s)-1];
-    for(const [s,dir] of [['robot','next'],['robot','back'],['mechanisms','next'],['mechanisms','back'],['controller','next'],['controller','back']]){const b=document.querySelector(`[data-setup-page=${s}] .sim-setup-nav ${dir==='next'?'.primary':'.secondary'}`);if(!b)continue;const to=dir==='next'?after(s):before(s);if(dir==='back'){b.hidden=!to;if(!to)continue;}b.dataset.setupGo=to;b.textContent=dir==='next'?(to==='plan'?'Next: Simulate':to==='hubs'?(ftc?'Next: hubs':'Next: MotionModule'):`Next: ${stepName(to).toLowerCase()}`):'Back';}
+    const after=s=>shown[shown.indexOf(s)+1]||(simple?'plan':'hubs'),before=s=>shown[shown.indexOf(s)-1];
+    for(const [s,dir] of [['robot','next'],['robot','back'],['mechanisms','next'],['mechanisms','back'],['controller','next'],['controller','back']]){const b=document.querySelector(`[data-setup-page=${s}] .sim-setup-nav ${dir==='next'?'.primary':'.secondary'}`);if(!b)continue;const to=dir==='next'?after(s):before(s);if(dir==='back'){b.hidden=!to;if(!to)continue;}b.dataset.setupGo=to;b.textContent=dir==='next'?(to==='plan'?'Start path planning':to==='hubs'?(ftc?'Next: hubs':'Next: MotionModule'):`Next: ${stepName(to).toLowerCase()}`):'Back';}
     page.querySelector('h2+.hint').textContent=`Add everything on your robot that moves. Each part starts where your CAD has it, and that position counts as 0.${ftc?' Which port each part is plugged into, its name in the robot’s configuration and which IMU the robot uses are set in Setup → Configure.':''}`;
     page.dataset.game=String(game);for(const id of ['#mech-flywheel','#mech-preloads'])if(!game)$(id).hidden=true;
   }
+  document.addEventListener('workspace-mode-change',setupSteps);
   // Asked by the main process before the window closes: the setup being set up (Setup open, Path planning not yet), or null.
   window.deckUnfinishedSetup=()=>setupShown&&SETUP_ORDER.includes(flowStep)&&!project.setupDone?project.setupName:null;
   function setupStepPanel(){setupSteps();for(const p of $$('[data-setup-page]'))p.hidden=p.dataset.setupPage!==setupStep;queueMicrotask(()=>{presetPanel();setupStep==='mechanisms'?mechanismsPanel():mechModel();if(setupStep==='mechanisms')joints.shown();});for(const b of $$('[data-setup-step]')){const on=b.dataset.setupStep===setupStep;b.setAttribute('aria-selected',String(on));b.setAttribute('aria-pressed',String(on));b.tabIndex=on?0:-1;}}
@@ -5096,26 +5115,34 @@ r.sensorPlace=sp;
     nav.addEventListener('keydown',event=>{if(!['ArrowLeft','ArrowRight'].includes(event.key))return;event.preventDefault();const i=panes.findIndex(p=>p.button===document.activeElement),next=(i+(event.key==='ArrowRight'?1:-1)+panes.length)%panes.length;choose(next);panes[next].button.focus();});parent.prepend(nav);choose(0);
     return {choose,shown:()=>panes.findIndex(p=>!p.pane.hidden),panes};
   }
-  for(const [id,tools] of [['#sim-obstacle-step',['rect','circle','triangle','shape']],['#sim-route-step',['pin','draw']]]){const group=document.createElement('div');group.className='segmented sim-seg sim-edit-tools';group.setAttribute('role','group');group.setAttribute('aria-label',id.includes('obstacle')?'Add obstacle':'Add paths');for(const tool of tools)group.append($(`[data-tool=${tool}]`));if(id==='#sim-route-step')$('.sim-path-bar').prepend(group);else $(id).insertBefore(group,$(id).children[1]);}
+  const pathTools=document.createElement('details');pathTools.className='sim-fold sim-path-tools';pathTools.dataset.workspaceDetails='';
+  pathTools.append(Object.assign(document.createElement('summary'),{textContent:'Drawing and file tools'}));
+  for(const [id,tools] of [['#sim-obstacle-step',['rect','circle','triangle','shape']],['#sim-route-step',['pin']]]){const group=document.createElement('div');group.className='segmented sim-seg sim-edit-tools';group.setAttribute('role','group');group.setAttribute('aria-label',id.includes('obstacle')?'Add obstacle':'Add paths');for(const tool of tools)group.append($(`[data-tool=${tool}]`));if(id==='#sim-route-step')$('.sim-path-bar').prepend(group);else $(id).insertBefore(group,$(id).children[1]);}
+  const drawTool=$('[data-tool=draw]');drawTool.className='secondary';pathTools.append(drawTool);
   const routeStep=$('#sim-route-step'),routeChildren=[...routeStep.children],routeSettings=routeChildren.indexOf($('[data-style]').parentElement.previousElementSibling),routeExport=routeChildren.findIndex(n=>n.matches('.sim-export-buttons'));
   const nextRun=$('#sim-plan-next');nextRun.remove();
   const routeHelp=n=>n.matches('.sim-legend,.sim-shortcuts')||n.tagName==='P'&&n.textContent.startsWith('Each path');
-  // One view: the paths themselves (the editing help opens over the list from the ? beside + Add path). Of the options
+  // One view: the paths themselves (the editing help opens over the list from the ? beside Add path). Of the options
   // for the whole route only Space around obstacles is left, with Optimize and the route's status line: they sit on the
   // right, above the route checks. Shape and turning are set on each path, so the route-wide switches are put away.
   const routeSpace=Object.assign(document.createElement('section'),{id:'sim-route-space',className:'sim-route-space'}),routeLegacy=Object.assign(document.createElement('div'),{id:'sim-route-legacy',hidden:true});
-  routeSpace.setAttribute('aria-label','Space around obstacles');
+  routeSpace.setAttribute('aria-label','Route settings');
+  const routeOptions=document.createElement('details');routeOptions.className='sim-fold sim-route-options';routeOptions.dataset.workspaceDetails='';
+  routeOptions.append(Object.assign(document.createElement('summary'),{textContent:'Route options'}));
   const routeButtons=routeChildren.slice(routeSettings,routeExport).find(n=>n.matches('.button-row'));
-  for(const n of routeChildren.slice(routeSettings,routeExport)){if(n===routeButtons)continue;if(n.matches('.start-xy')||n.id==='sim-plan-status'||n.id==='sim-tested')routeSpace.append(n);else routeLegacy.append(n);}
-  routeSpace.querySelector('#sim-optimize').title='Test-drives straight and curved shapes for each path and keeps the fastest one that stays clear and ends on target. It leaves any shape you picked yourself alone.';
-  settingsViews(routeStep,[['Paths',[...routeChildren.slice(0,routeSettings).filter(n=>!routeHelp(n)),routeButtons]]]);// (It waits in this step until the route checks card, built further down, takes it.)
+  for(const n of routeChildren.slice(routeSettings,routeExport)){if(n===routeButtons)continue;if(n.matches('.start-xy')||n.id==='sim-tested')routeOptions.append(n);else if(n.id==='sim-plan-status')routeSpace.append(n);else routeLegacy.append(n);}
+  routeSpace.append(routeOptions);
+  routeOptions.querySelector('#sim-optimize').title='Test-drives straight and curved shapes for each path and keeps the fastest one that stays clear and ends on target. It leaves any shape you picked yourself alone.';
+  pathTools.append(routeButtons);
+  settingsViews(routeStep,[['Paths',[...routeChildren.slice(0,routeSettings).filter(n=>!routeHelp(n)),pathTools]]]);
   routeStep.append(routeLegacy,routeSpace,nextRun);
   liveStatus.after(diagnosticBox('sim-plan-diagnostics'));
   const helpButton=document.createElement('button'),helpPop=document.createElement('div'),helpHead=document.createElement('div'),helpClose=document.createElement('button');
   Object.assign(helpButton,{type:'button',className:'secondary sim-help-button',textContent:'?',title:'How to edit paths, and the keyboard shortcuts'});helpButton.setAttribute('aria-label','Path editing help');helpButton.setAttribute('aria-controls','sim-path-help');helpButton.setAttribute('aria-expanded','false');
   Object.assign(helpPop,{id:'sim-path-help',className:'sim-help-pop',hidden:true});helpPop.setAttribute('role','dialog');helpPop.setAttribute('aria-label','Path editing help');
   Object.assign(helpClose,{type:'button',className:'text-button',textContent:'Close'});helpHead.className='sim-help-head';helpHead.append(Object.assign(document.createElement('h3'),{textContent:'Editing paths'}),helpClose);
-  helpPop.append(helpHead,...routeChildren.slice(0,routeSettings).filter(routeHelp));$('.sim-path-bar').append(helpButton);$('.sim-path-bar').after(helpPop);
+  const markers=Object.assign(document.createElement('p'),{className:'hint',textContent:'Numbered markers are endpoints. Yellow paths hit an obstacle in the simulation. Fix red paths before running. Orange markers pause or run an action.'});
+  helpPop.append(helpHead,...routeChildren.slice(0,routeSettings).filter(routeHelp),markers);$('.sim-path-bar').append(helpButton);$('.sim-path-bar').after(helpPop);
   const showHelp=open=>{helpPop.hidden=!open;helpButton.setAttribute('aria-expanded',String(open));if(open)helpPop.style.maxHeight=Math.max(160,innerHeight-helpPop.getBoundingClientRect().top-12)+'px';};
   helpButton.onclick=()=>showHelp(helpPop.hidden);helpClose.onclick=()=>{showHelp(false);helpButton.focus();};
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!helpPop.hidden){e.stopPropagation();showHelp(false);if(helpPop.contains(document.activeElement))helpButton.focus();}},true);
@@ -5132,7 +5159,7 @@ r.sensorPlace=sp;
   const periods=Object.assign(document.createElement('details'),{id:'sim-period-fold',className:'sim-fold sim-period-fold'});periods.append(Object.assign(document.createElement('summary'),{id:'sim-period-summary'}),timers);
   // The column holds the controls and the period lengths, open under the speed; how the run went is in the run report,
   // so the column says something only when there is a problem (the routine lines and the live readout stay hidden).
-  periods.open=true;
+  periods.dataset.workspaceDetails='';
   runControls.append(clock,$('[data-practice]').parentElement,$('#sim-run').parentElement,periods,$('#sim-run-status'),$('#sim-error'),$('#sim-run-readiness'),$('#sim-run-plan'),$('#sim-run-sensors'));
   runDetails.append($('#sim-practice-help'),$('#sim-telemetry'));
   {const line=runControls.querySelector('#sim-run-status'),routine=/^(Starting|Running|Finished|Practice is over|Stopped|Back at the starting pose|TeleOp practice started|Compiling and starting|Simulation closed)/;
@@ -5353,7 +5380,15 @@ r.sensorPlace=sp;
   const saveTiles=Object.assign(document.createElement('div'),{className:'sim-save-tiles'});// (Videos of a run are made in the Video editor tab, not here.)
   saveTiles.append(exportCard('sim-run-log-tile','',logNodes));
   const runMore=[exportCard('sim-run-program','What Run plays',programNodes),exportCard('sim-run-save','Save this run',[saveTiles])];
-  if(exportRoot){const ready=$('#sim-export-ready');ready.open=true;$('#sim-export-files').append($('.sim-export-buttons'),$('#sim-execution-note'),$('#sim-export-status'),$('#sim-export-options'),ready);}
+  if(exportRoot){
+    const buttons=$('.sim-export-buttons'),formats=$('#sim-export-formats'),ready=$('#sim-export-ready'),result=$('#sim-export-status');
+    $('#sim-export-recommended').append(...buttons.querySelectorAll('[data-main]'));
+    result.setAttribute('role','status');
+    formats.before($('#sim-execution-note'),result);
+    formats.append(buttons,$('#sim-export-options'));
+    formats.after(ready);
+    ready.open=false;ready.dataset.workspaceDetails='';
+  }
   // Results first: before any run it says what Run will show, after one the run report leads with what to do next,
   // then the replay and graphs; the robot-log comparison folds away below. Then what Run plays and saving the run; then the
   // checks and the run's output.
@@ -5381,8 +5416,9 @@ r.sensorPlace=sp;
     for(const e of shown){if(!e.pane.getClientRects().length)continue;for(const unit of e.units)unit.hidden=false;e.bar.hidden=true;
       const footer=e.pane.closest('#sim-route-step')?$('#sim-plan-next'):null;
       // The path list is never paged away: it scrolls in the height the rest of its view leaves.
-      const list=e.pane.querySelector('#sim-pin-list');if(list){e.page=0;const at=e.units.findIndex(unit=>unit.contains(list)),after=e.units.slice(at+1).reduce((sum,unit)=>sum+unit.getBoundingClientRect().height,0);
-        list.style.maxHeight=Math.max(150,bottom-list.getBoundingClientRect().top-(footer?footer.getBoundingClientRect().height+14:0)-after-12)+'px';continue;}
+      const list=e.pane.querySelector('#sim-pin-list');if(list){e.page=0;
+        const last=footer?.getClientRects().length?footer:e.pane,room=bottom-last.getBoundingClientRect().bottom;
+        list.style.maxHeight=Math.max(150,list.getBoundingClientRect().height+room-8)+'px';continue;}
       const available=Math.max(90,bottom-e.pane.getBoundingClientRect().top-(footer?footer.getBoundingClientRect().height+14:0)-8),heights=e.units.map(unit=>unit.getBoundingClientRect().height);
       if(heights.reduce((a,b)=>a+b,0)<=available){e.page=0;continue;}
       const pages=[[]];let used=0;for(let i=0;i<e.units.length;i++){const h=heights[i];if(used+h>available-38&&pages.at(-1).length){pages.push([]);used=0;}pages.at(-1).push(i);used+=h;}
@@ -5392,6 +5428,7 @@ r.sensorPlace=sp;
   }
   let fitting=false;const scheduleFit=()=>{if(fitting)return;fitting=true;requestAnimationFrame(()=>{fitting=false;fitSettings();});};
   root.addEventListener('click',scheduleFit);root.addEventListener('change',scheduleFit);addEventListener('resize',scheduleFit);
+  document.addEventListener('workspace-mode-change',scheduleFit);
   // Only changes inside a paged section change its pages; the run's graphs and readouts change many times a second
   // and must not make every frame lay out the page again.
   new MutationObserver(list=>{if(list.some(m=>sectionPages.some(e=>e.pane.contains(m.target))))scheduleFit();}).observe($('.sim-panel'),{childList:true,subtree:true,characterData:true});
@@ -5471,7 +5508,7 @@ r.sensorPlace=sp;
   calRoot?.addEventListener('click',e=>{
     if(!e.target.closest('[data-cal-general]'))return;
     calSelect('imucal');
-    $(hardwareHere()?'[data-hardware-mode][aria-pressed=true]':'#cal-imucal button')?.focus();
+    $(hardwareHere()?'#cal-hardware-tests [data-hardware-general]:enabled, #cal-hardware-tests [data-hardware-mode]':'#cal-imucal button')?.focus();
   });
   // The two automatic panes share the simulated robot and Torque Debug's ask: the one hiding lets go before the one showing takes them.
   const hardwareHere=()=>project.controller==='ftc'&&project.robot?.drivetrain==='mecanum';
@@ -5506,7 +5543,7 @@ r.sensorPlace=sp;
   function exportRender(){exportLink();if(!exporting)return;if(exportTab==='auto')autoTab?.refresh(true);if(exportTab==='teleop')teleopTab?.refresh();}
   // Each step's two sub-tabs, as Calibrate → Camera's: the one picked stays picked while Torque is open, across the steps and
   // leaving Export, and the arrow keys move between them.
-  function exportSubSelect(tab,key){if(!exportSub[tab])return;exportSub[tab]=key;for(const b of $$(`[data-export-sub^="${tab}:"]`)){const on=b.dataset.exportSub===`${tab}:${key}`;b.setAttribute('aria-selected',String(on));b.tabIndex=on?0:-1;}
+  function exportSubSelect(tab,key){if(!exportSub[tab])return;if(tab==='auto')autoExportPicked=true;exportSub[tab]=key;for(const b of $$(`[data-export-sub^="${tab}:"]`)){const on=b.dataset.exportSub===`${tab}:${key}`;b.setAttribute('aria-selected',String(on));b.tabIndex=on?0:-1;}
     for(const p of $$(`[data-export-pane^="${tab}:"]`))p.hidden=p.dataset.exportPane!==`${tab}:${key}`;exportRender();}
   for(const b of $$('[data-export-sub]')){const [tab,key]=b.dataset.exportSub.split(':');b.onclick=()=>exportSubSelect(tab,key);
     b.onkeydown=e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();const row=[...b.parentElement.querySelectorAll('[data-export-sub]')],other=row[(row.indexOf(b)+(e.key==='ArrowRight'?1:row.length-1))%row.length];other.click();other.focus();};}
@@ -5889,7 +5926,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
         if(finite(turn[key]))summary.push({parameter:name,value:turn[key],unit,target:'native'});}
       const table=list=>'<table><thead><tr><th>Parameter</th><th>Measured value</th><th>Target</th></tr></thead><tbody>'+list.map(r=>`<tr><th scope="row">${calEsc(r.parameter)}</th><td>${calEsc(r.value)} ${calEsc(r.unit||'')}</td><td>${calEsc(r.target==='native'?nativeTarget:r.target)}</td></tr>`).join('')+'</tbody></table>';
       const rows=summary.length?table(summary.slice(0,6))+(summary.length>6?`<details><summary>See ${summary.length-6} more parameters</summary>${table(summary.slice(6))}</details>`:''):'<p>Using the defaults from Setup. Accepted measurements will appear here.</p>';
-      calHtml($('#cal-auto-values'),'<h2>Used in autonomous</h2>'+rows+'<details><summary>Which controller uses these values?</summary><p>Send to robot builds OnBot Java. Pedro settings go to the Quickstart export. Select the exported starter in your team’s Constants.java to use them.</p></details>');};
+      calHtml($('#cal-auto-values'),rows+'<details><summary>Which controller uses these values?</summary><p>Send to robot builds OnBot Java. Pedro settings go to the Quickstart export. Select the exported starter in your team’s Constants.java to use them.</p></details>');};
     cameraLine=window.DeckCameraLinePanel?.create({box:$('#cal-line-panel'),nav:$('#cal-line-nav'),setup:$('#cal-fieldcam'),camera:fieldCam,
       host:{...hardwareHost,saveCameraVideo,store:()=>project.calibration??={},save,fieldKey:()=>fieldReferenceKey(fieldCam?.state().st,autoTarget()),
         isVisible:()=>calibrating&&calTop==='fieldcam'&&hardwareHere()&&!document.hidden,
@@ -6159,7 +6196,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       const done=Object.values(states).every(s=>s==='pass'||s==='na');
       return `<section class="cal-mech${done?' done':''}" data-cal-mech-row="${calEsc(m.id)}"><div class="cal-mech-head"><div><h3>${calEsc(m.name)}${TU.ILLEGAL.has(m.type)?' <span class="cal-badge danger">Not FTC-legal: simulation only</span>':''}</h3>
         <small>${calEsc(m.label)} · ${m.row.family==='servo'?'Servo':'Motor'} ${W.linked(m.row,st,read)?`<code>${calEsc(m.row.name)}</code> ${calEsc(m.row.portLabel||'')}`:'<span class="cal-unlinked">not linked to its port yet</span>'} · Feedback: ${calEsc((m.row.sensors||[]).map(x=>H.SENSOR_MODELS[x.model]?.short).filter(Boolean).join(', ')||'none')} · ${calEsc(m.feedback?TU.KINDS[m.feedback.kind].name:'Sensors only')}</small></div><div class="cal-chips">${chips}</div></div>${panel}</section>`;}).join('');
-    calHtml(box,g0+(list.length?`<p class="hint cal-gates-hint">These are the mechanisms from Setup → Mechanisms. Each one starts with Link, where you say which real motor, servo and sensor it is; the steps after that depend on what measures it. A step opens once the one before it passes, and goes back to redo if something it depended on changes.</p>${rows}${missing}`:(project.controller==='motionmodule'?'<div data-cal-none><h2>Wheel checks</h2><p class="hint">Use General chassis tuning to check the MotionModule drivetrain.</p></div>':calDemo()&&builtin(project.setupId)?`<div class="cal-card" data-cal-none><h2>The ${calEsc(project.setupName||'demo')} has no mechanisms</h2><p class="hint">Mechanisms can’t be added to a demo. To calibrate your own, press New in Setup, set up your robot and add its mechanisms in Setup → Mechanisms.</p></div>`:'<div class="cal-card" data-cal-none><h2>No mechanisms in Setup yet</h2><p class="hint">Add mechanisms, such as an intake, a shooter or a lift, in Setup → Mechanisms, each with the motor or servo it runs on and the sensor that measures it. Each one you add there shows up here to calibrate.</p><div class="button-row"><button type="button" class="primary" data-cal-act="to-setup">Add one in Setup</button></div></div>'))+missing);
+    calHtml(box,g0+(list.length?`<p class="hint cal-gates-hint">These are the mechanisms from Setup → Mechanisms. Each one starts with Link, where you say which real motor, servo and sensor it is; the steps after that depend on what measures it. A step opens once the one before it passes, and goes back to redo if something it depended on changes.</p>${rows}${missing}`:(project.controller==='motionmodule'?'<div data-cal-none><h2>Wheel checks</h2><p class="hint">Use General chassis tuning to check the MotionModule drivetrain.</p></div>':calDemo()&&builtin(project.setupId)?`<div class="cal-card" data-cal-none><h2>The ${calEsc(project.setupName||'demo')} has no mechanisms</h2><p class="hint">Mechanisms can’t be added to a demo. To calibrate your own, press New robot in Setup, set up your robot and add its mechanisms in Setup → Mechanisms.</p></div>`:'<div class="cal-card" data-cal-none><h2>No mechanisms in Setup yet</h2><p class="hint">Add mechanisms, such as an intake, a shooter or a lift, in Setup → Mechanisms, each with the motor or servo it runs on and the sensor that measures it. Each one you add there shows up here to calibrate.</p><div class="button-row"><button type="button" class="primary" data-cal-act="to-setup">Add one in Setup</button></div></div>'))+missing);
     calPlots();}
   // One gate's panel: what it does, what passes it, and its controls.
   function calPanel(m,g,rec,state,live){
@@ -6302,7 +6339,9 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   return {pageOf:step=>Object.hasOwn(EXPORT_FLOWS,step)?'export':Object.hasOwn(CAL_FLOWS,step)?'calibrate':'setup',
     flow(step){if(Object.hasOwn(EXPORT_FLOWS,step))return exportSelect(EXPORT_FLOWS[step]);if(!Object.hasOwn(CAL_FLOWS,step))flowChosen=true;if(Object.hasOwn(CAL_FLOWS,step))calSelect(CAL_FLOWS[step]||calTab);else if(SETUP_ORDER.includes(step))showSetupStep(step);else{flowStep=step;setupRender();}flowMarks();hubWatch();axonShown();swyftShown();servoTestShown();debugOpened();},setup(value){const was=setupShown;setupShown=!!value&&!!setupRoot;if(was&&!setupShown)$('#sim-setup-resume').hidden=true;if(setupShown)barTo(setupRoot);if(setupShown&&!was&&!flowChosen)flowStep=setupConn?'setup':SETUP_ORDER.includes(flowStep)?flowStep:'robot';if(setupShown&&!was){if(SETUP_ORDER.includes(flowStep)){if(stepHidden(flowStep))flowStep=SETUP_ORDER.find(s=>!stepHidden(s))||'robot';setupStep=flowStep;setupSteps();setupStepPanel();setupGate();}setupRender();flowMarks();}hubWatch();axonShown();swyftShown();servoTestShown();if(setupShown&&!was)debugOpened();if(!setupShown&&was){if(hubTest){hubTest=null;void liveDebug?.stop();}}},
     // Export: the robot bar heads it, the tab last open shows, and the robot is looked for (never Torque Debug: main stops it).
-    exporting(value){const was=exporting;exporting=!!value&&!!exportRoot;if(exporting)barTo(exportRoot);if(exporting&&!was){void detectLink();exportSelect(exportTab);}hubWatch();},
+    exporting(value){const was=exporting;exporting=!!value&&!!exportRoot;if(exporting)barTo(exportRoot);if(exporting&&!was){
+      if(!autoExportPicked){const matched=setupConn&&!!setupConn.mm===(project.controller==='motionmodule');if(!advancedWorkspace()&&!matched)exportSubSelect('auto','files');autoExportPicked=true;}
+      void detectLink();exportSelect(exportTab);}hubWatch();},
     calibrate(value){const was=calibrating;calibrating=!!value&&!!calRoot;calAutoShown();if(calibrating)barTo(calRoot);if(calibrating&&!was)void calibrateShow();if(was&&!calibrating)calTold('');hubWatch();clearInterval(gateTimer);gateTimer=calibrating?setInterval(calGate,1000):null;calGate();},
     activate(value){
     if(value)reliableNote();

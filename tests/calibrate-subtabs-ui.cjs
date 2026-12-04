@@ -83,6 +83,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     // Export → Autonomous: the routes of this robot, and the one picked is the one Simulate uses. It is where Export opens.
     await page.click('#export-tab');await page.waitForFunction(()=>state.page==='export');assert.equal(await page.getAttribute('#export-tab','aria-current'),'page');
     assert.equal(await page.getAttribute('#export-tab-auto','aria-selected'),'true');await page.waitForSelector('#at-route-pick');
+    assert.equal(await page.getAttribute('#export-auto-tab-files','aria-selected'),'true','offline Export opens the file pane in Simple view');await page.click('#export-auto-tab-send');
     const opts=await page.$$eval('#at-route-pick option',l=>l.map(o=>[o.value,o.textContent,o.selected]));assert.ok(opts.length>=2,'two routes or more to pick from');
     const other=opts.find(o=>!o[2]);await page.selectOption('#at-route-pick',other[0]);
     await page.waitForFunction(n=>document.querySelector('.at-facts b')?.textContent===n,other[1]);assert.equal(await page.inputValue('#at-route-pick'),other[0]);
@@ -102,7 +103,8 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     // Autonomous' sub-tabs: Send to robot first, then Save to a file with the autonomous' own code and every file format, the notes, options and on-robot checklist.
     await page.click('#export-tab-auto');assert.deepEqual(await page.$$eval('[data-export-sub^="auto:"]',l=>l.map(b=>[b.textContent,b.getAttribute('aria-selected')])),[['Send to robot','true'],['Save to a file','false']]);
     assert.ok(await page.locator('[data-at-fieldcam]').isVisible(),'the Field camera tick box is on Send to robot');assert.equal(await page.locator('#export-auto [data-at="save"]').count(),0,'no save on Send to robot');await shoot('export-auto-send');
-    await page.click('#export-auto-tab-files');await page.waitForSelector('#sim-export-files .sim-export-buttons');assert.equal(await page.locator('#sim-export-files #sim-export-ready').count(),1,'the on-robot checklist is with the files');
+    await page.click('#export-auto-tab-files');assert.equal(await page.locator('#sim-export-files .sim-export-buttons').isVisible(),false,'extra formats start folded');
+    await page.click('#sim-export-formats summary');await page.waitForSelector('#sim-export-files .sim-export-buttons');assert.equal(await page.locator('#sim-export-files #sim-export-ready').count(),1,'the on-robot checklist is with the files');
     assert.ok(await page.locator('#export-auto-files [data-at="save"]').isVisible(),'the autonomous saves from here (off until the IMU is tuned)');assert.ok(await page.locator('#sim-export-config').isVisible());await shoot('export-auto-files');
     assert.ok(await page.locator('#export-link').isVisible(),'and on Save to a file');
     // The sub-tab picked stays picked: on TeleOp and back, and on leaving Export and coming back.

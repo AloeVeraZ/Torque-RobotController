@@ -494,6 +494,23 @@
 .sim-hub-result{margin:8px 0 0;padding:0;list-style:none;display:grid;gap:3px;font-size:var(--text-md)}.sim-hub-result li{padding-left:16px;position:relative}.sim-hub-result li::before{content:'';position:absolute;left:2px;top:.5em;width:7px;height:7px;border-radius:50%;background:var(--muted)}
 .sim-hub-result .sim-hub-ok::before{background:#49cbb3}.sim-hub-result .sim-hub-guess::before{background:#f2d14b}.sim-hub-result .sim-hub-missing::before{background:#f2994a}.sim-hub-result .sim-hub-unused{color:var(--muted)}
 /* Setup, made plain to read: what can be pressed looks pressable, and what is on looks on. */
+:root:not([data-workspace-mode=simple]) .setup-simple{display:none!important}
+:root[data-workspace-mode=simple] .setup-flow:not(:has(#setup-tools-toggle[aria-expanded=true])) :is(#rs-tool-debug,#setup-tools){display:none!important}
+:root[data-workspace-mode=simple] :is([data-setup-page=robot][data-preset=adjust],[data-setup-page=robot][data-preset=fixed]) :is(.setup-task,#rs-control-card,[data-preset-plan]){display:none!important}
+:root[data-workspace-mode=simple] [data-setup-page=mechanisms]>h2+.hint{display:none}
+:root[data-workspace-mode=simple] [data-setup-page=mechanisms]:has(#mech-add:disabled,#mech-add[hidden])>.setup-task>span{display:none}
+.setup-task h2{margin:0 0 4px}.setup-task p{margin:0 0 14px}
+#sim-panel-setup p.setup-task{margin:0 0 10px}
+:root[data-workspace-mode=simple] #rs-control-card{margin-block:16px 0}
+:root[data-workspace-mode=simple] .sim-setup-nav{flex-wrap:wrap}
+@media(max-width:540px){
+  :root[data-workspace-mode=simple] .driver-station .sim-robot-specs .sim-hitbox{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(min-width:1000px) and (min-height:560px){
+  :root[data-workspace-mode=simple] #setup-view:has([data-setup-page=robot]:not([hidden],[data-preset=adjust],[data-preset=fixed]) #sim-model-box[hidden]){height:auto}
+  :root[data-workspace-mode=simple] [data-setup-page=robot] .sim-robot-layout{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  :root[data-workspace-mode=simple] [data-setup-page=robot]:has(#sim-model-box[hidden]) .sim-robot-layout{flex:0 0 auto;align-items:start}
+}
 #sim-panel-setup .segmented>button{color:var(--text)}#sim-panel-setup .segmented>button:hover:not(:where([data-touch] *)):not([aria-pressed=true]){background:var(--surface)}
 #sim-panel-setup .segmented>button[aria-pressed=true]{background:var(--accent);color:var(--on-accent);box-shadow:none}
 .sim-big-toggle{margin:4px 0 14px}.driver-station .sim-big-toggle .segmented>button{min-height:52px;font-size:var(--text-base)}

@@ -50,10 +50,10 @@
       // The same page again changes nothing: an open pop-up or the code being read is left alone.
       if(html!==drawn&&!box.querySelector?.('dialog[open]')){drawn=html;box.innerHTML=html;}
       // Save to a file: this autonomous as the code Send to robot puts on the robot, or why there is none yet (the formats under
-      // it, Every file format, are Simulate's and still save).
-      if(!o.filesBox)return;const files=`<h3 class="cal-group-title">Autonomous source</h3><p class="hint">Save or copy the main source file for “${esc(name)}”. Use the formats below to include any companion files.</p>
+      // it can also include companion files).
+      if(!o.filesBox)return;const files=`<h2>Save autonomous code</h2><p class="hint">Save “${esc(name)}” as a single source file, or choose a format below to include companion files.</p>
         ${problem?`<p class="cal-sense-note bad">${esc(problem)}</p>`:''}
-        <div class="button-row">${planButton}<button type="button" class="secondary" data-at="save"${can?'':' disabled'}>Save as a file…</button><button type="button" class="secondary" data-at="copy"${can?'':' disabled'}>Copy</button><span class="hint" role="status" data-at-saved>${esc(savedNote)}</span></div>
+        <div class="button-row">${planButton}<button type="button" class="primary" data-at="save"${can?'':' disabled'}>Save source file…</button><button type="button" class="secondary" data-at="copy"${can?'':' disabled'}>Copy code</button><span class="hint" role="status" data-at-saved>${esc(savedNote)}</span></div>
         ${code&&ok?`<details class="usb-facts"><summary>See the code</summary><pre class="cal-cam-code cal-chassis-code" data-at-code>${esc(code.source)}</pre></details>`:''}`;
       if(files!==filesDrawn){filesDrawn=files;o.filesBox.innerHTML=files;}}
     // The pop-up: the name, then what to do with it (send it, or only keep it).

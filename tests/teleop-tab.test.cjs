@@ -252,7 +252,7 @@ test('the TeleOp tab is a list with one thing showing at a time: driving, a mech
   ui.show('send');assert.match(html(),/<h2>Send to robot<\/h2>/);assert.match(html(),/data-rt="send"/);assert.doesNotMatch(html(),/data-rt="(save|copy)"|See the code/,'saving is in Save to a file');
   ui.show('code');assert.match(html(),/<h2>Calibration code<\/h2>/);assert.match(html(),/Put it on the robot \(OnBot Java\)/);assert.doesNotMatch(html(),/data-rt="values-(java|json|copy)"/,'saving is in Save to a file');
   // Save to a file (Export → TeleOp's second sub-tab): the TeleOp, the calibration class and the robot configuration, each saved or copied.
-  const files=()=>o.filesBox.innerHTML;assert.match(files(),/data-rt="save">Save as a file…/);assert.match(files(),/data-rt="copy">Copy/);assert.match(files(),/See the code/);
+  const files=()=>o.filesBox.innerHTML;assert.match(files(),/data-rt="save">Save source file…/);assert.match(files(),/data-rt="copy">Copy code/);assert.match(files(),/See the code/);
   assert.match(files(),/data-rt="values-java">Save the Java class…/);assert.match(files(),/data-rt="values-json">Save as JSON…/);assert.match(files(),/data-rt="values-copy">Copy/);
   assert.match(files(),/<h3 class="cal-group-title">Robot configuration<\/h3>/);assert.match(files(),/data-rt="config"/);canConfig=false;ui.refresh();assert.doesNotMatch(files(),/data-rt="config"/,'a MotionModule robot has none');
   // With no mechanisms in Setup the list says so, and where to add them.
@@ -272,7 +272,7 @@ test('Autonomous sends what Simulate has, under the name the team gives it',asyn
   ui.refresh();await wait();assert.equal(made,1);route={...route,stamp:2,report:{title:'Finished in 13.9 s',level:'ok'}};ui.refresh();await wait();assert.equal(made,2);assert.match(box.innerHTML,/class="at-run ok">Run &amp; review: Finished in 13\.9 s/);
   name='Red left';ui.refresh();await wait();assert.equal(made,3);assert.match(box.innerHTML,/Shows on the Driver Station as “Red left”/);
   // Save to a file (Export → Autonomous' second sub-tab) has the same code, saved, copied or read; the first sub-tab only sends it.
-  assert.match(filesBox.innerHTML,/@Autonomous\(name = &quot;Red left&quot;\)/);assert.match(filesBox.innerHTML,/data-at="save">Save as a file…/);assert.match(filesBox.innerHTML,/data-at="copy">Copy/);assert.doesNotMatch(box.innerHTML,/data-at="(save|copy)"|See the code/);
+  assert.match(filesBox.innerHTML,/@Autonomous\(name = &quot;Red left&quot;\)/);assert.match(filesBox.innerHTML,/data-at="save">Save source file…/);assert.match(filesBox.innerHTML,/data-at="copy">Copy code/);assert.doesNotMatch(box.innerHTML,/data-at="(save|copy)"|See the code/);
   // A route that cannot be sent, or a robot Torque writes no autonomous for, says why and sends nothing.
   route={...route,problem:'Add a path first by clicking the field in Path planning.'};ui.refresh();assert.match(box.innerHTML,/Add a path first/);assert.match(box.innerHTML,/data-at="send" disabled/);assert.match(filesBox.innerHTML,/data-at="plan">Open Path planning/);
   route={...route,problem:''};why='Autonomous on a Control Hub is exported for mecanum and tank drivetrains.';ui.refresh();assert.match(box.innerHTML,/exported for mecanum and tank drivetrains/);assert.match(box.innerHTML,/data-at="send" disabled/);assert.equal(sent.length,0);

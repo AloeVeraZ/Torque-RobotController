@@ -20,6 +20,25 @@
   .tab .ui-icon { display: none; }
   .header-right { display: flex; align-items: center; gap: 2px; min-width: 0; margin-left: auto; }
   .header-right > button { flex-shrink: 0; }
+  #workspace-mode { width: auto; min-height: var(--h-md); margin-inline-end: var(--space-2); }
+  :root[data-theme-logo] .brand img { display: none; }
+  body.driver-station > header { background: var(--surface); }
+  header nav .tab.active { background: var(--accent-soft); color: var(--accent-text); }
+  :root[data-workspace-mode=simple] :is(#theme-cycle,#update-ready:not(.has-update),.controller small) { display: none; }
+  :root[data-workspace-mode=simple] .controller:has(.dot.live,.dot.error) .dot { display: inline-block; }
+  @media (min-width: 1181px) {
+    header nav .tab .ui-icon { display: block; width: 16px; height: 16px; }
+  }
+  @media (max-width: 1120px) {
+    .header-right .controller small { display: none; }
+    .header-right .controller:has(.dot.live,.dot.error) .dot { display: inline-block; }
+  }
+  @media (max-width: 820px) {
+    .brand img { display: none; }
+    .header-right .network-chip { width: var(--h-lg); justify-content: center; }
+    .header-right .network-chip span { display: none; }
+    #workspace-mode { margin-inline-end: 0; }
+  }
 
   /* Wi-Fi: the network's name. Its glyph is green while the station is on it, and it opens the list of networks. */
   .wifi-anchor { position: relative; display: flex; flex-shrink: 1; min-width: 0; }
@@ -151,13 +170,11 @@
   .page-status[data-kind=error] h2 { color: var(--bad); }
   .page-status .secondary { margin: 4px; }
 
-  /* Drive with no robot open: your robots on the left, a new one on the right. An app theme's
-     picture (docs/THEMES.md) lies behind it, faded under the page's ground so the words stay readable. */
+  /* An app theme's picture (docs/THEMES.md) lies behind Drive, faded so the words stay readable. */
   #connect-view { position: relative; isolation: isolate; max-width: var(--page-max); min-height: calc(100dvh - var(--bar-height)); margin: 0 auto; padding: 28px var(--page-gutter) 32px; }
   :root[data-theme-image] #connect-view::before { content: ""; position: fixed; inset: var(--bar-height) 0 0; z-index: -1; background: var(--theme-image) var(--theme-image-position, center) / cover no-repeat; opacity: var(--theme-image-opacity, .3); pointer-events: none; }
   .connect-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 32px; margin-bottom: 24px; animation: rise-in var(--dur-3) var(--ease-out) both; }
-  .connect-head h1 { margin: 0 0 6px; font-size: var(--display-lg); line-height: 1.02; }
-  .connect-status { margin: 0; color: var(--muted); font-size: var(--text-base); overflow-wrap: anywhere; }
+  .connect-head h1 { margin: 0; font-size: var(--display-lg); line-height: 1.02; }
   .connect-back { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 14px; border: 1px solid var(--ok-line); border-radius: var(--r-box); background: var(--ok-bg); }
   .connect-back p { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); font-weight: 500; }
   .connect-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr); gap: 0 48px; align-items: start; }
@@ -193,6 +210,17 @@
   .connect-empty b { font-size: var(--text-lg); }
   .connect-empty span { color: var(--muted); }
   .connect-note { margin: 16px 0 0; }
+  .connect-practice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
+  .connect-practice h2 { margin: 0; font-size: var(--display-sm); }
+
+  :root[data-workspace-mode="simple"] #connect-view { max-width: 880px; }
+  :root[data-workspace-mode="simple"] .connect-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  :root[data-workspace-mode="simple"] .connect-add { margin: 0; padding: 0; border: 0; }
+  :root[data-workspace-mode="simple"] .connect-grid:has(.connect-empty-art:not([hidden])) .connect-add { order: -1; }
+  :root[data-workspace-mode="simple"] .connect-empty:has(.connect-empty-art:not([hidden])) { justify-content: start; padding-block: 12px; }
+  :root[data-workspace-mode="simple"] .connect-empty-art { width: 36px; height: 36px; }
+  :root[data-workspace-mode="simple"] #robot-kind-hint { font-size: var(--text-base); max-width: 62ch; }
+  :root[data-workspace-mode="simple"] .saved-row strong { white-space: normal; overflow-wrap: anywhere; }
 
   /* The robot to open. */
   #robot-form > :first-child { margin-top: 0; }
@@ -214,6 +242,15 @@
   .settings-heading { padding-bottom: 14px; border-bottom: 1px solid var(--line); animation: rise-in var(--dur-3) var(--ease-out) both; }
   .settings-heading h1 { margin: 0; font-size: var(--display-lg); line-height: 1; }
   .settings-sheet { display: grid; }
+  .settings-sections { display: flex; flex-wrap: wrap; gap: var(--space-1); padding-block: var(--space-3); }
+  .settings-sections button { text-align: start; border: 0; background: transparent; color: var(--muted); }
+  .settings-sections button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+  .settings-sections[hidden], .settings-group[hidden] { display: none; }
+  @media (min-width: 861px) {
+    :root[data-workspace-mode=simple] .settings-layout { display: grid; grid-template-columns: minmax(9em,12em) minmax(0,1fr); gap: var(--space-6); }
+    .settings-sections { position: sticky; top: 0; align-self: start; display: grid; padding-block: var(--space-5); }
+    :root[data-workspace-mode=simple] .settings-group { grid-template-columns: 1fr; }
+  }
   @media (min-width: 861px) and (min-height: 560px) {
     #settings-view:not([hidden]) { height: calc(100dvh - var(--bar-height)); overflow-y: auto; overscroll-behavior: contain; }
   }
@@ -538,6 +575,7 @@
     dialog { padding: 20px; }
   }
   @media (max-width: 430px) {
+    .header-right #update-ready { display: none; }
     .header-right { gap: 0; }
     /* A theme's logo gives the name the room it would take from the bar's buttons. */
     :root[data-theme-logo] .brand::before { display: none; }
@@ -566,5 +604,5 @@
 
 /* The bar's height, which every page sizes itself by (ui/tokens.css), with a second row for the places where one row has
    no room for them (above). Outside the layers, as the token is, so it wins over it. */
-@media (max-width: 640px) { :root { --bar-rows: 2; --bar-height: 96px; --debug-bar-top: calc(var(--bar-height) + 8px); } }
+@media (max-width: 810px) { :root { --bar-rows: 2; --bar-height: 96px; --debug-bar-top: calc(var(--bar-height) + 8px); } }
 @media (max-width: 860px) { :root:is([data-font-wide], [data-font=dyslexic]) { --bar-rows: 2; --bar-height: 96px; --debug-bar-top: calc(var(--bar-height) + 8px); } }

@@ -1,4 +1,6 @@
 'use strict';
+const prefs={get:(key,fallback)=>{try{return localStorage.getItem(key)??fallback;}catch{return fallback;}},set:(key,value)=>{try{localStorage.setItem(key,value);}catch{}},remove:key=>{try{localStorage.removeItem(key);}catch{}}};
+document.documentElement.dataset.workspaceMode=prefs.get('torque-workspace-mode','simple')==='advanced'?'advanced':'simple';
 const $=s=>document.querySelector(s),api=window.deck;let state={page:'drive',robots:[],loading:false},hardware={},wifi={ssid:''},pendingWifi=null,pendingAuth=null,listKey='',nearbyNetworks=[],selectedNetwork=null,scanPromise=null;
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 function toast(text){$('#toast').textContent=text;$('#toast').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').hidden=true,5000);}
@@ -13,6 +15,7 @@ function setMenu(open){$('#menu').hidden=!open;$('#more').setAttribute('aria-exp
 function showPage(page){if(page===state.page)window.scrollTo({top:0,behavior:'instant'});void task(()=>api.page(page));setMenu(false);closeWifiPicker();}
 // Drive's robot list and connection: the Drive page itself with no robot open, or over a robot that stays connected.
 function showConnect(){showPage(state.url?'connect':'drive');}
+$('.brand').onclick=event=>{event.preventDefault();showPage('drive');};
 // A property or attribute written only when it changes: the network and the session clock are read every second, and
 // writing the same value again still changes the page, which kept every page busy while nothing happened.
 const putIf=(el,prop,value)=>{if(el&&el[prop]!==value)el[prop]=value;},attrIf=(el,name,value)=>{if(el&&el.getAttribute(name)!==value)el.setAttribute(name,value);};
@@ -21,8 +24,8 @@ let joiningSsid=null;
 const wifiParts=window.wifiParts=level=>[1,2,3,4].map(n=>n<=level);
 async function joinWifi(ssid,password){joiningSsid=ssid;network(wifi);try{return await api.join(ssid,password);}finally{joiningSsid=null;}}
 function network(info){wifi=info||{};robotDiscovery.network(wifi);const joining=joiningSsid!==null,chipName=joining?`Connecting to ${joiningSsid}…`:wifi.connected?wifi.ssid||'Wi-Fi':'Connect to Wi-Fi',bars=wifi.connected&&!joining?Math.min(4,Math.max(1,Number(wifi.bars)||4)):0;const chip=$('#network-chip');if(chip&&chip.hasAttribute('data-joining')!==joining)chip.toggleAttribute('data-joining',joining);wifiParts(bars).forEach((on,i)=>{const part=chip?.querySelector('.bar-'+(i+1));if(part&&part.hasAttribute('data-on')!==on)part.toggleAttribute('data-on',on);});putIf($('#network-chip span'),'textContent',chipName);putIf(chip,'title',joining?chipName:wifi.connected?`${chipName} · ${bars} of 4 bars`:chipName);attrIf(chip,'data-bars',String(bars));attrIf(chip,'aria-label',joining?`Joining ${joiningSsid}. Open the Wi-Fi list`:wifi.connected?`Wi-Fi connected to ${chipName}, ${bars} of 4 bars. Open the Wi-Fi list`:'Wi-Fi not connected. Open the Wi-Fi list');putIf($('#network-chip .dot'),'className',`dot${wifi.connected?' live':''}`);putIf($('#wifi-summary'),'textContent',wifi.connected?`Connected to ${wifi.ssid||'Wi-Fi'}.`:wifi.message||'Connect to a robot hotspot or your home network.');putIf($('#robot-network'),'textContent',wifi.ssid||'No Wi-Fi connected');
-  putIf($('#connect-status'),'textContent',wifi.connected?`Connected to ${wifi.ssid||'Wi-Fi'}. Use the Wi-Fi button to switch to your robot’s network.`:'Use the Wi-Fi button to join your robot’s network.');renderLibrary();}
-function setKind(ftc){$('#robot-ftc').checked=ftc;for(const b of document.querySelectorAll('[data-robot-kind]'))b.setAttribute('aria-pressed',String((b.dataset.robotKind==='ftc')===ftc));$('#robot-url').placeholder=ftc?'192.168.43.1':'192.168.4.1';$('#open-robot').textContent=ftc?'Open on Wi-Fi':'Open robot';$('#open-usb').hidden=!ftc;$('#robot-discovery').hidden=ftc;$('#save-robot').textContent=$('#robot-id').value?'Save changes':'Save robot';$('#robot-kind-hint').textContent=ftc?'For an FTC Control Hub, use its Wi-Fi or a USB-C cable.':'Enter the robot’s address or find it on its hotspot.';}
+  renderLibrary();}
+function setKind(ftc){$('#robot-ftc').checked=ftc;for(const b of document.querySelectorAll('[data-robot-kind]'))b.setAttribute('aria-pressed',String((b.dataset.robotKind==='ftc')===ftc));$('#robot-url').placeholder=ftc?'192.168.43.1':'192.168.4.1';$('#open-robot').textContent=ftc?'Connect over Wi-Fi':'Connect robot';$('#open-usb').hidden=!ftc;$('#robot-discovery').hidden=ftc;$('#save-robot').textContent=$('#robot-id').value?'Save changes':'Save robot';$('#robot-kind-hint').textContent=ftc?'Use the Wi-Fi button to join your Control Hub’s network, or plug in a USB-C cable.':'Enter the robot’s address or find it on its hotspot.';}
 function setRobotForm(robot){$('#robot-id').value=robot?.id||'';$('#robot-url').value=robot?.url||'';$('#robot-name').value=robot?.autoName?'':robot?.name||'';$('#add-title').textContent=robot?'Edit saved robot':'Add a robot';$('#cancel-robot-edit').hidden=!robot;setKind(!robot||robot.kind==='ftc');$('#robot-options').open=!!robot;}
 function edit(robot){setRobotForm(robot);showConnect();setTimeout(()=>$('#robot-url').focus(),60);}
 const hostOf=url=>{try{const u=new URL(url);return u.hostname==='usb.control-hub'?'USB-C':u.host;}catch{return url;}};
@@ -51,7 +54,9 @@ const simulation=window.DeckSimulation.create($('#simulation-view'),{calibrate:$
 const robotDiscovery=window.DeckRobotDiscovery.create({api,found:robot=>{$('#robot-url').value=robot.url;setKind(robot.kind==='ftc');$('#open-robot').focus();}});
 for(const b of document.querySelectorAll('[data-robot-kind]'))b.onclick=()=>setKind(b.dataset.robotKind==='ftc');setKind(true);
 document.addEventListener('robot-fullscreen-error',event=>toast(event.detail));
-function render(next){if(next.page!==state.page||next.loading)touchscreen.hide();state=next;if(editing&&state.page!=='settings')closeEditor(true,false);robotFullscreen.render(state);if(next.network)network(next.network);const robotUp=!!state.url||!!state.loading||!!state.error,connect=state.page==='connect'||state.page==='drive'&&!robotUp;$('#connect-view').hidden=!connect;$('#drive-view').hidden=!(state.page==='drive'&&robotUp);$('#settings-view').hidden=state.page!=='settings';
+function render(next){
+  putIf($('#workspace-title'),'textContent',({setup:'Setup',calibrate:'Calibrate',simulation:'Simulate',export:'Export'})[next.page]||'');
+  if(next.page!==state.page||next.loading)touchscreen.hide();state=next;if(editing&&state.page!=='settings')closeEditor(true,false);robotFullscreen.render(state);if(next.network)network(next.network);const robotUp=!!state.url||!!state.loading||!!state.error,connect=state.page==='connect'||state.page==='drive'&&!robotUp;$('#connect-view').hidden=!connect;$('#drive-view').hidden=!(state.page==='drive'&&robotUp);$('#settings-view').hidden=state.page!=='settings';
   $('#robots-page').hidden=!state.url;$('#connect-back').hidden=!(state.page==='connect'&&state.url&&!state.error);$('#connect-back-text').textContent=`${state.title||'Your robot'} is still connected.`;$('#simulation-view').hidden=state.page!=='simulation';$('#calibrate-view').hidden=state.page!=='calibrate';$('#setup-view').hidden=state.page!=='setup';$('#export-view').hidden=state.page!=='export';simulation.activate(state.page==='simulation');simulation.calibrate(state.page==='calibrate');simulation.setup(state.page==='setup');simulation.exporting(state.page==='export');$('#drive-tab').classList.toggle('active',state.page==='drive'||state.page==='connect');$('#simulate-tab').classList.toggle('active',state.page==='simulation');$('#robot-setup-tab').classList.toggle('active',state.page==='setup');$('#robot-setup-tab').setAttribute('aria-current',state.page==='setup'?'page':'false');$('#calibrate-tab').classList.toggle('active',state.page==='calibrate');$('#calibrate-tab').setAttribute('aria-current',state.page==='calibrate'?'page':'false');$('#export-tab').classList.toggle('active',state.page==='export');$('#export-tab').setAttribute('aria-current',state.page==='export'?'page':'false');$('#menu-settings').setAttribute('aria-current',state.page==='settings'?'page':'false');const displayUrl=state.url||'No robot open';if($('#current-url').textContent!==displayUrl)$('#current-url').textContent=displayUrl;$('#drive-tab').setAttribute('aria-current',state.page==='drive'||state.page==='connect'?'page':'false');$('#simulate-tab').setAttribute('aria-current',state.page==='simulation'?'page':'false');$('#page-status').dataset.kind=state.error?'error':'loading';$('#robot-title').textContent=state.title||'Ready to connect';$('#page-dot').className=`dot${state.error?' error':state.robot&&!state.loading?' live':''}`;$('#close-page').hidden=!state.url;$('#manager-close').hidden=!state.manager;$('#view-kind').textContent=state.kind==='ftc'?(state.manager?'Program & Manage · on the robot':'FTC Driver Station'):'Robot web UI';$('#drive-view').classList.toggle('station-view',state.kind==='ftc'&&!state.manager&&!!state.url&&!state.loading&&!state.error);$('#back').disabled=!state.url;$('#reload').disabled=!state.url;$('#page-status').hidden=!state.loading&&!state.error;$('#page-status-title').textContent=state.error?(state.recovering?'Robot connection paused':'Robot page unavailable'):'Opening robot…';$('#page-status-message').textContent=state.error||state.url;$('#retry').hidden=!state.error;$('#error-settings').hidden=!state.error;$('.loader').hidden=!!state.error;renderLibrary();renderExtras();sendStationLook();if(state.page==='settings')renderThemes();void bounds();}
 function bounds(){if(state.page!=='drive'||state.robotFullscreen)return Promise.resolve();const r=$('#robot-mount').getBoundingClientRect();return api.bounds({x:r.x,y:r.y,width:r.width,height:r.height}).catch(()=>{});}
 $('#drive-tab').onclick=()=>showPage('drive');$('#robot-setup-tab').onclick=()=>showPage('setup');$('#calibrate-tab').onclick=()=>showPage('calibrate');$('#simulate-tab').onclick=()=>showPage('simulation');$('#export-tab').onclick=()=>showPage('export');for(const b of document.querySelectorAll('[data-flow]'))b.onclick=()=>{simulation.flow(b.dataset.flow);showPage(simulation.pageOf(b.dataset.flow));};$('#network-chip').onclick=()=>$('#wifi-popover').hidden?openWifiPicker():closeWifiPicker();$('#robots-page').onclick=()=>showPage('connect');$('#connect-back-button').onclick=()=>showPage('drive');
@@ -62,6 +67,7 @@ function openInfo(sel){setMenu(false);$(sel).showModal();syncOverlay();}
 for(const d of document.querySelectorAll('.info-dialog')){d.querySelector('[data-close]').onclick=()=>{d.close();syncOverlay();};d.addEventListener('close',()=>syncOverlay());}
 document.addEventListener('keydown',e=>{if(e.key!=='Escape'||document.querySelector('dialog[open]'))return;if(!$('#menu').hidden){setMenu(false);$('#more').focus();}if(!$('#wifi-popover').hidden){closeWifiPicker();$('#network-chip').focus();}});
 $('#robot-form').onsubmit=e=>{e.preventDefault();const robot=formRobot();if(!robot.url){$('#robot-options').open=true;$('#robot-url').focus();return;}void task(()=>openRobot(robot));};
+$('#open-practice').onclick=()=>showPage('simulation');
 // A Control Hub on the USB cable is saved at usb.control-hub; Drive reaches it through the cable.
 $('#open-usb').onclick=()=>void task(()=>openRobot({url:'usb.control-hub',name:'Control Hub (USB)',kind:'ftc'}));
 $('#save-robot').onclick=()=>void task(async()=>{const robot=formRobot();$('#save-robot').disabled=true;try{await api.save(robot);if($('#robot-id').value===(robot.id||''))setRobotForm();toast('Robot address saved on this device.');}finally{$('#save-robot').disabled=false;}});
@@ -164,7 +170,31 @@ $('#update-testing').onclick=()=>{if(selectedChannel==='testing')return;resetUpd
 $('#testing-confirm').onclick=()=>void switchChannel('testing',true);$('#testing-cancel').onclick=()=>{$('#testing-warning').hidden=true;$('#update-check').disabled=false;$('#update-main').focus();};
 
 // Preferences stay on this device: theme, keep-awake, on-screen keyboard and shortcut labels.
-const prefs={get:(key,fallback)=>{try{return localStorage.getItem(key)??fallback;}catch{return fallback;}},set:(key,value)=>{try{localStorage.setItem(key,value);}catch{}},remove:key=>{try{localStorage.removeItem(key);}catch{}}};
+let settingsSection='appearance';
+function showSettingsSection(section){
+  settingsSection=section;
+  const simple=document.documentElement.dataset.workspaceMode==='simple';
+  $('.settings-sections').hidden=!simple;
+  for(const button of document.querySelectorAll('[data-settings-section]'))button.setAttribute('aria-pressed',String(button.dataset.settingsSection===section));
+  for(const panel of document.querySelectorAll('[data-settings-panel]'))panel.hidden=simple&&panel.dataset.settingsPanel!==section;
+}
+function applyWorkspaceMode(mode){
+  document.documentElement.dataset.workspaceMode=mode;
+  $('#workspace-mode').value=mode;
+  for(const details of document.querySelectorAll('details[data-workspace-details]'))details.open=mode==='advanced';
+  const editor=$('#colour-editor');
+  showSettingsSection((!editor.hidden&&editor.closest('[data-settings-panel]')?.dataset.settingsPanel)||settingsSection);
+  document.dispatchEvent(new Event('workspace-mode-change'));
+}
+$('#workspace-mode').onchange=event=>{
+  const mode=event.target.value;
+  prefs.set('torque-workspace-mode',mode);applyWorkspaceMode(mode);
+};
+$('.settings-sections').addEventListener('click',event=>{
+  const button=event.target.closest('[data-settings-section]');
+  if(button)showSettingsSection(button.dataset.settingsSection);
+});
+applyWorkspaceMode(document.documentElement.dataset.workspaceMode);
 // Light or dark: the button in the bar steps through the three, and Settings → App colour picks one (the bar has no room
 // for the button in a narrower window). Both show the same choice.
 function applyTheme(theme){if(theme==='light'||theme==='dark')document.documentElement.dataset.theme=theme;else delete document.documentElement.dataset.theme;const cycle=$('#theme-cycle'),mode=theme==='light'||theme==='dark'?theme:'system',label=`Light or dark: ${mode==='system'?'match the device':mode}`;cycle.dataset.mode=mode;cycle.title=label;cycle.setAttribute('aria-label',label);

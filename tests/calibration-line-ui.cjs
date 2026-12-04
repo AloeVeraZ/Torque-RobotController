@@ -21,7 +21,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     assert.ok(await p.locator('[data-hardware-general]').isDisabled(),'offline Run is blocked');
     assert.equal(await p.locator('[data-hardware-general]').textContent(),'Run chassis tuning');
     assert.equal(await p.locator('[data-hardware-check]').count(),0);
-    await p.getByRole('button',{name:'Advanced',exact:true}).click();
+    await p.getByRole('button',{name:'Choose checks',exact:true}).click();
     const diagnostics=p.locator('[data-hardware-diagnostics]');
     assert.equal(await diagnostics.getAttribute('open'),null,'individual checks are folded');
     const hub=p.locator('[data-hardware-column=hub] [data-hardware-group=hub]');
@@ -36,8 +36,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     assert.equal(await p.locator('[data-hardware-column=hub] [data-hardware-check]:checked').count(),1);
     assert.equal(await p.locator('[data-hardware-general]').textContent(),'Run with required checks');
     await p.getByText(/This run also needs “Motor and encoder response” and “Drive directions/).waitFor();
-    await p.getByRole('button',{name:'Guided',exact:true}).click();
-    await p.getByRole('button',{name:'Advanced',exact:true}).click();
+    await p.getByRole('button',{name:'Use guided run',exact:true}).click();
+    await p.getByRole('button',{name:'Choose checks',exact:true}).click();
     assert.equal(await p.locator('[data-hardware-column=hub] [data-hardware-check]:checked').count(),1);
     await hub.check();
     assert.equal(await p.locator('[data-hardware-group]').count(),2);
@@ -52,7 +52,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     await p.selectOption('[data-hardware-select]','motor-encoder');
     assert.equal(await p.locator('[data-hardware-run]').count(),1);
     assert.ok(await p.locator('[data-hardware-run="motor-encoder"]').isDisabled());
-    await p.getByRole('heading',{name:'Used in autonomous'}).waitFor();
+    await p.getByText('Settings used in autonomous',{exact:true}).waitFor();
     await p.click('#cal-gate-sim');
     for(const section of ['electronics','mechanisms','camera','chassis']){
       const button=p.locator('[data-robot-section='+section+']');

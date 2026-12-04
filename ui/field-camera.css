@@ -177,7 +177,7 @@
   #cal-robot-nav { flex-wrap: wrap; align-self: start; margin-block-end: var(--space-3); }
   #cal-robot-nav > button { flex: 0 1 auto; }
   #cal-hardware-tests { max-inline-size: 72rem; }
-  #cal-hardware-tests > h2 { margin-block: 0 var(--space-3); }
+  .hardware-mode > h2 { margin: 0; font-size: var(--display-sm); }
   .hardware-mode { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin-block-end: var(--space-3); }
   .hardware-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); border-block: 1px solid var(--line); }
   [data-hardware-column] { min-inline-size: 0; padding-block: var(--space-3); }
