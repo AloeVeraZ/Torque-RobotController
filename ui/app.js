@@ -271,7 +271,11 @@ function showSettingsSection(section){
 }
 function applyWorkspaceMode(mode){
   document.documentElement.dataset.workspaceMode=mode;
-  $('#menu-advanced').setAttribute('aria-checked',String(mode==='advanced'));
+  const advanced=mode==='advanced';
+  $('.brand-mode').hidden=!advanced;
+  $('.brand').setAttribute('aria-label',advanced?'Torque, Advanced mode, open Drive':'Torque, open Drive');
+  document.title=advanced?'Torque · Advanced mode':'Torque';
+  $('#menu-advanced').setAttribute('aria-checked',String(advanced));
   document.dispatchEvent(new Event('workspace-mode-change'));
 }
 $('#menu-advanced').onclick=()=>{
