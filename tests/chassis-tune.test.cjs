@@ -221,3 +221,75 @@ test('invalid selected dependencies do not acquire or send motor commands',async
   assert.equal(result.ok,false);assert.match(result.text,/Drive directions and IMU orientation/);
   assert.deepEqual(lines,[]);
 });
+
+test('later chassis checks use the robot’s measured motors and confirmed directions',async()=>{
+  const saved={},faults={reverse:['frontRight'],swap:['frontLeft','backLeft']};
+  const motor=setup(faults,{more:{checks:['motor-encoder'],saveReusableCheck:(id,record)=>{saved[id]=record;}}});
+  assert.ok((await motor.run.go()).ok);
+  assert.ok(I.validReusableCheck('motor-encoder',saved['motor-encoder'],NAMES));
+  const directions=setup(faults,{more:{checks:['directions'],reused:saved,saveReusableCheck:(id,record)=>{saved[id]=record;}}});
+  const mapped=await directions.run.go();assert.ok(mapped.ok,mapped.text);
+  assert.deepEqual(directions.phases,['hub','results']);
+  assert.equal(mapped.checkResults['motor-encoder'],'reused');
+  assert.ok(I.validReusableCheck('directions',saved.directions,NAMES));
+
+  const currents=[];
+  const later=setup(faults,{more:{checks:['sample-moves','encoder-speed'],reused:JSON.parse(JSON.stringify(saved)),
+    motorsOn:async names=>{currents.push([...names]);return {ok:true};},
+    saveReusableCheck:()=>assert.fail('reusing readings must not renew them')}});
+  const result=await later.run.go();
+  assert.ok(result.ok,result.text);
+  assert.deepEqual(currents,[NAMES]);
+  assert.deepEqual(later.phases,['moves','xy','results']);
+  assert.deepEqual(later.asked,[]);
+  assert.deepEqual(result.roles,mapped.roles);
+  assert.deepEqual(result.signs,mapped.signs);
+  assert.equal(result.checkResults.directions,'reused');
+  assert.equal(result.checkResults['sample-moves'],'completed');
+  assert.equal(result.checkResults['encoder-speed'],'completed');
+  assert.equal(result.straight.length,4);
+
+  const motorAgain=setup(faults,{more:{checks:['motor-encoder','sample-moves'],reused:saved}});
+  const updated=await motorAgain.run.go();assert.ok(updated.ok,updated.text);
+  assert.deepEqual(motorAgain.phases,['wheels','moves','results']);
+  assert.equal(updated.checkResults.directions,'reused');
+  assert.deepEqual(motorAgain.asked,[]);
+
+  const failed=setup(faults,{more:{checks:['turn'],reused:saved,
+    motorsOn:async()=>({ok:false,text:'A drive motor draws no current.',off:['lf']}),
+    clearReusableCheck:id=>assert.equal(id,'motor-encoder'),
+    tuneTurn:()=>assert.fail('a saved result cannot bypass a failed motor presence check')}});
+  assert.match((await failed.run.go()).text,/no current/);
+  assert.deepEqual(failed.phases,[]);
+
+  for(const corrupt of [
+    c=>{c.directions.names[0]='anotherMotor';},
+    c=>{c.directions.signs[1]=0;},
+    c=>{c.directions.turns.cw=[0,0];},
+    c=>{c['motor-encoder'].motors.lf.breakaway=0.99;},
+    c=>{c['motor-encoder'].encoders.lf.sign=0;},
+    c=>{c['motor-encoder'].encoders.anotherWheel=c['motor-encoder'].encoders.lf;}
+  ]){
+    const copy=structuredClone(saved);corrupt(copy);
+    const sends=[],stale=setup(faults,{more:{checks:['turn'],reused:copy,
+      link:{send:l=>sends.push(l),running:()=>true,values:()=>({})}}});
+    const refusal=await stale.run.go();assert.equal(refusal.ok,false);assert.match(refusal.text,/required/i);
+    assert.deepEqual(sends,[]);
+  }
+});
+
+test('saved directions keep their physical heading sign when Setup adopts the measured orientation',async()=>{
+  const reused={},faults={reverse:['frontRight']},imu={sign:-1};
+  const first=setup(faults,{imu,more:{checks:['motor-encoder','directions'],
+    saveReusableCheck:(id,record)=>{reused[id]=record;}}});
+  const original=await first.run.go();assert.ok(original.ok,original.text);
+  assert.equal(original.imuFlipped,true);
+  assert.equal(reused.directions.headingSign,-1);
+  const later=setup(faults,{imu,setupUp:{axis:'Z',sign:-1},more:{
+    checks:['sample-moves'],reused,headingSignFor:()=>-1}});
+  const result=await later.run.go();assert.ok(result.ok,result.text);
+  assert.equal(result.imuFlipped,false);
+  assert.deepEqual(result.signs,original.signs);
+  assert.equal(result.checkResults['sample-moves'],'completed');
+  assert.deepEqual(later.asked,[]);
+});

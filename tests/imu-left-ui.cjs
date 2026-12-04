@@ -79,7 +79,6 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
     await page.click('#more');await page.click('#menu-advanced');await page.keyboard.press('Escape');
     const advanced=page.locator('#cal-hardware-tests [data-hardware-advanced]'),pickProcedure=advanced.locator('[data-hardware-procedure]');
     const openAdvanced=async id=>{
-      const choose=page.locator('[data-hardware-mode=custom]');if(await choose.isVisible())await choose.click();
       await advanced.waitFor();
       if(await advanced.getAttribute('open')===null)await advanced.locator('summary').click();
       await pickProcedure.selectOption(id);

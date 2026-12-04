@@ -410,7 +410,7 @@ public class MyAuto implements DeckAutonomous {
   if(calRoot)calRoot.innerHTML=`<div class="cal-page">${calFlow}${robotNav}<div id="cal-gate" class="cal-gate" role="status" hidden><p class="hint ce-none"></p><ul id="cal-gate-items" class="cal-gate-items" hidden></ul><div class="button-row"><button id="cal-reconnect" class="primary" type="button" hidden>Connect robot</button><button id="cal-gate-sim" class="secondary" type="button" hidden>Use simulated robot</button></div></div><div id="cal-debug-banner" class="notice cal-debug-banner" role="status" aria-live="polite" hidden><p data-banner-text></p><button type="button" class="secondary" data-banner-retry hidden>Try again</button></div>
     <p id="cal-told" class="rs-told" role="status" hidden></p>
     <div id="cal-panel-camera" role="tabpanel" aria-labelledby="cal-robot-camera" data-cal-top-panel="camera" hidden><div class="cal-elec2 cal-cam2"><aside class="sim-garage cal-elec-list" id="cal-cam-rail" aria-label="Cameras, and what to measure"></aside><section class="cal-card" id="cal-camera"></section></div></div>
-    <div id="cal-panel-imucal" role="tabpanel" data-cal-top-panel="imucal" aria-labelledby="cal-tab-imucal" hidden><div data-hardware-home><section class="cal-card" id="cal-hardware-tests"></section><details class="cal-card"><summary>Settings used in autonomous</summary><div id="cal-auto-values"></div></details></div><button type="button" class="secondary" data-hardware-back hidden>Back to chassis tuning</button><section class="cal-card cal-imucal" id="cal-imucal" aria-label="General chassis tuning"></section></div>
+    <div id="cal-panel-imucal" role="tabpanel" data-cal-top-panel="imucal" aria-labelledby="cal-tab-imucal" hidden><div data-hardware-home><section class="cal-card" id="cal-hardware-tests"></section><details class="cal-card"><summary>Settings used in autonomous</summary><div id="cal-auto-values"></div></details></div><div class="hardware-run-layout"><section class="cal-card cal-imucal" id="cal-imucal" aria-label="General chassis tuning" tabindex="-1"></section><section data-hardware-run-plan aria-labelledby="hardware-run-title" hidden><div class="hardware-mode"><h2 id="hardware-run-title">Checks for this run</h2><button type="button" class="text-button" data-hardware-back hidden>Back to chassis tuning</button></div><div data-hardware-run-items></div></section></div><section class="cal-card" data-hardware-manual hidden><h2>Chassis tuning</h2><p>Check your drivetrain’s installed parts in Mechanisms.</p><button type="button" class="primary" data-hardware-manual-open>Open chassis checks</button></section></div>
     <div id="cal-panel-fieldcam" role="tabpanel" data-cal-top-panel="fieldcam" aria-labelledby="cal-tab-fieldcam" hidden>${fieldNav}<div id="cal-field-content"><div id="cal-line-panel" class="cal-card"></div><div id="cal-fieldcam" class="fc-host"></div></div></div>
     <div id="cal-panel-calibrate" data-cal-top-panel="calibrate" hidden>
     <div id="cal-panel-electronics" role="tabpanel" aria-labelledby="cal-robot-electronics" data-cal-panel="electronics"><div id="cal-electronics"><div id="cal-links"></div></div></div>
@@ -2843,7 +2843,7 @@ $('#sim-drive-style').onchange=e=>{project.robot.driveStyle=e.target.value;settl
     if(e?.error)return debugFailed(e.error,DEBUG_WAITS.test(e.error));
     debugAuto.fails++;debugAuto.upAt=0;debugAuto.retryAt=Date.now()+Math.min(60000,3000*2**(debugAuto.fails-1));}
   function calGate(){if(calConnection()||project.controller!=='ftc'||calDemoId!==project.setupId)calDemoId=null;
-    fieldCam?.syncTarget();if(calibrating&&calTop==='imucal'&&hardwareHere()&&!generalOpen)refreshTests?.();
+    fieldCam?.syncTarget();if(generalOpen&&generalOpen!==calTargetKey()){generalOpen=false;calAutoShown();}if(calibrating&&calTop==='imucal'&&hardwareHere()&&!generalOpen)refreshTests?.();
     const p=pipeline(),sample=sampleOn();sampleSync();for(const b of $$('.flow-steps [data-flow]')){if(b.id.startsWith('sim-setup-step-'))continue;const f=b.dataset.flow,locked=!sample&&(f==='configure'?!p.robot:['debug','electronics','tune','camera'].includes(f)?!p.config:false);if(b.hasAttribute('data-locked')!==locked)b.toggleAttribute('data-locked',locked);const why=locked?'Finish the step before this one first':'';if(b.title!==why)b.title=why;}
     if(!calRoot)return;
     // Whether the robot has Torque Debug is only known once asked: Calibrate asks for itself, at most every 5 s.
@@ -5523,19 +5523,25 @@ r.sensorPlace=sp;
   calRoot?.addEventListener('click',e=>{
     if(!e.target.closest('[data-cal-general]'))return;
     calSelect('imucal');
-    $(hardwareHere()?'#cal-hardware-tests [data-hardware-general]:enabled, #cal-hardware-tests [data-hardware-mode]':'#cal-imucal button')?.focus();
+    const target=hardwareHere()?$('#cal-hardware-tests [data-hardware-general]:enabled')||$('#cal-hardware-tests input:enabled'):
+      project.robot.drivetrain==='mecanum'?$('#cal-imucal button:enabled'):$('[data-hardware-manual-open]');
+    target?.focus();
   });
   // The two automatic panes share the simulated robot and Torque Debug's ask: the one hiding lets go before the one showing takes them.
   const hardwareHere=()=>project.controller==='ftc'&&project.robot?.drivetrain==='mecanum';
   const manualImuPath=()=>hardwareHere()?'Calibrate → Robot → Mechanisms → Show all calibration steps → IMU tuning':'Calibrate → Robot → Mechanisms → IMU tuning';
   function calAutoShown(){
     const robot=calibrating&&calTop==='imucal',camera=calibrating&&calTop==='fieldcam',has=hardwareHere();
-    const home=robot&&has&&!generalOpen,showGeneral=robot&&!home;
+    if(!robot||!has||generalOpen&&generalOpen!==calTargetKey())generalOpen=false;
+    const home=robot&&has&&!generalOpen,showGeneral=robot&&!home&&project.robot?.drivetrain==='mecanum';
     const nav=$('#cal-robot-nav');nav.hidden=!calibrating||!robotSection;
     $('#cal-robot-electronics-checks').hidden=project.controller!=='ftc';
     linksCal?.automatic(calibrating&&robotSection==='electronics-checks');
     for(const b of nav.querySelectorAll('[data-robot-section]'))b.setAttribute('aria-pressed',String(b.dataset.robotSection===robotSection));
     $('[data-hardware-home]').hidden=!home;$('[data-hardware-back]').hidden=!has||!showGeneral;$('#cal-imucal').hidden=!showGeneral;
+    const snapshot=$('[data-hardware-run-plan]');snapshot.hidden=!generalOpen;
+    if(!generalOpen)snapshot.querySelector('[data-hardware-run-items]').replaceChildren();
+    $('[data-hardware-manual]').hidden=!robot||home||showGeneral;
     if(!robot)window.DeckCalibrationProcedures?.close();
     if(!home)hardwareTests?.stop();
     if(!camera)cameraLine?.hide();
@@ -5546,7 +5552,9 @@ r.sensorPlace=sp;
     hardwareDebug=home;
     if(home)refreshTests?.();
   }
-  $('[data-hardware-back]').onclick=()=>{generalOpen=false;calAutoShown();};
+  $('[data-hardware-manual-open]').onclick=()=>{calSelect('mechanisms','mechanisms');
+    const parts=mechParts().filter(p=>p.group==='Chassis'),next=parts.find(p=>!p.done&&!p.locked)||parts[0];if(next)mechGo(next.key);};
+  $('[data-hardware-back]').onclick=()=>{generalOpen=false;calAutoShown();$('#cal-hardware-tests [data-hardware-general]')?.focus();};
   for(const b of $$('[data-cal-top]')){
     b.onclick=()=>calSelect(b.dataset.calTop);
     b.onkeydown=e=>{
@@ -5789,12 +5797,53 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       snapshot:()=>({...window.DeckFieldAuto.recordsOf(autoTarget(),autoSim()),target:calTargetKey()}),
       restore:snap=>{if(!snap||snap.target!==calTargetKey())return;const p=snap.sim?sampleProject():project;window.DeckFieldAuto.recordsBack(p,snap,C);
         if(!snap.sim)calKeepRead(()=>applyWiring(structuredClone(project.robot.wiring)));autoSaved(snap.sim);},
-      write:r=>{const sim=autoSim();window.DeckFieldAuto.keepFound(autoTarget(),r,{C,L:window.DeckLinks,K:window.DeckChassisCal,sim,
+      write:r=>{
+        const sim=autoSim(),before=r.general&&!sim?currentMeasurements():null;
+        const measured=window.DeckAutoCalibration.reusableChecks(project,before);
+        window.DeckFieldAuto.keepFound(autoTarget(),r,{C,L:window.DeckLinks,K:window.DeckChassisCal,sim,
           setNames:devices=>chassisToSimulate(devices),setWheel:wheelChecked,setImuReversed:imuReversedSet,hardware:p=>window.DeckAutoCalibration?.dependency(p,'drive')});
         if(!sim)calKeepRead(()=>applyWiring(structuredClone(project.robot.wiring)));
+        // The confirmed wheel mapping and IMU direction become Setup's values during this write.
+        // Carry this run's evidence across that synchronous update on the same physical hub.
+        if(before){
+          const after=currentMeasurements();
+          if(after?.serial===before.serial&&after.names.every(name=>before.names.includes(name)&&r.wheels.some(w=>w.name===name))){
+            project.calibration.chassis.byGeneral.physicalDriveKey=after.serial+':'+after.key;
+            if(after.key!==before.key)for(const [id,record] of Object.entries(measured))
+              window.DeckAutoCalibration.storeMeasuredCheck(project,after,id,record);
+          }
+        }
         autoSaved(sim);}};
     function autoSaved(sim){if(!sim)calSave();linksCal?.refresh();chassisCal?.refresh?.();calRender();}
     const tuningSource=()=>autoSim()?'simulation':project.controller==='ftc'&&calConnection()?'control-hub':'disconnected';
+    function currentMeasurements(){
+      const e=liveTuningEvidence(),read=setupRead,conn=setupConn;
+      if(!e||!conn||setupRobot?.id!==conn.id||!read?.active?.name||read.active.guessed)return null;
+      const usb=conn.host==='usb'&&conn.id==='usb:'+read.serial?read.serial:null;
+      return window.DeckAutoCalibration.measurementTarget(project,{source:e.source,manifest:e.manifest,usbSerial:usb,
+        xml:read.files?.[read.active.name],chassis:window.DeckFieldAuto.chassisNow('imu')});
+    }
+    const measurementSession=target=>target?JSON.stringify([calTargetKey(),target.serial,target.key]):null;
+    const physicalDriveKey=()=>{
+      const target=currentMeasurements();
+      return target?target.serial+':'+target.key:null;
+    };
+    const verifiedGeneral=()=>{
+      const key=physicalDriveKey(),record=project.calibration?.chassis?.byGeneral;
+      return key&&record?.source==='control-hub'&&record.physicalDriveKey===key?record:null;
+    };
+    const verifiedDriveReference=()=>{
+      const key=physicalDriveKey(),ref=window.DeckAutoCalibration.driveCalibration(project);
+      return key&&ref?.physicalDriveKey===key?ref:null;
+    };
+    const reusableCheckTarget=()=>measurementSession(currentMeasurements());
+    const reusableChecks=()=>window.DeckAutoCalibration.reusableChecks(project,currentMeasurements());
+    function saveReusableCheck(id,record,source,expected){
+      const target=currentMeasurements();
+      if(source!=='control-hub'||!expected||expected!==measurementSession(target))return;
+      if(window.DeckAutoCalibration.storeMeasuredCheck(project,target,id,record))save();
+    }
+    const clearReusableCheck=(id,source,expected)=>saveReusableCheck(id,null,source,expected);
     function limelightAvailable(){
       const place=window.DeckSensorPlace,scan=hubUsb();
       return calConnection()?.host==='usb'&&!scan?.stuck&&scan?.devices?.filter(d=>d.config==='limelight').length===1&&
@@ -5860,7 +5909,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
     function saveResult(id,result,source=tuningSource()){
       const saved=window.DeckCalibrationHistory.append(project,id,result,source);save();return saved;
     }
-    const procedureHost={startUse,saveResult,project:autoTarget,source:tuningSource,targetKey:calTargetKey,tuningPlan,endpointRoute,handoffActive:tunerActive,
+    const procedureHost={startUse,saveResult,physicalDriveKey,verifiedGeneral,verifiedDriveReference,project:autoTarget,source:tuningSource,targetKey:calTargetKey,tuningPlan,endpointRoute,handoffActive:tunerActive,
       fieldReference:route=>tuningSource()==='control-hub'&&route?cameraReference('available',route):null,
       fieldEndpoint:(route,t)=>cameraReference('endpoint',route,t),
       robotHost:()=>calConnection()?.host||'',isVisible:()=>calibrating&&calTop==='imucal',
@@ -5882,7 +5931,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       window.DeckCalibrationProcedures.open(step,{...procedureHost,tuningPlan:()=>tuningPlan(individual?{individual:true}:undefined)});
     }
     const resumeTorque=()=>{if(tunerActive()){tunerHost=null;tunerPlan=null;void debugAutoTick();imuCal?.refresh();}};
-    window.DeckFieldAuto.host({startUse,saveResult,project:autoTarget,
+    window.DeckFieldAuto.host({startUse,saveResult,verifiedDriveReference,project:autoTarget,reusableChecks,reusableCheckTarget,saveReusableCheck,clearReusableCheck,
       runOdometry:ctx=>window.DeckChassisOdometry.runSelected(ctx.ids,{...ctx,project:autoTarget(),source:tuningSource(),limelight:limelightAvailable()?readCalibrationLimelight:undefined}),
       commitOdometry:(result,apply)=>{const accepted=window.DeckChassisOdometry.accept(autoTarget(),result,{apply,live:liveTuningEvidence()});if(accepted)autoSaved(autoSim());return accepted;},
       tuningPlan,openProcedure,savedChassis:()=>autoTarget().calibration?.chassis||null,tunerActive,
@@ -5921,14 +5970,17 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
       records:autoRecords,
       away:()=>document.visibilityState==='hidden'||!(calibrating&&(calTop==='fieldcam'||calTop==='imucal'))});
     // Calibrate → General chassis tuning: the same pane, IMU only (ui/chassis-tune.js and ui/imu-drive-cal.js through DeckFieldAuto), on a page of its own with no camera.
-    const imuBox=$('#cal-imucal');if(imuBox)imuCal=window.DeckFieldAuto.create({box:imuBox,field:{fieldSize:144},mode:'imu',needDebug:on=>{if(imuCalDebug===!!on)return;imuCalDebug=!!on;void debugAutoTick();}});
-    const hardwareHost={...procedureHost,resumeTorque,blocked:()=>!!calLease||!!linksCal?.busy(),savedResults:()=>project.calibration?.runs||[],chassis:()=>window.DeckFieldAuto.chassisNow('imu'),
+    const imuBox=$('#cal-imucal');if(imuBox)imuCal=window.DeckFieldAuto.create({box:imuBox,field:{fieldSize:144},mode:'imu',managedRun:()=>!!generalOpen,needDebug:on=>{if(imuCalDebug===!!on)return;imuCalDebug=!!on;void debugAutoTick();}});
+    const hardwareHost={...procedureHost,reusableChecks,resumeTorque,blocked:()=>!!calLease||!!linksCal?.busy(),savedResults:()=>project.calibration?.runs||[],chassis:()=>window.DeckFieldAuto.chassisNow('imu'),
       evidence:liveTuningEvidence,isVisible:()=>calibrating&&calTop==='imucal'&&hardwareHere()&&!generalOpen&&!document.hidden,
       openProcedure:step=>openProcedure(typeof step==='string'?step:step.id,true),tuningPlan:()=>tuningPlan({individual:true}),
       openHardwareSetup:()=>{if(!calLease)openMechItem('chassis');},
       excludedChecks:()=>project.calibration?.chassis?.excludedChecks||[],
       saveExcludedChecks:ids=>{const c=(project.calibration??={}).chassis??={};c.excludedChecks=ids;save();},
-      openGeneral:selection=>{if(calLease)return;generalOpen=true;calAutoShown();if(selection)void imuCal?.start(selection);}};
+      openGeneral:selection=>{if(calLease||!selection||!hardwareHere())return;generalOpen=calTargetKey();
+        const snapshot=$('[data-hardware-run-items]');snapshot.innerHTML=hardwareTests.runChecklist();
+        for(const input of snapshot.querySelectorAll('input[aria-checked="mixed"]'))input.indeterminate=true;
+        calAutoShown();imuBox.focus({preventScroll:true});imuBox.scrollIntoView({block:'start'});void imuCal.start(selection);}};
     hardwareTests=window.DeckRobotHardwareTests?.create({box:$('#cal-hardware-tests'),host:hardwareHost});
     refreshTests=()=>{hardwareTests?.refresh();const summary=window.DeckSimFtc.usedCalibration?.(project)||[];
       const A=window.DeckAutoCalibration,P=window.DeckPedroCalibration,tuning=P.measured(project.calibration?.chassis,A.dependency(project,'foresight'));
@@ -5952,7 +6004,7 @@ function calRender(){exportRender();if(!calRoot||calRoot.hidden)return;syncChass
   }
   // Calibrate → Mechanisms → IMU turn test (ui/sim-turn-test.js), the step after IMU tuning: run in Torque Debug by Mechanisms'
   // chassis (ui/sim-chassis-cal.js turnTest), the U line's test job, by the turning numbers IMU tuning found.
-  function turnTestOf(){const T=chassisCal?.turnTest,input=chassisCal?.teleopInput?.();if(project.controller!=='ftc'||!T)return null;
+  function turnTestOf(){const T=chassisCal?.turnTest,input=chassisCal?.teleopInput?.();if(project.controller!=='ftc'||!T||C.drives[project.robot.drivetrain]?.engine==='swerve')return null;
       if(chassisCal?.needsImu?.())return {error:`Tune the IMU first in ${manualImuPath()}.`};if(!input)return {error:'This setup has no chassis yet.'};
       if(input.kind==='swerve'||!input.motors?.length)return {error:'The IMU turn test is for a chassis whose wheels do not steer (mecanum, X-drive, tank, kiwi).'};
       const st=T.state();return {...st,busy:st.busy||!!robotSending||!!checking?.running||!!hubTest||setupBusy||autoBusy};}

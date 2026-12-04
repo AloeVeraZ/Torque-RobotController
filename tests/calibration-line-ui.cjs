@@ -20,10 +20,28 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     await calibrate();
     assert.ok(await p.locator('[data-hardware-general]').isDisabled(),'offline Run is blocked');
     assert.equal(await p.locator('[data-hardware-general]').textContent(),'Run chassis tuning');
-    assert.equal(await p.locator('[data-hardware-check]').count(),0);
+    const hubChecked=p.locator('[data-hardware-column=hub] [data-hardware-check]:checked');
+    const motor=p.locator('[data-hardware-check=motor-encoder]'),directions=p.locator('[data-hardware-check=directions]');
+    assert.equal(await hubChecked.count(),6);
+    assert.ok(await motor.isDisabled()&&await directions.isDisabled(),'required measurements start locked');
+    // Only the host decides which saved measurements belong to the current robot.
+    const cached=await p.evaluate(()=>{
+      const box=document.createElement('div'),project=JSON.parse(localStorage.getItem('deck-simulation-project-v2'));
+      box.hidden=true;document.body.append(box);
+      let reusable={'motor-encoder':{id:'motors'},directions:{id:'directions'}},selection;
+      const view=DeckRobotHardwareTests.create({box,host:{project:()=>project,debug:()=>null,source:()=>'simulation',
+        targetKey:()=>'checklist-fixture',reusableChecks:()=>reusable,openGeneral:plan=>{selection=plan;}}});
+      const field=id=>box.querySelector(`[data-hardware-check="${id}"]`);
+      view.refresh();
+      field('motor-encoder').click();field('directions').click();
+      box.querySelector('[data-hardware-general]').click();
+      reusable={};view.refresh();box.remove();
+      return {ran:selection.checks,reused:Object.keys(selection.reused).sort(),locked:['motor-encoder','directions'].every(id=>field(id).checked&&field(id).disabled)};
+    });
+    assert.deepEqual(cached,{ran:['imu-still','sample-moves','turn','encoder-speed'],reused:['motor-encoder','directions'].sort(),locked:true});
     const toggleAdvanced=async()=>{await p.click('#more');await p.click('#menu-advanced');await p.keyboard.press('Escape');};
     await toggleAdvanced();assert.equal(await p.locator('[data-hardware-general]').textContent(),'Run chassis tuning');
-    await toggleAdvanced();await p.getByRole('button',{name:'Choose checks',exact:true}).click();
+    await toggleAdvanced();
     const diagnostics=p.locator('[data-hardware-diagnostics]');
     assert.equal(await diagnostics.getAttribute('open'),null,'individual checks are folded');
     const hub=p.locator('[data-hardware-column=hub] [data-hardware-group=hub]');
@@ -35,12 +53,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     assert.ok(await hub.evaluate(el=>el.indeterminate));
     await hub.check();await hub.uncheck();
     await p.locator('[data-hardware-check=turn]').check();
-    assert.equal(await p.locator('[data-hardware-column=hub] [data-hardware-check]:checked').count(),1);
-    assert.equal(await p.locator('[data-hardware-general]').textContent(),'Run with required checks');
-    await p.getByText(/This run also needs “Motor and encoder response” and “Drive directions/).waitFor();
-    await p.getByRole('button',{name:'Use guided run',exact:true}).click();
-    await p.getByRole('button',{name:'Choose checks',exact:true}).click();
-    assert.equal(await p.locator('[data-hardware-column=hub] [data-hardware-check]:checked').count(),1);
+    assert.equal(await hubChecked.count(),3);
+    assert.ok(await motor.isChecked()&&await motor.isDisabled());
+    assert.ok(await directions.isChecked()&&await directions.isDisabled());
+    assert.equal(await p.getByText(/This run also needs/).count(),0);
     await hub.check();
     assert.equal(await p.locator('[data-hardware-group]').count(),2);
     assert.ok(await p.locator('[data-hardware-check=turn]').isVisible());
@@ -76,11 +92,15 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     await p.getByRole('button',{name:'Clear selection'}).click();
     assert.ok(await p.locator('[data-hardware-general]').isDisabled());
     await p.locator('[data-hardware-check=turn]').check();
-    await p.getByRole('button',{name:'Run with required checks'}).click();
+    await p.getByRole('button',{name:'Run chassis tuning'}).click();
     await p.locator('#cal-imucal [data-fca=stop]').waitFor();
+    const snapshot=p.locator('[data-hardware-run-plan]');
+    assert.ok(await snapshot.isVisible());
+    assert.deepEqual(await snapshot.locator('[data-hardware-run-check]:checked').evaluateAll(xs=>xs.map(x=>x.dataset.hardwareRunCheck)),['motor-encoder','directions','turn']);
+    assert.equal(await snapshot.locator('input:enabled').count(),0);
     assert.deepEqual(await p.locator('#cal-imucal [data-phase]').evaluateAll(xs=>xs.map(x=>x.dataset.phase)),['wheels','hub','turn','results']);
     await p.click('#cal-imucal [data-fca=stop]');await p.click('[data-hardware-back]');
-    assert.equal(await p.locator('[data-hardware-column=hub] [data-hardware-check]:checked').count(),1);
+    assert.equal(await hubChecked.count(),3);
     await p.locator('[data-hardware-check=turn]').uncheck();
     // Run the passive hub check and selected Pinpoint travel as one uninterrupted demo.
     await odo.check();

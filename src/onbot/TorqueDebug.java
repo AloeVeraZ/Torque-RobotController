@@ -1096,6 +1096,14 @@ public class TorqueDebug extends LinearOpMode {
 
     String manifest() {
         StringBuilder b = new StringBuilder("{\"deck\":\"debug\",\"version\":1,\"chassisPulse\":true,\"relativeTurn\":true");
+        b.append(",\"controlHubSerial\":").append(str(com.qualcomm.robotcore.util.Device.getSerialNumberOrUnknown()));
+        List<String> motorPorts = new ArrayList<>();
+        for (DcMotorEx motor : motors) {
+            String port = null;
+            try { port = motor.getConnectionInfo(); } catch (RuntimeException ignored) { }
+            motorPorts.add(port == null ? "" : port);
+        }
+        list(b, "motorPorts", motorPorts);
         b.append(",\"railKept\":").append(railKept.size()).append(",\"servoHubs\":").append(servoHubs());
         list(b, "motors", motorNames); list(b, "servos", servoNames); list(b, "crservos", crNames); list(b, "digital", digitalNames); list(b, "touch", touchNames); list(b, "cameras", webcamNames);
         b.append(",\"lights\":[");

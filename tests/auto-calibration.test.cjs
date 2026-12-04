@@ -28,6 +28,47 @@ function measure(p,axis,direction,scale=1,source='control-hub'){
 }
 const trials=(p,scale=1,source='control-hub')=>['forward','strafe'].flatMap(axis=>[1,-1].map(direction=>measure(p,axis,direction,scale,source).trial));
 
+test('chassis prerequisites survive reload only for the matching live Control Hub, wiring and motor measurements',()=>{
+  const p=project(),l=live(p),names=['front left','front right','back left','back right'];
+  const manifest={...l.manifest,controlHubSerial:'ABC123',motors:names,motorPorts:['hub port 0','hub port 1','hub port 2','hub port 3']};
+  const chassis={guess:Object.fromEntries(slots.map((key,i)=>[key,names[i]])),imu:manifest.i2c[0].n,
+    encoderRoles:Object.fromEntries(names.map(n=>[n,'drive'])),up:{axis:'Z',sign:1}};
+  const xml='<Robot><LynxUsbDevice serialNumber="(embedded)"><LynxModule name="Hub" port="173">'+
+    names.map((n,i)=>`<Motor name="${n}" port="${i}" />`).join('')+'</LynxModule></LynxUsbDevice></Robot>';
+  const config={source:'control-hub',xml,manifest,chassis};
+  const first=A.measurementTarget(p,config);
+  const motor={axis:'Z',motors:Object.fromEntries(names.map(n=>[n,{breakaway:.2,movedBy:'encoder',vsOthers:{breakaway:.91}}])),
+    encoders:Object.fromEntries(names.map(n=>[n,{role:'drive',status:'observed',sign:1}]))};
+  assert.ok(first);assert.deepEqual(A.reusableChecks(p,first),{});
+  assert.ok(A.storeMeasuredCheck(p,first,'motor-encoder',motor));
+  const directions={axis:'Z',names,signs:[1,-1,1,-1],imuFlipped:false,headingSign:1,turns:{cw:[-30,-30],ccw:[30,30]},selection:{margin:3,pair:1}};
+  assert.ok(A.storeMeasuredCheck(p,first,'directions',directions));
+  p.calibration=T.sanitize(JSON.parse(JSON.stringify(p.calibration)));
+  assert.deepEqual(A.reusableChecks(p,first),{'motor-encoder':motor,directions});
+  const target=(patch={})=>A.measurementTarget(p,{...config,...patch});
+  assert.deepEqual(target({usbSerial:'abc123',xml:xml.replace('<Robot>','<Robot><!-- USB-only wiring note -->')}),first);
+  assert.deepEqual(target({manifest:{...manifest,controlHubSerial:undefined},usbSerial:'ABC123'}),first);
+  for(const change of [{source:'simulation'},{source:'disconnected'},{usbSerial:'other'},{xml:''},
+    {manifest:{...manifest,controlHubSerial:'unknown'}},{manifest:{...manifest,motors:names.slice(0,3)}}]){
+    assert.equal(target(change),null);
+  }
+  const other=target({manifest:{...manifest,controlHubSerial:'XYZ789'}});
+  assert.deepEqual(A.reusableChecks(p,other),{});
+  assert.ok(A.storeMeasuredCheck(p,other,'motor-encoder',motor));
+  assert.deepEqual(A.reusableChecks(p,first).directions,directions);
+  const rewired=target({manifest:{...manifest,motorPorts:[...manifest.motorPorts].reverse()}});
+  assert.deepEqual(A.reusableChecks(p,rewired),{});
+  assert.deepEqual(A.reusableChecks(p,target({xml:xml.replace('port="173"','port="2"')})),{});
+  assert.equal(target({xml:'malformed'}),null);
+  p.robot.massLb+=5;assert.deepEqual(A.reusableChecks(p,target()),{});
+  assert.equal(A.storeMeasuredCheck(p,first,'directions',{...directions,signs:[0,0,0,0]}),false);
+  const updated=structuredClone(motor);updated.encoders[names[0]].sign=-1;
+  assert.ok(A.storeMeasuredCheck(p,first,'motor-encoder',updated));
+  assert.equal(A.reusableChecks(p,first).directions,undefined,'new counter evidence supersedes the previous directions');
+  assert.ok(A.storeMeasuredCheck(p,first,'motor-encoder',null));
+  assert.deepEqual(A.reusableChecks(p,first),{});
+  assert.ok(A.reusableChecks(p,other)['motor-encoder']);
+});
 test('separate powered reference scales, one-step Undo and dependency invalidation',()=>{
   const p=project();general(p);const ch=p.calibration.chassis,first=A.acceptDrive(p,trials(p));
   assert.equal(first.forwardInchesPerTick,.075);assert.equal(first.strafeInchesPerTick,.0375);
@@ -37,6 +78,14 @@ test('separate powered reference scales, one-step Undo and dependency invalidati
   p.calibration=T.sanitize(p.calibration);assert.equal(A.driveCalibration(p).strafeInchesPerTick,.0375);
   p.sensors.localization='odometry';assert.equal(A.driveCalibration(p),null);
   assert.equal(A.encoderRoles(p).front_left,'pod');assert.equal(p.calibration.chassis.driveReference.at,first.at);
+});
+test('physical drive scale retains the common live robot identity of its four measured moves',()=>{
+  const p=project();general(p);
+  const measured=trials(p).map(t=>({...t,physicalDriveKey:'ABC123:test'}));
+  assert.equal(A.acceptDrive(p,measured).physicalDriveKey,'ABC123:test');
+  assert.throws(()=>A.acceptDrive(p,[...measured.slice(0,3),{...measured[3],physicalDriveKey:'XYZ789:test'}]),/same connected robot/);
+  assert.throws(()=>A.acceptDrive(p,[...measured.slice(0,3),trials(p)[3]]),/same connected robot/);
+  assert.equal(A.driveCalibration(p).physicalDriveKey,'ABC123:test');
 });
 test('manual strafe, drift, incomplete channels and interrupted or inconsistent sets cannot replace an accepted record',()=>{
   const p=project();general(p);const good=trials(p),prev=A.acceptDrive(p,good),{input}=measure(p,'strafe',1);

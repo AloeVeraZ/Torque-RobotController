@@ -53,12 +53,12 @@
   const mounted=(ch,project)=>ch.mount||config().hubMounting(project.robot);
   const powered=id=>!['imu-still','imu-orientation'].includes(id);
   const yawKey=(name,axis)=>`i:${name}:${axis==='X'?'wx':axis==='Y'?'wy':'yaw'}`;
-  function wheelSetup(project,ch){
-    const previous=project.calibration?.chassis?.byGeneral;
-    const accepted=previous?.source==='control-hub'&&previous.hardware===auto().dependency(project,'drive')?previous.evidence:null;
-    return slots.map(key=>{const name=ch.guess?.[key],known=accepted?.wheels?.[key];return {
-      name,key,sign:known?.name===name?(known.driveSign===-1?-1:1):ch.reversed?.[name]===true?-1:1
-    };});
+  function wheelSetup(ch,directions){
+    return slots.map((key,i)=>{
+      const name=directions?.names[i]??ch.guess?.[key];
+      const sign=directions?.signs[i]??(ch.reversed?.[name]?-1:1);
+      return {name,key,sign};
+    });
   }
   function hubImuName(manifest,readout,configured){
     if(!manifest)return configured;
@@ -80,7 +80,7 @@
     const imu=ch.imu,imuIndex=manifest?.i2c?.findIndex(d=>d.n===imu&&d.k==='imu')??-1;
     const stale=finite(v[`i:${imu}:age`])&&v[`i:${imu}:age`]>300;
     const hub=offline||(imuIndex<0||!finite(v[yawKey(imu,up.axis)])||stale?'The Control Hub IMU is not giving fresh readings. Check Setup → Debug.':'');
-    const all=wheelSetup(project,ch).map(m=>m.name);
+    const all=wheelSetup(ch).map(m=>m.name);
     const drive=hub||(new Set(all.filter(Boolean)).size!==4||!all.every(n=>manifest.motors?.includes(n))?'Set up four live mecanum drive motors in Setup → Configure.':
       all.some(n=>v[`m:${n}:cut`])?'A drive motor is stopped by the current limit. Check it in Setup → Debug.':'');
     const motion=drive||(!manifest.chassisPulse?'Install the current Torque Debug from Setup → Debug.':'');
@@ -109,9 +109,9 @@
     })};
   }
   function poseError(pose,goal){return {goal,pose,alongError:pose.x-goal,crossError:pose.y,headingError:pose.h,source:'onboard-estimate'};}
-  function linePlan(project,goal){
-    const ch=project.calibration?.chassis,reference=auto().driveCalibration(project);
-    const reading=ch?.byGeneral?.hardware===auto().dependency(project,'drive')&&ch.motion?.source==='wheel-encoder-estimate'&&
+  function linePlan(project,goal,reference,general){
+    const ch=project.calibration?.chassis;
+    const reading=general&&ch?.motion?.source==='wheel-encoder-estimate'&&
       Array.isArray(ch.motion.forward)&&ch.motion.forward.filter(r=>finite(r.ticks)&&r.ticks>0&&finite(r.power)&&r.power>0)
         .sort((a,b)=>Math.abs(a.power-linePower)-Math.abs(b.power-linePower))[0];
     const measured=reading&&reference?Math.abs(reading.ticks*reference.forwardInchesPerTick)*linePower/reading.power:0;
@@ -122,11 +122,10 @@
     const ok=finite(goal)&&goal>=min&&goal<=max&&seconds>=.1&&seconds<=.5;
     return {power:linePower,seconds,ok,min,max,source};
   }
-  function positionSource(project,ch,v,manifest,up,frame){
+  function positionSource(project,ch,v,manifest,up,frame,reference){
     const k=chassisCal(),setup=k.chassisOf(project,config()),loc=setup.loc,mnames=manifest?.motors||[];
     const posKey=n=>`m:${n}:pos`;
     if(loc==='encoders'||loc==='gyro'){
-      const reference=auto().driveCalibration(project);
       if(!reference||!slots.every(key=>mnames.includes(reference.motors[key]?.name)&&finite(v[posKey(reference.motors[key].name)])))return null;
       const y=imuCal().yawReader('hub',ch.imu,up);let prior=null,pose={x:0,y:0,h:0};
       return {name:'Drive encoders and IMU',step(values,t){
@@ -212,7 +211,7 @@
     const forward=wheels.map(w=>w.sign),left=forward.map((s,i)=>s*[-1,1,-1,1][i]);
     if(id==='relative-turn'){
       if(!finite(angle)||angle<20||angle>90)throw Error('Enter an angle from 20° to 90°.');
-      const n=Math.floor(Math.random()*1e8),previous=project.calibration?.chassis?.byGeneral;
+      const n=Math.floor(Math.random()*1e8),previous=ctx.general;
       const measured=previous?.source==='control-hub'&&previous.hardware===auto().dependency(project,'drive')&&previous.evidence?.heading?.name===ch.imu&&previous.turnProfile;
       const gains=chassisCal().turnOf(measured?{turnTune:{standard:previous.turnProfile}}:{});
       const expected=links().setupUp(mount);
@@ -253,9 +252,9 @@
       return {motors};
     }
     if(id==='odometry-line'){
-      const plan=linePlan(project,goal);
+      const plan=linePlan(project,goal,ctx.reference,ctx.general);
       if(!plan.ok)throw Error(`This timed test can plan a goal from ${plan.min} to ${plan.max} inches at 25% power.`);
-      const sensor=positionSource(project,ch,debug.values(),ctx.manifest,up,ctx.frame);
+      const sensor=positionSource(project,ch,debug.values(),ctx.manifest,up,ctx.frame,ctx.reference);
       if(!sensor)throw Error('A live XY localizer is required for this estimate.');
       let pose=null,lost=false,ready=false;
       const off=debug.listen((frame,v)=>{
@@ -300,7 +299,7 @@
 
   function create({box,host}){
     let active=null,notice='',noticeTarget=null,markup='',selected=catalog[0].id,optional='';
-    let custom=false,runChoice='',disabledChecks=new Set(),selectionKey='';
+    let disabledChecks=new Set(),selectionKey='',runChecklist='';
     const currentSource=()=>host.source?.()||'disconnected';
     const chassis=()=>host.chassis?.('imu')||{};
     const liveState=(project,ch,debug,source)=>{
@@ -315,7 +314,7 @@
     function showLinePlan(){
       const input=box.querySelector('[data-hardware-goal]'),text=box.querySelector('[data-hardware-plan]');
       if(!input||!text)return;
-      const p=linePlan(host.project(),input.valueAsNumber);
+      const p=linePlan(host.project(),input.valueAsNumber,host.verifiedDriveReference?.(),host.verifiedGeneral?.());
       text.textContent=p.ok?`Timed 25% power for ${f(p.seconds,3)} s, based on the ${p.source}.`:`Enter a goal from ${p.min} to ${p.max} in for this timed 25% power test.`;
       const b=box.querySelector('[data-hardware-run="odometry-line"]');if(b&&!active)b.disabled=!p.ok||host.blocked?.()===true;
     }
@@ -323,9 +322,7 @@
       const project=host.project(),source=currentSource(),key=project.setupId;
       if(selectionKey!==key){
         selectionKey=key;disabledChecks=new Set(host.excludedChecks?.()||[]);
-        runChoice=localStorage.getItem('torque-chassis-view');
       }
-      if(!active)custom=runChoice?runChoice==='custom':disabledChecks.size>0;
       const evidence={...host.evidence?.(),source};
       live??=liveState(project,chassis(),host.debug(),source);
       const hub=imuCal().CHECKS.map(item=>({...item,blocked:source==='control-hub'?(item.id==='imu-still'?live.hub:live.motion):''}));
@@ -342,26 +339,31 @@
         g.enabled=g.items.filter(i=>!i.blocked||source==='disconnected');
         g.picked=g.enabled.filter(i=>!disabledChecks.has(i.id));
       }
+      const controller=groups[0];
+      controller.reusable=host.reusableChecks?.()||{};
+      controller.required=new Set(controller.picked.flatMap(item=>
+        imuCal().normalizeChecks([item.id],{allowEmpty:true}).missing.map(check=>check.id)));
+      controller.locked=new Set([...controller.required].filter(id=>!controller.reusable[id]));
+      controller.picked=controller.enabled.filter(i=>!disabledChecks.has(i.id)||controller.locked.has(i.id));
       return groups;
     }
     function runPlan([hub,...sensors]){
-      const picked=(custom?hub.picked:hub.items).map(i=>i.id);
-      const {missing}=imuCal().normalizeChecks(picked,{allowEmpty:true});
-      const checks=hub.items.filter(i=>picked.includes(i.id)||missing.some(m=>m.id===i.id));
-      const odometry=custom?sensors.flatMap(g=>g.picked.map(i=>i.id)):[];
-      return {checks,missing,odometry,count:picked.length+odometry.length};
+      const checks=hub.picked,odometry=sensors.flatMap(g=>g.picked.map(i=>i.id));
+      const reused=Object.fromEntries([...hub.required].filter(id=>hub.reusable[id]&&!checks.some(i=>i.id===id)).map(id=>[id,hub.reusable[id]]));
+      const unavailable=[...hub.locked].some(id=>!checks.some(i=>i.id===id));
+      return {checks,reused,unavailable,odometry,count:checks.length+odometry.length};
     }
-    function checksHtml(group,inUse){
-      const {id,title,items,enabled,picked}=group,single=items.length===1&&id!=='odo';
+    function checksHtml(group,inUse,snapshot=false){
+      const {id,title,items,enabled,picked}=group,single=items.length===1&&id!=='odo',prefix=snapshot?'data-hardware-run':'data-hardware';
       const attr=(disabled,checked)=>(disabled||inUse?' disabled':'')+(checked?' checked':'');
-      const reason=i=>i.blocked&&!enabled.includes(i)?i.blocked:'';
+      const reason=i=>i.blocked&&!enabled.includes(i)?i.blocked:group.locked?.has(i.id)?'Required for this run':group.reusable?.[i.id]?'Saved for this robot':'';
       const repeatReason=!enabled.length&&items.every(i=>reason(i)===reason(items[0]))?reason(items[0]):'';
       const count=enabled.length?`${picked.length} of ${enabled.length}${enabled.length<items.length?' available':''}`:'None available';
       return `<section class="hardware-group" aria-label="${esc(title)}">
-        <label class="check-row hardware-master"><input type="checkbox" data-hardware-group="${esc(id)}"${single?` data-hardware-check="${esc(items[0].id)}"`:''}${attr(!enabled.length,picked.length>0&&picked.length===enabled.length)}>
+        <label class="check-row hardware-master"><input type="checkbox" ${prefix}-group="${esc(id)}"${picked.length&&picked.length<enabled.length?' aria-checked="mixed"':''}${single?` ${prefix}-check="${esc(items[0].id)}"`:''}${attr(!enabled.length,picked.length>0&&picked.length===enabled.length)}>
           <span><b>${esc(title)}</b>${single?`<small>${esc(items[0].label)}</small>`:''}</span>${single?'':`<small class="hardware-count">${count}</small>`}</label>
         ${repeatReason?`<p class="hint">${esc(repeatReason)}</p>`:''}
-        ${single?'':`<div class="hardware-checks">${items.map(i=>`<label class="check-row"><input type="checkbox" data-hardware-check="${esc(i.id)}"${attr(!enabled.includes(i),picked.includes(i))}>
+        ${single?'':`<div class="hardware-checks">${items.map(i=>`<label class="check-row"><input type="checkbox" ${prefix}-check="${esc(i.id)}"${attr(!enabled.includes(i)||group.locked?.has(i.id),picked.includes(i))}>
           <span>${esc(i.label)}${reason(i)&&!repeatReason?`<small>${esc(reason(i))}</small>`:''}</span></label>`).join('')}</div>`}
       </section>`;
     }
@@ -371,11 +373,12 @@
       const specs=host.tuningPlan?.().steps||[],advanced=optionalReadiness(source,specs,project.sensors?.localization).filter(s=>specs.some(p=>p.id===s.id)&&!['field-camera','onboard-vision'].includes(s.id));
       const chosen=advanced.find(s=>s.id===optional)||advanced[0];
       const inUse=!!active||host.blocked?.()===true;
-      const {min,max}=linePlan(project),initialGoal=f(Math.round((min+max)*5)/10),activeId=active?.id,errors={
+      const reference=selected==='odometry-line'?host.verifiedDriveReference?.():null;
+      const {min,max}=linePlan(project,undefined,reference,reference&&host.verifiedGeneral?.()),initialGoal=f(Math.round((min+max)*5)/10),activeId=active?.id,errors={
         'imu-still':live.hub,'imu-orientation':live.hub,'motor-encoder':live.motion,
         power:live.motion,balance:live.motion,'turn-response':live.motion,
         'relative-turn':live.drive||(!live.manifest?.relativeTurn?'Install the current Torque Debug from Setup → Debug.':''),
-        'odometry-line':live.motion||(!positionSource(project,ch,live.v,live.manifest,live.up,live.frame)?'A live XY localizer or measured drive encoder scale is required.':'')
+        'odometry-line':live.motion||(selected==='odometry-line'&&!positionSource(project,ch,live.v,live.manifest,live.up,live.frame,reference)?'A live XY localizer or measured drive encoder scale is required.':'')
       };
       const all=catalog,step=all.find(s=>s.id===selected)||catalog[0],id=step.id,blocked=errors[id];
       const running=id===activeId,sourceName=source==='simulation'?'Simulation':'Control Hub';
@@ -390,28 +393,27 @@
         return `<optgroup label="${esc(title)}">${choices.map(s=>`<option value="${esc(s.id)}"${s.id===id?' selected':''}>${esc(s.title)}</option>`).join('')}</optgroup>`;
       }).join('');
       const [hub,...sensors]=checklist(live),checks=[hub,...sensors];
-      const plan=runPlan(checks),{missing,count:selectedCount}=plan;
+      const plan=runPlan(checks),{count:selectedCount}=plan;
       const poweredHub=plan.checks.some(i=>i.id!=='imu-still');
       const held=host.handoffActive?.();
       const pending=held?'The Quickstart tuner has the robot.':source==='disconnected'?live.hub:
         plan.checks.find(i=>i.blocked)?.blocked||'';
-      const runLabel=!custom?'Run chassis tuning':missing.length?'Run with required checks':selectedCount===1?'Run 1 check':selectedCount?`Run ${selectedCount} checks`:'Run selected checks';
-      const next=`<div class="hardware-mode"><h2>${custom?'Choose chassis checks':'Chassis tuning'}</h2>
-          ${custom?`<button type="button" class="text-button" data-hardware-clear${inUse||!selectedCount?' disabled':''}>Clear selection</button>`:''}</div>
-        ${custom?`<div class="hardware-columns">
+      const needsIdentity=source==='control-hub'&&!live.motion&&hub.locked.size&&host.physicalDriveKey&&!host.physicalDriveKey();
+      const next=`<div class="hardware-mode"><h2>Chassis tuning</h2>
+          <button type="button" class="text-button" data-hardware-clear${inUse||!selectedCount?' disabled':''}>Clear selection</button></div>
+        <div class="hardware-columns">
           <div data-hardware-column="hub">${checksHtml(hub,inUse)}</div>
           ${sensors.length?`<div data-hardware-column="sensors" role="group" aria-label="Installed sensors">${sensors.map(g=>checksHtml(g,inUse)).join('')}</div>`:''}
-        </div>`:`<p>Torque checks the IMU and wheels, confirms drive directions with you, then measures turning and wheel speed.</p>`}
-        ${custom&&poweredHub&&!plan.checks.some(i=>i.id==='imu-still')?'<p class="hint">Torque checks for a steady heading before moving the wheels.</p>':''}
-        ${missing.length?`<p class="notice" role="status">This run also needs ${missing.map(c=>`“${esc(c.label)}”`).join(' and ')}.</p>`:''}
+        </div>
+        ${needsIdentity?'<p class="hint">To reuse these readings next time, confirm the active robot configuration and run the latest Torque Debug from Setup → Debug.</p>':''}
+        ${poweredHub&&!plan.checks.some(i=>i.id==='imu-still')?'<p class="hint">Torque checks for a steady heading before moving the wheels.</p>':''}
         ${source==='control-hub'&&poweredHub?`<p class="hint">${esc(floor)}</p>`:''}
         ${pending&&source!=='disconnected'?`<p class="hint" data-hardware-ready>${esc(pending)}</p>`:!selectedCount?'<p class="hint">Select at least one check.</p>':''}
         ${held?'<button type="button" class="secondary" data-hardware-resume>Resume Torque Debug</button>':''}
-        <div class="button-row">${button('general','general',runLabel,inUse||!!pending||!selectedCount,true)}
-          ${button('mode',custom?'guided':'custom',custom?'Use guided run':'Choose checks',inUse)}
-          ${custom?`<button type="button" class="text-button" data-hardware-setup${inUse?' disabled':''}>Change hardware in Setup</button>`:''}</div>
+        <div class="button-row">${button('general','general','Run chassis tuning',inUse||!!pending||plan.unavailable||!selectedCount,true)}
+          <button type="button" class="text-button" data-hardware-setup${inUse?' disabled':''}>Change hardware in Setup</button></div>
         ${lastGeneral?`<p class="hint">${describe(lastGeneral)} · ${esc(sourceName)}</p>`:''}
-        ${custom?`<details data-hardware-diagnostics>
+        <details data-hardware-diagnostics>
           <summary>Run an individual hardware test</summary>
           <label>Test<select data-hardware-select${active?' disabled':''}>${groupsHtml}</select></label>
           <div data-hardware-row="${esc(id)}">
@@ -428,7 +430,7 @@
         </details>
         ${advanced.length?`<details data-hardware-advanced data-advanced-only><summary>Advanced drivetrain procedures</summary>
         <label>Procedure<select data-hardware-procedure${inUse?' disabled':''}>${advanced.map(r=>`<option value="${r.id}"${chosen?.id===r.id?' selected':''}>${esc(r.title)}</option>`).join('')}</select></label>
-        <p class="hint">${esc(chosen?.reason||chosen?.detail||'')}</p>${button('optional',chosen?.id||'','Open procedure',inUse||!chosen?.ready)}</details>`:''}`:''}`;
+        <p class="hint">${esc(chosen?.reason||chosen?.detail||'')}</p>${button('optional',chosen?.id||'','Open procedure',inUse||!chosen?.ready)}</details>`:''}`;
       if(markup===next)return;
       const focus=box.ownerDocument.activeElement,details=box.querySelector('[data-hardware-diagnostics]');
       const opened=details?.open||!!active,input=box.querySelector('[data-hardware-angle]')?.value,goal=box.querySelector('[data-hardware-goal]')?.value;
@@ -490,7 +492,9 @@
       box.ownerDocument.addEventListener('visibilitychange',visibility);
       paint();
       try{
-        const result=await diagnostic(id,{...live,debug,ch,project,wheels:wheelSetup(project,ch),roles:ch.encoderRoles||auto().encoderRoles(project),current,sameRobot,
+        const reference=id==='odometry-line'?host.verifiedDriveReference?.():null;
+        const general=id==='relative-turn'||reference?host.verifiedGeneral?.():null;
+        const result=await diagnostic(id,{...live,debug,ch,project,reference,general,wheels:wheelSetup(ch,host.reusableChecks?.().directions),roles:ch.encoderRoles||auto().encoderRoles(project),current,sameRobot,
           finished:()=>op.finished===true,stop,say,setStop:fn=>{op.engineStop=fn;}},{angle,goal});
         if(!current())throw Error('The test stopped before the readings could be kept.');
         const lines=resultLines(id,result);
@@ -514,7 +518,7 @@
       if(event.target.matches('[data-hardware-select]')){selected=event.target.value;notice='';paint();}
       if(event.target.matches('[data-hardware-procedure]')){optional=event.target.value;paint();}
       const {hardwareCheck,hardwareGroup}=event.target.dataset;
-      if(!active&&(hardwareCheck||hardwareGroup)){
+      if(!active&&!event.target.disabled&&!host.blocked?.()&&(hardwareCheck||hardwareGroup)){
         for(const group of checklist()){
           const ids=group.id===hardwareGroup?group.enabled:group.enabled.filter(i=>i.id===hardwareCheck);
           for(const i of ids){if(event.target.checked)disabledChecks.delete(i.id);else disabledChecks.add(i.id);}
@@ -526,12 +530,7 @@
       if(active&&event.target.closest('[data-hardware-diagnostics] > summary'))event.preventDefault();
       const el=event.target.closest('button'),d=el?.dataset;
       if(!d)return;
-      if(d.hardwareMode){
-        if(active||host.blocked?.())return;
-        runChoice=d.hardwareMode;localStorage.setItem('torque-chassis-view',runChoice);paint();
-        (custom&&box.querySelector('[data-hardware-group]:not(:disabled)')||box.querySelector('[data-hardware-mode]'))?.focus({preventScroll:true});return;
-      }
-      if(d.hardwareClear!==undefined&&custom&&!active&&!host.blocked?.()){
+      if(d.hardwareClear!==undefined&&!active&&!host.blocked?.()){
         for(const group of checklist())for(const check of group.items)disabledChecks.add(check.id);
         host.saveExcludedChecks?.([...disabledChecks]);paint();
         box.querySelector('[data-hardware-group]:not(:disabled)')?.focus({preventScroll:true});return;
@@ -548,12 +547,13 @@
       if(!active&&d.hardwareSetup!==undefined){host.openHardwareSetup?.();return;}
       if(!active&&d.hardwareGeneral){
         if(host.blocked?.()||host.handoffActive?.()||currentSource()==='disconnected')return;
-        const {checks,odometry}=runPlan(checklist());
-        if(checks.some(i=>i.blocked))return;
-        if(checks.length||odometry.length)host.openGeneral?.({checks:checks.map(i=>i.id),odometry});
+        const groups=checklist(),{checks,odometry,reused,unavailable,count}=runPlan(groups);
+        if(!count||unavailable||checks.some(i=>i.blocked))return;
+        runChecklist=groups.map(group=>checksHtml(group,true,true)).join('');
+        host.openGeneral?.({checks:checks.map(i=>i.id),odometry,reused});
       }
     });
-    return {refresh(){if(host.isVisible?.()===false)stop();else paint();},stop,busy:()=>!!active};
+    return {runChecklist:()=>runChecklist,refresh(){if(host.isVisible?.()===false)stop();else paint();},stop,busy:()=>!!active};
   }
   return {create,availability,hubImuName,association,turnMetrics,poseError,linePlan,diagnostic,positionSource,resultLines,optionalReadiness};
 });

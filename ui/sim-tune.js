@@ -222,6 +222,21 @@
     const out={};for(const [k,x] of Object.entries(v).slice(0,200)){if(!/^[\w.:-]{1,80}$/.test(k))continue;const c=clean(x,depth+1);if(c!==undefined)out[k]=c;}return out;}
   const sanitize=raw=>{const c=clean(raw&&typeof raw==='object'?raw:{});
     if(c.chassis&&!Array.isArray(c.chassis)&&typeof c.chassis==='object'){
+      // Chassis measurements nest four named motors and their evidence below each verified Control Hub.
+      // Clean each motor separately so names containing spaces and their measured values survive a reload.
+      const measured=raw?.chassis?.measuredChecks;
+      if(Array.isArray(measured))c.chassis.measuredChecks=measured.slice(-20)
+        .filter(row=>row&&typeof row.serial==='string'&&row.serial.length<=80&&typeof row.key==='string'&&row.key.length<=80)
+        .map(row=>{
+          const checks={},motor=row.checks?.['motor-encoder'],directions=row.checks?.directions;
+          if(motor){
+            const named=items=>Object.fromEntries(Object.entries(items||{}).slice(0,4).filter(([n])=>n&&n.length<=200).map(([n,item])=>[n,clean(item)]));
+            checks['motor-encoder']={axis:clean(motor.axis),motors:named(motor.motors),encoders:named(motor.encoders)};
+          }
+          if(directions)checks.directions=clean(directions);
+          return {serial:row.serial,key:row.key,checks};
+        });
+      else delete c.chassis.measuredChecks;
       const pedro=globalThis.DeckPedroCalibration||(typeof module==='object'&&require('./pedro-calibration.js'));
       const foresight=pedro?.sanitize?.(raw?.chassis?.foresight);
       if(foresight)c.chassis.foresight=foresight;else delete c.chassis.foresight;

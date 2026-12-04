@@ -21,8 +21,9 @@
       const previous=host.store()[storeKey()];settings={...defaults,...previous};}
     function candidateTrials(){
       const A=root.DeckAutoCalibration,project=host.project(),hardware=A.dependency(project,'drive'),stamp=host.fieldKey();
+      const identity=host.physicalDriveKey?.();
       const trials=host.savedResults().filter(r=>r.source==='control-hub'&&r.outcome!=='stopped'&&r.hardware===hardware&&r.reference?.dependency===stamp&&r.reference?.knownAt===field().knownPose?.at)
-        .flatMap(r=>r.driveTrials||[]),selected=[];
+        .flatMap(r=>r.driveTrials||[]).filter(t=>!host.physicalDriveKey||identity&&t.physicalDriveKey===identity),selected=[];
       for(const axis of ['forward','strafe'])for(const sign of [1,-1]){
         const t=trials.findLast(t=>t.axis===axis&&Math.sign(t.inches)===sign);if(!t)return [];
         selected.push(t);}
@@ -238,7 +239,7 @@
       const plan=lanes(first);for(const l of plan)engine().preview(l,runOpts(l),first);
       const stamp={...base(plan[0]),runId:crypto.randomUUID(),startedAt:new Date().toISOString(),startClockS:clock.now(),
         lanes:plan.map(l=>({target:base(l).target,settings:base(l).settings}))};
-      const wantsVideo=recordVideo,original=key,project=host.project(),debug=host.debug(),manifest=debug.latest()?.manifest,setupId=project.setupId;
+      const identity=host.physicalDriveKey?.(),wantsVideo=recordVideo,original=key,project=host.project(),debug=host.debug(),manifest=debug.latest()?.manifest,setupId=project.setupId;
       const names=['frontLeft','frontRight','backLeft','backRight'].map(k=>project.calibration.chassis.byGeneral.evidence.wheels[k].name);
       const release=host.startUse();if(!release)throw Error('Another robot operation is running.');
       let job,cancelled=false,videoSession,videoResult,off,frameTime=-Infinity,encoderStream=true;
@@ -277,7 +278,7 @@
             legs.push({...leg.evidence,repeat:leg.repeat,motion:leg.motion,commanded:leg.commanded,lane:index});
             if(r.ok&&encoderStream){
               const measured=root.DeckAutoCalibration.cameraDriveTrial(project,leg,readings,stamp.reference,l.uncertainty);
-              if(measured)driveTrials.push(measured);
+              if(measured)driveTrials.push(identity&&host.physicalDriveKey()===identity?{...measured,physicalDriveKey:identity}:measured);
             }
           }
           for(const part of [...r.legs,r.aborted].filter(Boolean))for(const p of part.trace)if(!trace.length||p.t>trace.at(-1).t)trace.push(p);

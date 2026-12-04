@@ -47,6 +47,68 @@
     }
     return fail('Unknown calibration dependency.');
   }
+  const prerequisiteIds=['motor-encoder','directions'];
+  function physicalSerial(value){
+    if(typeof value!=='string'||!/^[a-z0-9_-]{2,80}$/i.test(value)||/^(unknown|none|null|undefined|0+|0123456789abcdef|emulator[-_].*)$/i.test(value))return '';
+    return value.toUpperCase();
+  }
+  let lastXml,parsedDevices;
+  function activeDevices(xml){
+    if(xml!==lastXml){
+      lastXml=xml;
+      try{parsedDevices=(globalThis.DeckRobotConfig||require('./ftc/robot-config.js')).parse(xml).devices;}
+      catch{parsedDevices=[];}
+    }
+    return parsedDevices;
+  }
+  function measurementTarget(project,{source,manifest,usbSerial,xml,chassis}){
+    if(source!=='control-hub'||project.controller!=='ftc'||project.robot?.drivetrain!=='mecanum'||!xml||!chassis?.imu)return null;
+    const reported=physicalSerial(manifest?.controlHubSerial),usb=physicalSerial(usbSerial);
+    if((reported&&usb&&reported!==usb)||!(reported||usb))return null;
+    const names=slots.map(k=>chassis.guess?.[k]);
+    if(new Set(names).size!==4||!names.every(n=>typeof n==='string'&&n&&manifest?.motors?.includes(n)))return null;
+    const imu=manifest.i2c?.find(d=>d.n===chassis.imu&&d.k==='imu');
+    if(!imu)return null;
+    const roles=chassis.encoderRoles||{};
+    const devices=activeDevices(xml);
+    const pins=names.map(n=>devices.find(d=>d.name===n));
+    if(pins.some(d=>!Number.isInteger(d?.port)))return null;
+    const ports=names.map(n=>manifest.motorPorts?.[manifest.motors.indexOf(n)]||'');
+    const robot=project.robot;
+    const key=tune().hash([dependency(project,'drive'),robot.massLb,robot.length,robot.width,robot.driveAmps,names,ports,roles,
+      chassis.reversed,chassis.imu,imu.h,imu.b,imu.a,chassis.up?.axis,chassis.up?.sign,pins,devices.find(d=>d.name===chassis.imu)]);
+    return {serial:reported||usb,key,names,roles};
+  }
+  function reusableChecks(project,target){
+    if(!target)return {};
+    const bank=project.calibration?.chassis?.measuredChecks;
+    const stored=Array.isArray(bank)&&bank.find(row=>row?.serial===target.serial&&row.key===target.key);
+    return Object.fromEntries(prerequisiteIds.filter(id=>imuCal().validReusableCheck(id,stored?.checks?.[id],target.names,target.roles))
+      .map(id=>[id,structuredClone(stored.checks[id])]));
+  }
+  function storeMeasuredCheck(project,target,id,record){
+    if(!target||!prerequisiteIds.includes(id)||record!==null&&!imuCal().validReusableCheck(id,record,target.names,target.roles))return false;
+    const chassis=(project.calibration??={}).chassis??={};
+    const stored=Array.isArray(chassis.measuredChecks)?chassis.measuredChecks:[];
+    const checks=reusableChecks(project,target);
+    if(record===null){
+      if(!checks[id]&&!(id==='motor-encoder'&&checks.directions))return false;
+      delete checks[id];
+      if(id==='motor-encoder')delete checks.directions;
+    }else{
+      if(id==='motor-encoder'&&checks.directions){
+        const prior=checks[id];
+        if(!prior||prior.axis!==record.axis||target.names.some(n=>{
+          const a=prior.encoders[n],b=record.encoders[n];
+          return a.role!==b.role||a.status!==b.status||a.sign!==b.sign;
+        }))delete checks.directions;
+      }
+      checks[id]=structuredClone(record);
+    }
+    const others=stored.filter(row=>row&&row.serial!==target.serial);
+    if(Object.keys(checks).length)others.push({serial:target.serial,key:target.key,checks});
+    chassis.measuredChecks=others.slice(-20);return true;
+  }
   function feedback(project,source){
     const rec=project.calibration?.chassis?.byGeneral;
     if(!rec||rec.source!==source||rec.hardware!==dependency(project,'drive'))return null;
@@ -194,7 +256,7 @@
     return {axis,source,hardware,method,kind:reference.kind,inches:reference.inches,ticks,
       ...(reference.kind==='field-camera'?{camera:reference.dependency}:{})};
   }
-  function captureDrive(project,{debug,axis,direction,source,away=()=>false}){
+  function captureDrive(project,{debug,axis,direction,source,physicalDriveKey,away=()=>false}){
     const hardware=dependency(project,'drive'),motors=feedback(project,source),samples=[];
     if(!['forward','strafe'].includes(axis)||!sign(direction)||source!=='control-hub'||!motors||!debug.running())
       return fail('Connect the Control Hub and verify the four drive encoders before starting a reference move.');
@@ -221,7 +283,7 @@
       samples.push({t:f.t,counts,heading});lastAt=performance.now();
     });
     end=debug.onEnd(cancel);
-    const pulse={seconds:.5,power:.25};
+    const pulse={seconds:.5,power:.25},identity=physicalDriveKey?.();
     const done=(async()=>{
       try{
         const started=performance.now();
@@ -235,7 +297,8 @@
     })();
     return {cancel,done,finish(reference){
       if(!complete||canceled||!sameRobot()||away()){cancel();return fail('This reference move did not finish on the connected robot.');}
-      detach();complete=false;return {...driveTrial(project,{axis,source,hardware,samples,method:'powered',reference}),pulse};
+      detach();complete=false;return {...driveTrial(project,{axis,source,hardware,samples,method:'powered',reference}),pulse,
+        ...(identity&&physicalDriveKey()===identity?{physicalDriveKey:identity}:{})};
     }};
   }
   // Video and Debug arrive on separate clocks. Pair stationary windows by renderer time at both ends.
@@ -274,7 +337,10 @@
     if(!['control-hub','simulation'].includes(source)||!motors||trials.some(t=>!['forward','strafe'].includes(t.axis)||t.source!==source||t.hardware!==hardware||t.method!=='powered'||
       !['marks','field-camera'].includes(t.kind)||t.kind==='field-camera'&&t.camera!==dependency(project,'field-camera')||
       !finite(t.inches)||Math.abs(t.inches)<1||!finite(t.ticks)||Math.abs(t.ticks)<imuCal().LIMITS.encTicks))return fail('Repeat the reference moves on this robot and setup.');
-    const result={source:source==='control-hub'?'measured':'simulation',hardware,motors,at:new Date().toISOString()};
+    const identity=trials[0].physicalDriveKey;
+    if(trials.some(t=>t.physicalDriveKey!==identity))return fail('Repeat all four reference moves on the same connected robot.');
+    const result={source:source==='control-hub'?'measured':'simulation',hardware,motors,at:new Date().toISOString(),
+      ...(source==='control-hub'&&identity?{physicalDriveKey:identity}:{})};
     for(const axis of ['forward','strafe']){
       const group=trials.filter(t=>t.axis===axis);
       if(!group.some(t=>t.inches>0)||!group.some(t=>t.inches<0))return fail('Measure both directions on each axis before accepting.');
@@ -338,5 +404,5 @@
     return (project.calibration?.chassis?.endpoints||[]).filter(r=>r.routeId===routeId&&r.routeVersion===routeVersion&&
       r.hardware===hardware&&(!r.camera||r.camera===dependency(project,'field-camera')));
   }
-  return {encoderRoles,dependency,plan,driveTrial,cameraDriveTrial,captureDrive,acceptDrive,undoDrive,driveCalibration,recordEndpoint,endpoints};
+  return {encoderRoles,dependency,measurementTarget,reusableChecks,storeMeasuredCheck,plan,driveTrial,cameraDriveTrial,captureDrive,acceptDrive,undoDrive,driveCalibration,recordEndpoint,endpoints};
 });

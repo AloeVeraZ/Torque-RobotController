@@ -53,6 +53,10 @@ test('the estimated straight-line plan changes duration with goal and rejects a 
   assert.equal(short.power,.25);assert.equal(long.source,'configured wheel speed estimate');
   assert.equal(H.linePlan(project,long.max+.1).ok,false);
   assert.equal(H.linePlan(project,0).ok,false);
+  project.calibration.chassis.motion={source:'wheel-encoder-estimate',forward:[{power:.25,ticks:400}]};
+  const reference={forwardInchesPerTick:.05};
+  assert.equal(H.linePlan(project,4,reference,null).source,'configured wheel speed estimate');
+  assert.equal(H.linePlan(project,4,reference,{source:'control-hub'}).seconds,.2);
 });
 
 test('all optional hardware remains visible but only configured, ready routines are selectable on a live hub',()=>{

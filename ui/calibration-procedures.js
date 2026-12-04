@@ -132,7 +132,7 @@
           const debug=host.debug();
           if(!debug)throw Error('Reconnect the Control Hub and wait for live Debug readings before starting the move.');
           const lease=host.startUse?.();if(lease===false)throw Error('Another robot operation is running.');release=lease;
-          const attempt=A().captureDrive(project,{debug,axis,direction,source,away:()=>!still()||document.hidden});
+          const attempt=A().captureDrive(project,{debug,axis,direction,source,physicalDriveKey:host.physicalDriveKey,away:()=>!still()||document.hidden});
           capture=attempt;moved=false;reference();body.querySelector('[data-proc="discard"]').focus();
           try{await attempt.done;}
           catch(err){if(capture!==attempt)return;cancelCapture();reference();throw err;}

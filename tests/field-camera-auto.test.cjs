@@ -350,3 +350,46 @@ test('powered odometry is offered only for axes with comparable measured travel 
   const reversed={...wheels,frontLeft:{...wheels.frontLeft,driveSign:-1}};
   assert.deepEqual(A.odometryPulsePlan(reference,reversed,wheels),{});
 });
+
+test('a saved direction never bypasses the active robot’s identity or bounded pulse requirements',async()=>{
+  const box={innerHTML:'',querySelector:()=>null,addEventListener:()=>{}};
+  const directions={names:NAMES,signs:[1,1,1,1],axis:'Z',imuFlipped:false,headingSign:1,
+    turns:{cw:[-8,-8],ccw:[8,8]},selection:{margin:3,pair:1}};
+  const motor={axis:'Z',motors:Object.fromEntries(NAMES.map(n=>[n,{breakaway:.2,movedBy:'encoder'}])),
+    encoders:Object.fromEntries(NAMES.map(n=>[n,{role:'drive',status:'observed',sign:1}]))};
+  const records={'motor-encoder':motor,directions};
+  let trusted={},manifest={motors:NAMES,i2c:[{n:'imu'}]};
+  const options={checks:['turn'],reused:records};
+  const debug={running:()=>true,latest:()=>({manifest}),send:()=>assert.fail('a refused check must not move the robot')};
+  A.host({drivetrain:()=> 'mecanum',robotConnected:()=>true,simulationSelected:()=>false,
+    chassis:()=>({names:NAMES,guess:GUESS,imu:'imu',imuKind:'hub'}),reusableChecks:()=>trusted,
+    debug,startUse:()=>assert.fail('a refused check must not acquire the robot')});
+  const pane=A.create({box,mode:'imu'});
+  try{
+    pane.shown(true);
+    assert.match((await pane.start(options)).text,/required/i,'a previous robot’s selections do not authorize movement');
+    trusted=records;
+    assert.match((await pane.start(options)).text,/current Torque Debug/,'later checks still require hub-bounded motor pulses');
+    manifest={chassisPulse:true,motors:NAMES.slice(0,3),i2c:[{n:'imu'}]};
+    assert.match((await pane.start(options)).text,/motor and heading sensor names/);
+  }finally{pane.shown(false);A.host(null);}
+});
+
+test('odometry on a different robot with the same setup keeps manual readings available',async()=>{
+  const box={innerHTML:'',querySelector:()=>null,addEventListener:()=>{}},manifest={chassisPulse:true,motors:NAMES,i2c:[{n:'imu'}]};
+  const wheels=Object.fromEntries(A.SLOTS.map((s,i)=>[s.key,{name:NAMES[i],driveSign:1}]));
+  const debug={running:()=>true,latest:()=>({manifest}),listen:()=>()=>{},values:()=>({}),
+    send:()=>assert.fail('old wheel readings cannot authorize a pulse on the new robot')};
+  let checked=false;
+  A.host({robotConnected:()=>true,simulationSelected:()=>false,reusableChecks:()=>({}),hardware:()=> 'same-setup',
+    chassis:()=>({names:NAMES,guess:GUESS,imu:'imu',imuKind:'hub',hardware:'same-setup'}),
+    savedChassis:()=>({byGeneral:{source:'control-hub',hardware:'same-setup',evidence:{wheels}}}),
+    debug,runOdometry:async ({pulse,poweredReference})=>{
+      assert.equal(pulse,undefined);assert.deepEqual(poweredReference,{});checked=true;return {ok:true,checks:[]};
+    },commitOdometry:()=>true});
+  const pane=A.create({box,mode:'imu'});
+  try{
+    pane.shown(true);const result=await pane.start({checks:[],odometry:['odo-heading']});
+    assert.ok(result.ok,result.text);assert.ok(checked);
+  }finally{pane.shown(false);A.host(null);}
+});
