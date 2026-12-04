@@ -65,7 +65,7 @@
     Object.assign(canvas.style,{position:'fixed',inset:'0',width:'100vw',height:'100vh',zIndex:'-1',pointerEvents:'none',letterSpacing:'0px',wordSpacing:'0px',fontKerning:'none'});
     doc.body.prepend(canvas);
     const ctx=canvas.getContext('2d'),still=W.DeckMotion?.query||W.matchMedia('(prefers-reduced-motion: reduce)'),scheme=W.matchMedia('(prefers-color-scheme: light)');
-    let cols=0,rows=0,ox=0,oy=0,parts=[],colour='',ground='',inks=[],light=false,alpha=.2,frame=0,raf=0,last=0,paused=held.has(doc),scene=SCENES[opts?.scene]||SCENES.tau,given=opts?.inks||null;
+    let cols=0,rows=0,ox=0,oy=0,parts=[],colour='',ground='',inks=[],opacity=.12,frame=0,raf=0,last=0,paused=held.has(doc),scene=SCENES[opts?.scene]||SCENES.tau,given=opts?.inks||null;
     const FACE=`${FONT_PX}px ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, 'DejaVu Sans Mono', monospace`;
     // Every character one cell wide, whatever monospace face this computer has: its own width is measured and the rest of
     // the cell added as letter spacing, so a row of text spans the window exactly and the picture stays in the middle.
@@ -84,36 +84,12 @@
     function resize(){const dpr=W.devicePixelRatio||1,w=W.innerWidth,h=W.innerHeight;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);
       // The grid covers the whole window and is centred on it: an odd part-cell is split between both edges.
       cols=Math.ceil(w/CELL_W)+1;rows=Math.ceil(h/CELL_H)+1;ox=(w-cols*CELL_W)/2;oy=(h-rows*CELL_H)/2;type();parts=shape();paint();}
-    // The colour's accent and how strong to draw it: a little stronger on a light ground, where thin strokes fade. A grey
-    // stands in until the page has an accent.
-    // A scene's own inks follow the mode too (the theme gives a set for dark and one for light), and its depth is the page's quiet grey.
+    // Each scene has its own inks for light and dark. Its depth takes the page's quiet grey.
     function look(){const s=W.getComputedStyle(doc.documentElement);colour=s.getPropertyValue('--accent').trim()||'#8d9490';ground=s.getPropertyValue('--quiet').trim()||'#8d9490';const bg=s.getPropertyValue('--bg').trim();
-      light=/^#/.test(bg)&&parseInt(bg.slice(1,3),16)>128;alpha=light?.19:.17;inks=(given&&given[light?'light':'dark'])||[];}
+      const light=/^#/.test(bg)&&parseInt(bg.slice(1,3),16)>128;opacity=light?.07:.12;inks=(given&&given[light?'light':'dark'])||[];}
     const hash=(x,y,t)=>{const n=Math.sin(x*127.1+y*311.7+t*74.7)*43758.5453;return n-Math.floor(n);};
-    // Words stay clear of the ground: no character is drawn under or within CLEAR_PAD pixels of a word, a control, an icon
-    // or a picture on the page, so the ground shows only in the page's empty space. The page is read again at most every
-    // CLEAR_EVERY ms while it changes (and on scrolling), never every frame. Under reduced motion, where no frame comes,
-    // a change to the page repaints the still frame.
-    const CLEAR_PAD=6,CLEAR_EVERY=150,BOXED=new Set(['BUTTON','INPUT','SELECT','TEXTAREA','IMG','VIDEO','IFRAME','WEBVIEW','svg']),UNSEEN=new Set(['SCRIPT','STYLE','TEMPLATE','NOSCRIPT','CANVAS']);
-    let clear=null,clearAt=-1e9,dirty=true,soon=0;
-    function keepClear(){
-      const m=new Uint8Array(cols*rows),w=W.innerWidth,h=W.innerHeight,range=doc.createRange(),NF=W.NodeFilter;
-      const mark=r=>{if(r.width<.5&&r.height<.5||r.bottom<-CLEAR_PAD||r.top>h+CLEAR_PAD||r.right<-CLEAR_PAD||r.left>w+CLEAR_PAD)return;
-        const x0=Math.max(0,Math.floor((r.left-CLEAR_PAD-ox)/CELL_W)),x1=Math.min(cols-1,Math.floor((r.right+CLEAR_PAD-ox)/CELL_W)),y0=Math.max(0,Math.floor((r.top-CLEAR_PAD-oy)/CELL_H)),y1=Math.min(rows-1,Math.floor((r.bottom+CLEAR_PAD-oy)/CELL_H));
-        for(let y=y0;y<=y1;y++)m.fill(1,y*cols+x0,y*cols+x1+1);};
-      const walk=doc.createTreeWalker(doc.body,NF.SHOW_ELEMENT|NF.SHOW_TEXT,{acceptNode(n){
-        if(n.nodeType===3){if(n.data.trim()){range.selectNodeContents(n);for(const r of range.getClientRects())mark(r);}return NF.FILTER_REJECT;}
-        if(n===canvas||n.hidden||UNSEEN.has(n.tagName))return NF.FILTER_REJECT;
-        const rects=n.getClientRects();if(!rects.length&&W.getComputedStyle(n).display!=='contents')return NF.FILTER_REJECT;
-        if(BOXED.has(n.tagName)){for(const r of rects)mark(r);return NF.FILTER_REJECT;}
-        return NF.FILTER_SKIP;}});
-      while(walk.nextNode());
-      clear=m;clearAt=W.performance.now();dirty=false;}
-    // The page changed or scrolled: read it again on the next frame (moving), or repaint the still frame shortly (still).
-    function changed(){dirty=true;if(still.matches&&!paused&&!soon)soon=W.setTimeout(()=>{soon=0;paint();},CLEAR_EVERY);}
     function paint(){
       if(!cols||paused)return;if(frame%30===0)look();
-      const at=W.performance.now();if(!clear||clear.length!==cols*rows||(dirty&&at-clearAt>=CLEAR_EVERY)||at-clearAt>1000)keepClear();
       const t=frame/FPS,w=W.innerWidth,h=W.innerHeight;ctx.clearRect(0,0,w,h);
       // Each shape's turn: its width is the cosine of its angle; the face towards you is brighter than the back. A scene that
       // turns whole has every shape on one axis and one angle, so the logo turns as one body.
@@ -125,7 +101,6 @@
       const layers=[[],[],...inks.map(()=>[])],LAYER_FIELD=0,LAYER_DEPTH=1;
       for(let y=0;y<rows;y++){const row=layers.map(()=>Array(cols).fill(' '));
         for(let x=0;x<cols;x++){
-          if(clear[y*cols+x])continue;
           // The field: three slow waves crossing, kept low so it reads as texture.
           const u=x/cols,v=y/rows,f=Math.sin(u*9+t*.35)+Math.sin(v*7-t*.27+u*3)+Math.sin((u+v)*11+t*.5);let b=.13+.1*f/3,layer=LAYER_FIELD;
           // A ring spreading out from the middle every few seconds.
@@ -141,10 +116,10 @@
           if(near<6)b+=.12*(1-near/6);
           row[layer][x]=RAMP[Math.max(0,Math.min(RAMP.length-1,Math.floor(b*RAMP.length)))];}
         row.forEach((r,i)=>layers[i].push(r.join('')));}
-      // The field and the depth faint; a scene's own inks a little stronger, since they are its picture.
+      // Keep even the brightest logo strokes and scan line faint behind text and transparent controls.
       const draw=(lines,fill,a)=>{ctx.fillStyle=fill;ctx.globalAlpha=a;for(let y=0;y<rows;y++)if(lines[y].trim())ctx.fillText(lines[y],ox,oy+y*CELL_H);};
-      draw(layers[LAYER_FIELD],colour,alpha);draw(layers[LAYER_DEPTH],ground,alpha*1.3);inks.forEach((c,i)=>draw(layers[2+i],c,light?.35:.42));
-      ctx.fillStyle=colour;ctx.globalAlpha=Math.min(1,alpha*1.6);for(const [x,y,c] of hot)ctx.fillText(c,ox+x*CELL_W,oy+y*CELL_H);
+      draw(layers[LAYER_FIELD],colour,opacity*.75);draw(layers[LAYER_DEPTH],ground,opacity*.85);inks.forEach((c,i)=>draw(layers[2+i],c,opacity));
+      ctx.fillStyle=colour;ctx.globalAlpha=opacity;for(const [x,y,c] of hot)ctx.fillText(c,ox+x*CELL_W,oy+y*CELL_H);
       ctx.globalAlpha=1;}
     // Reduced motion turned on with its change missed (none is sent in some cases): the next frame notices and holds still.
     // Under reduced motion the scene keeps turning, at SLOW of its speed and without the scan line, instead of stopping (the user asked
@@ -154,11 +129,11 @@
     // Light and Dark matching the device: the page's colours change with no attribute to watch, so the device's change
     // repaints (the still frame under reduced motion would otherwise keep the old colours).
     const onResize=()=>resize(),onTheme=new W.MutationObserver(()=>{look();type();paint();}),onScheme=()=>{look();paint();};
-    W.addEventListener('resize',onResize);W.addEventListener('scroll',changed,{capture:true,passive:true});const onPage=new W.MutationObserver(changed);onPage.observe(doc.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden','class','style','open']});still.addEventListener('change',motion);scheme.addEventListener('change',onScheme);onTheme.observe(doc.documentElement,{attributes:true,attributeFilter:['data-theme','data-font','style']});
+    W.addEventListener('resize',onResize);still.addEventListener('change',motion);scheme.addEventListener('change',onScheme);onTheme.observe(doc.documentElement,{attributes:true,attributeFilter:['data-theme','data-font','style']});
     // A font that arrives late (the monospace face loading) changes the width to pad to.
     doc.fonts?.addEventListener?.('loadingdone',onResize);
     look();resize();motion();
-    const stop=()=>{W.cancelAnimationFrame(raf);W.clearTimeout(soon);onPage.disconnect();W.removeEventListener('scroll',changed,{capture:true});W.removeEventListener('resize',onResize);doc.fonts?.removeEventListener?.('loadingdone',onResize);still.removeEventListener('change',motion);scheme.removeEventListener('change',onScheme);onTheme.disconnect();canvas.remove();};
+    const stop=()=>{W.cancelAnimationFrame(raf);W.removeEventListener('resize',onResize);doc.fonts?.removeEventListener?.('loadingdone',onResize);still.removeEventListener('change',motion);scheme.removeEventListener('change',onScheme);onTheme.disconnect();canvas.remove();};
     // A new colour comes as a changed stylesheet, which no attribute change shows, so set() tells a running ground.
     stop.refresh=()=>{look();paint();};
     // Paused, it draws nothing and asks for no frames; going on again it moves again, or paints its still frame.

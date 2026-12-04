@@ -11,10 +11,10 @@
 
 Work has two parts. The first is quick and goes round as many times as the user needs. The second, the audit, is slow and happens once, when the user says so. Do not audit after every feature: that is what made a few UI changes take hours.
 
-**1. Build it, then let the user try it.**
+**1. Build it, test it, then let the user try it.**
 - The user asks for a feature or a fix. Make it.
-- Run only what shows it is not broken: the unit tests for the code you touched, and one look at the screen you changed (a screenshot, or the one UI test nearest the change). Nothing that takes more than a couple of minutes.
-- Start the latest app on this computer (`npm start` from the repository folder) and say it is ready and what to look at. The user testing it is the first check, before any review.
+- Before handing it back, use the changed controls as a student would in a test copy of the app. Run the unit or UI checks nearest the change and look at the affected screen. If a click fails or the layout gets in the way, fix it and try the same steps again. Keep this loop focused on the requested behavior.
+- Once those checks pass, start the latest app on this computer (`npm start` from the repository folder). Tell the user what passed, what still needs their judgment, and where to try it.
 - No reviewer agents, no full test list and no audits (`design-audit`, `layout-audit`, `window-fit-ui`) in this part.
 
 **2. Go round with the user.**

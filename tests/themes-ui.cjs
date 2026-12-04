@@ -29,12 +29,18 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     let answer=true;const asked=[];page.on('dialog',d=>{asked.push(d.message());void(answer?d.accept():d.dismiss());});
     const ready=async()=>{await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model&&themesReady);await page.evaluate(()=>window.deck.page('settings'));await page.waitForFunction(()=>state.page==='settings');};
     await ready();
-    assert.equal(await page.inputValue('#workspace-mode'),'simple');
+    const advanced=page.getByRole('menuitemcheckbox',{name:'Advanced settings'});
+    const changeView=async()=>{await page.click('#more');await advanced.click();await page.keyboard.press('Escape');};
+    await page.click('#more');
+    assert.deepEqual(await page.locator('#menu button').evaluateAll(items=>items.slice(0,5).map(b=>b.id)),['menu-advanced','menu-keyboard','menu-motion','menu-fullscreen','menu-library']);
+    assert.equal(await advanced.getAttribute('aria-checked'),'false');
+    await page.keyboard.press('ArrowDown');assert.equal(await page.locator(':focus').getAttribute('id'),'menu-keyboard');
+    await page.keyboard.press('Escape');
     assert.ok(await page.locator('#fonts').isHidden());
     await page.getByRole('button',{name:'Text',exact:true}).click();
     assert.ok(await page.locator('#fonts').isVisible());
     assert.ok(await page.locator('#colours-app').isHidden());
-    await page.selectOption('#workspace-mode','advanced');
+    await changeView();
     assert.ok(await page.locator('#colours-app').isVisible());
     assert.ok(await page.locator('.settings-sections').isHidden());
     const window=await app.browserWindow(page);await window.evaluate(w=>{w.setMinimumSize(0,0);w.setContentSize(1280,800);});
@@ -94,7 +100,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     // colour picked before it waiting for Torque or DEV (this one is no longer there, so Purple is back on).
     await page.evaluate(()=>{for(const k of Object.keys(localStorage))if(/^torque-/.test(k))localStorage.removeItem(k);localStorage.setItem('torque-station-theme','orange');localStorage.setItem('torque-app-theme','custom-gone-12345');localStorage.setItem('torque-app-colour','purple');});
     await page.reload();await ready();
-    await page.selectOption('#workspace-mode','advanced');
+    await changeView();
     assert.deepEqual(await page.evaluate(()=>['torque-station-theme','torque-station-colour','torque-app-colour-last','torque-app-colour'].map(k=>localStorage.getItem(k))),['torque','orange','purple','purple']);
     assert.equal(await checked('#colours-station'),'Orange');assert.equal(await checked('#themes-station'),'Torque');assert.equal(await checked('#colours-app'),'Purple');
     await clean();
@@ -137,21 +143,20 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     // A built-in colour and DEV go on; DEV's preview shows its characters. A pick keeps focus on what was picked.
     await card('#colours-app','Purple').click();
     assert.equal(await accent(),Themes.COLOURS[1].dark.accent);assert.equal(await focused(),'colours-app purple');
+    await page.evaluate(()=>{const button=document.createElement('button');button.id='ground-probe';button.textContent='Open file…';
+      button.style.cssText='position:fixed;left:40%;top:40%;width:20%;height:12%;background:transparent;pointer-events:none';document.body.append(button);});
     await card('#themes-app','DEV').click();
     assert.equal(await page.evaluate(()=>document.documentElement.dataset.look),'dev');assert.equal(await card('#themes-app','DEV').locator('.p-ascii').count(),1);
     // Hidden, the window stops DEV's ground; shown again, it goes on.
     await page.evaluate(()=>{window.__paused=[];const real=window.DeckAscii.pause;window.DeckAscii.pause=(doc,p)=>{window.__paused.push(p);return real?.(doc,p);};});
     await fromMain('window-state',{hidden:true});await fromMain('window-state',{hidden:false});
     await page.waitForFunction(()=>window.__paused.length===2);assert.deepEqual(await page.evaluate(()=>window.__paused),[true,false]);
-    // The ground keeps clear of words: no character of it under a line of text put on the page, while it still draws
-    // in the empty space around it.
-    await page.evaluate(()=>{const p=document.createElement('p');p.id='ground-probe';p.textContent='Press Play to watch the run.';p.style.cssText='position:fixed;left:200px;top:300px;margin:0;z-index:5';document.body.append(p);});
-    const under=()=>page.evaluate(()=>{const c=document.querySelector('canvas.theme-ascii'),k=c.width/innerWidth,g=c.getContext('2d'),r=document.querySelector('#ground-probe').getBoundingClientRect();
-      const inked=(x,y,w,h)=>{const d=g.getImageData(Math.round(x*k),Math.round(y*k),Math.round(w*k),Math.round(h*k)).data;let n=0;for(let i=3;i<d.length;i+=4)if(d[i]>8)n++;return n;};
-      return {text:inked(r.left-4,r.top-4,r.width+8,r.height+8),around:inked(0,r.bottom+60,innerWidth,200)};});
-    await page.waitForFunction(()=>document.querySelector('canvas.theme-ascii'));
-    let ground;for(let i=0;i<40;i++){ground=await under();if(!ground.text&&ground.around)break;await page.waitForTimeout(100);}
-    assert.equal(ground.text,0,'no character of the ground under or beside a word');assert.ok(ground.around>0,'the ground still draws in the empty space');
+    // Text buttons keep the continuous texture behind them. Even its brightest pixels leave the label readable.
+    const strongest=await page.evaluate(()=>{const canvas=document.querySelector('canvas.theme-ascii'),scale=canvas.width/innerWidth;
+      const r=document.querySelector('#ground-probe').getBoundingClientRect();
+      const pixels=canvas.getContext('2d').getImageData(r.x*scale,r.y*scale,r.width*scale,r.height*scale).data;
+      let max=0;for(let i=3;i<pixels.length;i+=4)max=Math.max(max,pixels[i]);return max;});
+    assert.ok(strongest>0&&strongest<=32,`the texture under the button is visible at low opacity (alpha ${strongest}/255)`);
     await page.evaluate(()=>document.querySelector('#ground-probe').remove());
     await card('#themes-app','Torque').click();await card('#colours-app','Torque').click();
     assert.equal(await page.evaluate(()=>document.documentElement.dataset.look),'torque');assert.equal(await accent(),'#31d78c');

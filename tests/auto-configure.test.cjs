@@ -113,23 +113,23 @@ test('Debug: a Limelight says how it is',()=>{
   const NET=`1-1|1d6b|0104|00|0100|480|1|5|Some|Gadget||100mA|80|0|02/06/00/cdc_ether/eth0,`,LIME={iface:'eth0',hubAddress:'172.29.0.23',address:'172.29.0.1',scanKey:'EthernetOverUsb:eth0:172.29.0.23',status:{name:'limelight'}},list=usb([NET],{limelight:LIME});
   assert.match(U.liveHtml(list,{lime:{temp:48.52,fps:90,pipelineIndex:2}}),/rs-pill ok">Answering · 48\.5 °C · 90 frames a second · pipeline 2/);assert.match(U.liveHtml(list,{lime:null}),/rs-pill warn">Not answering/);assert.match(U.liveHtml(list,{}),/Checking the Limelight…/);
 });
-test('Setup and Calibrate each have their own steps; Debug follows Servo Test in Setup, and USB devices are inside Debug, not Electronics',()=>{
+test('Setup groups Debug with its tools, Calibrate has its own steps and Debug lists USB devices',()=>{
   const src=fs.readFileSync(path.join(__dirname,'../ui/simulation.js'),'utf8');
-  // Calibrate: Electronics, Mechanisms, Camera, numbered (Manual calibration); General chassis tuning and Field camera (Automatic calibration) have no number.
+  // Calibrate: Electronics, Mechanisms, Camera, numbered (Manual calibration); Robot and Field (Automatic calibration) have no number.
   const cal=[...src.matchAll(/flowStep_\('cal-tab-(\w+)','(\w+)',(\d),'([^']+)'/g)].map(m=>[m[1],+m[3],m[4]]);
   assert.deepEqual(cal,[['electronics',1,'Electronics'],['mechanisms',2,'Mechanisms'],['camera',3,'Camera']]);
   // Export: Autonomous and TeleOp, numbered. Each has two sub-tabs: Send to robot (Controls and sending on TeleOp), then Save to a file.
   assert.deepEqual([...src.matchAll(/flowStep_\('export-tab-(\w+)','([\w-]+)',(\d),'([^']+)'/g)].map(m=>[m[1],+m[3],m[4]]),[['auto',1,'Autonomous'],['teleop',2,'TeleOp']]);
   assert.match(src,/exportSubs\('auto','Autonomous',\[\['send','Send to robot'\],\['files','Save to a file'\]\]\)/);assert.match(src,/exportSubs\('teleop','TeleOp',\[\['controls','Controls and sending'\],\['files','Save to a file'\]\]\)/);
-  // Calibrate's bar: Automatic calibration (General chassis tuning, then Field camera) on the left, then Manual calibration, each under its label. Setup's tools: the programmers, Servo Test, then Debug.
+  // Calibrate separates automatic and manual procedures. Setup lists Debug with the optional tools.
   const calBar=src.slice(src.indexOf('const calFlow='),src.indexOf('`;',src.indexOf('const calFlow='))),setupBar=src.slice(src.indexOf('const setupFlow='),src.indexOf('`;',src.indexOf('const setupFlow=')));
-  assert.deepEqual([...calBar.matchAll(/class="flow-(\w+) flow-tool" data-flow="(\w+)"/g)].map(m=>m[2]),['imucal','fieldcam'],'General chassis tuning, then Field camera, are Calibrate\u2019s tools');
-  assert.match(calBar,/data-flow="imucal" data-cal-top="imucal" aria-controls="cal-panel-imucal">General chassis tuning</,'General chassis tuning is its own page');
+  assert.deepEqual([...calBar.matchAll(/class="flow-(\w+) flow-tool" data-flow="(\w+)"/g)].map(m=>m[2]),['imucal','fieldcam'],'Robot and Field are Calibrate\u2019s tools');
+  assert.match(calBar,/data-flow="imucal" data-cal-top="imucal" aria-controls="cal-panel-imucal">Robot</,'Robot is its own page');
   assert.deepEqual([...calBar.matchAll(/<p class="flow-label" id="([\w-]+)">([^<]+)<\/p>/g)].map(m=>m[2]),['Automatic calibration','Manual calibration'],'automatic on the left, manual on the right');
   assert.ok(calBar.indexOf('Automatic calibration')<calBar.indexOf('data-flow="imucal"')&&calBar.indexOf('data-flow="imucal"')<calBar.indexOf('data-flow="fieldcam"')&&calBar.indexOf('data-flow="fieldcam"')<calBar.indexOf('Manual calibration')&&calBar.indexOf('Manual calibration')<calBar.indexOf("'electronics'"),'each label sits over its own group');
   assert.doesNotMatch(calBar,/data-flow="debug"|cal-kinds|flow-extra/,'no Debug in Calibrate, and no line under the bar');
-  assert.deepEqual([...setupBar.matchAll(/class="flow-(\w+) flow-tool" data-flow="(\w+)"/g)].map(m=>m[2]),['axon','swyft','servotest'],'Setup: the programmers and Servo Test');assert.match(setupBar,/flowStep_\('rs-tool-debug','debug',5,'Debug \(optional\)'/,'Setup: Debug is step 5, optional, after Configure');
-  assert.match(setupBar,/aria-label="New setup tools"><span class="flow-new" aria-hidden="true">New<\/span><button[^>]*data-flow="axon">Axon Programmer/);
+  assert.deepEqual([...setupBar.matchAll(/class="[^"]*flow-tool" data-flow="(\w+)"/g)].map(m=>m[1]),['debug','axon','swyft','servotest']);
+  assert.match(setupBar,/id="setup-tools"[^>]*aria-labelledby="setup-tools-toggle">.*?data-flow="debug">Debug<\/button>/);
   assert.doesNotMatch(src,/data-cal-top="(axon|swyft|servotest)"|cal-panel-(axon|swyft|servotest)/,'nothing of them left in Calibrate');
   // Setup: Robot, Mechanisms (or a kit's Chassis), Hubs, Configure.
   assert.deepEqual([...src.matchAll(/flowStep_\('(?:sim-setup-step-\w+)?','(\w+)',\d,'([^']+)'/g)].map(m=>[m[1],m[2]]),[['robot','Robot'],['mechanisms','Mechanisms'],['controller','Chassis'],['setup','Hubs'],['configure','Configure']]);

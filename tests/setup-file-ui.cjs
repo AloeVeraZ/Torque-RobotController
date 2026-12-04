@@ -19,9 +19,9 @@ async function launch(data){
   const project=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)),KEY);
   const status=()=>page.evaluate(()=>document.querySelector('#start-status')?.textContent||'');
   const saveTo=async file=>{await app.evaluate(({dialog},f)=>{dialog.showSaveDialog=async()=>({canceled:false,filePath:f});},file);
-    await page.evaluate(()=>document.querySelector('#sim-save').click());await page.waitForFunction(()=>/^Saved /.test(document.querySelector('#start-status').textContent),null,{timeout:120000});return status();};
+    await page.getByRole('button',{name:'Save file…',exact:true}).click();await page.waitForFunction(()=>/^Saved /.test(document.querySelector('#start-status').textContent),null,{timeout:120000});return status();};
   const openFrom=async file=>{await app.evaluate(({dialog},f)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[f]});},file);
-    await page.evaluate(()=>document.querySelector('#sim-open').click());await page.waitForFunction(n=>document.querySelector('#start-status').textContent===`Opened ${n}.`,path.basename(file),{timeout:120000});};
+    await page.getByRole('button',{name:'Open file…',exact:true}).click();await page.waitForFunction(n=>document.querySelector('#start-status').textContent===`Opened ${n}.`,path.basename(file),{timeout:120000});};
   const showRobot=async name=>{await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');
     await page.evaluate(()=>{document.querySelector('#setup-view [data-flow=robot]')?.click();document.querySelector('#sim-setup-step-robot')?.click();});await page.waitForTimeout(2500);
     const said=await page.evaluate(()=>document.querySelector('#sim-mesh-size')?.textContent||'');await page.screenshot({path:path.join(out,name+'.png')});return said;};

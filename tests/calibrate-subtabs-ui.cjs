@@ -41,13 +41,19 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await robotSub('chassis').click();assert.equal(await robotSub('chassis').getAttribute('aria-pressed'),'true');
     // The physical setup has a Pi camera. Trying the simulated camera must preserve its source and tag settings.
     await field.click();await page.click('[data-line-view=setup]');await page.click('[data-fc-src=pi]');
+    const editCamera=async()=>{
+      if(await page.locator('[data-fc-src=pi]').isVisible())return;
+      const edit=page.locator('[data-fc-edit=camera]');
+      if(!await edit.isVisible())await page.click('[data-fc-extra=setup-edit] summary');
+      await edit.click();
+    };
     const cameraSettings=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.fieldCamera);
     const originalCamera=await cameraSettings();assert.equal(originalCamera.source.kind,'pi');
     await page.click('#cal-gate-sim');await page.click('[data-fc-src=sim]');
-    await page.click('[data-fc-view=camera]');
+    await editCamera();
     assert.equal(await page.getAttribute('[data-fc-src=sim]','aria-pressed'),'true');
     await page.click('[data-fc-extra=sim] summary');await page.click('[data-fc-place=side]');await page.click('[data-fc-quality=poor]');
-    await page.click('[data-cal-exit-sim]');await page.click('[data-fc-view=camera]');
+    await page.click('[data-cal-exit-sim]');await editCamera();
     assert.equal(await page.getAttribute('[data-fc-src=pi]','aria-pressed'),'true');
     assert.deepEqual(await cameraSettings(),originalCamera);
     await general.click();await page.click('#cal-gate-sim');
@@ -65,8 +71,8 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     assert.equal(await page.locator('#calibrate-view nav.cal-flow [data-flow=debug]').count(),0);
     // The servo tools and Debug are Setup's: they open there.
     assert.deepEqual(await page.evaluate(()=>['axon','swyft','servotest','debug','imucal','fieldcam'].map(k=>simulation.pageOf(k))),['setup','setup','setup','setup','calibrate','calibrate']);
-    // Setup → Debug: last of Setup's tools, after Servo Test. With no robot it shows the Simulated robot's boxes, and Calibrate has no Debug panel left.
-    assert.deepEqual(await page.$$eval('#setup-view .setup-flow .flow-tool',l=>l.map(b=>b.textContent.replace(/^New/,''))),['Axon Programmer','SWYFT Programmer','Servo Test']);assert.deepEqual(await page.$$eval('#setup-view .setup-flow .flow-group:not(.flow-tools) [data-flow]:not([hidden])',l=>l.map(b=>b.textContent.trim())),['1Robot','2Mechanisms','3Hubs','4Configure','5Debug (optional)']);
+    // Debug is an unnumbered Setup tool. Without a robot it shows the simulated robot's devices.
+    assert.deepEqual(await page.$$eval('#setup-view .setup-flow .flow-tool',l=>l.map(b=>b.textContent.replace(/^New/,''))),['Debug','Axon Programmer','SWYFT Programmer','Servo Test']);assert.deepEqual(await page.$$eval('#setup-view .setup-flow .flow-group:not(.flow-tools) [data-flow]:not([hidden])',l=>l.map(b=>b.textContent.trim())),['1Robot','2Mechanisms','3Hubs','4Configure']);
     assert.equal(await page.locator('#cal-panel-debug').count(),0);
     await page.evaluate(()=>document.querySelector('#rs-tool-debug').click());await page.waitForFunction(()=>state.page==='setup');await page.waitForSelector('#cal-debug',{state:'visible'});
     assert.equal(await page.getAttribute('#rs-tool-debug','data-here'),'','Debug is where you are');assert.equal(await page.locator('#rs-step-debug [data-sample-banner]').isVisible(),true,'the Simulated robot line says what it shows');

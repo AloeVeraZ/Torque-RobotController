@@ -20,12 +20,9 @@ const root=path.resolve(__dirname,'..');
     const rowKeys=()=>page.$$eval('[data-swyft-field]',r=>r.map(x=>x.dataset.swyftField));
 
     await page.click('#robot-setup-tab');await page.waitForSelector('#setup-view:not([hidden])');
-    // A tool of Setup's, after the Axon Programmer, at the right of Setup's steps with Servo Test.
-    {const tabs=await page.$$eval('#setup-view .flow-steps [data-flow]',b=>b.map(x=>x.dataset.flow));assert.deepEqual(tabs.slice(-3),['axon','swyft','servotest']);
-      assert.equal(await page.locator('#calibrate-view [data-flow=swyft],#calibrate-view [data-flow=servotest]').count(),0,'nothing of them in Calibrate');
-      const geo=await page.evaluate(()=>{const rail=document.querySelector('#setup-view .flow-steps'),t=rail.querySelector('[data-flow=swyft]');return {number:t.querySelector('.flow-num')?.textContent??null,text:t.textContent,tagged:!!t.querySelector('.flow-new'),startsWithNew:!!rail.querySelector('.flow-tools > .flow-new + [data-flow=axon]'),gap:t.getBoundingClientRect().left-rail.querySelector('[data-flow=axon]').getBoundingClientRect().right,fits:rail.scrollWidth<=rail.clientWidth};});
-      assert.equal(geo.number,null,'no number: an optional tool');assert.match(geo.text,/SWYFT Programmer/);assert.equal(geo.fits,true,'the rail still fits');
-      assert.equal(geo.tagged,false,'one New label for all three tools');assert.equal(geo.startsWithNew,true);assert.ok(geo.gap<=20,`close beside Axon: ${geo.gap}px`);}
+    await page.getByRole('button',{name:'Robot tools',exact:true}).click();
+    assert.ok(await page.locator('#setup-tools').getByRole('button',{name:'SWYFT Programmer',exact:true}).isVisible());
+    assert.equal(await page.locator('#calibrate-view [data-flow=swyft],#calibrate-view [data-flow=servotest]').count(),0);
     assert.equal(await sim(()=>global.__swyft.transport.opened),0,'nothing touches the port before the tab opens');
     await page.click('#setup-view [data-flow=swyft]');await page.waitForSelector('#setup-view:not([hidden]) #rs-step-swyft:not([hidden])');
     assert.equal(await page.isHidden('#rs-step-axon'),true);

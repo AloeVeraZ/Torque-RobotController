@@ -1,4 +1,5 @@
 'use strict';
+const {openSetupTool}=require('./fixtures/setup-tool.cjs');
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, and DECK_NO_MOTIONMODULE: no real robot or MotionModule is reached
 // Setup for a MotionModule robot in the real app, against MotionModule's own Flask app with simulated GPIO
 // (tests/motionmodule-runtime.py): Setup → Robot names the two choices; Setup → MotionModule says where Torque found it and
@@ -85,7 +86,7 @@ const gpios=text=>[...text.matchAll(/(\d): \{"name": "\w+", "forward_gpio": (\d+
     assert.equal(await page.inputValue('#rs-mm-configure [data-mm-use="intake"]'),'frontRight','the assigned drive role survived the rename and the restart');
     await page.selectOption('#rs-mm-configure [data-mm-use="front_right"]','frontRight');
     // ---- Setup → Debug: the IMU, and Spin.
-    await page.click('#setup-view .setup-flow [data-flow=debug]');
+    await openSetupTool(page,'debug');
     let started='by itself';
     if(!await soon('live',()=>page.evaluate(()=>!!document.querySelector('#cal-debug [data-mm-motors]')),25000).catch(()=>false)){started='Try again';
       console.log('Debug did not start by itself:',await Promise.race([page.evaluate(()=>document.querySelector('#cal-debug').innerText.slice(0,600)),wait(5000).then(()=>'(the page did not answer)')]),JSON.stringify(await state().catch(e=>e.message)).slice(0,300));

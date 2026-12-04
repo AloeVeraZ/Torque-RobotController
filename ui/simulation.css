@@ -495,7 +495,10 @@
 .sim-hub-result .sim-hub-ok::before{background:#49cbb3}.sim-hub-result .sim-hub-guess::before{background:#f2d14b}.sim-hub-result .sim-hub-missing::before{background:#f2994a}.sim-hub-result .sim-hub-unused{color:var(--muted)}
 /* Setup, made plain to read: what can be pressed looks pressable, and what is on looks on. */
 :root:not([data-workspace-mode=simple]) .setup-simple{display:none!important}
-:root[data-workspace-mode=simple] .setup-flow:not(:has(#setup-tools-toggle[aria-expanded=true])) :is(#rs-tool-debug,#setup-tools){display:none!important}
+#setup-tools-toggle{display:none}
+#setup-view #setup-tools-toggle{display:inline-flex;align-items:center;gap:4px;flex:none;margin-inline-start:auto;min-height:var(--h-lg);white-space:nowrap}
+#setup-tools-toggle[aria-expanded=true] .ui-icon{rotate:180deg}
+#setup-tools{margin-inline-start:auto;text-align:end}
 :root[data-workspace-mode=simple] :is([data-setup-page=robot][data-preset=adjust],[data-setup-page=robot][data-preset=fixed]) :is(.setup-task,#rs-control-card,[data-preset-plan]){display:none!important}
 :root[data-workspace-mode=simple] [data-setup-page=mechanisms]>h2+.hint{display:none}
 :root[data-workspace-mode=simple] [data-setup-page=mechanisms]:has(#mech-add:disabled,#mech-add[hidden])>.setup-task>span{display:none}
@@ -1022,9 +1025,8 @@
    puts the choice under its title instead of squeezing it. */
 #setup-view #rs-control-card{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:6px 6px 6px 16px}#setup-view #rs-control-card>h2{flex:none;margin:0}#setup-view #rs-control-card>.sim-big-toggle{flex:1 1 320px;min-width:0;margin:0}
 @media (max-width:860px){#setup-view #rs-control-card{padding:10px 12px}}
-/* Setup's servo programmers program a servo through their own USB programmer, not this robot (real or simulated): no
-   robot bar or Simulated robot banner over them. Each is a page of Setup's own, shown only while its tool is picked. */
-#setup-view:has(:is(#rs-step-axon,#rs-step-swyft):not([hidden])) :is(.sim-setup-bar,.sample-banner){display:none}
+/* The standalone programmers use their own USB device. Keep just Setup's title and tools above them. */
+#setup-view:has(:is(#rs-step-axon,#rs-step-swyft):not([hidden])) :is(.sim-setup-bar > :not(#workspace-title,#setup-tools-toggle),.sample-banner){display:none}
 #setup-view :is(.rs-axon,.rs-swyft)[hidden]{display:none}
 /* Every Calibrate tab fits the window, as Setup and Simulate do (a laptop's maximized window is about 1280×718): the robot
    bar, the steps and the banner stay put, and what is long scrolls in its own place, never the page. A list scrolls beside

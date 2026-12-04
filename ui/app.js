@@ -11,7 +11,7 @@ async function openRobot(robot){setBusy(true);try{const result=await api.open(ro
     // Try the OS's saved network credentials first for one-click reopen.
     try{const info=await joinWifi(result.needsWifi.ssid,'');if(info.needsPassword){promptWifi(result.needsWifi.ssid,robot);return;}await openRobot(robot);}catch{promptWifi(result.needsWifi.ssid,robot);}
   }}finally{setBusy(false);}}
-function setMenu(open){$('#menu').hidden=!open;$('#more').setAttribute('aria-expanded',String(open));syncOverlay();}
+function setMenu(open){$('#menu').hidden=!open;$('#more').setAttribute('aria-expanded',String(open));if(open)$('#menu-advanced').focus({preventScroll:true});syncOverlay();}
 function showPage(page){if(page===state.page)window.scrollTo({top:0,behavior:'instant'});void task(()=>api.page(page));setMenu(false);closeWifiPicker();}
 // Drive's robot list and connection: the Drive page itself with no robot open, or over a robot that stays connected.
 function showConnect(){showPage(state.url?'connect':'drive');}
@@ -62,10 +62,18 @@ function bounds(){if(state.page!=='drive'||state.robotFullscreen)return Promise.
 $('#drive-tab').onclick=()=>showPage('drive');$('#robot-setup-tab').onclick=()=>showPage('setup');$('#calibrate-tab').onclick=()=>showPage('calibrate');$('#simulate-tab').onclick=()=>showPage('simulation');$('#export-tab').onclick=()=>showPage('export');for(const b of document.querySelectorAll('[data-flow]'))b.onclick=()=>{simulation.flow(b.dataset.flow);showPage(simulation.pageOf(b.dataset.flow));};$('#network-chip').onclick=()=>$('#wifi-popover').hidden?openWifiPicker():closeWifiPicker();$('#robots-page').onclick=()=>showPage('connect');$('#connect-back-button').onclick=()=>showPage('drive');
 $('#more').onclick=()=>setMenu($('#menu').hidden);$('#menu-settings').onclick=()=>showPage('settings');$('#menu-updates').onclick=()=>void task(showUpdates);$('#menu-library').onclick=()=>{showConnect();setTimeout(()=>$('#library-panel').scrollIntoView({behavior:scrollMotion()}),50);};$('#menu-shortcuts').onclick=()=>openInfo('#shortcuts-dialog');$('#menu-credits').onclick=()=>openInfo('#credits-dialog');$('#menu-fullscreen').onclick=()=>void task(async()=>{await api.fullscreen();setMenu(false);});$('#menu-quit').onclick=()=>void api.quit();
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#menu')&&!e.target.closest('#more'))setMenu(false);});
+$('#menu').addEventListener('keydown',event=>{
+  if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key))return;
+  const items=Array.from($('#menu').querySelectorAll('button')),i=items.indexOf(document.activeElement);
+  const step=event.key==='ArrowDown'?1:-1;
+  const next=event.key==='Home'?0:event.key==='End'?items.length-1:(i+step+items.length)%items.length;
+  event.preventDefault();items[next].focus();
+});
+$('#menu').addEventListener('focusout',event=>{if(event.relatedTarget&&event.relatedTarget!==$('#more')&&!$('#menu').contains(event.relatedTarget))setMenu(false);});
 // Keyboard shortcuts and the credits: from the menu and from Settings, each in a dialog of its own.
 function openInfo(sel){setMenu(false);$(sel).showModal();syncOverlay();}
 for(const d of document.querySelectorAll('.info-dialog')){d.querySelector('[data-close]').onclick=()=>{d.close();syncOverlay();};d.addEventListener('close',()=>syncOverlay());}
-document.addEventListener('keydown',e=>{if(e.key!=='Escape'||document.querySelector('dialog[open]'))return;if(!$('#menu').hidden){setMenu(false);$('#more').focus();}if(!$('#wifi-popover').hidden){closeWifiPicker();$('#network-chip').focus();}});
+document.addEventListener('keydown',e=>{if(e.key!=='Escape'||document.querySelector('dialog[open]'))return;if(!$('#menu').hidden){setMenu(false);$('#more').focus({preventScroll:true});}if(!$('#wifi-popover').hidden){closeWifiPicker();$('#network-chip').focus();}});
 $('#robot-form').onsubmit=e=>{e.preventDefault();const robot=formRobot();if(!robot.url){$('#robot-options').open=true;$('#robot-url').focus();return;}void task(()=>openRobot(robot));};
 $('#open-practice').onclick=()=>showPage('simulation');
 // A Control Hub on the USB cable is saved at usb.control-hub; Drive reaches it through the cable.
@@ -180,14 +188,14 @@ function showSettingsSection(section){
 }
 function applyWorkspaceMode(mode){
   document.documentElement.dataset.workspaceMode=mode;
-  $('#workspace-mode').value=mode;
+  $('#menu-advanced').setAttribute('aria-checked',String(mode==='advanced'));
   for(const details of document.querySelectorAll('details[data-workspace-details]'))details.open=mode==='advanced';
   const editor=$('#colour-editor');
   showSettingsSection((!editor.hidden&&editor.closest('[data-settings-panel]')?.dataset.settingsPanel)||settingsSection);
   document.dispatchEvent(new Event('workspace-mode-change'));
 }
-$('#workspace-mode').onchange=event=>{
-  const mode=event.target.value;
+$('#menu-advanced').onclick=()=>{
+  const mode=document.documentElement.dataset.workspaceMode==='simple'?'advanced':'simple';
   prefs.set('torque-workspace-mode',mode);applyWorkspaceMode(mode);
 };
 $('.settings-sections').addEventListener('click',event=>{
@@ -205,10 +213,10 @@ for(const b of document.querySelectorAll('#mode-pick [data-mode]'))b.onclick=()=
 applyTheme(prefs.get('deck-theme','system'));
 const sendKeepAwake=()=>void api.keepAwake?.($('#keep-awake').checked).catch(()=>{});
 $('#keep-awake').checked=prefs.get('deck-keep-awake','on')!=='off';$('#keep-awake').onchange=()=>{prefs.set('deck-keep-awake',$('#keep-awake').checked?'on':'off');sendKeepAwake();};sendKeepAwake();
-const syncKeyboardMenu=()=>{const on=$('#touch-keyboard-auto').checked;$('#menu-keyboard').setAttribute('aria-checked',String(on));$('#menu-keyboard-check').textContent=on?'☑':'☐';};
+const syncKeyboardMenu=()=>$('#menu-keyboard').setAttribute('aria-checked',String($('#touch-keyboard-auto').checked));
 $('#menu-keyboard').onclick=()=>{$('#touch-keyboard-auto').checked=!$('#touch-keyboard-auto').checked;$('#touch-keyboard-auto').onchange();};
 // Reduce motion (ui/motion.js): the menu's tick box and Simulate → Video editor's show the one switch.
-const syncMotionMenu=()=>{const on=window.DeckMotion.reduced();$('#menu-motion').setAttribute('aria-checked',String(on));$('#menu-motion-check').textContent=on?'☑':'☐';};
+const syncMotionMenu=()=>$('#menu-motion').setAttribute('aria-checked',String(window.DeckMotion.reduced()));
 $('#menu-motion').onclick=()=>window.DeckMotion.set(!window.DeckMotion.reduced());window.DeckMotion.watch(()=>{syncMotionMenu();sendStationLook();});syncMotionMenu();
 const sendTouchKeyboard=()=>void api.touchKeyboard?.($('#touch-keyboard-auto').checked).catch(()=>{});
 $('#touch-keyboard-auto').checked=prefs.get('deck-virtual-keyboard','off')==='on';$('#touch-keyboard-auto').onchange=()=>{prefs.set('deck-virtual-keyboard',$('#touch-keyboard-auto').checked?'on':'off');syncKeyboardMenu();if(!$('#touch-keyboard-auto').checked)touchscreen.hide();sendTouchKeyboard();};syncKeyboardMenu();sendTouchKeyboard();

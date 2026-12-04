@@ -1,4 +1,5 @@
 'use strict';
+const {openSetupTool}=require('./fixtures/setup-tool.cjs');
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 const {openCalibrationSection}=require('./fixtures/calibration-navigation.cjs');
 // Every screen a student uses fits the window, in the real app: at a laptop's maximized 1280 × 718, the Steam Deck's
@@ -53,8 +54,8 @@ function check(along){
     const at=document.elementFromPoint(Math.min(innerWidth-1,Math.max(0,r.left+r.width/2)),Math.min(innerHeight-1,Math.max(0,r.top+r.height/2)));if(!at||!t.contains(at))bar.push(`${label} is covered at its middle`);}
   // A row of steps or tabs breaks into even lines: each place is inside its row, and none stands alone on a line of its own.
   const rails=[];for(const rail of document.querySelectorAll('.flow-steps,.sim-tabs')){if(!shown(rail,true))continue;
-    const places=[...rail.querySelectorAll('button,.flow-new')].filter(b=>b.getClientRects().length),rr=rail.getBoundingClientRect(),lines=new Map();
-    for(const b of places){const r=b.getBoundingClientRect(),top=Math.round(b.matches('.flow-new')?r.top-parseFloat(getComputedStyle(b).marginTop):r.top);if(!lines.has(top))lines.set(top,[]);lines.get(top).push(b);if(r.left<rr.left-.5||r.right>rr.right+.5)rails.push(`${name(b)} is cut off at the edge of its row`);}
+    const places=[...rail.querySelectorAll('button')].filter(b=>b.getClientRects().length),rr=rail.getBoundingClientRect(),lines=new Map();
+    for(const b of places){const r=b.getBoundingClientRect(),top=Math.round(r.top);if(!lines.has(top))lines.set(top,[]);lines.get(top).push(b);if(r.left<rr.left-.5||r.right>rr.right+.5)rails.push(`${name(b)} is cut off at the edge of its row`);}
     if(lines.size>1)for(const l of lines.values())if(l.length===1)rails.push(`${name(l[0])} stands alone on a row of its own (${places.length} places)`);
     // The places stay clumped together from the left: each line starts at the row's edge and no place is set far from the one before it.
     for(const l of lines.values()){l.sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left);
@@ -81,10 +82,10 @@ function check(along){
       ['Setup → Mechanisms',()=>click('#sim-setup-step-mechanisms')],
       ['Setup → Hubs',()=>click('#setup-view .setup-flow [data-flow=setup]')],
       ['Setup → Configure',()=>click('#setup-view .setup-flow [data-flow=configure]')],
-      ['Setup → Axon Programmer',()=>click('#setup-view .setup-flow [data-flow=axon]')],
-      ['Setup → SWYFT Programmer',()=>click('#setup-view .setup-flow [data-flow=swyft]')],
-      ['Setup → Servo Test',()=>click('#setup-view .setup-flow [data-flow=servotest]')],
-      ['Setup → Debug',()=>click('#setup-view .setup-flow [data-flow=debug]')],
+      ['Setup → Axon Programmer',()=>openSetupTool(page,'axon')],
+      ['Setup → SWYFT Programmer',()=>openSetupTool(page,'swyft')],
+      ['Setup → Servo Test',()=>openSetupTool(page,'servotest')],
+      ['Setup → Debug',()=>openSetupTool(page,'debug')],
       ['Calibrate → General chassis tuning',async()=>{await go('calibrate');await click('#cal-tab-imucal');}],
       ['Calibrate → Electronics',async()=>{await go('calibrate');const sample=page.locator('#cal-gate-sim');if(await sample.isVisible())await sample.click();await openCalibrationSection(page,'electronics');}],
       ['Calibrate → Mechanisms',()=>openCalibrationSection(page,'mechanisms')],

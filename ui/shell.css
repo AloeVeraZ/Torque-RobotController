@@ -20,7 +20,6 @@
   .tab .ui-icon { display: none; }
   .header-right { display: flex; align-items: center; gap: 2px; min-width: 0; margin-left: auto; }
   .header-right > button { flex-shrink: 0; }
-  #workspace-mode { width: auto; min-height: var(--h-md); margin-inline-end: var(--space-2); }
   :root[data-theme-logo] .brand img { display: none; }
   body.driver-station > header { background: var(--surface); }
   header nav .tab.active { background: var(--accent-soft); color: var(--accent-text); }
@@ -37,12 +36,11 @@
     .brand img { display: none; }
     .header-right .network-chip { width: var(--h-lg); justify-content: center; }
     .header-right .network-chip span { display: none; }
-    #workspace-mode { margin-inline-end: 0; }
   }
 
   /* Wi-Fi: the network's name. Its glyph is green while the station is on it, and it opens the list of networks. */
-  .wifi-anchor { position: relative; display: flex; flex-shrink: 1; min-width: 0; }
-  .network-chip { display: flex; align-items: center; gap: 8px; max-width: 220px; min-width: 0; padding: 0 10px; border: 0; background: none; color: var(--text); font-weight: 500; }
+  .wifi-anchor { position: relative; display: flex; flex-shrink: 1; min-width: var(--h-lg); }
+  .network-chip { display: flex; align-items: center; gap: 8px; max-width: 220px; min-width: var(--h-lg); padding: 0 10px; border: 0; background: none; color: var(--text); font-weight: 500; }
   .network-chip:hover:not(:where([data-touch] *)):not(:disabled), :is(button.controller, .more):hover:not(:where([data-touch] *)):not(:disabled), .network-chip[aria-expanded=true] { background: var(--control); }
   .network-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .network-chip .dot { display: none; }
@@ -122,20 +120,23 @@
   body:has(dialog[open]) .update-icon::after { opacity: 0; }
 
   /* The three-dot menu, and the shortcut list that opens beside it. */
-  header > .menu { top: calc(var(--bar-height) - 4px); right: max(8px, calc((100vw - var(--page-max)) / 2 + 8px)); width: 248px; overflow: visible; transform-origin: top right; animation: pop-in var(--dur-2) var(--ease-out); }
-  .menu-version { margin: 0; padding: 8px 10px; border-bottom: 1px solid var(--line); color: var(--quiet); font-size: var(--text-sm); }
-  .menu-version + button { margin-top: 4px; }
-  header > .menu > button:last-child { margin-top: 4px; border-top: 1px solid var(--line); border-radius: 0 0 var(--r-ctl) var(--r-ctl); }
+  header > .menu { position: fixed; top: calc(var(--bar-height) - 4px); right: max(8px, calc((100vw - var(--page-max)) / 2 + 8px)); width: 248px; overflow: visible; transform-origin: top right; animation: pop-in var(--dur-2) var(--ease-out); }
+  .menu-version { margin: 0; padding: 4px 10px; color: var(--quiet); font-size: var(--text-sm); }
+  .menu-group + .menu-group { margin-top: 3px; padding-top: 3px; border-top: 1px solid var(--line); }
   .menu [aria-current=page] { font-weight: 600; }
-  .menu :is(#menu-keyboard-check, #menu-motion-check) { flex: none; width: 16px; height: 16px; border: 1.5px solid var(--field); border-radius: var(--r-tag); background: center / 13px 13px no-repeat; font-size: 0; transition: background-color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease); }
-  .menu button[aria-checked=true] :is(#menu-keyboard-check, #menu-motion-check) { border-color: var(--accent); background-color: var(--accent); background-image: var(--tick); }
+  .menu-check { flex: none; width: 16px; height: 16px; border: 1.5px solid var(--field); border-radius: var(--r-tag); background: center / 13px 13px no-repeat; transition: background-color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease); }
+  .menu button[aria-checked=true] .menu-check { border-color: var(--accent); background-color: var(--accent); background-image: var(--tick); }
+  @media (max-height: 640px) {
+    header > .menu { max-height: calc(100dvh - var(--bar-height) - 8px); overflow-y: auto; }
+    .menu-sub-wrap .menu-sub-arrow { display: none; }
+  }
   /* The list hangs from the menu's top edge, not the button's, so it has the window's height to show its groups in. */
   .menu-sub-wrap { position: static; }
   .menu-sub-wrap > button { width: 100%; }
   .menu-sub-arrow { width: 14px; height: 14px; margin-left: auto; color: var(--quiet); }
   .menu-sub { position: absolute; top: 0; right: calc(100% + 8px); display: none; width: 300px; max-height: calc(100dvh - var(--bar-height) - 12px); overflow-y: auto; overscroll-behavior: contain; padding: 10px 12px 8px; border: 1px solid var(--line-strong); border-radius: var(--r-float); background: var(--surface); box-shadow: var(--shadow); transform-origin: top right; }
   /* Hovering or focusing Keyboard shortcuts shows the list beside the menu; clicking it opens the whole list. */
-  .menu-sub-wrap:is(:hover, :focus-within) > .menu-sub { display: block; animation: pop-in var(--dur-2) var(--ease-out); }
+  @media (min-height: 641px) { .menu-sub-wrap:is(:hover, :focus-within) > .menu-sub { display: block; animation: pop-in var(--dur-2) var(--ease-out); } }
   /* Every group, at a smaller size; the list scrolls when it runs taller than the window. */
   .menu-sub .shortcut-group + .shortcut-group { margin-top: 8px; }
   .menu-sub .shortcut-group h3 { margin-bottom: 0; font-size: var(--text-sm); }

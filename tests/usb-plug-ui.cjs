@@ -1,4 +1,5 @@
 'use strict';
+const {openSetupTool}=require('./fixtures/setup-tool.cjs');
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Setup in the real app when a Control Hub is plugged in, against a stubbed USB link: a hub still starting shows a calm note and is
 // read by itself when it is ready, and it scans by itself, once for each time it is plugged in. Then with the USB watch pushing what
@@ -105,7 +106,7 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><Robot type="
     reads=(await u()).reads;await push(said(hub('update')));await soon('update mode',()=>says(/^Control Hub plugged in\. It is in update mode/));await wait(300);assert.equal((await u()).reads,reads,'nothing to read yet');await push(said(null,{drop:'restarting'}));await soon('the plug line',()=>says(/Plug the Control Hub in/));await wait(300);assert.equal(await dropped(),false,'a restart is no dropped hub');
 
     // The Axon Programmer tab (a tool of Setup's): the watch rests, and no dialog.
-    await push(said(hub('device')));await soon('read',async()=>await page.locator('#rs-configs .rs-config:has([data-cfg=edit])').count()===1,8000);await page.locator('#setup-view [data-flow="axon"]').click();await soon('the watch rests',async()=>(await u()).watch.at(-1)===false);
+    await push(said(hub('device')));await soon('read',async()=>await page.locator('#rs-configs .rs-config:has([data-cfg=edit])').count()===1,8000);await openSetupTool(page,'axon');await soon('the watch rests',async()=>(await u()).watch.at(-1)===false);
     await push(said(null,{drop:'unplugged'}));await wait(300);assert.equal(await dropped(),false,'not on the Axon tab');
     await page.locator('#setup-view [data-flow="setup"]').click();await soon('the watch runs again',async()=>(await u()).watch.at(-1)===true);await wait(300);assert.equal(await dropped(),false,'it left while nobody was looking: no dialog, only the plain state');await soon('the plug line',()=>says(/Plug the Control Hub in/),5000);
 
