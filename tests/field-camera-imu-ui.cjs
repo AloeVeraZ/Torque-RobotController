@@ -30,10 +30,8 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.click('[data-cal-top=imucal]');
     assert.equal(await page.getAttribute('[data-cal-top=imucal]','data-here'),'');
     assert.equal((await page.textContent('[data-cal-top=imucal]')).trim(),'Robot');
-    assert.equal((await page.textContent('[data-hardware-general]')).trim(),'Run');
-    assert.equal(await page.locator('[data-hardware-diagnostics]').getAttribute('open'),null);
-    const odometry=page.locator('[data-hardware-group="odo"]');
-    if(await odometry.isEnabled())await odometry.uncheck();
+    assert.equal((await page.textContent('[data-hardware-general]')).trim(),'Run chassis tuning');
+    assert.equal(await page.locator('[data-hardware-check]').count(),0);
     const shots=process.env.DECK_SHOTS;if(shots){fs.mkdirSync(shots,{recursive:true});await page.locator('#calibrate-view nav.cal-flow').screenshot({path:path.join(shots,'calibrate-bar.png')});await page.screenshot({path:path.join(shots,'robot-hardware-page.png')});}
     const pane=()=>page.textContent('#cal-imucal'),P='#cal-panel-imucal ';
     // One run, answering both questions from where the simulated robot went since the move it is asked about began.
@@ -54,7 +52,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
       await page.click('[data-cal-top=fieldcam]');await page.click('[data-cal-top=imucal]');await page.waitForSelector('[data-hardware-general]');};
     // ---- the robot with four things wrong
     await remake({reverse:['frontRight'],swap:['frontLeft','backLeft'],imuReads:.97,imuSign:-1,imuDrift:.3,imuNoise:.05,friction:{frontLeft:.75,frontRight:.3,backLeft:.3,backRight:.3}});
-    assert.match(await page.locator('#cal-hardware-tests').textContent(),/uses the simulated robot/);
+    assert.ok(await page.locator('[data-cal-exit-sim]').isVisible());
     const before=await page.evaluate(()=>window.DeckFieldAuto.records()),guess=await page.evaluate(()=>window.DeckFieldAuto.chassisNow().guess);
     const t0=Date.now(),{answers,phases}=await run(),said=await pane();
     console.log(`General chassis tuning: ${((Date.now()-t0)/1000).toFixed(0)} s, answers ${answers}, phases seen ${phases}:\n${said}`);

@@ -19,6 +19,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     const general=page.locator('[data-cal-top=imucal]'),field=page.locator('[data-cal-top=fieldcam]');
     const home=page.locator('#cal-hardware-tests'),runRobot=home.locator('[data-hardware-general]');
     async function noPhysicalProcedure(){
+      await home.locator('[data-hardware-mode=custom]').click();
       const advanced=home.locator('[data-hardware-advanced]');
       if(await advanced.count()){
         if(await advanced.getAttribute('open')===null)await advanced.locator('summary').click();
@@ -27,6 +28,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
       // A stale action from a live render must still be refused on this target.
       await home.evaluate(p=>{const b=document.createElement('button');b.dataset.hardwareOptional='fused';p.append(b);b.click();b.remove();});
       assert.equal(await page.locator('dialog.cal-procedure-dialog[open]').count(),0);
+      await home.locator('[data-hardware-mode=guided]').click();
     }
     assert.equal(await general.getAttribute('data-here'),'','Calibrate opens on Robot');
     assert.ok(await page.locator('#cal-gate-sim').isVisible(),'disconnected FTC offers explicit simulation');

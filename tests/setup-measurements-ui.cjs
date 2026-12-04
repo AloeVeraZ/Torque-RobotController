@@ -40,7 +40,18 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     for(const name of ['length','width','height','mass'])assert.equal(await page.locator(`#sim-${name}`).isVisible(),true);
     assert.equal(await edit.isVisible(),false);
     assert.equal(await measurements.isVisible(),false);
+    const useMeasurements=page.locator('#sim-use-measurements');
+    await width.fill('0');await width.blur();
+    assert.equal(await useMeasurements.isDisabled(),true);
+    await width.fill('20');await width.blur();
+    await useMeasurements.click();
+    assert.equal(await useMeasurements.isVisible(),false);
+    await page.waitForFunction(()=>{const p=JSON.parse(localStorage.getItem('deck-simulation-project-v2'));return !p.needsCad&&p.robot.width===20&&!p.model;});
+    await page.click('#simulate-tab');
+    const planning=page.locator('.sim-tabs [data-tab="plan"]');
+    await planning.waitFor();
+    assert.equal(await planning.isEnabled(),true);
     assert.deepEqual(errors,[]);
-    console.log('Starter kit summary, edit validation and custom robot measurements passed.');
+    console.log('Starter kit summary, edit validation and planning with a manually measured robot passed.');
   }finally{await app.close();fs.rmSync(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});

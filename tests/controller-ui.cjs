@@ -9,6 +9,26 @@ const root=path.join(__dirname,'..'),out=path.join(root,'test-results','controll
  const app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args,env});
  try{
   const page=await app.firstWindow(),errors=[];page.setDefaultTimeout(15000);page.on('pageerror',e=>{errors.push(e.message);console.error('Renderer error:',e.message);});await page.waitForFunction(()=>typeof state==='object'&&!!window.__deckGamepadTest);
+  await page.evaluate(()=>window.__deckGamepadTest.set([]));
+  await page.locator('#controller-1').click();
+  await page.getByRole('button',{name:'Keyboard',exact:true}).click();
+  await page.waitForFunction(()=>window.deck.controllerInfo().then(s=>s.keyboardSlot===1&&!s.capture));
+  await page.locator('#controller-done').click();
+  await page.locator('#controller-2').click();
+  await page.waitForFunction(()=>window.deck.controllerInfo().then(s=>s.capture?.slot===2));
+  const sendKey=type=>app.evaluate(({BrowserWindow},type)=>BrowserWindow.getAllWindows()[0].webContents.sendInputEvent({type,keyCode:'R'}),type);
+  await sendKey('keyDown');
+  await page.waitForFunction(()=>window.deck.controllerInfo().then(s=>s.readings[0]?.buttons[2]===1));
+  assert.equal(await page.evaluate(()=>window.deck.controllerInfo().then(s=>s.capture?.slot)),2);
+  await sendKey('keyUp');
+  await page.getByRole('button',{name:'Cancel assignment'}).click();
+  await page.waitForFunction(()=>document.querySelector('#controller-monitor-state').textContent.includes('Assignment ended.'));
+  await page.evaluate(()=>window.deck.controllerCapture(1));
+  await page.waitForFunction(()=>document.querySelector('#controller-dialog-title').textContent==='Controller 1');
+  assert.equal(await page.evaluate(()=>window.deck.controllerInfo().then(s=>s.capture)),null);
+  await page.getByRole('button',{name:'Gamepad',exact:true}).click();
+  await page.waitForFunction(()=>window.deck.controllerInfo().then(s=>s.keyboardSlot===0));
+  await page.locator('#controller-done').click();
   await page.evaluate(()=>window.__deckGamepadTest.set([{id:'Steam Deck Controller',index:0,mapping:'standard',connected:true,axes:[-0.55,-0.8,0.75,0.35],buttons:Array.from({length:17},(_,i)=>({pressed:[0,4,6].includes(i),value:[0,4].includes(i)?1:i===6?0.65:0}))}]));
   await page.waitForFunction(()=>document.querySelector('#controller-1 small').textContent.includes('Steam Deck LCD controls'));
   await page.locator('#controller-1').click();await page.locator('#controller-dialog').waitFor({state:'visible'});

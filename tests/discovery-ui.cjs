@@ -14,7 +14,8 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     assert.equal(await page.locator('#open-usb').isVisible(),true);
     assert.equal(await page.locator('#robot-url').isVisible(),false);
     assert.equal(await page.locator('#library-empty-art').isVisible(),true);
-    assert.equal(await page.locator('#library-empty-title').getAttribute('class'),'sr-only');
+    assert.equal(await page.locator('#library-empty-title').getAttribute('class'),null);
+    assert.equal(await page.locator('#library-empty-text').innerText(),'Robots you open appear here.');
     assert.match(await page.locator('#library-empty').ariaSnapshot(),/No saved robots yet/);
     await page.setViewportSize({width:1280,height:800});
     await page.locator('.connect-grid').screenshot({path:path.join(out,'drive-empty.png'),animations:'disabled'});
@@ -37,8 +38,23 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     assert.equal(await page.locator('#library-empty-art').isVisible(),false);
     assert.equal(await page.locator('#library-empty-title').textContent(),'No robots match your search');
     await page.locator('#library-search').fill('');
-    await page.locator('.saved-row .edit').first().click();
+    const saved=await page.evaluate(()=>window.deck.save({url:'http://127.0.0.1:8080/',name:'Saved robot',kind:'auto'}));
+    const row=page.locator('.saved-row').filter({hasText:'Saved robot'}).filter({hasText:'127.0.0.1:8080'});
+    await row.locator('.edit').click();
     assert.equal(await page.locator('#robot-url').isVisible(),true);
+    assert.equal(await page.locator('#add-title').innerText(),'Edit saved robot');
+    await page.locator('#robot-url').fill('http://127.0.0.1:8081/');
+    await page.locator('#save-robot').click();
+    await page.waitForFunction(id=>state.robots.some(robot=>robot.id===id&&robot.url.endsWith(':8081/')),saved.id);
+    assert.equal(await page.locator('#add-title').innerText(),'Add a robot');
+    assert.equal(await page.locator('#robot-id').inputValue(),'');
+    await page.locator('.saved-row .edit').first().click();
+    await page.locator('#robot-url').fill('http://127.0.0.1:8082/');
+    await page.locator('#cancel-robot-edit').click();
+    assert.equal(await page.locator('#robot-options').evaluate(details=>details.open),false);
+    assert.equal(await page.locator('#robot-id').inputValue(),'');
+    assert.equal(await page.locator('#robot-url').inputValue(),'');
+    assert.match(await page.locator('.saved-row').innerText(),/127\.0\.0\.1:8081/);
     assert.deepEqual(errors,[]);
     console.log('PASS: home/internet network blocked with zero probes; opt-in reset on Wi-Fi change; unique gateway URL autofill; multiple-result selection; stale-result rejection; no robot auto-open or saved profile mutation.');
   }finally{await app.close();}

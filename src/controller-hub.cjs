@@ -25,7 +25,7 @@ class ControllerHub{
     this.tick();for(const p of this.pads)if(!p.pressed&&!this.axesActive(p))this.blocked.delete(key(p));
     if(this.capture){
       for(const p of this.pads)if(!p.pressed&&(p.mapping!=='standard'||!this.axesActive(p)))this.capture.waiting.delete(key(p));
-      const selected=this.pads.find(p=>p.pressed&&!this.capture.waiting.has(key(p)));
+      const selected=this.pads.find(p=>p.id!==pin&&p.pressed&&!this.capture.waiting.has(key(p)));
       if(selected){const slot=this.capture.slot;this.assignments.assign(slot,selected,{swap:true});this.assignment={slot,id:selected.id,serial:(this.assignment?.serial||0)+1};this.capture=null;for(const p of this.assignments.snapshot(this.pads))if(p)this.blocked.add(key(p));this.preferred=this.assignments.snapshot(this.pads);this.persist(this.preferred);}
     }
     for(const slot of [1,2])if(this.assignments.users[slot]===null){const wanted=this.preferred[slot-1],pad=wanted&&this.pads.find(p=>p.id===wanted.id&&p.index===wanted.index)||wanted&&this.pads.find(p=>p.id===wanted.id);if(pad&&this.assignments.users[3-slot]!==pad.index)this.assignments.assign(slot,pad);}

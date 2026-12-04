@@ -1,5 +1,6 @@
 'use strict';
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
+const {openCalibrationSection}=require('./fixtures/calibration-navigation.cjs');
 // The look, measured. Every screen of the real app, light and dark, is checked for the marks that make an interface read
 // as machine-made: capsules, boxes inside boxes, tiny capitals, glows, blur, a coloured stripe down a card's side, arrows
 // on buttons, code type on plain words, a type face or weight outside the two families (a font's own sample in Settings → Text
@@ -80,7 +81,7 @@ function probe(){
       ['Setup → Robot',async()=>{await go('setup');await click('#sim-setup-step-robot');}],['Setup → Mechanisms',()=>click('#sim-setup-step-mechanisms')],['Setup → Hubs',()=>click('#setup-view .setup-flow [data-flow=setup]')],['Setup → Configure',()=>click('#setup-view .setup-flow [data-flow=configure]')],
       ['Setup → Axon Programmer',()=>click('#setup-view .setup-flow [data-flow=axon]')],['Setup → SWYFT Programmer',()=>click('#setup-view .setup-flow [data-flow=swyft]')],['Setup → Servo Test',()=>click('#setup-view .setup-flow [data-flow=servotest]')],['Setup → Debug',()=>click('#setup-view .setup-flow [data-flow=debug]')],
       ['Calibrate → General chassis tuning',async()=>{await go('calibrate');await click('#cal-tab-imucal');}],
-      ['Calibrate → Electronics',async()=>{await go('calibrate');const sample=page.locator('#cal-gate-sim');if(await sample.isVisible())await sample.click();await click('#cal-tab-electronics');}],['Calibrate → Mechanisms',()=>click('#cal-tab-mechanisms')],['Calibrate → Camera',()=>click('#cal-tab-camera')],
+      ['Calibrate → Electronics',async()=>{await go('calibrate');const sample=page.locator('#cal-gate-sim');if(await sample.isVisible())await sample.click();await openCalibrationSection(page,'electronics');}],['Calibrate → Mechanisms',()=>openCalibrationSection(page,'mechanisms')],['Calibrate → Camera',()=>openCalibrationSection(page,'camera')],
       // The first visit waits for Simulate to load its field and robot.
       ['Simulate → Field',async()=>{await go('simulation');if(!loaded){await page.waitForFunction(()=>document.querySelector('#sim-telemetry')?.children.length>0,null,{timeout:120000});loaded=true;}await simTab('field');}],['Simulate → Path planning',()=>simTab('plan')],['Simulate → Run & review',()=>simTab('run')],
       ['Simulate → Video editor',async()=>{await page.waitForFunction(()=>document.querySelector('#sim-tab-video')?.dataset.state==='done',null,{timeout:120000}).catch(()=>{});await simTab('video');await page.waitForTimeout(400);if(await page.locator('#sim-video-run[open]').count())await page.click('#sim-video-run button[value=no]');}],

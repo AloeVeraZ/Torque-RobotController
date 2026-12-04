@@ -113,7 +113,7 @@ test('a full run finds a left front/back swap, a reversed motor, an upside-down 
 
 test('an encoder on another motor’s port stops the checks and names both',async()=>{
   const s=setup({reverse:[]});const values=s.robot.values;s.robot.values=()=>{const v=values();const a=v['m:lf:pos'];v['m:lf:pos']=v['m:rb:pos'];v['m:rb:pos']=a;return v;};
-  const r=await s.run.go();assert.equal(r.ok,false);assert.match(r.text,/Torque powered the front left motor \(lf\) and saw counts on the port of rb\./);assert.equal(r.faults[0].part,'lf');assert.deepEqual(r.phases,['checks']);});
+  const r=await s.run.go();assert.equal(r.ok,false);assert.match(r.text,/Torque powered the front left motor \(lf\) and saw counts on the port of rb\./);assert.equal(r.faults[0].part,'lf');assert.deepEqual(r.phases,['checks','wheels']);});
 
 test('the hub on its side in the robot, Setup says flat: the turns are read on the axis that turned',async()=>{
   const s=setup({reverse:[]},{imu:{axis:'Y',sign:1}});const r=await s.run.go();assert.ok(r.ok,r.text);assert.equal(r.axis,'Y');assert.equal(r.hub.agree,false);assert.match(r.hub.text,/USB ports face up/);});
@@ -193,11 +193,17 @@ test('selected chassis checks leave independent probes and unselected results ou
   assert.deepEqual(lines,[]);assert.deepEqual(only.phases,['checks','results']);
   assert.equal(still.evidence.heading.still.rate,0);
 
-  const m=setup({reverse:[]},{more:{checks:['motor-encoder','imu-still']}});
+  const m=setup({reverse:[]},{more:{checks:['motor-encoder']}});
   const motors=await m.run.go();assert.equal(motors.ok,true,motors.text);
+  assert.equal(motors.checkResults['imu-still'],'skipped');assert.deepEqual(m.phases,['wheels','results']);
+  assert.equal(motors.evidence.heading.still,null);
   assert.equal(motors.checkResults['motor-encoder'],'completed');assert.equal(motors.evidence.encoders.lf.status,'observed');
   assert.equal(motors.evidence.wheels,undefined);assert.deepEqual(m.asked,[]);
   assert.equal(m.said.some(s=>s.includes('of 16')),false);
+  const noHeading=setup({}, {more:{checks:['motor-encoder'],yaw:()=>null,
+    motorsOn(){assert.fail('motion needs a steady heading even when the IMU report is deselected');}}});
+  const failed=await noHeading.run.go();assert.equal(failed.ok,false);
+  assert.equal(failed.checkResults['motor-encoder'],'failed');assert.equal(failed.checkResults['imu-still'],'skipped');
 
   const d=setup({reverse:[]},{more:{checks:['encoder-speed','directions','motor-encoder','imu-still'],
     tuneTurn(){assert.fail('the turn check was deselected');}}});

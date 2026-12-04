@@ -1,5 +1,6 @@
 'use strict';
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
+const {openCalibrationSection}=require('./fixtures/calibration-navigation.cjs');
 // Calibrate → Electronics in the real app, on a stubbed drivetrain-only robot (four motors, the hub's IMU, a beam-break
 // sensor and a claw servo with nothing on it): the student says everything is at zero, moves one thing at a time and
 // links what followed it, sees a swapped encoder cable against the configuration, says a servo moves no sensor, and links
@@ -45,7 +46,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
       if(action==='debug-start'){g.__starts=(g.__starts||0)+1;return ok(true);}if(action==='debug-stop'||action==='debug-claim')return ok(true);return {ok:false,error:'not in this test: '+action};});},{xml:XML,SERIAL});
     await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');await page.waitForFunction(()=>document.querySelectorAll('#rs-configs .rs-config:has([data-cfg=edit])').length===1);await wait(800);
     // Calibrate does not wait for Debug: opened straight away over the cable, it starts Torque Debug by itself, with nothing pressed.
-    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('#calibrate-view [data-flow=electronics]');
+    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await openCalibrationSection(page,'electronics');
     await soon('Calibrate opens',async()=>await page.locator('#cal-gate').isHidden());await soon('Torque Debug started by Calibrate',async()=>(await app.evaluate(()=>global.__starts||0))>0,20000);
     await page.evaluate(()=>document.querySelector('#rs-tool-debug').click()).then(()=>page.waitForFunction(()=>state.page==='setup'&&!document.querySelector('#rs-step-debug').hidden));await soon('the gate opens',()=>page.locator('#rs-debug-gate').isHidden());
     const send=m=>app.evaluate(({BrowserWindow},x)=>{for(const w of BrowserWindow.getAllWindows())w.webContents.send('robot-link-debug',x);},m);
@@ -63,7 +64,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     await soon('frames drawn',async()=>/robot clock/.test(await page.textContent('[data-debug-stats]')));
 
     // Electronics, laid out like Simulate's robot: the chassis, then the configuration's devices as tiles, the picked one on the right.
-    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('#cal-tab-electronics');await page.waitForSelector('#cal-links .cal-elec2');
+    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await openCalibrationSection(page,'electronics');await page.waitForSelector('#cal-links .cal-elec2');
     assert.deepEqual(await page.$$eval('#cal-links [data-elec-pick]',l=>l.map(b=>b.dataset.elecPick)),['@setup','@links','leftFront','leftBack','rightFront','rightBack','claw','beam','imu'],'Setup’s two steps, then the configuration port by port');
     // Setup in two steps: Wheels, then Links, since this robot has a claw and a beam to link beyond its drivetrain. Each heading sensor is under IMUs, by where it is.
     // Each part's pane is one box (a fill and a hairline all round), as wide as what is in it: its right edge is where its widest
@@ -89,9 +90,9 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     assert.equal(await page.inputValue('[data-elec-drive]'),'mecanum');
     // Camera is listed under Setup, to do until a lens is measured; its tile opens Calibrate's Camera tab, and Electronics is a press back.
     // The camera is set up in its own tab only: Electronics lists no Camera tile.
-    assert.equal(await page.locator('[data-elec-camera]').count(),0,'no Camera tile in Electronics');assert.equal(await page.locator('#cal-tab-camera').isVisible(),true,'Camera is in Calibrate’s row');
-    await page.click('#cal-tab-camera');assert.equal(await page.getAttribute('#cal-tab-camera','aria-selected'),'true');assert.equal(await page.locator('#cal-panel-camera').isVisible(),true);assert.equal(await page.getAttribute('#cal-tab-electronics','aria-selected'),'false');
-    await page.focus('#cal-tab-camera');for(let i=0;i<4;i++)await page.keyboard.press('ArrowRight');assert.equal(await page.getAttribute('#cal-tab-electronics','aria-selected'),'true','round to Electronics, past Autonomous, TeleOp and Debug');assert.equal(await page.locator('#cal-links').isVisible(),true);
+    assert.equal(await page.locator('[data-elec-camera]').count(),0,'no Camera tile in Electronics');assert.equal(await page.locator('#cal-robot-camera').isVisible(),true,'Onboard camera is in Robot’s row');
+    await openCalibrationSection(page,'camera');assert.equal(await page.getAttribute('#cal-robot-camera','aria-pressed'),'true');assert.equal(await page.locator('#cal-panel-camera').isVisible(),true);assert.equal(await page.getAttribute('#cal-robot-electronics','aria-pressed'),'false');
+    await page.focus('#cal-tab-imucal');await page.keyboard.press('ArrowRight');assert.equal(await page.getAttribute('#cal-tab-fieldcam','aria-selected'),'true');await openCalibrationSection(page,'electronics');assert.equal(await page.locator('#cal-links').isVisible(),true);
     assert.deepEqual(await page.$$eval('[data-elec-field=motor]',l=>l.map(s=>s.value)),['leftFront','rightFront','leftBack','rightBack']);
     const cables=()=>page.$$eval('[data-elec-cable-tick]',l=>l.map(i=>[i.dataset.elecCableTick,i.checked]));
     assert.deepEqual(await page.$$eval('[data-elec-cable-tick]',l=>l.map(i=>[i.dataset.elecCableTick,i.checked,i.getAttribute('aria-label'),i.closest('label').textContent.trim()])),
@@ -130,7 +131,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     await page.screenshot({path:path.join(root,'test-results/links-cable-configure.png')}).catch(()=>{});
     // Unticked in Configure: Calibrate's Wheels and its tile say no encoder, and the planned link goes.
     await page.uncheck(`${cfg} [data-ce-encoder="3"]`);
-    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('#cal-tab-electronics');await pick('@setup');
+    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await openCalibrationSection(page,'electronics');await pick('@setup');
     assert.equal(await tick('rightBack').isChecked(),false,'Calibrate follows Configure');assert.deepEqual(await tileText('rightBack'),['rightBack','Back right · no encoder']);
     await soon('its planned link goes',async()=>!(await savedLinks()).some(l=>l.effect.key==='m:rightBack:pos'));
     // Setup's own wiring follows the same answer: rightBack's cable unticked in Configure takes its encoder off in Setup too.
@@ -221,7 +222,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     // Mechanisms starts with the chassis Setup describes. Setup's kit senses position with a Pinpoint, which this robot's
     // configuration lacks, and one of its drive motors has no encoder (Electronics saw it turn with nothing counting).
     // Calibrate says so and changes nothing. Delete the uninstalled Pinpoint in Setup to use the hub and remaining drive hardware.
-    await page.click('#cal-tab-mechanisms');await page.waitForSelector('#cal-chassis .cal-chassis',{state:'attached'});
+    await openCalibrationSection(page,'mechanisms',{all:true});await page.waitForSelector('#cal-chassis .cal-chassis',{state:'attached'});
     // The list is Electronics' list: the Control Hub, the chassis' steps, then the mechanisms; one shows at a time.
     await page.click('[data-mech-pick=hub]');assert.equal(await page.locator('#cal-hub-setup').isVisible(),true,'the hub card is here');assert.equal(await page.locator('#cal-chassis').isVisible(),false,'one part at a time');
     await page.click('[data-mech-pick="chassis-1"]');assert.equal(await page.locator('#cal-hub-setup').isVisible(),false);
@@ -230,9 +231,9 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     await page.click('#cal-chassis [data-chassis=to-sim]');await page.waitForFunction(()=>state.page==='setup');
     await page.click('[data-garage="chassis:pinpoint"]',{button:'right'});await page.click('#mech-tile-menu [data-tile-act=delete]');
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');
-    await page.click('#cal-tab-electronics');await pick('@setup');
+    await openCalibrationSection(page,'electronics');await pick('@setup');
     assert.deepEqual(await cables(),[['leftFront',true],['rightFront',true],['leftBack',true],['rightBack',false]],'Removing odometry preserves encoder wiring');
-    await page.click('#cal-tab-mechanisms');await page.click('[data-mech-pick="chassis-1"]');
+    await openCalibrationSection(page,'mechanisms',{all:true});await page.click('[data-mech-pick="chassis-1"]');
     assert.equal(await sensing(),'gyro','no Pinpoint in the configuration and a drive motor with no encoder: motors only');assert.doesNotMatch(await page.textContent('#cal-chassis'),/the hub has nothing by that name/);
     // A mecanum on motors only: nothing Electronics already checked is asked again, and plain motors have nothing to
     // calibrate. Its wheels are checked to roll forward, and it is good to use.
@@ -255,7 +256,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     {const d=await page.evaluate(()=>{const p=JSON.parse(localStorage.getItem('deck-simulation-project-v2'));return {dev:p.robot.devices,pods:p.calibration.chassis.pods};});
       assert.equal(d.dev.backLeft.reversed,true,'rolled backwards on positive power: reversed in Setup');assert.equal(d.dev.frontLeft.reversed,false);assert.deepEqual(Object.keys(d.pods).sort(),['backLeft','backRight','frontLeft','frontRight']);assert.ok(Object.values(d.pods).every(x=>x.drive===true),'Mechanisms takes each wheel as checked');}
     // Mechanisms: the chassis as one. All the wheels are driven four ways and the student says whether each did what is written.
-    await page.click('#cal-tab-mechanisms');await page.click('[data-mech-pick="chassis-1"]');await page.waitForSelector('[data-chassis=move-go]');
+    await openCalibrationSection(page,'mechanisms',{all:true});await page.click('[data-mech-pick="chassis-1"]');await page.waitForSelector('[data-chassis=move-go]');
     assert.deepEqual(await page.$$eval('[data-move-check] > b',l=>l.map(b=>b.textContent.trim())),['Drive forward','Drive backward','Slide left','Slide right']);assert.match(await page.textContent('[data-move-check=forward]'),/Every wheel rolls forward/);assert.match(await page.textContent('[data-move-check=left]'),/Front left leftFront rolls backward/);
     const drive=async(id,answer)=>{motorLines.length=0;await page.click(`[data-chassis=move-go][data-move=${id}]`);await page.waitForSelector(`[data-chassis=move-${answer}][data-move=${id}]`,{timeout:8000});await page.click(`[data-chassis=move-${answer}][data-move=${id}]`);};
     await drive('forward','yes');assert.ok(motorLines.some(l=>/^M\tleftBack\t-0\.30$/.test(l))&&motorLines.some(l=>/^M\tleftFront\t0\.30$/.test(l)),'every wheel at a third of its power, a reversed motor the other way');
@@ -284,8 +285,8 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     // No left turn yet: the step says so and names Electronics, and Run test asks for it in the same pop-up first. This hub counts the
     // turn down on its Z axis while Setup has its logo facing Top, so Setup has it upside down. Then the tuning starts by itself.
     // One line points to Calibrate → General chassis tuning for every motor's direction, not only which way is left.
-    assert.equal((await page.textContent('[data-chassis-imucal]')).trim(),'To find which way every drive motor turns as well, and tune the whole chassis, use Calibrate → General chassis tuning.');
-    assert.equal((await page.textContent('[data-chassis-left]')).trim(),'Torque doesn’t know which way is left on this robot yet. Run test first turns the robot to its left by itself and reads the IMU, so put it on the floor with room to turn. If that turn is unclear, Torque asks you to turn it by hand. You can also turn it by hand in Calibrate → Electronics → imu.');
+    assert.equal((await page.textContent('[data-chassis-imucal]')).trim(),'To check all four motors and tune the chassis together, open Chassis tuning.');
+    assert.equal((await page.textContent('[data-chassis-left]')).trim(),'Torque doesn’t know which way is left on this robot yet. Run test first turns the robot to its left by itself and reads the IMU, so put it on the floor with room to turn. If that turn is unclear, Torque asks you to turn it by hand. You can also turn it by hand in Calibrate → Robot → Electronics → imu.');
     await page.selectOption('[data-chassis-turn-want]','3');await page.selectOption('[data-chassis-turn-most]','0.8');await page.click('[data-chassis=tune-tune]');
     await page.waitForSelector('dialog.cal-left-dialog[open]');assert.equal(turnLines.length,0,'nothing sent to the robot before the turn');
     wz=-60;await soon('it was turned',async()=>+(await page.textContent('[data-left-turned]'))>=45,15000);wz=0;await page.locator('dialog.cal-left-dialog').screenshot({path:path.join(root,'test-results/left-turn-ui.png')}).catch(()=>{});
@@ -302,7 +303,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
       assert.equal(p.calibration.chassis.turnMost,.8,'its Turn power is kept');
       // It found a turn to the left counted backwards, after the IMU was known right: Torque says what it saw and what may cause it, and
       // changes nothing in Setup until the team presses the swap.
-      assert.deepEqual(p.robot.devices,devsBefore,'Setup untouched');assert.match(await page.textContent('[data-chassis-right]'),/Asked to turn left, the robot turned right\. The left and right drive motors may be swapped in Setup → Configure, the turn by hand in Calibrate → Electronics may have gone to the right, or the hub may have been turned round on the robot since then\./);}
+      assert.deepEqual(p.robot.devices,devsBefore,'Setup untouched');assert.match(await page.textContent('[data-chassis-right]'),/Asked to turn left, the robot turned right\. The left and right drive motors may be swapped in Setup → Configure, the turn by hand in Calibrate → Robot → Electronics may have gone to the right, or the hub may have been turned round on the robot since then\./);}
     // A test has finished: Turn power now goes from 50% to 100%, and keeps 80%.
     assert.deepEqual(await page.$$eval(`${imu} [data-chassis-turn-most] option`,l=>l.map(o=>o.textContent)),['100%','95%','90%','85%','80%','75%','70%','65%','60%','55%','50%']);assert.equal(await page.inputValue(`${imu} [data-chassis-turn-most]`),'0.8');
     await page.click('[data-chassis=swap-sides]');
@@ -339,10 +340,10 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     await page.evaluate(()=>window.deck.page('simulation'));await page.waitForFunction(()=>state.page==='simulation');await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');
     for(const f of ['electronics','tune'])assert.equal(await page.getAttribute(`#calibrate-view [data-flow=${f}]`,'data-locked'),null,`Calibrate's ${f} step is not locked by Simulate`);
     // Mechanisms waits only for Simulate's Setup to have nothing in red: no path is needed, so this robot gets straight in.
-    await page.click('#cal-tab-mechanisms');await page.waitForSelector('#cal-mech-rail [data-mech-pick=hub]',{state:'visible'});assert.equal(await page.locator('#cal-mech-sim').isVisible(),false,'nothing to finish in Simulate');await page.click('[data-mech-pick=hub]');assert.equal(await page.locator('#cal-hub-card').isVisible(),true);
+    await openCalibrationSection(page,'mechanisms',{all:true});await page.waitForSelector('#cal-mech-rail [data-mech-pick=hub]',{state:'visible'});assert.equal(await page.locator('#cal-mech-sim').isVisible(),false,'nothing to finish in Simulate');await page.click('[data-mech-pick=hub]');assert.equal(await page.locator('#cal-hub-card').isVisible(),true);
     // Something in red there, and Mechanisms says only that.
     await page.evaluate(()=>{const box=document.querySelector('#cal-mech-sim');box.hidden=false;});assert.match(await page.textContent('#cal-mech-sim'),/^Finish Setup/);
-    await page.click('#cal-tab-electronics');assert.equal(await page.locator('#cal-gate').isVisible(),false);
+    await openCalibrationSection(page,'electronics');assert.equal(await page.locator('#cal-gate').isVisible(),false);
     // The IMU tuning's turn is Electronics' too: one record. Turned left here again, it stays the same.
     await pick('imu');assert.equal((await page.textContent('[data-elec-left-said]')).trim(),'Torque knows which way is left on this IMU.');assert.equal(await page.locator('[data-elec-left-note]').count(),0,'Setup’s facing agrees');
     assert.equal((await tileText('imu'))[0],'✓ Control Hub IMU');
@@ -361,14 +362,14 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     await page.click('[data-elec-left]');await page.waitForSelector('dialog.cal-left-dialog[open]');wz=-60;await soon('turned',async()=>+(await page.textContent('[data-left-turned]'))>=45,15000);wz=0;
     await page.keyboard.press('Enter');await page.click('dialog.cal-left-dialog [data-left=keep]');await soon('closed',async()=>await page.locator('dialog.cal-left-dialog').count()===0);
     {const p=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')));assert.equal(p.calibration.electronics.left[0].sign,-1);assert.ok(p.calibration.chassis.turnTune.leftChanged);assert.equal(p.robot.odometry?.imu?.reversed,true);}
-    await page.click('#cal-tab-mechanisms');await page.click('[data-mech-pick="chassis-2"]');
+    await openCalibrationSection(page,'mechanisms',{all:true});await page.click('[data-mech-pick="chassis-2"]');
     assert.equal((await page.textContent('[data-chassis-left-changed]')).trim(),'Which way is left changed since IMU tuning ran, so its tuning no longer counts. Press Run test again.');
     assert.doesNotMatch(await page.textContent('#cal-chassis .cal-chassis>.cal-hub-head'),/Calibrated|Good to use/);
-    await page.click('#cal-tab-electronics');await pick('leftBack');await moveIt();assert.match(await page.textContent('[data-elec-enc-said]'),/^Its encoder counted down/,'Electronics works with Simulate unfinished (leftBack runs reversed, so rolling forward counts down)');
+    await openCalibrationSection(page,'electronics');await pick('leftBack');await moveIt();assert.match(await page.textContent('[data-elec-enc-said]'),/^Its encoder counted down/,'Electronics works with Simulate unfinished (leftBack runs reversed, so rolling forward counts down)');
     assert.equal(resets.length,4,'zeroed once, not on every redraw');
     // Live readings started again (the link to the robot dropped, and Torque Debug started again by itself): the encoders are zeroed again by themselves.
     await page.evaluate(()=>document.querySelector('#rs-tool-debug').click()).then(()=>page.waitForFunction(()=>state.page==='setup'&&!document.querySelector('#rs-step-debug').hidden));await send({ended:'lost'});await soon('live readings stop',async()=>await page.getAttribute('#cal-debug','data-debug-run')!=='running');
-    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('#calibrate-view [data-flow=electronics]');await page.click('#cal-tab-electronics');
+    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await openCalibrationSection(page,'electronics');
     // Calibrate starts them again by itself (there is no button for it): nothing to zero by hand.
     await soon('zeroed again by itself',async()=>resets.length===8,20000);assert.equal(await page.locator('[data-link-live]').count(),0,'no Start live readings button');
 
@@ -379,7 +380,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     await pick('@setup');await tick('rightBack').check();await soon('ticked',async()=>await tick('rightBack').isChecked());
     run=false;await wait(200);await page.reload();await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);
     assert.equal((await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration.links)).length,5,'kept across a reload, with rightBack’s own encoder planned');
-    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('#cal-tab-electronics');await page.waitForSelector('[data-elec-pick="@setup"]');await pick('@setup');
+    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await openCalibrationSection(page,'electronics');await page.waitForSelector('[data-elec-pick="@setup"]');await pick('@setup');
     assert.equal(await tick('rightBack').isChecked(),true,'still ticked after a reload');
     assert.deepEqual(errors,[]);
     console.log('links-ui: ok');

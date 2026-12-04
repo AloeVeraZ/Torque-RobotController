@@ -89,6 +89,7 @@
   input[type=checkbox], input[type=radio] { appearance: none; -webkit-appearance: none; flex-shrink: 0; width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; border: 1.5px solid var(--field); border-radius: var(--r-tag); background: var(--surface) center / 14px 14px no-repeat; cursor: pointer; }
   input[type=radio] { border-radius: 50%; }
   input[type=checkbox]:checked { border-color: var(--accent); background-color: var(--accent); background-image: var(--tick); }
+  input[type=checkbox]:indeterminate { border-color: var(--accent); background: var(--accent) linear-gradient(var(--on-accent),var(--on-accent)) center / 9px 2px no-repeat; }
   input[type=radio]:checked { border-color: var(--accent); box-shadow: inset 0 0 0 3.5px var(--surface); background-color: var(--accent); }
   :is(input[type=checkbox], input[type=radio]):disabled { cursor: default; }
   /* A colour well: a field's edge round the colour it holds. Enter or Space opens the system's colour picker. */

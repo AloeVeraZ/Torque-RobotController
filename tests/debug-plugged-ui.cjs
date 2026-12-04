@@ -29,7 +29,7 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<Robot type
     await app.evaluate(()=>{global.__plugged=true;});
     await soon('the robot is read',()=>page.evaluate(()=>!document.querySelector('#setup-view [data-sample-banner]:not([hidden])')),20000);await soon('the gate opens',()=>page.locator('#rs-debug-gate').isHidden());assert.equal(await page.getAttribute('#setup-view [data-flow=debug]','data-locked'),null);
     // Debug stays open after the robot answers; Camera is Calibrate's step 3 whether or not a camera is plugged in.
-    assert.equal(await page.getAttribute('#rs-tool-debug','data-here'),'','still on Debug');assert.equal(await page.evaluate(()=>!document.querySelector('#cal-tab-camera').hidden),true,'Camera is a step, camera or not');
+    assert.equal(await page.getAttribute('#rs-tool-debug','data-here'),'','still on Debug');assert.equal(await page.evaluate(()=>!!document.querySelector('#cal-robot-camera')),true,'Camera is a step, camera or not');
     const send=message=>app.evaluate(({BrowserWindow},m)=>{for(const w of BrowserWindow.getAllWindows())w.webContents.send('robot-link-debug',m);},message);
     // Over the cable Debug starts by itself; what the robot sends is read once it has.
     await soon('it starts by itself',async()=>await page.getAttribute('#cal-debug','data-debug-run')==='running');await wait(1000);

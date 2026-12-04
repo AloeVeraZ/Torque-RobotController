@@ -131,7 +131,7 @@ const gpios=text=>[...text.matchAll(/(\d): \{"name": "\w+", "forward_gpio": (\d+
     assert.ok(await page.locator('#cal-hub-card').isHidden());
     const imuStep=page.getByRole('button',{name:/IMU tuning/i}).filter({has:page.locator('b')});
     await imuStep.click();
-    assert.match(await page.locator('#cal-chassis [data-chassis-mm=imu]').innerText(),/Control Hub.*General chassis tuning/);
+    assert.match(await page.locator('#cal-chassis [data-chassis-mm=imu]').innerText(),/Calibrate → Robot to tune with the MotionModule IMU/);
     assert.equal(await page.locator('#cal-chassis [data-chassis^=tune-]:visible').count(),0);
     await page.evaluate(()=>window.deck.page('export'));
     await page.click('[data-export-tab=auto]');

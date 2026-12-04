@@ -163,7 +163,7 @@ let noneOf='';
 function openPicker(flavor){
   const list=listed().filter(m=>m.flavor===flavor),groups=new Map();
   // None of this kind: no list to open. It says so where the op mode's name goes, and asks the robot again, since one just sent to it shows up as soon as the robot lists it.
-  if(!list.length){closePicker();noneOf=flavor;try{session.command('CMD_REQUEST_OP_MODE_LIST');}catch{}toast(`This robot has no ${flavor==='AUTONOMOUS'?'autonomous':'TeleOp'} op modes yet. Send one from Calibrate → ${flavor==='AUTONOMOUS'?'Autonomous':'TeleOp'}, then pick it here.`,6000);return queueRender();}
+  if(!list.length){closePicker();noneOf=flavor;try{session.command('CMD_REQUEST_OP_MODE_LIST');}catch{}toast(`This robot has no ${flavor==='AUTONOMOUS'?'autonomous':'TeleOp'} op modes yet. Send one from Export → ${flavor==='AUTONOMOUS'?'Autonomous':'TeleOp'}, then pick it here.`,6000);return queueRender();}
   noneOf='';
   for(const m of [...list].sort((a,b)=>a.name.localeCompare(b.name))){const g=!m.group||m.group==='$$$$$$$'?'':m.group;if(!groups.has(g))groups.set(g,[]);groups.get(g).push(m);}
   // What Torque sent comes first (its group, "Torque"), so a TeleOp just sent is at the top of a long list; then the ungrouped ones, then each group.

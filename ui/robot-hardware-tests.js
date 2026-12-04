@@ -74,7 +74,7 @@
   }
   function availability(project,ch,debug,source){
     const latest=debug?.latest?.(),manifest=latest?.manifest,v=debug?.values?.()||{};
-    const offline=source==='simulation'?'Open General chassis tuning to try the simulated robot.':source!=='control-hub'?'Connect the Control Hub to run this hardware test.':
+    const offline=source==='simulation'?'This diagnostic needs a connected Control Hub. You can run the chassis checks above in simulation.':source!=='control-hub'?'Connect the Control Hub to run this hardware test.':
       !debug?.running()||!latest?.frame||!manifest?'Wait for live Torque Debug readings.':'';
     const mount=mounted(ch,project),up=ch.up||links().setupUp(mount);
     const imu=ch.imu,imuIndex=manifest?.i2c?.findIndex(d=>d.n===imu&&d.k==='imu')??-1;
@@ -300,7 +300,7 @@
 
   function create({box,host}){
     let active=null,notice='',noticeTarget=null,markup='',selected=catalog[0].id,optional='';
-    let disabledChecks=new Set(),selectionKey='';
+    let custom=false,disabledChecks=new Set(),selectionKey='';
     const currentSource=()=>host.source?.()||'disconnected';
     const chassis=()=>host.chassis?.('imu')||{};
     const liveState=(project,ch,debug,source)=>{
@@ -321,7 +321,10 @@
     }
     function checklist(live){
       const project=host.project(),source=currentSource(),key=project.setupId;
-      if(selectionKey!==key){selectionKey=key;disabledChecks=new Set(host.excludedChecks?.()||[]);}
+      if(selectionKey!==key){
+        selectionKey=key;disabledChecks=new Set(host.excludedChecks?.()||[]);
+        custom=(localStorage.getItem('torque-chassis-view')||(disabledChecks.size?'custom':'guided'))==='custom';
+      }
       const evidence={...host.evidence?.(),source};
       live??=liveState(project,chassis(),host.debug(),source);
       const hub=imuCal().CHECKS.map(item=>({...item,blocked:source==='control-hub'?(item.id==='imu-still'?live.hub:live.motion):''}));
@@ -340,23 +343,22 @@
       }
       return groups;
     }
-    function changeChecks(items,id,checked){
-      if(checked){
-        const enable=id=>{disabledChecks.delete(id);for(const parent of items.find(i=>i.id===id)?.requires||[])enable(parent);};
-        enable(id);
-      }else{
-        disabledChecks.add(id);
-        for(const item of items)if(item.requires?.some(dep=>disabledChecks.has(dep)))disabledChecks.add(item.id);
-      }
+    function runPlan([hub,...sensors]){
+      const picked=(custom?hub.picked:hub.items).map(i=>i.id);
+      const {missing}=imuCal().normalizeChecks(picked,{allowEmpty:true});
+      const checks=hub.items.filter(i=>picked.includes(i.id)||missing.some(m=>m.id===i.id));
+      const odometry=custom?sensors.flatMap(g=>g.picked.map(i=>i.id)):[];
+      return {checks,missing,odometry,count:picked.length+odometry.length};
     }
     function checksHtml(group,inUse){
       const {id,title,items,enabled,picked}=group,single=items.length===1&&id!=='odo';
       const attr=(disabled,checked)=>(disabled||inUse?' disabled':'')+(checked?' checked':'');
       const reason=i=>i.blocked&&!enabled.includes(i)?i.blocked:'';
       const repeatReason=!enabled.length&&items.every(i=>reason(i)===reason(items[0]))?reason(items[0]):'';
+      const count=enabled.length?`${picked.length} of ${enabled.length}${enabled.length<items.length?' available':''}`:'None available';
       return `<section class="hardware-group" aria-label="${esc(title)}">
         <label class="check-row hardware-master"><input type="checkbox" data-hardware-group="${esc(id)}"${single?` data-hardware-check="${esc(items[0].id)}"`:''}${attr(!enabled.length,picked.length>0&&picked.length===enabled.length)}>
-          <span><b>${esc(title)}</b>${single?`<small>${esc(items[0].label)}</small>`:''}</span></label>
+          <span><b>${esc(title)}</b>${single?`<small>${esc(items[0].label)}</small>`:''}</span>${single?'':`<small class="hardware-count">${count}</small>`}</label>
         ${repeatReason?`<p class="hint">${esc(repeatReason)}</p>`:''}
         ${single?'':`<div class="hardware-checks">${items.map(i=>`<label class="check-row"><input type="checkbox" data-hardware-check="${esc(i.id)}"${attr(!enabled.includes(i),picked.includes(i))}>
           <span>${esc(i.label)}${reason(i)&&!repeatReason?`<small>${esc(reason(i))}</small>`:''}</span></label>`).join('')}</div>`}
@@ -387,24 +389,29 @@
         return `<optgroup label="${esc(title)}">${choices.map(s=>`<option value="${esc(s.id)}"${s.id===id?' selected':''}>${esc(s.title)}</option>`).join('')}</optgroup>`;
       }).join('');
       const [hub,...sensors]=checklist(live),checks=[hub,...sensors];
-      const selectedCount=checks.reduce((sum,g)=>sum+g.picked.length,0);
-      const poweredHub=hub.picked.some(i=>i.id!=='imu-still');
+      const plan=runPlan(checks),{missing,count:selectedCount}=plan;
+      const poweredHub=plan.checks.some(i=>i.id!=='imu-still');
       const held=host.handoffActive?.();
-      const pending=held?'The Quickstart tuner has the robot.':source==='disconnected'?live.hub:'';
+      const pending=held?'The Quickstart tuner has the robot.':source==='disconnected'?live.hub:
+        plan.checks.find(i=>i.blocked)?.blocked||'';
+      const runLabel=!custom?'Run chassis tuning':missing.length?'Run with required checks':selectedCount===1?'Run 1 check':selectedCount?`Run ${selectedCount} checks`:'Run selected checks';
       const next=`<h2>Chassis tuning</h2>
-        <div class="hardware-columns">
+        <div class="hardware-mode"><div class="segmented" role="group" aria-label="Tuning mode">${[['guided','Guided'],['custom','Advanced']].map(([key,label])=>`<button type="button" data-hardware-mode="${key}" aria-pressed="${custom===(key==='custom')}"${inUse?' disabled':''}>${label}</button>`).join('')}</div>
+          ${custom?`<button type="button" class="text-button" data-hardware-clear${inUse||!selectedCount?' disabled':''}>Clear selection</button>`:''}</div>
+        ${custom?`<div class="hardware-columns">
           <div data-hardware-column="hub">${checksHtml(hub,inUse)}</div>
-          <div data-hardware-column="sensors" role="group" aria-label="Installed sensors">${sensors.length?sensors.map(g=>checksHtml(g,inUse)).join(''):
-            '<h3>External sensors</h3><p class="hint">Add a chassis sensor in Setup to see its checks here.</p>'}</div>
-        </div>
+          ${sensors.length?`<div data-hardware-column="sensors" role="group" aria-label="Installed sensors">${sensors.map(g=>checksHtml(g,inUse)).join('')}</div>`:''}
+        </div>`:`<p>Torque checks the IMU and wheels, confirms drive directions with you, then measures turning and wheel speed.</p>`}
+        ${custom&&poweredHub&&!plan.checks.some(i=>i.id==='imu-still')?'<p class="hint">Torque checks for a steady heading before moving the wheels.</p>':''}
+        ${missing.length?`<p class="notice" role="status">This run also needs ${missing.map(c=>`“${esc(c.label)}”`).join(' and ')}.</p>`:''}
         ${source==='control-hub'&&poweredHub?`<p class="hint">${esc(floor)}</p>`:''}
         ${pending&&source!=='disconnected'?`<p class="hint" data-hardware-ready>${esc(pending)}</p>`:!selectedCount?'<p class="hint">Select at least one check.</p>':''}
         ${held?'<button type="button" class="secondary" data-hardware-resume>Resume Torque Debug</button>':''}
-        <div class="button-row">${button('general','general','Run',inUse||!!pending||!selectedCount,true)}
-          <button type="button" class="text-button" data-hardware-setup${inUse?' disabled':''}>Change hardware in Setup</button></div>
+        <div class="button-row">${button('general','general',runLabel,inUse||!!pending||!selectedCount,true)}
+          ${custom?`<button type="button" class="text-button" data-hardware-setup${inUse?' disabled':''}>Change hardware in Setup</button>`:''}</div>
         ${lastGeneral?`<p class="hint">${describe(lastGeneral)} · ${esc(sourceName)}</p>`:''}
-        <details data-hardware-diagnostics>
-          <summary>Individual diagnostics</summary>
+        ${custom?`<details data-hardware-diagnostics>
+          <summary>Run an individual hardware test</summary>
           <label>Test<select data-hardware-select${active?' disabled':''}>${groupsHtml}</select></label>
           <div data-hardware-row="${esc(id)}">
             <p>${esc(step.detail)}</p>
@@ -420,7 +427,7 @@
         </details>
         ${advanced.length?`<details data-hardware-advanced><summary>Advanced drivetrain procedures</summary>
         <label>Procedure<select data-hardware-procedure${inUse?' disabled':''}>${advanced.map(r=>`<option value="${r.id}"${chosen?.id===r.id?' selected':''}>${esc(r.title)}</option>`).join('')}</select></label>
-        <p class="hint">${esc(chosen?.reason||chosen?.detail||'')}</p>${button('optional',chosen?.id||'','Open procedure',inUse||!chosen?.ready)}</details>`:''}`;
+        <p class="hint">${esc(chosen?.reason||chosen?.detail||'')}</p>${button('optional',chosen?.id||'','Open procedure',inUse||!chosen?.ready)}</details>`:''}`:''}`;
       if(markup===next)return;
       const focus=box.ownerDocument.activeElement,details=box.querySelector('[data-hardware-diagnostics]');
       const opened=details?.open||!!active,input=box.querySelector('[data-hardware-angle]')?.value,goal=box.querySelector('[data-hardware-goal]')?.value;
@@ -430,10 +437,10 @@
       markup=next;box.innerHTML=next;
       for(const g of checks){
         const master=box.querySelector(`[data-hardware-group="${CSS.escape(g.id)}"]`);
-        master.indeterminate=g.picked.length>0&&g.picked.length<g.enabled.length;
+        if(master)master.indeterminate=g.picked.length>0&&g.picked.length<g.enabled.length;
       }
       if(advancedOpen)box.querySelector('[data-hardware-advanced]')?.setAttribute('open','');
-      if(opened)box.querySelector('[data-hardware-diagnostics]').open=true;
+      if(opened)box.querySelector('[data-hardware-diagnostics]')?.setAttribute('open','');
       const newAngle=box.querySelector('[data-hardware-angle]'),newGoal=box.querySelector('[data-hardware-goal]');
       if(row===id&&newAngle&&input!==undefined)newAngle.value=input;
       if(row===id&&newGoal&&goal!==undefined)newGoal.value=goal;
@@ -509,7 +516,7 @@
       if(!active&&(hardwareCheck||hardwareGroup)){
         for(const group of checklist()){
           const ids=group.id===hardwareGroup?group.enabled:group.enabled.filter(i=>i.id===hardwareCheck);
-          for(const i of ids)changeChecks(group.items,i.id,event.target.checked);
+          for(const i of ids){if(event.target.checked)disabledChecks.delete(i.id);else disabledChecks.add(i.id);}
         }
         host.saveExcludedChecks?.([...disabledChecks]);paint();
       }
@@ -518,6 +525,15 @@
       if(active&&event.target.closest('[data-hardware-diagnostics] > summary'))event.preventDefault();
       const el=event.target.closest('button'),d=el?.dataset;
       if(!d)return;
+      if(d.hardwareMode){
+        if(active||host.blocked?.())return;
+        custom=d.hardwareMode==='custom';localStorage.setItem('torque-chassis-view',d.hardwareMode);paint();return;
+      }
+      if(d.hardwareClear!==undefined&&custom&&!active&&!host.blocked?.()){
+        for(const group of checklist())for(const check of group.items)disabledChecks.add(check.id);
+        host.saveExcludedChecks?.([...disabledChecks]);paint();
+        box.querySelector('[data-hardware-group]:not(:disabled)')?.focus({preventScroll:true});return;
+      }
       if(d.hardwareResume!==undefined){host.resumeTorque?.();paint();return;}
       if(d.hardwareStop){stop();return;}
       if(d.hardwareFinish&&active?.id===d.hardwareFinish){active.finished=true;return;}
@@ -529,8 +545,10 @@
       }
       if(!active&&d.hardwareSetup!==undefined){host.openHardwareSetup?.();return;}
       if(!active&&d.hardwareGeneral){
-        const [hub,...sensors]=checklist(),checks=hub.picked.map(i=>i.id),odometry=sensors.flatMap(g=>g.picked.map(i=>i.id));
-        if(checks.length||odometry.length)host.openGeneral?.({checks,odometry});
+        if(host.blocked?.()||host.handoffActive?.()||currentSource()==='disconnected')return;
+        const {checks,odometry}=runPlan(checklist());
+        if(checks.some(i=>i.blocked))return;
+        if(checks.length||odometry.length)host.openGeneral?.({checks:checks.map(i=>i.id),odometry});
       }
     });
     return {refresh(){if(host.isVisible?.()===false)stop();else paint();},stop,busy:()=>!!active};

@@ -55,6 +55,9 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
       assert.equal(await checked(list),name);
     }
     await page.emulateMedia({colorScheme:'light'});
+    await card('#fonts','Inter').focus();await page.keyboard.press('ArrowRight');
+    assert.equal(await checked('#fonts'),'OpenDyslexic');assert.equal(await focused(),'fonts dyslexic');
+    await page.keyboard.press('ArrowLeft');assert.equal(await checked('#fonts'),'Inter');
     const tokens=(selector,keys)=>page.locator(selector).evaluate((e,keys)=>keys.map(k=>getComputedStyle(e).getPropertyValue(k).trim()),keys);
     const light=Themes.COLOURS[0].light,lightKeys=['bg','surface','field','accent'];
     assert.deepEqual(await tokens('html',lightKeys.map(k=>'--'+k)),lightKeys.map(k=>light[k]));

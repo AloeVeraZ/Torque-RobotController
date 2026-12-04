@@ -121,7 +121,11 @@ ipcMain.on('controller-input',(e,pads)=>{
   if((simulation?.running||robotCheck)&&offlinePage(state.page)){const padState=controllerState(),blocked=suspended||state.recovering||overlay||auth||managerView||robotKeyboard?.visible||padState.capture||keyboardSource&&shellKeyboardEditing;
     const pad=blocked?null:controllerOutput({...padState,paused:false})[0];if(simulation?.running)simulation.practiceInput(pad);robotCheck?.pad(pad);}
 });
-function captureController(slot){controllerHub.begin(slot);win.webContents.focus();sendControllers(true);emit('controller-capture',controllerState());return controllerState();}
+function captureController(slot){
+  if(keyboardSource&&keyboardSource===slot)controllerHub.cancel();else controllerHub.begin(slot);
+  win.webContents.focus();sendControllers(true);
+  const value=controllerState();emit('controller-capture',{...value,monitorSlot:slot});return value;
+}
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 async function closeManager(){
   robotKeyboard?.hide({focus:false});

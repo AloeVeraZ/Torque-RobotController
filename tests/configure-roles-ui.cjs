@@ -1,5 +1,6 @@
 'use strict';
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
+const {openCalibrationSection}=require('./fixtures/calibration-navigation.cjs');
 // Setup → Configure is where each part Setup → Mechanisms has is plugged in and named, with no robot connected:
 //  A. Configure opens this robot's own configuration straight away, even after another robot's was open.
 //  B. A drive motor moves to an Expansion Hub port: a motor is put on the port and Robot uses it as → Front left drive motor.
@@ -120,7 +121,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/configu
       const text=fs.readFileSync(file,'utf8'),saved=JSON.parse(text);let n=0;const walk=o=>{if(!o||typeof o!=='object')return;if(o.robot&&typeof o.robot==='object'&&o.robot.drivetrain){const w=o.robot.wiring||{};o.robot.wiring={...w,devices:{...(w.devices||{}),'robot.frontLeft':{hub:'control',port:3},'robot.frontRight':{hub:'control',port:3}}};n++;}for(const v of Object.values(o))walk(v);};walk(saved);assert.ok(n>0,'the file has a robot');
       fs.writeFileSync(file,JSON.stringify(saved));page.once('dialog',d=>void d.accept());await page.evaluate(()=>document.querySelector('#sim-open').click());await page.waitForFunction(()=>/^Opened /.test(document.querySelector('#start-status').textContent),null,{timeout:60000});await page.waitForTimeout(800);}
     assert.equal((await project()).robot.wiring.devices['robot.frontRight'].port,3,'the clash was loaded');
-    await page.click('#calibrate-tab');await page.click('#cal-tab-mechanisms');await page.waitForSelector('#cal-mech-sim:not([hidden])');
+    await page.click('#calibrate-tab');await openCalibrationSection(page,'mechanisms');await page.waitForSelector('#cal-mech-sim:not([hidden])');
     assert.match(await page.textContent('#cal-mech-sim [data-mech-sim]'),/^Setup → Configure has this to fix: Control Hub motor port 3 is used by Front left drive motor and Front right drive motor\./);
     assert.doesNotMatch(await page.textContent('#cal-mech-sim [data-mech-sim]'),/Setup → Mechanisms/);
     await page.click('#cal-mech-sim [data-mech-sim-open]');await page.waitForFunction(()=>state.page==='setup');await page.waitForSelector(`${cfg} [data-ce-family="motor"]:visible`);

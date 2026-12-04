@@ -262,9 +262,9 @@ test('the TeleOp tab is a list with one thing showing at a time: driving, a mech
 test('Autonomous sends what Simulate has, under the name the team gives it',async()=>{
   assert.equal(A.cleanName('  Red "left"\n side \\ 2  '),'Red left side 2');assert.equal(A.cleanName('x'.repeat(90)).length,60);assert.equal(A.defaultName({name:'Qualifier'}),'Qualifier (Torque)');assert.equal(A.facts({paths:3,actions:1,seconds:12.34}),'3 paths · 1 action · about 12.3 s');assert.equal(A.facts({paths:1,actions:0,seconds:null}),'1 path');
   let name='',route={name:'Qualifier',paths:3,actions:2,seconds:14.2,stamp:1,problem:'',report:null},why='',sentNote=null,connected=true,made=0,badNames='';const sent=[];
-  const box={innerHTML:'',addEventListener(){},querySelector(){return null;}},filesBox={innerHTML:'',addEventListener(){},querySelector(){return null;}},wait=()=>new Promise(r=>setTimeout(r,20));
-  const ui=A.create({box,filesBox,route:()=>route,supported:()=>why,name:{get:()=>name,set:v=>{name=v;}},code:async()=>{made++;return {files:{'a/QualifierAuto.java':'x'},name:'QualifierAuto.java',source:`@Autonomous(name = "${name||'Qualifier (Torque)'}")`,opMode:name||'Qualifier (Torque)'};},
-    send:async out=>{sent.push(out);return 'Built.';},sent:{get:()=>sentNote,set:v=>{sentNote=v;}},connected:()=>connected,busy:()=>'',names:()=>badNames,toRun(){},saveFile:async()=>null,copy:async()=>{}});
+  const box={innerHTML:'',addEventListener(){},querySelector(){return null;}},filesBox={innerHTML:'',addEventListener(){},querySelector(){return null;}},routePick={innerHTML:'',value:'',parentElement:{hidden:true}},wait=()=>new Promise(r=>setTimeout(r,20));
+  let active='q';const ui=A.create({box,filesBox,routePick,routes:()=>[{id:'q',name:'Qualifier'},{id:'f',name:'Final'}],activeRoute:()=>active,pickRoute:async id=>{active=id;route={...route,name:'Final',stamp:3};},route:()=>route,supported:()=>why,name:{get:()=>name,set:v=>{name=v;}},code:async()=>{made++;return {files:{'a/QualifierAuto.java':'x'},name:'QualifierAuto.java',source:`@Autonomous(name = "${name||'Qualifier (Torque)'}")`,opMode:name||'Qualifier (Torque)'};},
+    send:async out=>{sent.push(out);return 'Built.';},sent:{get:()=>sentNote,set:v=>{sentNote=v;}},connected:()=>connected,busy:()=>'',names:()=>badNames,toRun(){},toPlan(){},toFiles(){},saveFile:async()=>null,copy:async()=>{}});
   ui.refresh();await wait();
   assert.match(box.innerHTML,/<b>Qualifier<\/b><span>3 paths · 2 actions · about 14\.2 s<\/span>/);assert.match(box.innerHTML,/Not run in Run &amp; review yet/);assert.match(box.innerHTML,/Shows on the Driver Station as “Qualifier \(Torque\)”/);assert.match(box.innerHTML,/Not on the robot yet\./);
   assert.match(box.innerHTML,/<dialog class="at-name"/,'Send to robot asks for the name in a pop-up');assert.match(box.innerHTML,/data-at="send">Send to robot/);assert.equal(ui.name(),'Qualifier (Torque)');
@@ -274,12 +274,14 @@ test('Autonomous sends what Simulate has, under the name the team gives it',asyn
   // Save to a file (Export → Autonomous' second sub-tab) has the same code, saved, copied or read; the first sub-tab only sends it.
   assert.match(filesBox.innerHTML,/@Autonomous\(name = &quot;Red left&quot;\)/);assert.match(filesBox.innerHTML,/data-at="save">Save as a file…/);assert.match(filesBox.innerHTML,/data-at="copy">Copy/);assert.doesNotMatch(box.innerHTML,/data-at="(save|copy)"|See the code/);
   // A route that cannot be sent, or a robot Torque writes no autonomous for, says why and sends nothing.
-  route={...route,problem:'Add a path first by clicking the field in Path planning.'};ui.refresh();assert.match(box.innerHTML,/Add a path first/);assert.match(box.innerHTML,/data-at="send" disabled/);
+  route={...route,problem:'Add a path first by clicking the field in Path planning.'};ui.refresh();assert.match(box.innerHTML,/Add a path first/);assert.match(box.innerHTML,/data-at="send" disabled/);assert.match(filesBox.innerHTML,/data-at="plan">Open Path planning/);
   route={...route,problem:''};why='Autonomous on a Control Hub is exported for mecanum and tank drivetrains.';ui.refresh();assert.match(box.innerHTML,/exported for mecanum and tank drivetrains/);assert.match(box.innerHTML,/data-at="send" disabled/);assert.equal(sent.length,0);
   // Device names the robot's active configuration lacks are said above Send to robot, which stays usable. With no robot, the page says nothing about one:
   // the line at the top of Export does (ui/simulation.js exportLink).
   why='';badNames='A device name this code uses does not match the robot’s active configuration “competition”: lift.';ui.refresh();await wait();assert.match(box.innerHTML,/data-at-names>A device name this code uses does not match/);assert.doesNotMatch(box.innerHTML,/data-at="send" disabled/);
   connected=false;ui.refresh();assert.doesNotMatch(box.innerHTML,/data-at-names|No robot is connected|No Control Hub is connected|Simulated<\/span>/);assert.match(box.innerHTML,/data-at="send" disabled/);
+  assert.match(box.innerHTML,/data-at="files">Save to a file/);assert.equal(routePick.parentElement.hidden,false);assert.equal(routePick.value,'q');
+  routePick.value='f';await routePick.onchange();await wait();assert.equal(active,'f');assert.equal(routePick.disabled,false);assert.match(box.innerHTML,/<b>Final<\/b>/);
 });
 
 // The IMU turn test (Calibrate → Mechanisms, after IMU tuning, ui/sim-turn-test.js) runs in Torque Debug (Mechanisms' chassis runs

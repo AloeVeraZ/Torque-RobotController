@@ -1,5 +1,6 @@
 'use strict';
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
+const {openCalibrationSection}=require('./fixtures/calibration-navigation.cjs');
 // Calibrate → USB devices, the checks and lens measurement in Calibrate → Camera, a Limelight, and Configure's Add for it, in the real app.
 // The hub is stubbed: hubUsb's devices are fed to instances of the tabs made here, on the real page with its real styles, and the app's own instances are used where no hub is needed.
 //  A. no hub: Electronics says so, and the simulated webcam's lens is measured and kept with the project;
@@ -46,8 +47,8 @@ const LIME={iface:'eth0',hubAddress:'172.29.0.23',address:'172.29.0.1',scanKey:'
     // Choose the simulated Control Hub and inspect its configured hardware in Electronics.
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('#cal-gate-sim');
     assert.match(await text('#calibrate-view [data-sample-banner]'),/^Simulated robot[\s\S]*results stay in this session/i);
-    assert.equal(await page.getAttribute('#cal-tab-imucal','aria-selected'),'true');await page.click('#cal-tab-electronics');
-    assert.equal(await page.locator('#cal-gate').isVisible(),false);assert.equal(await page.getAttribute('#cal-tab-electronics','aria-selected'),'true');
+    assert.equal(await page.getAttribute('#cal-tab-imucal','aria-selected'),'true');await openCalibrationSection(page,'electronics');
+    assert.equal(await page.locator('#cal-gate').isVisible(),false);assert.equal(await page.getAttribute('#cal-robot-electronics','aria-pressed'),'true');
     assert.deepEqual(await page.$$eval('#calibrate-view .flow-steps [data-flow]',l=>l.map(b=>[b.dataset.flow,b.hasAttribute('data-locked')])),[['imucal',false],['fieldcam',false],['electronics',false],['tune',false],['camera',false]]);
     assert.match(await text('#cal-links .cal-elec-listhead'),/Test setup/,'the configuration built from this robot’s Setup');assert.equal(await page.locator('#cal-links [data-elec-pick]').first().isDisabled(),false,'its devices can be looked through');
     {const motor=await page.$eval('#cal-links [data-elec-pick]:not([data-elec-pick^="@"])',b=>b.dataset.elecPick);await page.click(`#cal-links [data-elec-pick="${motor}"]`);

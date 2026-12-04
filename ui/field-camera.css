@@ -178,6 +178,7 @@
   #cal-robot-nav > button { flex: 0 1 auto; }
   #cal-hardware-tests { max-inline-size: 72rem; }
   #cal-hardware-tests > h2 { margin-block: 0 var(--space-3); }
+  .hardware-mode { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin-block-end: var(--space-3); }
   .hardware-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); border-block: 1px solid var(--line); }
   [data-hardware-column] { min-inline-size: 0; padding-block: var(--space-3); }
   [data-hardware-column=hub] { padding-inline-end: clamp(var(--space-3), 3vw, 3rem); }
@@ -186,6 +187,7 @@
   .hardware-group + .hardware-group { margin-block-start: var(--space-2); padding-block-start: var(--space-2); border-block-start: 1px solid var(--line); }
   .hardware-group .check-row { align-items: center; margin: 0; padding-block: var(--space-1); min-height: var(--h-md); }
   .hardware-group .hardware-master b { font-size: var(--text-lg); }
+  .hardware-master .hardware-count { margin-inline-start: auto; white-space: nowrap; }
   .hardware-group .check-row:has(input:disabled) { cursor: default; color: var(--muted); }
   .hardware-master:has(input:disabled) b { color: var(--muted); }
   .hardware-checks, .hardware-group > p { margin-inline-start: 2rem; }

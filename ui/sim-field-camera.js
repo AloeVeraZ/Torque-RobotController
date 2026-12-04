@@ -860,7 +860,7 @@
       try{const x=new XMLHttpRequest();x.open('GET','assets/calibrate/robot-tag-top.json');x.onload=()=>{try{const m=JSON.parse(x.responseText);
           if(!(Array.isArray(m.size)&&m.size.every(v=>v>0)))return;const img=new Image();img.onload=()=>{tagPic=m;tagPicOk=true;paneHtml='';render();};img.src='assets/calibrate/robot-tag-top.avif';}catch{}};
         x.onerror=()=>{};x.send();}catch{}}
-    function resetPicture(){cancelCameraVideo();linePose=null;ignoreThrough=seq;videoAt=-1;referenceRun=null;referenceSaid='';referenceFrames={key:'',samples:[]};lastDets=[];lastAt=0;firstAt=0;readAt=0;blank=0;flipTry=false;over.innerHTML='';canvas.hidden=true;video.hidden=true;$('[data-fc-nopic]').hidden=false;track={pose:null,seenAt:0,trail:[]};found=null;asking=null;note='';delete stage.dataset.pose;paintSeen();paintTrack();}
+    function resetPicture(){cancelCameraVideo();linePose=null;ignoreThrough=seq;videoAt=-1;referenceRun=null;referenceSaid='';referenceFrames={key:'',samples:[]};lastDets=[];lastAt=0;firstAt=0;readAt=0;blank=0;flipTry=false;over.innerHTML='';canvas.hidden=true;video.hidden=true;$('[data-fc-nopic]').hidden=false;track={pose:null,seenAt:0,trail:[]};finding=lastFind=found=asking=null;note='';delete stage.dataset.pose;paintSeen();paintTrack();}
     function switchSource(k){stopSources();delete st.demoReference;st.source.kind=k;st.cameraChoiceMade=true;save();resetPicture();camErr='';piState={on:false,busy:false,said:'',error:''};
       if(k==='sim')advanceGuide();drawField();sync();render();}
 

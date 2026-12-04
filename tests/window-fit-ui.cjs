@@ -1,5 +1,6 @@
 'use strict';
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
+const {openCalibrationSection}=require('./fixtures/calibration-navigation.cjs');
 // Every screen a student uses fits the window, in the real app: at a laptop's maximized 1280 × 718, the Steam Deck's
 // 1280 × 800 and a small 1024 × 600, the page itself never scrolls (what is long scrolls in its own list, pane or column),
 // and no button, field or tab is cut off where no scrolling reaches it. Drive is not checked here.
@@ -85,9 +86,9 @@ function check(along){
       ['Setup → Servo Test',()=>click('#setup-view .setup-flow [data-flow=servotest]')],
       ['Setup → Debug',()=>click('#setup-view .setup-flow [data-flow=debug]')],
       ['Calibrate → General chassis tuning',async()=>{await go('calibrate');await click('#cal-tab-imucal');}],
-      ['Calibrate → Electronics',async()=>{await go('calibrate');const sample=page.locator('#cal-gate-sim');if(await sample.isVisible())await sample.click();await click('#cal-tab-electronics');}],
-      ['Calibrate → Mechanisms',()=>click('#cal-tab-mechanisms')],
-      ['Calibrate → Camera',()=>click('#cal-tab-camera')],
+      ['Calibrate → Electronics',async()=>{await go('calibrate');const sample=page.locator('#cal-gate-sim');if(await sample.isVisible())await sample.click();await openCalibrationSection(page,'electronics');}],
+      ['Calibrate → Mechanisms',()=>openCalibrationSection(page,'mechanisms')],
+      ['Calibrate → Camera',()=>openCalibrationSection(page,'camera')],
       // The first visit waits for Simulate to load its field and robot.
       ['Simulate → Field',async()=>{await go('simulation');if(!loaded){await page.waitForFunction(()=>document.querySelector('#sim-telemetry')?.children.length>0,null,{timeout:120000});loaded=true;}await simTab('field');}],
       ['Simulate → Path planning',()=>simTab('plan')],
@@ -113,7 +114,7 @@ function check(along){
     // Calibrate's two groups: Automatic calibration (Field camera) on the left, Manual calibration's three steps at the far
     // right of the rail. As the window narrows the gap closes up with it, smoothly, and once the steps no longer fit beside
     // Field camera they move down, once, to start at Field camera's left edge. Dragged from 1600 to 360 wide, every 20px.
-    await go('calibrate');await click('#cal-tab-electronics');
+    await go('calibrate');await openCalibrationSection(page,'electronics');
     {const sweep=[];for(let W=1600;W>=360;W-=20){await page.setViewportSize({width:W,height:800});await page.waitForTimeout(60);
         sweep.push([W,await page.evaluate(()=>{const rail=document.querySelector('#calibrate-view .cal-flow'),q=k=>rail.querySelector(`[data-flow=${k}]`).getBoundingClientRect(),c=q('camera'),f=q('fieldcam'),first=q('imucal'),e=q('electronics'),n=rail.getBoundingClientRect();return {same:Math.abs(e.top-f.top)<4,gap:e.left-f.right,lead:e.left-first.left,edge:Math.abs(c.top-f.top)<4?n.right-c.right:0};})]);}
       const rows=[];let last=null,dropped=null;
@@ -129,7 +130,7 @@ function check(along){
     // Drive at a laptop's size: Open robot shows without scrolling anything.
     await page.setViewportSize({width:1280,height:718});await go('drive');await page.evaluate(()=>scrollTo(0,0));const open=await page.locator('#open-robot').boundingBox();assert.ok(open&&open.y>=0&&open.y+open.height<=718,'Open robot is in view');
     // Calibrate keeps the robot bar and its steps where they are while a list scrolls.
-    await go('calibrate');await click('#cal-tab-electronics');const bar=async()=>(await page.locator('#calibrate-view .cal-flow').boundingBox()).y,y0=await bar();
+    await go('calibrate');await openCalibrationSection(page,'electronics');const bar=async()=>(await page.locator('#calibrate-view .cal-flow').boundingBox()).y,y0=await bar();
     await page.evaluate(()=>{const l=document.querySelector('#cal-links .cal-elec-list');l.scrollTop=l.scrollHeight;document.querySelector('#cal-links [data-elec-pick]:last-of-type')?.scrollIntoView({block:'start'});});assert.equal(await bar(),y0,'the steps stay put');
     assert.deepEqual(errors,[]);console.log('Window fit: all passed');
   }finally{await app.close().catch(()=>{});fs.rmSync(data,{recursive:true,force:true});}

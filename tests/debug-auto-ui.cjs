@@ -1,5 +1,6 @@
 'use strict';
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
+const {openCalibrationSection}=require('./fixtures/calibration-navigation.cjs');
 // Torque Debug starts by itself, in the real app on a stubbed robot: with the Control Hub plugged in it runs in Setup, Calibrate
 // and Simulate with nothing pressed, opening Drive stops it, coming back starts it again, and a failed install says what went
 // wrong and tries again by itself (a build that failed waits for Try again).
@@ -112,7 +113,7 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
     await set({wifi:false});await to('drive');await soon('stopped for the banner test',async()=>await run()!=='running');await set({current:false,installDelay:12000,install:[]});await to('calibrate');
     await soon('the banner says it is being put on',async()=>(await banner()).text.startsWith('Putting Torque Debug on the robot'),15000);
     {const b=same(await everyTab('installing',true),'installing');assert.equal(b.kind,'warn');assert.equal(b.retry,false);assert.equal(b.text,'Putting Torque Debug on the robot. The first build takes about a minute…');
-      await page.click('#cal-tab-electronics');assert.deepEqual(await locked(),[true,true],'the panes cannot be used');assert.equal(await page.evaluate(()=>document.querySelector('#cal-tab-mechanisms').closest('[inert]')),null,'the tab row can');
+      await openCalibrationSection(page,'electronics');assert.deepEqual(await locked(),[true,true],'the panes cannot be used');assert.equal(await page.evaluate(()=>document.querySelector('#cal-robot-mechanisms').closest('[inert]')),null,'the tab row can');
       // Setup → Debug: the same banner, moved under its bar, saying the same; Debug itself is not locked.
       await toDebug();await wait(400);{const d=await banner();assert.equal(d.shown,true,'the banner shows on Setup → Debug');assert.equal(d.text,b.text);assert.equal(d.kind,'warn');
         assert.equal(await page.evaluate(()=>!!document.querySelector('#rs-step-debug #cal-debug-banner')&&!document.querySelector('#rs-step-debug').closest('[inert]')),true,'in Setup → Debug, and usable');
@@ -124,7 +125,7 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
     // A start that failed: red, with Try again in it, the same on every tab, and nothing locked.
     await to('drive');await soon('stopped for the failure test',async()=>await run()!=='running');await set({current:false,installDelay:0,install:[{problem:'TeamAuto.java does not compile: a semicolon is missing on line 12.'}]});await to('calibrate');
     await soon('the banner says it failed',async()=>(await banner()).kind==='bad');{const b=same(await everyTab('failed',true),'failed');assert.equal(b.retry,true);assert.match(b.text,/semicolon is missing/);}
-    await page.click('#cal-tab-electronics');assert.deepEqual(await locked(),[false,false],'a failure leaves the panes usable');
+    await openCalibrationSection(page,'electronics');assert.deepEqual(await locked(),[false,false],'a failure leaves the panes usable');
     await page.click('#cal-debug-banner [data-banner-retry]');await soon('Try again in the banner starts it',async()=>await run()==='running');
     assert.deepEqual(errors,[]);console.log('Debug auto-start: all passed');
   }finally{await app.close();fs.rmSync(data,{recursive:true,force:true});}

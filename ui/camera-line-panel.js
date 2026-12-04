@@ -103,7 +103,7 @@
       box.innerHTML=`<div class="lane-overview"><div><h2>Field check</h2>
         <p>${replay?'Score a leg from a saved camera recording.':guided()?'Drive forward and back, strafe both ways, then turn 45° each way if a turn profile is available. The camera tracks the roof tag.':'The field camera measures travel and stopping error along your lane.'}</p>
         <p data-lane-ready></p><div class="button-row">
-        ${replay?btn('score','Score recorded leg',true):(guided()?btn('simulate','Simulate',!reference()||demo||host.source()!=='control-hub'):'')+btn('start',guided()?'Calibrate':'Run lane',!!reference()&&!demo&&host.source()==='control-hub')+btn('stop','Stop')}
+        ${replay?btn('score','Score recorded leg',true):(guided()?btn('simulate','Simulate',!reference()||demo||host.source()!=='control-hub'):'')+btn('start',guided()?'Run field check':'Run lane',!!reference()&&!demo&&host.source()==='control-hub')+btn('stop','Stop')}
         ${btn('setup','Open setup')}</div><p role="status" data-lane-status></p></div>
         <figure class="cal-lane-preview"><div data-lane-preview></div><figcaption data-lane-caption></figcaption></figure></div>
         <details data-lane-options${optionsOpen?' open':''}><summary>Test settings</summary>
@@ -148,9 +148,9 @@
     function drive(){
       const p=host.project(),ch=host.chassis(),record=p.calibration?.chassis?.byGeneral,debug=host.debug();
       if(host.source()!=='control-hub'||!debug?.running()||debug.latest()?.manifest?.chassisPulse!==true)throw Error('Connect the Control Hub and start current Torque Debug for a powered run.');
-      if(record?.source!=='control-hub'||record.hardware!==root.DeckAutoCalibration.dependency(p,'drive'))throw Error('Run General chassis tuning to confirm the four wheel directions before driving this lane.');
+      if(record?.source!=='control-hub'||record.hardware!==root.DeckAutoCalibration.dependency(p,'drive'))throw Error('Confirm the four wheel directions in Calibrate → Robot → Chassis tuning before driving this lane.');
       const wheels=['frontLeft','frontRight','backLeft','backRight'].map(k=>record.evidence?.wheels?.[k]);
-      if(!wheels.every(w=>w&&[-1,1].includes(w.driveSign)))throw Error('Confirm all four motor directions in General chassis tuning.');
+      if(!wheels.every(w=>w&&[-1,1].includes(w.driveSign)))throw Error('Confirm all four motor directions in Calibrate → Robot → Chassis tuning.');
       return engine().hubDrive({debug,names:wheels.map(w=>w.name),signs:wheels.map(w=>w.driveSign),imuName:ch.imu,imuKind:'hub',yaw:root.DeckImuDriveCal.yawReader('hub',ch.imu,ch.up),clock});}
     function update(){
       if(!visible||view==='setup'||checkTool)return;

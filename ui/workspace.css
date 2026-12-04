@@ -49,6 +49,7 @@
   .flow-groups { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0 40px; width: 100%; max-width: 100%; }
   /* A labelled group: its label, a plain line of small words, over its places. */
   .flow-set { display: flex; flex-direction: column; flex: 0 1 auto; min-width: 0; max-width: 100%; }
+  .flow-set[hidden] { display: none; }
   .flow-label { margin: 0; padding: 0 2px; color: var(--muted); font: 500 var(--text-sm)/1.4 var(--font); }
   :is(.flow-steps, .sim-tabs) { flex-shrink: 0; min-width: 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; border-bottom: 1px solid var(--line); box-shadow: none; }
   :is(.flow-group, .sim-tabs) { display: block; flex: 0 1 auto; min-width: 0; max-width: 100%; text-wrap: balance; --rail-gap: 20px; }

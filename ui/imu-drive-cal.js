@@ -38,7 +38,7 @@
   const SLOTS=[{key:'frontLeft',label:'Front left',side:1},{key:'frontRight',label:'Front right',side:-1},{key:'backLeft',label:'Back left',side:1},{key:'backRight',label:'Back right',side:-1}];
   const CHECKS=[
     {id:'imu-still',label:'IMU at rest',requires:[]},
-    {id:'motor-encoder',label:'Motor and encoder response',requires:['imu-still']},
+    {id:'motor-encoder',label:'Motor and encoder response',requires:[]},
     {id:'directions',label:'Drive directions and IMU orientation',requires:['motor-encoder']},
     {id:'sample-moves',label:'Forward, reverse, and sideways motion',requires:['directions']},
     {id:'turn',label:'Turn tuning',requires:['directions']},
@@ -48,9 +48,10 @@
     if(!Array.isArray(requested)||requested.some(id=>!CHECKS.some(c=>c.id===id)))return {checks:[],problem:'A selected chassis check is unavailable.'};
     const checks=CHECKS.filter(c=>requested.includes(c.id)).map(c=>c.id);
     if(!checks.length&&!allowEmpty)return {checks,problem:'Select at least one chassis check.'};
-    const missing=CHECKS.find(c=>checks.includes(c.id)&&c.requires.some(id=>!checks.includes(id)));
-    const prerequisite=missing?.requires.find(id=>!checks.includes(id));
-    return {checks,problem:missing?`Select ${CHECKS.find(c=>c.id===prerequisite).label} before running ${missing.label}.`:''};
+    const required=new Set(checks);
+    for(const check of [...CHECKS].reverse())if(required.has(check.id))for(const id of check.requires)required.add(id);
+    const missing=CHECKS.filter(c=>required.has(c.id)&&!checks.includes(c.id));
+    return {checks,missing,problem:missing.length?`Also required: ${missing.map(c=>c.label).join(', ')}.`:''};
   }
 
   const LIMITS={
@@ -451,12 +452,15 @@
       const label=i=>SLOTS[i].label,motorFault=(name,fault,check)=>({part:name,kind:'motor',fault,check});
       const enc={},turners=[],encoderSigns={},encoderEvidence={};
       // ---- 1. Checks
-      begin('imu-still');enter('checks');
-      say('Reading the IMU with the robot still.');still=await readStill();still0=still;
+      const reportStill=checks.includes('imu-still');
+      begin(reportStill?'imu-still':'motor-encoder');
+      if(reportStill)enter('checks');else enter('wheels');
+      say(reportStill?'Reading the IMU with the robot still.':'Checking for a steady heading before the wheels move.');still=await readStill();
+      if(reportStill)still0=still;
       const ip=CT.imuProblem(still,{noisyDeg:LIMITS.noisyDeg});if(ip)return fail(ip,[{part:o.imuName||'imu',kind:'sensor',fault:ip,check:'Check that the hub is screwed down flat and that the IMU is in the robot’s configuration.'}]);
-      finish();
+      if(reportStill)finish();
       if(!checks.includes('motor-encoder'))return limited();
-      begin('motor-encoder');say('Checking that every drive motor is on.');
+      begin('motor-encoder');if(reportStill)enter('wheels');say('Checking that every drive motor is on.');
       if(o.boundedPulse&&names.some(n=>link.values?.()?.[`m:${n}:cut`]))
         return fail('A motor is still stopped by the current limit. Check that the wheels turn freely in Setup → Debug.');
       const stillChecking=()=>!stopPressed&&!o.away?.()&&link.running();
@@ -472,7 +476,6 @@
         if(r.moved){turners.push({pattern:pat,dYaw:r.dYaw,power:LIMITS.climbFrom,ran:r.ran});const b=await pulse(neg(pat),r.ran,LIMITS.climbFrom);turners.push({pattern:neg(pat),dYaw:b.dYaw,power:LIMITS.climbFrom,ran:b.ran});}}
       await trim(turners);await useAxis();
       // ---- 2. Which wheel is which
-      enter('wheels');
       const climbed=await climbAll();health=motorHealth(climbed);
       const dead=climbed.filter(m=>!finite(m.breakaway));
       if(dead.length)return fail(`${dead.map(m=>`The ${m.label.toLowerCase()} motor (${m.name}) did not turn even at ${pct(LIMITS.maxPower)}.`).join(' ')} Check ${dead.length>1?'their power cables, and that nothing jams the wheels':'its power cable, and that nothing jams the wheel'}.`,dead.map(m=>motorFault(m.name,`It did not turn even at ${pct(LIMITS.maxPower)}.`,'Check its power cable, and turn the wheel by hand to feel for anything jamming it.')));
@@ -487,7 +490,7 @@
       await useAxis();
       finish();
       if(!checks.includes('directions'))return limited();
-      begin('directions');
+      begin('directions');enter('hub');
       const P=drivePowers(climbed.map(m=>m.breakaway)),T=pulseFor(Math.max(...P)),drive=Object.fromEntries(names.map((n,i)=>[n,P[i]]));
       const rows=[];let n=0;
       for(const [a,b] of PAIRS){for(const p of [a,b]){n++;say(`Test pulse ${n} of 16.`);const r=await pulse(p,T,P);rows.push({pattern:p,dYaw:r.dYaw,power:P,ran:r.ran});}await trim(rows);}
@@ -517,7 +520,7 @@
       // The motors' labels where they really are, for the motor data.
       climbed.forEach(m=>{m.label=SLOTS[names.indexOf(m.name)].label;});health=motorHealth(climbed);
       // ---- 3. Hub placement
-      enter('hub');say('Comparing the hub’s facing with Setup → Mechanisms.');const hub=o.hub?.({axis:axisNow,flipped:flip})||{text:''};
+      say('Comparing the hub’s facing with Setup → Mechanisms.');const hub=o.hub?.({axis:axisNow,flipped:flip})||{text:''};
       const turns={cw:flip?ccw.map(x=>-x):cw,ccw:flip?cw.map(x=>-x):ccw};
       const direction=validate(turns,still,sel);if(!direction.ok)return fail(direction.problems.join(' '));
       finish();

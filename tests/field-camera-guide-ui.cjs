@@ -41,6 +41,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     };
     await ready();
     await step(1,'Choose a camera');
+    assert.deepEqual(await page.locator('#calibrate-view nav.cal-flow [role=tab]:visible').allTextContents(),['Robot','Field']);
+    assert.match(await page.locator('#cal-gate').textContent(),/set up the field camera and simulate a check now/);
     assert.equal(await page.locator('[data-fc-nav-slot]').count(),0);
     assert.equal(await pane.locator('[data-fc-fallback]:visible').count(),0,'embedded Field uses its single header navigation');
     assert.ok(await pane.locator('[data-fc-stage]').isVisible());
@@ -59,6 +61,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     await shot('setup');
     await keyboardSelect('tags');await check.waitFor();await stationary();await shot('check');
     const simulate=page.locator('[data-lane-act=simulate]'),start=page.locator('[data-lane-act=start]');
+    assert.equal(await start.textContent(),'Run field check');
     assert.ok(await simulate.isEnabled(),'the field example can run before camera setup');
     assert.ok(!await start.isVisible()||await start.isDisabled(),'there is no live run while offline');
     const records=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration?.runs?.filter(run=>run.id==='camera-tags')||[]);
@@ -77,6 +80,12 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     await demo.click();await step(2,'Check the field corners');
     await keyboardSelect('tags');await check.waitFor();await stationary();
     await keyboardSelect('setup');await step(2,'Check the field corners');await stationary();
+    // Change the picture before Find can finish, then restore the original source settings.
+    await pane.evaluate(el=>{
+      for(const selector of ['[data-fc=find]','[data-fc-edit=camera]','[data-fc-place=side]','[data-fc-place=middle]','[data-fc-go=field]'])
+        el.querySelector(selector).click();
+    });
+    assert.ok(await pane.locator('[data-fc=find]').isEnabled(),'changing the picture cancels the old find');
     await pane.locator('[data-fc=find]').click();
     const chooseRed=pane.locator('[data-fc-red="3"]');
     await Promise.race([pane.locator('[data-fc=field-yes]').waitFor(),chooseRed.waitFor()]);

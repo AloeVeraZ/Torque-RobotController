@@ -395,10 +395,13 @@
   // opts: box, debug (running, start, values, listen, send), project(), save(), C (DeckSimConfig), devices() (DeckLinks.devices), cpr(), toElectronics(), toSimulate(),
   // steerEncoders() (each steering servo's absolute encoder), setSteerZero(zero), setReversed(driveKey, on), config()
   // A MotionModule robot (opts.motionModule()): what only a Control Hub's Torque Debug can run says so, and what to use instead.
-  const MM_SAID={imu:'IMU tuning runs as a job of Torque Debug on a Control Hub, so it cannot run on a MotionModule. Use Calibrate → General chassis tuning instead, IMU only, with the robot on the floor.',
+  const MM_SAID={imu:'For a MotionModule, open Calibrate → Robot to tune with the MotionModule IMU. Put the robot on the floor first.',
     roll:'This counts drive encoder ticks, and a MotionModule has no encoders, so it cannot run here. Torque uses the motor’s and the wheel’s own numbers.'};
   function create(opts){
     const {box,debug}=opts,p=()=>opts.project(),rec=()=>{const c=p().calibration||(p().calibration={});return c.chassis||(c.chassis={});};
+    const robotTabs=()=>!opts.motionModule?.()&&p().robot?.drivetrain==='mecanum';
+    const electronics=()=>robotTabs()?'Calibrate → Robot → Electronics':'Calibrate → Electronics';
+    const imuTuning=()=>robotTabs()?'Calibrate → Robot → Mechanisms → Show all calibration steps → IMU tuning':'Calibrate → Mechanisms → IMU tuning';
     let tuneWait=null,autoTurn=null,tuneRun=null,waitLive=null,leftOpen=null,testAsk=null,testSaid='',tuneN=0,imuSaid='',turnRun=null,codeSending=false,codeSaid='',seenAt=0,track=null,trail=[],pose=null,off=null,queued=false,rollFrom=null,ready='',runs=new Map(),taps=new Map(),told='',sending=false,sent='',spotSaid='';
     const ch=()=>chassisOf(p(),opts.C,{cpr:opts.cpr?.()||537.7,motorNames:opts.motionModule?.()?opts.motionRoles?.():undefined});
     const mapNow=()=>({...(rec().map||{}),field:p().robot?.driveStyle==='field'?'yes':'no'});
@@ -488,19 +491,19 @@
       const runRow=(mode,label)=>doing(mode)||`<div class="button-row"><button type="button" class="${prof.standard?'secondary':'primary'}" data-chassis="tune-${mode}"${!tuneRun&&!runs.size&&!starting?'':' disabled'}>${starting?'Connecting…':prof.standard?'Run test again':label}</button></div>${startSaid?`<p class="hint${ds.kind==='error'&&!starting?' cal-sense-note bad':''}" role="status">${esc(startSaid)}</p>`:''}`;
       const hl=headLeft(c),lw=globalThis.DeckLinks?.leftWords?.(hl,c.mount)||{said:'',note:''},where=pinHeading(c)?c.pinpoint:c.imu,stale=hubHeading(c)&&c.imuStale;
       const leftSaid=hl?(lw.note?`<p class="cal-sense-note bad" data-chassis-left>${esc(lw.note)}</p>`:'')
-        :stale?`<p class="cal-sense-note bad" data-chassis-left="stale">${esc(globalThis.DeckLinks.leftWords(c.imuLeft,c.mount).said)} Run test asks for it first, or do it in Calibrate → Electronics → ${esc(where)}. Turn it left again turns the robot by itself, so put it on the floor with room to turn.</p><div class="button-row"><button type="button" class="secondary" data-chassis="left-again">Turn it left again</button></div>`
-        :`<p class="hint" data-chassis-left="none">Torque doesn’t know which way is left on this robot yet. Run test first turns the robot to its left by itself and reads the ${pinHeading(c)?'Pinpoint':'IMU'}, so put it on the floor with room to turn. If that turn is unclear, Torque asks you to turn it by hand. You can also turn it by hand in Calibrate → Electronics → ${esc(where)}.</p>`;
+        :stale?`<p class="cal-sense-note bad" data-chassis-left="stale">${esc(globalThis.DeckLinks.leftWords(c.imuLeft,c.mount).said)} Run test asks for it first, or do it in ${electronics()} → ${esc(where)}. Turn it left again turns the robot by itself, so put it on the floor with room to turn.</p><div class="button-row"><button type="button" class="secondary" data-chassis="left-again">Turn it left again</button></div>`
+        :`<p class="hint" data-chassis-left="none">Torque doesn’t know which way is left on this robot yet. Run test first turns the robot to its left by itself and reads the ${pinHeading(c)?'Pinpoint':'IMU'}, so put it on the floor with room to turn. If that turn is unclear, Torque asks you to turn it by hand. You can also turn it by hand in ${electronics()} → ${esc(where)}.</p>`;
       // The left turn finds only which way is left. Every drive motor's direction as well is Calibrate → General chassis tuning (ui/field-camera-auto.js).
-      const imuCalSaid=hl||c.type!=='mecanum'?'':'<p class="hint" data-chassis-imucal>To check all four motors and tune the chassis together, open <button type="button" class="text-button" data-cal-general>General chassis tuning</button>.</p>';
+      const imuCalSaid=hl||c.type!=='mecanum'?'':'<p class="hint" data-chassis-imucal>To check all four motors and tune the chassis together, open <button type="button" class="text-button" data-cal-general>Chassis tuning</button>.</p>';
       // Asked to turn left, it turned right (in a tuning, or the check): what Torque saw and what may cause it, and a button for each fix. Nothing is changed for the team.
       const right=prof.turnedRight,swap=canSwap(c);
       // What may cause it. A record carried over from an earlier tuning had no turn by hand, so that is not named. The check landing every
       // turn but turning right first means the record of left and the motors are both the wrong way round: both fixes, in order.
       // The Run test button reads Run test again once there is a tuning: the advice names it as it shows.
-      const RUN=prof.standard?'Run test again':'Run test',hand=!!hl&&hl.from!=='tuning',leftCause=hand?'the turn by hand in Calibrate → Electronics may have gone to the right':'the heading Torque took from an earlier IMU tuning may be the wrong way round';
+      const RUN=prof.standard?'Run test again':'Run test',hand=!!hl&&hl.from!=='tuning',leftCause=hand?`the turn by hand in ${electronics()} may have gone to the right`:'the heading Torque took from an earlier IMU tuning may be the wrong way round';
       const rightText=!right?null:right.check?{saw:'It stopped on every turn, but its first turn was to the right. So Torque’s record of which way is left and the drive motors are both the wrong way round.',
-          what:swap?`Press Turn it left again, then press Swap the left and right drive motors, then press ${RUN}.`:`Press Turn it left again, then check which motor is on each wheel in Calibrate → Electronics, then press ${RUN}.`}
-        :{saw:`${right.away?'Torque stopped a turn that drove the robot away from where it was asked to go.':'Asked to turn left, the robot turned right.'} ${swap?`The left and right drive motors may be swapped in Setup → Configure, ${leftCause}, or the hub may have been turned round on the robot since then.`:`It may be that ${leftCause}, or that the hub has been turned round on the robot since then. Also check which motor is on each wheel in Calibrate → Electronics.`}`,
+          what:swap?`Press Turn it left again, then press Swap the left and right drive motors, then press ${RUN}.`:`Press Turn it left again, then check which motor is on each wheel in ${electronics()}, then press ${RUN}.`}
+        :{saw:`${right.away?'Torque stopped a turn that drove the robot away from where it was asked to go.':'Asked to turn left, the robot turned right.'} ${swap?`The left and right drive motors may be swapped in Setup → Configure, ${leftCause}, or the hub may have been turned round on the robot since then.`:`It may be that ${leftCause}, or that the hub has been turned round on the robot since then. Also check which motor is on each wheel in ${electronics()}.`}`,
           what:swap?`If the motors are swapped, press Swap the left and right drive motors, then press ${RUN}. Pressing it a second time puts them back. ${hand?'If the turn by hand went the wrong way':'To make sure of which way is left'}, press Turn it left again.`:`Press Turn it left again, then press ${RUN}.`};
       const changedSaid=prof.leftChanged&&!prof.turnedRight&&!tuneRun?'<p class="cal-sense-note bad" data-chassis-left-changed>Which way is left changed since IMU tuning ran, so its tuning no longer counts. Press Run test again.</p>':'';
       const rightSaid=changedSaid+(rightText&&!tuneRun?`<div data-chassis-right><p class="cal-sense-note bad">${esc(rightText.saw)}</p><p class="hint">${esc(rightText.what)} Turn it left again turns the robot by itself, so put it on the floor with room to turn.</p>
@@ -733,8 +736,7 @@
     // While the robot turns right when asked to turn left (turnedRight), nothing turns it by the numbers: each turn would drive away from its target.
     // Which way is left changed since the tuning (leftChanged) holds it too, until Run test runs again.
     const held=prof=>!!(prof.turnedRight||prof.leftChanged);
-    const HELD='IMU tuning has something to sort out first. See IMU tuning in Calibrate → Mechanisms.';
-    function runTurn(job){if(tuneRun||runs.size||leftOpen||autoTurn||!live())return;told='';if((job==='check'||job==='test')&&held(turnProfiles(rec()))){if(job==='test'){testSaid=HELD;return testChanged();}return paint();}if(job==='test'){testSaid='';testAsk=null;}else{imuSaid='';}const t=turnLine(job);if(t.error){if(job==='test'){testSaid=t.error;return testChanged();}imuSaid=t.error;return paint();}
+    function runTurn(job){if(tuneRun||runs.size||leftOpen||autoTurn||!live())return;told='';if((job==='check'||job==='test')&&held(turnProfiles(rec()))){if(job==='test'){testSaid=`IMU tuning has something to sort out first. Open ${imuTuning()}.`;return testChanged();}return paint();}if(job==='test'){testSaid='';testAsk=null;}else{imuSaid='';}const t=turnLine(job);if(t.error){if(job==='test'){testSaid=t.error;return testChanged();}imuSaid=t.error;return paint();}
       tuneRun={job,id:tuneN,state:'Starting on the robot…',rows:[],p:0,h:NaN,at:performance.now(),seen:false};send(t.line);follow();if(job==='test')testChanged();
       // Live readings stopping, or the robot never taking it up (a Torque Debug from before IMU turning), ends it here.
       tuneRun.timer=setInterval(()=>{const run=tuneRun;if(!run){return;}if(!live())return endTurn('The live readings stopped, so the robot stopped turning.');
@@ -794,7 +796,7 @@
     function swapSides(){const names=opts.swapSides?.();imuSaid=names?`Torque swapped ${names} in Setup → Configure. Press Run test again. If that was wrong, press Swap the left and right drive motors again to put them back.`:'There were no left and right drive motors to swap. Check which motor is on each wheel in Calibrate → Electronics.';save();}
     // The turn test's answer: yes, it faced each way and stopped there; no, and what to do next.
     function answerTest(yes){if(!testAsk)return;const r=rec(),prof={...turnProfiles(r)};testAsk=null;
-      if(yes){prof.testChecked={at:new Date().toISOString()};testSaid='';}else{delete prof.testChecked;testSaid='Tune the IMU again in Calibrate → Mechanisms → the chassis → IMU tuning, then run the turn test again.';}
+      if(yes){prof.testChecked={at:new Date().toISOString()};testSaid='';}else{delete prof.testChecked;testSaid=`Tune the IMU again in ${imuTuning()}, then run the turn test again.`;}
       r.turnTune=prof;save();testChanged();}
     // A short drive of the whole chassis, to see the heading follow: about a second at a quarter of its power, sent again before the robot's watchdog lets go.
     function nudge(kind){if(tuneRun||runs.size||!live())return;const c=ch(),T=globalThis.DeckChassisTeleop,k=c.type==='mecanum'?'mecanum':['tank','tank2'].includes(c.type)?'tank':c.type;

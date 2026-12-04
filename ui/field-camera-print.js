@@ -430,7 +430,7 @@
     const s=size(sizeMm),black=Math.round(s*.8*100)/100;
     return [`Torque field camera tags, ${s} mm, one colour`,'',
       'These files are for holders printed in one colour, with the tag printed on paper and taped on top.',
-      'This is not recommended. Paper curls, shines under the field lights and wears, so Torque reads these tags less reliably than tags printed in two colours. Choose two colours in Calibrate → Field camera if your printer can.','',
+      'This is not recommended. Paper curls, shines under the field lights and wears, so Torque reads these tags less reliably than tags printed in two colours. Choose two colours in the tag setup under Calibrate → Field if your printer can.','',
       'To make the paper tags:',
       `1. Print each picture (Torque tag <number>.png) at 100 % (actual size). Turn off "fit to page" or any scaling.`,
       `2. Check with a ruler that the black square measures ${black} mm across. If it does not, the picture was scaled: print it again at actual size.`,

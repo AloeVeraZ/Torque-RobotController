@@ -1,5 +1,6 @@
 'use strict';
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
+const {openCalibrationSection}=require('./fixtures/calibration-navigation.cjs');
 // The straight line from Configure to Debug on the virtual Control Hub over the cable, with only ADB stood in for. Connecting puts the program on the robot in the background. Save takes what is plugged in with it,
 // the program is already going when Debug opens, Camera has its picture, Debug shows what was just configured, with no build and nothing pressed. A camera plugged in later configures itself.
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright node tests/save-flow-app.cjs
@@ -42,7 +43,7 @@ const ports=(...lines)=>parseUsb([INSIDE,...lines].join('\n'));
     await soon('it is on the robot',async()=>{const c=RobotConfig.parse((await sim()).xml);return c.devices.some(d=>d.tag==='Webcam'&&d.serial==='Ucamera001')&&c.devices.some(d=>d.tag==='ControlHubImuBHI260AP'&&d.bus===0);});assert.ok(RobotConfig.parse((await sim()).xml).devices.some(d=>d.name==='arm'),'what was there stays');await soon('the robot restarted',async()=>(await sim()).restarts===before+1);
     // ---- It is already going, on this page, before anyone gets to Calibrate.
     await soon('it starts in the background',running);assert.equal((await sim()).builds,1,'no second build');
-    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');assert.equal(await page.getAttribute('#cal-tab-electronics','aria-selected'),'true','it opens on Electronics');assert.equal(await page.getAttribute('#cal-debug','data-debug-run'),'running','already going');
+    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await openCalibrationSection(page,'electronics');assert.equal(await page.getAttribute('#cal-debug','data-debug-run'),'running','already going');
     // A webcam is on the hub, so Camera has its tab beside Debug.
     await page.evaluate(()=>document.querySelector('#cal-tab-camera').click());
     const took=await soon('the picture',picture,8000);console.log(`picture ${took} ms after opening Camera`);await page.screenshot({path:path.join(out,'a-camera.png')});

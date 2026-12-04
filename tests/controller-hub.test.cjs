@@ -1,6 +1,7 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {ControllerHub}=require('../src/controller-hub.cjs');
+const Keyboard=require('../ui/keyboard-layout.js');
 const pad=(id,index,extra={})=>({id,index,mapping:'standard',connected:true,pressed:false,axesActive:false,...extra});
 const external=pad('Xbox Wireless',0),builtin=pad('Steam Deck Controller',3),hardware={builtInController:true,controllerFamily:'steamdeck'};
 test('both controller slots are assigned independently of the robot’s one/two input limit',()=>{
@@ -23,6 +24,13 @@ test('saved manual choices survive a restart and reconnect under a changed index
 test('capture cancellation and timeout leave assignments intact; missing devices do not block another capture',()=>{
  const h=new ControllerHub();h.ingest([external]);h.begin(1,100);h.tick(15100);assert.equal(h.state().capture,null);assert.equal(h.state().slots[0].id,external.id);
  h.begin(1);h.cancel();assert.equal(h.state().capture,null);h.ingest([]);h.begin(1);h.ingest([pad('New USB pad',1,{pressed:true})]);assert.equal(h.state().slots[0].id,'New USB pad');
+});
+test('a keyboard-owned slot stays in place when assigning a physical gamepad to the other slot',()=>{
+ const h=new ControllerHub(),opts={pin:Keyboard.ID},keyboard=Keyboard.pad(new Set());
+ h.ingest([keyboard],opts);h.begin(2);h.ingest([Keyboard.pad(new Set(['Space']))],opts);
+ assert.equal(h.state().capture?.slot,2);assert.equal(h.state().assignment,null);
+ h.ingest([keyboard,{...external,pressed:true}],opts);
+ assert.equal(h.state().capture,null);assert.deepEqual(h.state().slots.map(p=>p.id),[Keyboard.ID,external.id]);
 });
 test('malformed device reports cannot create extra slots or duplicate indices',()=>{
  const h=new ControllerHub();for(const v of [null,{},'invalid']){h.ingest(v);assert.deepEqual(h.state().slots,[null,null]);}

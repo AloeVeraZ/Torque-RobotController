@@ -1,5 +1,6 @@
 'use strict';
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
+const {openCalibrationSection}=require('./fixtures/calibration-navigation.cjs');
 // Setup's Scan and Configure's Auto-configure end to end in the real app, against the virtual Control Hub (tools/ftc-sim.cjs). Nothing above the robot link is stubbed: the real Driver Station link
 // scans it, writes its configuration file and restarts it, and the app reads it back. It starts from what the real FTC-zWL4 measured: its configuration, without its webcam, and its USB ports.
 //  A. over the cable, as a student has it, with only ADB stood in for: a relay in place of the cable, the file list and port list it would have read;
@@ -140,7 +141,7 @@ const HUBS=[{serial:'(embedded)',modules:[{moduleAddress:173,isParent:true,imuTy
     // Debug says what is plugged in and how it is doing.
     await app.evaluate(async({},{ROBOT})=>{const g=global.__hub,s=g.robot.sim;g.debug=await g.Sim.startDebugServer({address:ROBOT,sim:s,xml:s.configurations.find(c=>c.name===s.active).xml});},{ROBOT});
     // Over Wi-Fi the camera program goes on only with a press, and then it runs by itself.
-    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await page.click('#calibrate-view [data-flow=camera]');
+    await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await openCalibrationSection(page,'camera');
     await page.waitForSelector('[data-cam-install]:not([hidden])',{timeout:30000});await page.click('[data-cam-install]');
     await page.waitForFunction(()=>document.querySelector('#cal-debug').dataset.debugRun==='running',null,{timeout:90000});
     await page.evaluate(()=>document.querySelector('#rs-tool-debug').click()).then(()=>page.waitForFunction(()=>state.page==='setup'&&!document.querySelector('#rs-step-debug').hidden));assert.match(await page.locator('[data-debug-usb]').innerText(),/USB devices[\s\S]*Webcam[\s\S]*Go to Camera/);assert.equal(await page.locator('#cal-debug [data-debug-install]').count(),1,'the button is still there');
@@ -151,7 +152,7 @@ const HUBS=[{serial:'(embedded)',modules:[{moduleAddress:173,isParent:true,imuTy
       await page.locator('#cal-debug [data-live="ix:173:2"]').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(out,'e-debug-stray.png')});
       await hub(()=>{global.__hub.debug.stray.length=0;delete global.__hub.debug.strayAnalog[3];});await until2('gone again',()=>page.locator('#cal-debug [data-live="ix:173:2"]').isHidden());}
     await page.waitForFunction(()=>/Streaming · \d+ frames a second/.test(document.querySelector('[data-debug-usb]').textContent),null,{timeout:30000});await page.screenshot({path:path.join(out,'e-debug.png')});assert.match(await page.locator('[data-debug-usb] [data-usb-live=Ucamera001] .rs-pill').innerText(),/^Streaming · \d+ frames a second$/);
-    await page.click('[data-debug-usb] [data-usb-to-camera=Ucamera001]');assert.equal(await page.getAttribute('#cal-tab-camera','aria-selected'),'true','its button goes to Camera');await page.screenshot({path:path.join(out,'e-camera.png')});
+    await page.click('[data-debug-usb] [data-usb-to-camera=Ucamera001]');assert.equal(await page.getAttribute('#cal-robot-camera','aria-pressed'),'true','its button goes to Camera');await page.screenshot({path:path.join(out,'e-camera.png')});
     assert.deepEqual(errors,[]);console.log('Auto-configure on the virtual Control Hub: all passed');
   }catch(e){console.error(String(e.stack||e).slice(0,1500));const page=await app.firstWindow().catch(()=>null);if(page){console.error('Plug line:',await page.textContent('#rs-plug span').catch(()=>''),'| Status:',await page.textContent('#rs-status').catch(()=>''),'| Note:',await page.textContent('.ce-note').catch(()=>''),'| Told:',await page.textContent('#cal-told').catch(()=>''),'| Page:',await page.evaluate(()=>state.page).catch(()=>''));await page.screenshot({path:path.join(out,'failed.png')}).catch(()=>{});}throw e;
   }finally{await app.evaluate(async()=>{const g=global.__hub;if(!g)return;await g.debug?.close();await g.onbot?.close();await g.relay?.close();await g.robot?.close();}).catch(()=>{});await app.close().catch(()=>{});fs.rmSync(data,{recursive:true,force:true,maxRetries:8,retryDelay:300});}

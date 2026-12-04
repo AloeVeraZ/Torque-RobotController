@@ -94,7 +94,7 @@
     const fix=report.issues.find(i=>i.pin!==null)||(report.timedOut&&report.tips.find(t=>t.pin!==null));
     const steps=[];
     if(report.level!=='ok'&&fix&&onEdit)steps.push({id:'fix',label:`Fix path ${fix.pin+1}`,primary:true,run:()=>onEdit(fix.pin)});
-    if(onExport&&!report.driven)steps.push({id:'export',label:'Export to your robot',primary:report.level==='ok',run:onExport});
+    if(onExport&&!report.driven)steps.push({id:'export',label:'Export autonomous',primary:report.level==='ok',run:onExport});
     if(onOutput)steps.push({id:'output',label:'See each step',primary:false,run:onOutput});
     return steps;
   }
