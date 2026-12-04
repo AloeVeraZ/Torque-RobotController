@@ -325,7 +325,7 @@
         selectionKey=key;disabledChecks=new Set(host.excludedChecks?.()||[]);
         runChoice=localStorage.getItem('torque-chassis-view');
       }
-      if(!active)custom=runChoice?runChoice==='custom':disabledChecks.size>0||document.documentElement.dataset.workspaceMode==='advanced';
+      if(!active)custom=runChoice?runChoice==='custom':disabledChecks.size>0;
       const evidence={...host.evidence?.(),source};
       live??=liveState(project,chassis(),host.debug(),source);
       const hub=imuCal().CHECKS.map(item=>({...item,blocked:source==='control-hub'?(item.id==='imu-still'?live.hub:live.motion):''}));
@@ -426,7 +426,7 @@
           </div>
           <p role="status" data-hardware-status>${esc(active?.text||(noticeTarget===host.targetKey()?notice:''))}</p>
         </details>
-        ${advanced.length?`<details data-hardware-advanced><summary>Advanced drivetrain procedures</summary>
+        ${advanced.length?`<details data-hardware-advanced data-advanced-only><summary>Advanced drivetrain procedures</summary>
         <label>Procedure<select data-hardware-procedure${inUse?' disabled':''}>${advanced.map(r=>`<option value="${r.id}"${chosen?.id===r.id?' selected':''}>${esc(r.title)}</option>`).join('')}</select></label>
         <p class="hint">${esc(chosen?.reason||chosen?.detail||'')}</p>${button('optional',chosen?.id||'','Open procedure',inUse||!chosen?.ready)}</details>`:''}`:''}`;
       if(markup===next)return;
@@ -553,7 +553,6 @@
         if(checks.length||odometry.length)host.openGeneral?.({checks:checks.map(i=>i.id),odometry});
       }
     });
-    box.ownerDocument.addEventListener('workspace-mode-change',paint);
     return {refresh(){if(host.isVisible?.()===false)stop();else paint();},stop,busy:()=>!!active};
   }
   return {create,availability,hubImuName,association,turnMetrics,poseError,linePlan,diagnostic,positionSource,resultLines,optionalReadiness};

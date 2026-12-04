@@ -111,7 +111,9 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     await page.locator('[data-turret-second-off="0"]').click();await page.waitForTimeout(250);assert.equal((await project()).mechanisms.shooters[0].turretMotor2,undefined);
     // Every number a tile runs on is an input there, and there is no tile of read-only numbers.
     assert.equal(await page.locator('#mech-stats dl').count(),0,'no read-only numbers');assert.equal(await page.locator('[data-garage="timing"]').count(),0,'their tile is gone');
-    await tile('shooter:0');for(const id of ['#mech-rpm','#mech-spinup','#mech-pidf-p','#mech-pidf-f'])assert.ok(await page.locator(id).isVisible(),id+' on the shooter');
+    await tile('shooter:0');assert.ok(await page.locator('#mech-rpm').isVisible());assert.ok(await page.locator('#mech-pidf-p').isHidden());
+    await page.click('#more');await page.click('#menu-advanced');await page.keyboard.press('Escape');
+    for(const id of ['#mech-rpm','#mech-spinup','#mech-pidf-p','#mech-pidf-f'])assert.ok(await page.locator(id).isVisible(),id+' on the shooter');
     await page.fill('#mech-rpm','2500');await page.press('#mech-rpm','Tab');await page.fill('#mech-spinup','1.2');await page.press('#mech-spinup','Tab');await page.fill('#mech-pidf-p','12');await page.press('#mech-pidf-p','Tab');await page.waitForTimeout(300);
     {const p=await project();assert.equal(p.mechanisms.shooter.rpm,2500);assert.equal(p.mechanisms.shooter.spinUp,1.2);assert.deepEqual(p.mechanisms.shooter.pidf,{p:12,i:0,d:0,f:0});}
     await page.fill('#mech-pidf-p','');await page.press('#mech-pidf-p','Tab');await page.waitForTimeout(200);assert.equal((await project()).mechanisms.shooter.pidf,undefined,'empty: the SDK default');

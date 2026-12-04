@@ -22,14 +22,17 @@ class Library {
     }
   }
   list(ssid=''){return [...this.data.robots].sort((a,b)=>Number(b.ssid===ssid&&!!ssid)-Number(a.ssid===ssid&&!!ssid)||(b.lastOpened||0)-(a.lastOpened||0)||a.name.localeCompare(b.name));}
-  get(id){const p=this.data.robots.find(p=>p.id===id);if(!p)throw Error('Saved robot was not found.');return p;}
-  upsert(input,{opened=false,title=''}={}){
+  find(id){return this.data.robots.find(p=>p.id===id);}
+  get(id){const p=this.find(id);if(!p)throw Error('Saved robot was not found.');return p;}
+  upsert(input,{opened=false,connected=false,title=''}={}){
     const url=normalizeUrl(input.url),ssid=cleanSsid(input.ssid),typed=String(input.name||'').trim().slice(0,90);
     const old=input.id?this.get(input.id):this.data.robots.find(p=>p.url===url&&p.ssid===ssid);
     // A typed name always wins over the website title; echoing back an automatic name keeps it automatic.
     const explicit=!!typed&&!(old?.autoName&&typed===old.name),kind=['web','ftc'].includes(input.kind)?input.kind:input.kind==='auto'?undefined:old?.url===url?old.kind:undefined;
     const controllerCount=input.controllerCount===undefined?old?.controllerCount||1:Number(input.controllerCount);if(![1,2].includes(controllerCount))throw Error('Choose one or two controllers.');
     const p={id:old?.id||randomUUID(),name:explicit?typed:title.slice(0,90)||old?.name||ssid||new URL(url).hostname,url,ssid,controllerCount,autoName:!explicit,createdAt:old?.createdAt||Date.now(),lastOpened:opened?Date.now():old?.lastOpened||0};
+    if(connected)p.lastConnectedAt=Date.now();
+    else if(old?.lastConnectedAt)p.lastConnectedAt=old.lastConnectedAt;
     if(kind)p.kind=kind;
     this.data.robots=this.data.robots.filter(p2=>p2.id!==p.id);this.data.robots.push(p);if(opened)this.data.lastId=p.id;this.save();return p;
   }

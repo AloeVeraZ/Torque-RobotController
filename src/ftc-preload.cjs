@@ -4,6 +4,7 @@ const {contextBridge,ipcRenderer}=require('electron');
 const listen=(name,fn)=>{const cb=(_e,value)=>fn(value);ipcRenderer.on(name,cb);return()=>ipcRenderer.removeListener(name,cb);};
 contextBridge.exposeInMainWorld('ftcHost',{
   info:()=>ipcRenderer.invoke('ftc-info'),
+  connected:()=>ipcRenderer.send('ftc-connected'),
   controllerCapture:slot=>ipcRenderer.invoke('ftc-controller-capture',slot),
   send:bytes=>ipcRenderer.send('ftc-send',bytes),
   onPacket:fn=>listen('ftc-packet',bytes=>fn(new Uint8Array(bytes))),

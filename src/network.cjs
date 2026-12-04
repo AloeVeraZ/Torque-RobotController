@@ -1,15 +1,12 @@
 'use strict';
-const {execFile,spawn}=require('node:child_process');const {promisify}=require('node:util');const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');const {randomUUID}=require('node:crypto');const {cleanSsid}=require('./library.cjs');
+const {execFile,spawn}=require('node:child_process');const {promisify}=require('node:util');const os=require('node:os'),path=require('node:path');const {cleanSsid}=require('./library.cjs');
 const nativeRun=promisify(execFile);
 function splitEscaped(line){const out=[];let value='',escaped=false;for(const c of line){if(escaped){value+=c;escaped=false;}else if(c==='\\')escaped=true;else if(c===':'){out.push(value);value='';}else value+=c;}out.push(value);return out;}
-const xml=s=>String(s).replace(/[<>&'\"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;',"'":'&apos;','"':'&quot;'}[c]));
 // Signal as 1–4 bars, the way the system's own menus draw it: from a percent (Windows, Linux) or from dBm (macOS).
 const barsFromPercent=p=>Number.isFinite(p)&&p>0?p>=75?4:p>=50?3:p>=25?2:1:0,barsFromRssi=r=>Number.isFinite(r)&&r<0?r>=-55?4:r>=-67?3:r>=-75?2:1:0;
-// macOS keeps the joined network's name from apps that lack location access, but still gives its channel and signal; the name is
-// then the network on that channel in the system's last scan whose signal is closest. Never throws: an empty answer means unknown.
-const MAC_CURRENT=`ObjC.import('CoreWLAN'); const i=$.CWWiFiClient.sharedWiFiClient.interface; let out={rssi:0,channel:0,name:''}; if(i&&!i.isNil()){const ch=i.wlanChannel,c=ch.isNil()?0:Number(ch.channelNumber),rssi=Number(i.rssiValue);let name=ObjC.unwrap(i.ssid)||'';
-if(!name&&c){const list=i.cachedScanResults;let best=null;if(list&&!list.isNil())for(const n of list.allObjects.js){const w=n.wlanChannel;if(w.isNil()||Number(w.channelNumber)!==c)continue;const s=ObjC.unwrap(n.ssid);if(!s)continue;const d=Math.abs(Number(n.rssiValue)-rssi);if(!best||d<best.d)best={s,d};}name=best?best.s:'';}
-out={rssi,channel:c,name};} JSON.stringify(out);`;
+// Only the current interface may identify the active network. A nearby access point can share its channel and signal.
+const MAC_CURRENT=`ObjC.import('CoreWLAN');function run(argv){const i=$.CWWiFiClient.sharedWiFiClient.interfaceWithName($(argv[0]));if(!i||i.isNil())return '{}';const ch=i.wlanChannel;return JSON.stringify({rssi:Number(i.rssiValue),channel:ch.isNil()?0:Number(ch.channelNumber),name:ObjC.unwrap(i.ssid)||''});}`;
+const MAC_DISCONNECT=`ObjC.import('CoreWLAN');function run(argv){const i=$.CWWiFiClient.sharedWiFiClient.interfaceWithName($(argv[0]));if(!i||i.isNil())throw Error('Wi-Fi interface is unavailable');const ssid=ObjC.unwrap(i.ssid);if(ssid&&ssid!=='<redacted>'&&ssid!==argv[1])throw Error('The network has changed');i.disassociate;}`;
 // The system's networks from its last scan (CoreWLAN cachedScanResults), and a fresh scan; both as [{ssid, signal (dBm), security}].
 const MAC_NETWORK=`n=>({ssid:ObjC.unwrap(n.ssid)||'',signal:Number(n.rssiValue),security:n.supportsSecurity(0)?'':'Secured'})`;
 const MAC_CACHED=`ObjC.import('CoreWLAN'); const iface=$.CWWiFiClient.sharedWiFiClient.interface; const list=iface&&!iface.isNil()?iface.cachedScanResults:null; JSON.stringify(list&&!list.isNil()?list.allObjects.js.map(${MAC_NETWORK}).filter(n=>n.ssid):[]);`;
@@ -29,7 +26,7 @@ function mergeNetworks(previous,incoming,{connected='',partial=false}={}){
   const list=strongestFirst((incoming||[]).filter(n=>n&&typeof n.ssid==='string'));
   if(partial)for(const n of previous||[])if(!list.some(r=>r.ssid===n.ssid))list.push(n);
   if(connected&&!list.some(n=>n.ssid===connected))list.push({ssid:connected,signal:null,security:''});
-  const rows=list.map((n,i)=>({...n,active:connected?n.ssid===connected:!!n.active,bars:barsOf(n.signal),order:i}));
+  const rows=list.map((n,i)=>({...n,active:!!connected&&n.ssid===connected,bars:barsOf(n.signal),order:i}));
   const old=n=>place.has(n.ssid)?place.get(n.ssid):Infinity;
   rows.sort((a,b)=>Number(b.active)-Number(a.active)||b.bars-a.bars||old(a)-old(b)||a.order-b.order);
   return rows.map(({order,...n})=>n);
@@ -68,49 +65,56 @@ class WifiScanHelper {
 }
 function wifiError(message,code='NETWORK_ERROR'){const e=Error(message);e.code=code;return e;}
 class Network {
-  constructor({platform=process.platform,runner=nativeRun,spawner=spawn,sleep=ms=>new Promise(r=>setTimeout(r,ms)),interfaces=()=>os.networkInterfaces()}={}){this.platform=platform;this.runner=runner;this.sleep=sleep;this.interfaces=interfaces;this.busy=false;this.saved$=null;this.joined=null;this.scanning=null;this.scanHelper=new WifiScanHelper(spawner);}
+  constructor({platform=process.platform,runner=nativeRun,spawner=spawn,sleep=ms=>new Promise(r=>setTimeout(r,ms)),interfaces=()=>os.networkInterfaces()}={}){this.platform=platform;this.runner=runner;this.sleep=sleep;this.interfaces=interfaces;this.busy=false;this.saved$=null;this.scanning=null;this.scanHelper=new WifiScanHelper(spawner);}
   async run(file,args,timeout=5000){return (await this.runner(file,args,{timeout,maxBuffer:500000,windowsHide:true,env:{...process.env,LC_ALL:'C',LANG:'C'}})).stdout.trim();}
-  async status(){
+  async status(deviceName=''){
     try{
       if(this.platform==='linux'){
         const rows=(await this.run('nmcli',['-t','--escape','yes','-f','DEVICE,TYPE,STATE,CONNECTION','device','status'])).split('\n').map(splitEscaped);
-        const device=rows.find(r=>r[1]==='wifi'&&r[2]==='connected')||rows.find(r=>r[1]==='wifi');
+        const wifi=rows.filter(r=>r[1]==='wifi'&&(!deviceName||r[0]===deviceName));
+        const device=wifi.find(r=>r[2]==='connected')||wifi[0];
         let ssid='';if(device?.[2]==='connected'){const uuid=await this.run('nmcli',['-g','GENERAL.CON-UUID','device','show',device[0]]);ssid=splitEscaped(await this.run('nmcli',['-g','802-11-wireless.ssid','connection','show','uuid',uuid])).join(':');}
         const bars=ssid?barsFromPercent(Number(splitEscaped((await this.run('nmcli',['-t','--escape','yes','-f','IN-USE,SIGNAL','device','wifi','list','--rescan','no']).catch(()=>'')).split('\n').find(l=>l.startsWith('*'))||'')[1])):0;
         return {available:!!device,connected:!!ssid,ssid,device:device?.[0]||'',native:true,...(bars?{bars}:{})};
       }
       if(this.platform==='win32'){
-        const s=await this.run('netsh',['wlan','show','interfaces']);const active=s.split(/(?=^\s*Name\s*:)/m).find(block=>/^\s*SSID\s*:\s*\S/m.test(block))||'',ssid=active.match(/^\s*SSID\s*:\s*(.+)$/m)?.[1]?.trim()||'';const bars=ssid?barsFromPercent(Number(active.match(/^\s*Signal\s*:\s*(\d+)\s*%/m)?.[1])):0;return {available:!s.includes('no wireless interface'),connected:!!ssid,ssid,device:active.match(/^\s*Name\s*:\s*(.+)$/m)?.[1]?.trim()||'',native:true,...(bars?{bars}:{})};
+        const s=await this.run('netsh',['wlan','show','interfaces']);
+        const adapters=s.split(/(?=^[ \t]*Name[ \t]*:)/m).filter(b=>/^[ \t]*Name[ \t]*:/m.test(b));
+        const rows=adapters.map(block=>{
+          const name=block.match(/^[ \t]*Name[ \t]*:[ \t]*(.*)$/m)?.[1].trim()||'';
+          const reported=block.match(/^[ \t]*SSID[ \t]*:[ \t]*(.*)$/m)?.[1].trim()||'';
+          const state=block.match(/^[ \t]*State[ \t]*:[ \t]*(.*)$/m)?.[1].trim();
+          const ssid=reported==='<redacted>'?'':reported,connected=state?state.toLowerCase()==='connected':!!ssid;
+          const bars=connected?barsFromPercent(Number(block.match(/^[ \t]*Signal[ \t]*:[ \t]*(\d+)[ \t]*%/m)?.[1])):0;
+          return {available:true,connected,ssid:connected?ssid:'',device:name,native:true,...(connected&&!ssid?{nameHidden:true}:{}),...(bars?{bars}:{})};
+        });
+        return (deviceName?rows.find(r=>r.device===deviceName):rows.find(r=>r.connected)||rows[0])||{available:false,connected:false,ssid:'',device:'',native:true};
       }
       if(this.platform==='darwin'){
-        const ports=await this.run('/usr/sbin/networksetup',['-listallhardwareports']);const device=ports.match(/Hardware Port: (?:Wi-Fi|AirPort)\r?\nDevice: (\S+)/)?.[1]||'en0';
-        const raw=await this.run('/usr/sbin/networksetup',['-getairportnetwork',device]);const ssid=raw.match(/Current Wi-Fi Network: (.+)/)?.[1]||'';
-        // Newer macOS keeps a network's name from apps (it answers "not associated" while connected). CoreWLAN still gives the signal and
-        // channel, and the name from the last scan (MAC_CURRENT). A Control Hub's network (192.168.43.x) or a Robot Controller phone's
-        // (192.168.49.x) is known by the interface's address; a network this app joined keeps the name it was joined by.
-        const here=await this.run('/usr/bin/osascript',['-l','JavaScript','-e',MAC_CURRENT],4000).then(JSON.parse).catch(()=>({})),bars=barsFromRssi(Number(here?.rssi)),sig=bars?{bars}:{};
-        if(ssid)return {available:true,connected:true,ssid,device,native:true,...sig};
-        const ip=(this.interfaces()[device]||[]).find(a=>a&&a.family==='IPv4'&&!a.internal)?.address||'',net3=ip.split('.').slice(0,3).join('.'),hub=net3==='192.168.43',phone=net3==='192.168.49',robot=hub||phone?{robotHost:hub?'192.168.43.1':'192.168.49.1'}:{};
-        if(!ip){this.joined=null;return {available:true,connected:false,ssid:'',device,native:true};}
-        if(this.joined&&(this.joined.net3??=net3)===net3)return {available:true,connected:true,ssid:this.joined.ssid,device,native:true,nameHidden:true,...sig,...robot};
-        this.joined=null;let seen='';try{seen=typeof here?.name==='string'?cleanSsid(here.name):'';}catch{}
-        if(seen||hub||phone)return {available:true,connected:true,ssid:seen||(hub?'FTC-robot':'DIRECT-robot'),device,native:true,nameHidden:true,...sig,...robot};
-        // Connected, but nothing says to which network.
-        if(bars)return {available:true,connected:true,ssid:'',device,native:true,nameHidden:true,...sig};
-        return {available:true,connected:!!ssid,ssid,device,native:true};
+        const ports=await this.run('/usr/sbin/networksetup',['-listallhardwareports']);
+        const devices=Array.from(ports.matchAll(/Hardware Port: (?:Wi-Fi|AirPort)\r?\nDevice: (\S+)/g),m=>m[1]);
+        const device=deviceName?devices.find(name=>name===deviceName):devices[0];
+        if(!device)return {available:false,connected:false,ssid:'',device:'',native:true};
+        const raw=await this.run('/usr/sbin/networksetup',['-getairportnetwork',device]);
+        const here=await this.run('/usr/bin/osascript',['-l','JavaScript','-e',MAC_CURRENT,device],4000).then(JSON.parse).catch(()=>({}));
+        const ssid=[raw.match(/Current Wi-Fi Network: (.+)/)?.[1],here.name].find(n=>typeof n==='string'&&n&&n!=='<redacted>')||'';
+        const bars=barsFromRssi(Number(here.rssi)),linked=!!ssid||!!(bars&&here.channel)||/status: active/.test(await this.run('/sbin/ifconfig',[device]).catch(()=>''));
+        const ip=(this.interfaces()[device]||[]).find(a=>a.family==='IPv4'&&!a.internal)?.address||'';
+        const subnet=ip.split('.').slice(0,3).join('.'),robot=linked&&['192.168.43','192.168.49'].includes(subnet)?{robotHost:subnet+'.1'}:{};
+        return {available:true,connected:linked,ssid,device,native:true,...(linked&&!ssid?{nameHidden:true}:{}),...(linked&&bars?{bars}:{}),...robot};
       }
     }catch{}
     return {available:false,connected:false,ssid:'',native:false,message:'Wi-Fi details are unavailable. Open system Wi-Fi settings, or use Ethernet.'};
   }
   // The networks this computer already knows, by name only: Torque never reads a password. The system keeps those, and its own join
-  // command uses them. Answers a Map of network name to the system's name for it (a Windows profile, a NetworkManager connection),
+  // command uses them. Answers a Map of network name to its Windows profile name or NetworkManager UUID,
   // kept for 30 s. Never throws: a system that cannot say gives an empty map.
-  savedMap(){
-    if(this.saved$&&Date.now()-this.saved$.at<30000)return this.saved$.map;
+  savedMap(fresh=false){
+    if(!fresh&&this.saved$&&Date.now()-this.saved$.at<30000)return this.saved$.map;
     const map=this.readSaved().catch(()=>new Map());const entry={at:Date.now(),map};this.saved$=entry;
     return map.then(m=>{if(!m.size&&this.saved$===entry)this.saved$=null;return m;});
   }
-  async saved(){return [...(await this.savedMap()).keys()];}
+  async saved(fresh=false){return [...(await this.savedMap(fresh)).keys()];}
   async readSaved(){
     const out=new Map();
     if(this.platform==='darwin'){
@@ -121,12 +125,12 @@ class Network {
       const raw=await this.run('netsh',['wlan','show','profiles']);
       const names=raw.split('\n').map(l=>l.match(/Profile\s*:\s*(.+?)\s*$/)?.[1]).filter(Boolean);
       // A profile is usually named for its network, but not always: its own page says which network it is.
-      const ssids=await Promise.all(names.map(n=>this.run('netsh',['wlan','show','profile',`name=${n}`]).then(t=>t.match(/^\s*SSID name\s*:\s*"(.*)"\s*$/m)?.[1]||n).catch(()=>n)));
+      const ssids=await Promise.all(names.map(n=>this.run('netsh',['wlan','show','profile',`name=${n}`]).then(t=>t.match(/^\s*SSID name\s*:\s*"(.*)"\s*$/m)?.[1]||'').catch(()=>'')));
       names.forEach((n,i)=>{if(ssids[i]&&!out.has(ssids[i]))out.set(ssids[i],n);});
     }else if(this.platform==='linux'){
       const rows=(await this.run('nmcli',['-t','--escape','yes','-f','UUID,TYPE,NAME','connection','show'])).split('\n').map(splitEscaped).filter(r=>['wifi','802-11-wireless'].includes(r[1]));
-      const ssids=await Promise.all(rows.map(r=>this.run('nmcli',['-g','802-11-wireless.ssid','connection','show','uuid',r[0]]).then(t=>splitEscaped(t).join(':')).catch(()=>r[2])));
-      rows.forEach((r,i)=>{if(ssids[i]&&!out.has(ssids[i]))out.set(ssids[i],r[2]);});
+      const ssids=await Promise.all(rows.map(r=>this.run('nmcli',['-g','802-11-wireless.ssid','connection','show','uuid',r[0]]).then(t=>splitEscaped(t).join(':')).catch(()=>'')));
+      rows.forEach((r,i)=>{if(ssids[i]&&!out.has(ssids[i]))out.set(ssids[i],r[0]);});
     }
     return out;
   }
@@ -192,62 +196,77 @@ class Network {
     if(!entries.length&&/location/i.test(raw))throw wifiError('Windows needs Location access to list Wi-Fi networks. Turn on Settings › Privacy & security › Location and “Let desktop apps access your location”.','SYSTEM_WIFI');
     return strongestFirst(entries);
   }
-  async join(ssid,password=''){
-    ssid=cleanSsid(ssid);if(!ssid)throw wifiError('Choose a Wi-Fi network.');if(typeof password!=='string'||/[\r\n\0]/.test(password)||password.length>128)throw wifiError('Invalid Wi-Fi password.');
-    if(this.busy)throw wifiError('A Wi-Fi connection is already in progress.');this.busy=true;
+  async join(ssid){
+    ssid=cleanSsid(ssid);if(!ssid)throw wifiError('Choose a Wi-Fi network.');
+    if(this.busy)throw wifiError('A Wi-Fi change is already in progress.');
+    this.busy=true;
+    const system=()=>wifiError(`Use system Wi-Fi settings to join ${ssid}.`,'SYSTEM_WIFI');
     try{
-      const current=await this.status();if(current.ssid===ssid)return current;
-      // With no password, only a network the system has saved is tried: its own join uses the saved password, which Torque never sees.
-      const known=password?undefined:(await this.savedMap()).get(ssid);
-      if(this.platform==='linux')await this.joinLinux(ssid,password,current);
-      else if(this.platform==='win32')await this.joinWindows(ssid,password,known);
-      else if(this.platform==='darwin'){
-        if(!password&&known===undefined)throw wifiError('Enter this network’s password, or connect using system Wi-Fi settings.','NEEDS_PASSWORD');
-        // networksetup says what went wrong in words and still exits clean.
-        const said=await this.run('/usr/sbin/networksetup',['-setairportnetwork',current.device||'en0',ssid,...(password?[password]:[])],35000);
-        if(!password&&/could not find/i.test(said))throw wifiError(`Torque could not find ${ssid} nearby.`,'JOIN_FAILED');
-        if(/could not find|failed to join|error/i.test(said))throw wifiError(said.split('\n')[0].slice(0,200));
-        // Newer macOS will not say which network this is afterwards, so the one just joined is remembered; it counts once the interface has its address.
-        this.joined={ssid};await this.sleep(1500);let result=await this.status();for(let i=0;i<16&&result.ssid!==ssid;i++){this.joined={ssid};await this.sleep(500);result=await this.status();}
-        if(result.ssid!==ssid){this.joined=null;throw wifiError('The network switch has not completed. Check system Wi-Fi settings and try again.');}return result;
-      }else throw wifiError('Use system Wi-Fi settings on this device.','SYSTEM_WIFI');
-      const result=await this.status();if(result.ssid!==ssid)throw wifiError('The network switch has not completed. Check system Wi-Fi settings and try again.');return result;
-    }catch(e){if(['NEEDS_PASSWORD','SYSTEM_WIFI','JOIN_FAILED'].includes(e.code))throw e;throw wifiError('Could not join Wi-Fi. Check the password, signal, and system network permissions.','NEEDS_PASSWORD');}finally{this.busy=false;}
+      const current=await this.status();
+      if(current.connected&&current.ssid===ssid)return current;
+      if(!current.available||!current.device)throw system();
+      const profile=(await this.savedMap(true)).get(ssid);
+      if(this.platform==='win32'){
+        // netsh connects by profile name; the SSID can differ from that name.
+        if(!profile)throw system();
+        const said=await this.run('netsh',['wlan','connect',`name=${profile}`,`ssid=${ssid}`,`interface=${current.device}`],10000);
+        if(/not available/i.test(said))throw wifiError(`${ssid} is out of reach.`,'JOIN_FAILED');
+        if(/not found|fail|error/i.test(said))throw system();
+      }else if(this.platform==='linux'||this.platform==='darwin'){
+        if(!profile){
+          const ap=(await this.scan({cached:true})).find(n=>n.ssid===ssid);
+          if(!ap||!['','--'].includes(ap.security))throw system();
+        }
+        if(this.platform==='linux'){
+          const args=profile?['connection','up','uuid',profile]:['device','wifi','connect',ssid];
+          await this.run('nmcli',['--wait','30',...args,'ifname',current.device],35000);
+        }else{
+          const said=await this.run('/usr/sbin/networksetup',['-setairportnetwork',current.device,ssid],35000);
+          if(/could not find/i.test(said))throw wifiError(`${ssid} is out of reach.`,'JOIN_FAILED');
+          if(/fail|error/i.test(said))throw system();
+        }
+      }else throw system();
+      const result=await this.waitForChange(s=>s.connected&&s.ssid===ssid);
+      if(result.connected&&result.ssid===ssid)return result;
+      throw system();
+    }catch(e){
+      if(['JOIN_FAILED','SYSTEM_WIFI'].includes(e.code))throw e;
+      if(/no suitable|timed? ?out|timeout|not available/i.test(e.stderr||e.message))throw wifiError(`Could not reach ${ssid}. Check that it is nearby and try again.`,'JOIN_FAILED');
+      throw system();
+    }finally{this.busy=false;this.saved$=null;}
   }
-  async joinLinux(ssid,password,current){
-    if(!current.device)throw wifiError('No Wi-Fi adapter was found.','SYSTEM_WIFI');
-    const rows=(await this.run('nmcli',['-t','--escape','yes','-f','UUID,TYPE,NAME','connection','show'])).split('\n').map(splitEscaped).filter(r=>['wifi','802-11-wireless'].includes(r[1]));let uuid='';
-    for(const r of rows){if(splitEscaped(await this.run('nmcli',['-g','802-11-wireless.ssid','connection','show','uuid',r[0]])).join(':')===ssid){uuid=r[0];break;}}
-    if(!uuid){
-      const networks=await this.scan(),ap=networks.find(n=>n.ssid===ssid);const secured=ap?!!ap.security&&ap.security!=='--':true;
-      if(secured&&!password)throw wifiError('Enter the Wi-Fi password for this robot network.','NEEDS_PASSWORD');
-      if(ap?.security?.includes('802.1X'))throw wifiError('Set up this enterprise network in system Wi-Fi settings.','SYSTEM_WIFI');
-      uuid=randomUUID();await this.run('nmcli',['connection','add','type','wifi','ifname',current.device,'con-name',`Deck Robot ${ssid}`,'ssid',ssid,'connection.uuid',uuid,'connection.autoconnect','no','connection.permissions',`user:${os.userInfo().username}`]);
-      if(secured)await this.run('nmcli',['connection','modify','uuid',uuid,'wifi-sec.key-mgmt',ap?.security==='WPA3'?'sae':'wpa-psk','wifi-sec.psk-flags','0']);
-    }
-    if(password){
-      const dir=await fs.mkdtemp(path.join(os.tmpdir(),'deck-wifi-'));const secret=path.join(dir,'secret');
-      try{await fs.chmod(dir,0o700);await fs.writeFile(secret,`802-11-wireless-security.psk:${password}\n`,{mode:0o600});await this.run('nmcli',['--wait','30','connection','up','uuid',uuid,'ifname',current.device,'passwd-file',secret],35000);}finally{await fs.unlink(secret).catch(()=>{});await fs.rmdir(dir).catch(()=>{});}
-    }else{try{await this.run('nmcli',['--wait','30','connection','up','uuid',uuid,'ifname',current.device],35000);}catch(e){
-      // Only a refusal for lack of a password sends the person to the password box; a network that is out of reach says so.
-      if(/secrets|password|psk|authenticat|802-1x|no suitable/i.test(`${e.stderr||''} ${e.message||''}`))throw wifiError('This saved network needs its Wi-Fi password.','NEEDS_PASSWORD');
-      throw wifiError(`Torque could not join ${ssid}. Move closer to it and try again.`,'JOIN_FAILED');}}
+  async disconnect(target){
+    const ssid=typeof target==='string'?cleanSsid(target):'';
+    const hiddenDevice=target?.ssid===''&&typeof target.device==='string'?target.device:'';
+    if(!ssid&&!hiddenDevice)throw wifiError('Use system Wi-Fi settings to disconnect this network.','SYSTEM_WIFI');
+    if(this.busy)throw wifiError('A Wi-Fi change is already in progress.');
+    this.busy=true;
+    try{
+      const current=await this.status();
+      if(!current.available||!current.device)throw wifiError('Use system Wi-Fi settings to check the current network.','SYSTEM_WIFI');
+      if(hiddenDevice&&(current.device!==hiddenDevice||!current.connected||!current.nameHidden||current.ssid))throw wifiError('Your Wi-Fi connection changed. Select it again to disconnect.','NETWORK_CHANGED');
+      if(!hiddenDevice&&current.nameHidden)throw wifiError('Use system Wi-Fi settings to check the current network.','SYSTEM_WIFI');
+      if(!current.connected)return current;
+      if(ssid&&current.ssid!==ssid)throw wifiError('Your Wi-Fi network changed. Select the current network to disconnect.','NETWORK_CHANGED');
+      if(this.platform==='linux')await this.run('nmcli',['--wait','10','device','disconnect',current.device],12000);
+      else if(this.platform==='win32')await this.run('netsh',['wlan','disconnect',`interface=${current.device}`],10000);
+      else if(this.platform==='darwin')await this.run('/usr/bin/osascript',['-l','JavaScript','-e',MAC_DISCONNECT,current.device,ssid]);
+      else throw wifiError('Use system Wi-Fi settings to disconnect.','SYSTEM_WIFI');
+      const done=s=>s.native&&s.available&&(!s.connected||!!ssid&&!!s.ssid&&s.ssid!==ssid);
+      const result=await this.waitForChange(done,{allowHidden:!!hiddenDevice,device:current.device});
+      if(done(result))return this.status();
+      throw wifiError('The system could not confirm the disconnection. Check system Wi-Fi settings.','SYSTEM_WIFI');
+    }catch(e){
+      if(e.code==='SYSTEM_WIFI'||e.code==='NETWORK_CHANGED')throw e;
+      throw wifiError('Use system Wi-Fi settings to disconnect this network.','SYSTEM_WIFI');
+    }finally{this.busy=false;}
   }
-  async joinWindows(ssid,password,known){
-    const ap=(await this.windowsNetworks().catch(()=>[])).find(n=>n.ssid===ssid),open=ap?.security==='Open';
-    if(password||open){
-      if(password&&/enterprise|802\.1x/i.test(ap?.security||''))throw wifiError('Set up this enterprise network in system Wi-Fi settings.','SYSTEM_WIFI');
-      const dir=await fs.mkdtemp(path.join(os.tmpdir(),'deck-wifi-')),file=path.join(dir,'network.xml');
-      const authentication=open?'open':/WPA3/i.test(ap?.security||'')?'WPA3SAE':'WPA2PSK';
-      const key=open?'':`<sharedKey><keyType>passPhrase</keyType><protected>false</protected><keyMaterial>${xml(password)}</keyMaterial></sharedKey>`;
-      const body=`<?xml version="1.0"?><WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1"><name>${xml(ssid)}</name><SSIDConfig><SSID><name>${xml(ssid)}</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>manual</connectionMode><MSM><security><authEncryption><authentication>${authentication}</authentication><encryption>${open?'none':'AES'}</encryption><useOneX>false</useOneX></authEncryption>${key}</security></MSM></WLANProfile>`;
-      try{await fs.writeFile(file,body,{mode:0o600});await this.run('netsh',['wlan','add','profile',`filename=${file}`,'user=current']);}finally{await fs.unlink(file).catch(()=>{});await fs.rmdir(dir).catch(()=>{});}
+  async waitForChange(done,{allowHidden=false,device=''}={}){
+    let state=await this.status(device);
+    for(let i=0;i<12&&!done(state)&&(allowHidden||!state.nameHidden)&&state.available;i++){
+      await this.sleep(500);state=await this.status(device);
     }
-    if(!password&&!open&&known===undefined)throw wifiError('Enter this network’s password, or join it in system Wi-Fi settings.','NEEDS_PASSWORD');
-    const out=await this.run('netsh',['wlan','connect',`name=${known||ssid}`,`ssid=${ssid}`],10000);
-    if(!password&&known!==undefined&&/not available/i.test(out))throw wifiError(`Torque could not join ${ssid}. Move closer to it and try again.`,'JOIN_FAILED');
-    if(/not found|failed|error|not available/i.test(out))throw wifiError('Join this network in system Wi-Fi settings or enter its password.','NEEDS_PASSWORD');
-    for(let i=0;i<12;i++){if((await this.status()).ssid===ssid)return;await new Promise(r=>setTimeout(r,500));}
+    return state;
   }
 }
-module.exports={Network,WifiScanHelper,mergeNetworks,splitEscaped,xml};
+module.exports={Network,WifiScanHelper,mergeNetworks,splitEscaped};

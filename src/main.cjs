@@ -1,7 +1,7 @@
 'use strict';
 const BugReport=require('./bug-report.cjs');
 const {app,BrowserWindow,WebContentsView,ipcMain,screen,Menu,shell,powerMonitor,powerSaveBlocker,utilityProcess,dialog,net,systemPreferences,nativeTheme}=require('electron');
-const fs=require('node:fs'),path=require('node:path');const {execFile}=require('node:child_process');const {promisify}=require('node:util');const {createHash,randomUUID}=require('node:crypto');
+const fs=require('node:fs'),path=require('node:path');const {execFile,spawn}=require('node:child_process');const {promisify}=require('node:util');const {createHash,randomUUID}=require('node:crypto');
 const {Library,normalizeUrl,cleanSsid}=require('./library.cjs');const {Network,mergeNetworks}=require('./network.cjs');const {RobotProxy}=require('./robot-proxy.cjs');const {FtcSocket,UsbFtcSocket,probeFtc,findFtc,usbHold,sharedLink}=require('./ftc.cjs');
 const {Updater,prepareInstall,launchInstall,pruneStages}=require('./updater.cjs');const {shortcut}=require('./shortcuts.cjs');let build={};try{build=JSON.parse(fs.readFileSync(path.join(__dirname,'../build.json'),'utf8'));}catch{}const meta=require('../package.json');let updater;
 const {identifyHardware,detectHardware}=require('./hardware.cjs');let device=identifyHardware();
@@ -251,8 +251,9 @@ function keys(contents,{shell=false}={}){contents.on('before-input-event',(event
 function robotEscape(contents){keys(contents);contents.on('dom-ready',()=>sendTouchKeyboard(contents));contents.on('zoom-changed',(_event,direction)=>setZoom(direction==='in'?1:-1));contents.on('did-finish-load',()=>applyZoom(contents));contents.on('before-input-event',(_event,input)=>{if(input.type==='keyDown'&&input.key==='Escape')robotKeyboard?.hide();});contents.on('did-start-navigation',(_event,_url,inPlace,mainFrame)=>{if(mainFrame&&!inPlace)robotKeyboard?.hide({focus:false});});}
 handle('robot-fullscreen',setRobotFullscreen);
 ipcMain.handle('robot-fullscreen-exit',async e=>{if(e.sender!==robotExitView?.webContents||e.senderFrame!==e.sender.mainFrame)throw Error('Only the fullscreen exit button can restore this view.');await setRobotFullscreen(false);});
-async function refreshNetwork(){
-  const next=await network.status(),previous=currentNetwork;currentNetwork=next;
+async function refreshNetwork(){return applyNetworkStatus(await network.status());}
+async function applyNetworkStatus(next){
+  const previous=currentNetwork;currentNetwork=next;
   if(previous&&(next.ssid!==previous.ssid||next.device!==previous.device))finding?.abort();
   // A robot on the USB cable does not care which Wi-Fi this computer is on.
   const expected=isUsb(active?.url||state.robot?.url)?null:active?.ssid||state.robot?.ssid||previous?.ssid;
@@ -303,15 +304,20 @@ async function openRobot(input){
     });
     const allowed=url=>{try{return new URL(url).origin===proxy.origin;}catch{return false;}};
     contents.on('will-navigate',(e,url)=>{if(!allowed(url))e.preventDefault();});
-    contents.on('will-redirect',(e,url)=>{if(!allowed(url)){e.preventDefault();let where='another address';try{const origin=new URL(url).origin;if(origin!=='null')where=origin;}catch{}update({error:`The robot’s page tried to go to ${where}, which is not the robot’s address. To open it anyway, choose Connection settings and enter it under Add a robot.`});}});
+    contents.on('will-redirect',(e,url)=>{if(!allowed(url)){e.preventDefault();let where='another address';try{const origin=new URL(url).origin;if(origin!=='null')where=origin;}catch{}update({error:`The robot’s page tried to go to ${where}, which is not the robot’s address. To open that address, go to Connection settings and enter it under Other connection…`});}});
     contents.setWindowOpenHandler(({url})=>{if(allowed(url))void contents.loadURL(url);return {action:'deny'};});
+    let loadedRobotPage=false,recordedConnection=false;
+    contents.on('did-navigate',(_event,url,status)=>{loadedRobotPage=allowed(url)&&status>=200&&status<400;});
     contents.on('did-start-loading',()=>{if(robotView===view)update({loading:true,error:''});});
     contents.on('did-finish-load',()=>{
-      if(robotView!==view)return;const title=contents.getTitle(),u=new URL(contents.getURL());
+      if(robotView!==view||!allowed(contents.getURL()))return;
+      if(active.id&&!library.find(active.id)){update({loading:false});return;}
+      const title=contents.getTitle(),u=new URL(contents.getURL());
       const robotUrl=proxy.target.origin+u.pathname+u.search+u.hash;
-      const robot=library.upsert({...active,url:robotUrl,kind:'web'},{opened:true,title});active=robot;update({loading:false,title:robot.name,url:robotUrl,robot,kind:'web'});
+      const robot=library.upsert({...active,url:robotUrl,kind:'web'},{opened:true,connected:loadedRobotPage&&!recordedConnection,title});
+      recordedConnection=loadedRobotPage;active=robot;update({loading:false,title:robot.name,url:robotUrl,robot,kind:'web'});
     });
-    contents.on('page-title-updated',(_e,title)=>{if(robotView===view&&active?.id){const robot=library.updateTitle(active.id,title);update({title:robot.name,robot});}});
+    contents.on('page-title-updated',(_e,title)=>{if(robotView===view&&library.find(active?.id)){const robot=library.updateTitle(active.id,title);update({title:robot.name,robot});}});
     contents.on('did-fail-load',(_e,code,message,_url,isMainFrame)=>{if(robotView===view&&isMainFrame&&code!==-3){view.setVisible(false);update({loading:false,error:`Could not open the robot: ${message}`});}});
     contents.on('render-process-gone',()=>{if(robotView===view)void interruptRobot('Robot page closed unexpectedly. Your address is saved. Choose Try again to reconnect.');});
     update({page:'drive',loading:true,url:target.url,title:target.name||'Opening robot',robot:active,error:''});fitView();
@@ -374,6 +380,10 @@ async function openManager(){
   update({manager:true});fitView();void view.webContents.loadURL(localUrl);return true;
 }
 ipcMain.on('ftc-send',(e,bytes)=>{if(robotView&&e.sender===robotView.webContents&&bridge instanceof FtcSocket&&bytes instanceof Uint8Array)bridge.send(bytes);});
+ipcMain.on('ftc-connected',e=>{
+  if(e.sender!==robotView?.webContents||!(bridge instanceof FtcSocket)||!library.find(active?.id))return;
+  active=library.upsert(active,{connected:true});update({robot:active});
+});
 ipcMain.handle('ftc-info',e=>{if(!robotView||e.sender!==robotView.webContents||!(bridge instanceof FtcSocket))throw Error('No FTC robot is open.');
   // A station that has just loaded has no menu open, and from now on it is told whether it can be seen.
   stationMenu=null;stationShown.view=robotView;stationShown.hidden=stationAway();
@@ -906,23 +916,41 @@ async function robotLinkAction(action,data){
   if(action==='send'){await ownSwitch.idle();sending++;try{return await robotLink.send(data?.host,data?.files,{keep:Array.isArray(data?.keep)?data.keep:[],backupDir:path.join(app.getPath('userData'),'robot-backups'),onProgress:(stage,file)=>emit('robot-link-progress',{stage,file})});}finally{sending--;}}
   throw Error('Unknown robot action.');
 }
-handle('save',async input=>{const wifi=await refreshNetwork();const robot=library.upsert({...input,ssid:wifi.ssid||''});if(active?.id===robot.id){active=robot;update({robot});sendControllers(true);}else update();return robot;});handle('remove',id=>{library.remove(id);update();});
+handle('save',async input=>{
+  const url=normalizeUrl(input.url),saved=input.id?library.get(input.id):null;
+  let ssid='';
+  if(!isUsb(url)){
+    if(saved)ssid=saved.ssid;
+    else{const wifi=await refreshNetwork();if(wifi.connected&&!wifi.nameHidden)ssid=wifi.ssid;}
+  }
+  const robot=library.upsert({...input,url,ssid});if(active?.id===robot.id){active=robot;update({robot});sendControllers(true);}else update();return robot;
+});handle('remove',id=>{library.remove(id);update();});
 handle('network',refreshNetwork);
 // The bar's Wi-Fi list. Torque keeps the list it last showed and puts each new scan in that order (mergeNetworks), so rows stay put.
 // {cached:true} is the system's last scan, at once; otherwise a fresh scan, whose readings so far are sent on 'wifi-scan' as they come.
 let nearbyWifi=[],savedWifi=new Set();const keepNearby=(list,partial=false)=>nearbyWifi=mergeNetworks(nearbyWifi,list,{connected:currentNetwork?.ssid||'',partial}).map(n=>({...n,saved:savedWifi.has(n.ssid)}));
 // The names of networks saved on this computer (never their passwords), so the list can say which ones join without asking.
-const refreshSaved=()=>network.saved().then(names=>{savedWifi=new Set(names);},()=>{});
+const refreshSaved=fresh=>network.saved(fresh).then(names=>{savedWifi=new Set(names);},()=>{});
 // No scan while a Wi-Fi join is under way (a scan takes the radio off its channel): the list as it is comes back instead.
-handle('scan',async options=>network.busy?nearbyWifi:(await refreshSaved(),keepNearby(await network.scan({cached:options?.cached===true,onProgress:list=>emit('wifi-scan',keepNearby(list,true))}))));
+handle('scan',async options=>network.busy?nearbyWifi:(await refreshSaved(options?.cached!==true),keepNearby(await network.scan({cached:options?.cached===true,onProgress:list=>emit('wifi-scan',keepNearby(list,true))}))));
 handle('discovery-info',async()=>{const context=await network.context();return {...context,reason:discovery.eligibility(context)};});
 handle('discover-robot',async input=>{if(finding)throw Error('Already finding a robot.');if(robotView||opening)throw Error('Close the current robot before finding another.');const controller=new AbortController();finding=controller;try{return await discovery.discover({network,ssid:input?.ssid,confirmed:input?.confirmed,signal:controller.signal});}finally{if(finding===controller)finding=null;}});
 handle('discovery-cancel',()=>{finding?.abort();});
-handle('join',async(ssid,password)=>{await closeRobot();let info;try{info=await network.join(ssid,password);}catch(e){if(e.code==='NEEDS_PASSWORD')return {needsPassword:true,ssid,message:e.message};throw e;}currentNetwork=info;emit('network',info);update();setTimeout(()=>void autoOpenFtc(),500);return info;});
+handle('join',async ssid=>{
+  try{const info=await network.join(ssid);await applyNetworkStatus(info);update();setTimeout(()=>void autoOpenFtc(),500);return info;}
+  catch(error){if(error.code==='SYSTEM_WIFI')return {needsSystem:true,ssid,message:error.message};throw error;}
+});
+handle('disconnect-wifi',async ssid=>{
+  const info=await network.disconnect(ssid);await applyNetworkStatus(info);update();return info;
+});
 handle('system-wifi',async()=>{
-  await closeRobot();if(process.platform==='win32')return shell.openExternal('ms-settings:network-wifi');
+  if(process.platform==='win32')return shell.openExternal('ms-settings:network-wifi');
   if(process.platform==='darwin')return shell.openExternal('x-apple.systempreferences:com.apple.wifi-settings-extension');
-  await run('systemsettings',['kcm_networkmanagement'],{timeout:5000}).catch(e=>{if(e.killed)return;throw Error('Open Wi-Fi from the SteamOS quick settings menu.');});
+  await new Promise((resolve,reject)=>{
+    const child=spawn('systemsettings',['kcm_networkmanagement'],{detached:true,stdio:'ignore'});
+    child.once('error',()=>reject(Error('Open Wi-Fi from the system network menu.')));
+    child.once('spawn',()=>{child.unref();resolve();});
+  });
 });
 handle('bounds',bounds=>{if(!bounds||!['x','y','width','height'].every(k=>Number.isFinite(bounds[k])&&bounds[k]>=0))throw Error('Invalid robot view bounds.');if(!state.robotFullscreen)viewBounds=bounds;fitView();});
 handle('overlay',visible=>{const previous=overlay;overlay=!!visible;if(!overlay)keybindListening=false;if(previous!==overlay)releaseKeys();if(overlay)robotKeyboard?.hide({focus:false});fitView();if(previous&&!overlay&&state.page==='drive'&&win.isFocused())robotView?.webContents.focus();});

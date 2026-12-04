@@ -1,5 +1,5 @@
 'use strict';
-const {test}=require('node:test'),assert=require('node:assert/strict');const {Network,WifiScanHelper,mergeNetworks,splitEscaped}=require('../src/network.cjs');const {PassThrough}=require('node:stream');const {EventEmitter}=require('node:events');const fs=require('node:fs');
+const {test}=require('node:test'),assert=require('node:assert/strict');const {Network,WifiScanHelper,mergeNetworks,splitEscaped}=require('../src/network.cjs');const {PassThrough}=require('node:stream');const {EventEmitter}=require('node:events');
 // A Windows scan helper that cannot start (powershell.exe missing), so a scan takes the one-off wifi-scan.ps1 path.
 const noSpawn=()=>{throw Error('spawn powershell.exe ENOENT');};
 // A stand-in for the kept-alive PowerShell: answer(line) gets each line Torque writes and returns the helper's reply lines.
@@ -17,15 +17,33 @@ test('a saved SteamOS network opens without asking for a password again',async()
   let connected=false;const calls=[];const runner=async(_f,args)=>{calls.push(args);const s=args.join(' ');if(s.includes('DEVICE,TYPE'))return {stdout:`wlan0:wifi:${connected?'connected':'disconnected'}:--`};if(s.includes('GENERAL.CON-UUID'))return {stdout:'id-1'};if(s.includes('UUID,TYPE,NAME'))return {stdout:'id-1:wifi:Custom label'};if(s.includes('802-11-wireless.ssid'))return {stdout:'Robot'};if(s.includes('connection up'))connected=true;return {stdout:''};};
   const n=new Network({platform:'linux',runner});assert.equal((await n.join('Robot')).ssid,'Robot');assert.ok(calls.some(a=>a.includes('up')));assert.ok(!calls.some(a=>a.includes('add')));
 });
-test('new network password uses a private short-lived file rather than process arguments',async()=>{
-  let connected=false,secretPath;const calls=[];const runner=async(_f,args)=>{calls.push(args);const s=args.join(' ');if(s.includes('DEVICE,TYPE'))return {stdout:`wlan0:wifi:${connected?'connected':'disconnected'}:--`};if(s.includes('GENERAL.CON-UUID'))return {stdout:'id'};if(s.includes('UUID,TYPE,NAME'))return {stdout:''};if(s.includes('802-11-wireless.ssid'))return {stdout:'Robot'};if(s.includes('IN-USE,SSID'))return {stdout:':Robot:90:WPA2'};if(s.includes('passwd-file')){secretPath=args.at(-1);assert.equal(fs.readFileSync(secretPath,'utf8'),'802-11-wireless-security.psk:test-secret\n');connected=true;}return {stdout:''};};
-  const n=new Network({platform:'linux',runner});await n.join('Robot','test-secret');assert.ok(secretPath);assert.equal(fs.existsSync(secretPath),false);assert.ok(!JSON.stringify(calls).includes('test-secret'));
-});
-test('new secure networks require a password before creating a connection',async()=>{
-  const calls=[];const runner=async(_f,args)=>{calls.push(args);const s=args.join(' ');return {stdout:s.includes('DEVICE,TYPE')?'wlan0:wifi:disconnected:--':s.includes('IN-USE,SSID')?':Robot:90:WPA2':''};};const n=new Network({platform:'linux',runner});await assert.rejects(n.join('Robot'),e=>e.code==='NEEDS_PASSWORD');assert.ok(!calls.some(a=>a.includes('add')));
+test('Linux joins an open network through NetworkManager and hands credentials to the system',async()=>{
+  for(const security of ['','WPA2','802.1X']){
+    const calls=[];let up=false;
+    const n=new Network({platform:'linux',runner:async(_file,args)=>{calls.push(args);const cmd=args.join(' ');
+      if(cmd.includes('DEVICE,TYPE'))return {stdout:`wlan0:wifi:${up?'connected':'disconnected'}:--`};
+      if(cmd.includes('IN-USE,SSID'))return {stdout:':Robot:90:'+security};
+      if(cmd.includes('GENERAL.CON-UUID'))return {stdout:'u1'};
+      if(cmd.includes('802-11-wireless.ssid'))return {stdout:'Robot'};
+      if(cmd.includes('device wifi connect'))up=true;return {stdout:''};}});
+    if(security)await assert.rejects(n.join('Robot'),e=>e.code==='SYSTEM_WIFI');
+    else assert.equal((await n.join('Robot')).ssid,'Robot');
+    assert.equal(calls.some(a=>a.includes('connect')),!security);
+    assert.ok(!calls.some(a=>a.includes('add')||a.includes('passwd-file')));
+  }
 });
 test('Windows scan lists SSIDs once and keeps strongest access point',async()=>{const n=new Network({platform:'win32',spawner:noSpawn,runner:async()=>({stdout:'SSID 1 : Robot\n    Signal : 95%\n    Authentication : WPA2-Personal\nSSID 2 : Robot\n    Signal : 40%\nSSID 3 : Home\n    Signal : 60%'})});assert.deepEqual((await n.scan()).map(r=>r.ssid),['Robot','Home']);});
-test('Windows can create an open robot hotspot profile without a password',async()=>{let profile='',file;const n=new Network({platform:'win32',runner:async(_f,args)=>{if(args.includes('networks'))return {stdout:'SSID 1 : OpenRobot\n    Authentication : Open'};if(args.includes('add')){file=args.find(s=>s.startsWith('filename=')).slice(9);profile=fs.readFileSync(file,'utf8');}if(args.includes('interfaces'))return {stdout:'    SSID : OpenRobot'};return {stdout:'Success'};}});await n.joinWindows('OpenRobot','');assert.match(profile,/<authentication>open<\/authentication>/);assert.match(profile,/<encryption>none<\/encryption>/);assert.ok(!profile.includes('sharedKey'));assert.equal(fs.existsSync(file),false);});
+test('Windows hands a network without a native profile to the system',async()=>{
+  const calls=[];const n=new Network({platform:'win32',runner:async(_file,args)=>{calls.push(args);return {stdout:args.includes('interfaces')?'    Name : Wi-Fi':''};}});
+  await assert.rejects(n.join('OpenRobot'),e=>e.code==='SYSTEM_WIFI');assert.ok(!calls.some(a=>a.includes('connect')||a.includes('add')));
+});
+test('Windows uses the interface state when an SSID is redacted, blank or stale',async()=>{
+  const n=new Network({platform:'win32'});let reported='';
+  n.run=async()=>`    Name : Wi-Fi\r\n    State : connected\r\n    SSID : ${reported}\r\n    BSSID : 00:11:22:33:44:55\r\n    Signal : 82%\r\n`;
+  for(const name of ['','<redacted>']){reported=name;const s=await n.status();assert.equal(s.connected,true);assert.equal(s.ssid,'');assert.equal(s.nameHidden,true);assert.equal(s.bars,4);}
+  n.run=async()=>`    Name : Wi-Fi\n    State : disconnected\n    SSID : Old name\n\n    Name : Wi-Fi 2\n    State : connected\n    SSID : Robot\n`;
+  assert.equal((await n.status()).device,'Wi-Fi 2');assert.equal((await n.status()).ssid,'Robot');
+});
 test('Windows asks for a fresh Wi-Fi scan so networks other than the connected one appear',async()=>{
   let netsh=0,rescans=0;const lists=['SSID 1 : Home\n    Signal : 99%','SSID 1 : Home\n    Signal : 99%\nSSID 2 : 1234-RC\n    Signal : 70%\n    Authentication : WPA2-Personal'];
   const n=new Network({platform:'win32',spawner:noSpawn,sleep:async()=>{},runner:async(file,args)=>{if(file==='powershell.exe'){assert.ok(args.at(-1).endsWith('wifi-scan.ps1'));rescans++;return {stdout:'1'};}netsh++;return {stdout:lists[Math.min(netsh-1,1)]};}});
@@ -39,23 +57,19 @@ test('hotspot context reads Wi-Fi gateway and prefix without external internet p
 test('Windows hotspot context queries only the connected Wi-Fi adapter',async()=>{const n=new Network({platform:'win32',runner:async(file,args)=>{if(file==='netsh')return {stdout:'    Name : Wi-Fi\n    SSID : Robot'};assert.deepEqual(args.slice(-2),['-Device','Wi-Fi']);return {stdout:JSON.stringify({address:'192.168.4.2',gateway:'192.168.4.1',prefix:24,internet:'limited'})};}});assert.equal((await n.context()).device,'Wi-Fi');assert.equal((await n.context()).gateway,'192.168.4.1');});
 test('Apple Silicon hotspot context uses the Wi-Fi DHCP router and reports unknown internet honestly',async()=>{const n=new Network({platform:'darwin',runner:async(file,args)=>({stdout:args.includes('-listallhardwareports')?'Hardware Port: Wi-Fi\nDevice: en0':args.includes('-getairportnetwork')?'Current Wi-Fi Network: Robot':args.includes('getifaddr')?'192.168.4.2':args.includes('router')?'192.168.4.1':args.includes('subnet_mask')?'255.255.255.0':''})});const c=await n.context();assert.equal(c.prefix,24);assert.equal(c.gateway,'192.168.4.1');assert.equal(c.internet,'unknown');});
 
-test('macOS that keeps the Wi-Fi name to itself: a robot’s network is known by its addresses, and a network joined here keeps its name',async()=>{
-  const mk=(ip,out,said='')=>new Network({platform:'darwin',sleep:async()=>{},interfaces:()=>({en0:ip?[{family:'IPv4',internal:false,address:ip}]:[]}),runner:async(f,a)=>({stdout:a[0]==='-listallhardwareports'?'Hardware Port: Wi-Fi\nDevice: en0\n':a[0]==='-setairportnetwork'?said:out})}),hidden='You are not associated with an AirPort network.';
-  assert.deepEqual(await mk('192.168.43.52',hidden).status(),{available:true,connected:true,ssid:'FTC-robot',device:'en0',native:true,nameHidden:true,robotHost:'192.168.43.1'},'a Control Hub’s network');
-  assert.equal((await mk('192.168.49.7',hidden).status()).robotHost,'192.168.49.1','a Robot Controller phone’s');
-  assert.deepEqual(await mk('192.168.1.20',hidden).status(),{available:true,connected:false,ssid:'',device:'en0',native:true},'any other network stays unknown');
-  assert.deepEqual(await mk('192.168.1.20','Current Wi-Fi Network: Home').status(),{available:true,connected:true,ssid:'Home',device:'en0',native:true},'where the system does say, nothing changes');
-  const n=mk('192.168.43.52',hidden),joined=await n.join('FTC-NjK6','password');assert.equal(joined.ssid,'FTC-NjK6','joined here, it keeps its name');assert.equal((await n.status()).ssid,'FTC-NjK6');assert.equal(joined.robotHost,'192.168.43.1');
-  await assert.rejects(mk('192.168.1.20',hidden,'Could not find network FTC-x.').join('FTC-x','password'),/Could not join Wi-Fi/);
-  await assert.rejects(mk('',hidden).join('FTC-NjK6','password'),/Could not join Wi-Fi/,'no address, not joined');});
-
-test('signal comes back as 1–4 bars, and macOS without location access names the network from its last scan',async()=>{
-  const win=new Network({platform:'win32',runner:async()=>({stdout:'    Name : Wi-Fi\n    SSID : Home\n    Signal : 62%'})});assert.equal((await win.status()).bars,3);
-  const mac=(here,ip='192.168.1.20')=>new Network({platform:'darwin',interfaces:()=>({en0:[{family:'IPv4',internal:false,address:ip}]}),runner:async(f,a)=>({stdout:a[0]==='-listallhardwareports'?'Hardware Port: Wi-Fi\nDevice: en0\n':f==='/usr/bin/osascript'?JSON.stringify(here):'You are not associated with an AirPort network.'})});
-  assert.deepEqual(await mac({rssi:-52,channel:40,name:'Home'}).status(),{available:true,connected:true,ssid:'Home',device:'en0',native:true,nameHidden:true,bars:4});
-  assert.deepEqual(await mac({rssi:-80,channel:40,name:''}).status(),{available:true,connected:true,ssid:'',device:'en0',native:true,nameHidden:true,bars:1},'connected, name unknown');
-  assert.equal((await mac({rssi:-60,channel:6,name:'FTC-Ab12'},'192.168.43.5').status()).ssid,'FTC-Ab12','a robot’s real name beats the stand-in');});
-
+test('macOS uses reported SSIDs only and keeps robot subnet routing separate from identity',async()=>{
+  const mac=(reported,ip,here,linked='active')=>new Network({platform:'darwin',interfaces:()=>({en0:[{family:'IPv4',internal:false,address:ip}]}),runner:async(f,a)=>({stdout:
+    a[0]==='-listallhardwareports'?'Hardware Port: Wi-Fi\nDevice: en0\n':f==='/usr/bin/osascript'?JSON.stringify(here):f==='/sbin/ifconfig'?'status: '+linked:reported})});
+  const hidden='You are not associated with an AirPort network.';
+  const actual=await mac(hidden,'192.168.43.5',{rssi:-52,channel:40,name:'Home'}).status();
+  assert.equal(actual.ssid,'Home');assert.equal(actual.bars,4);assert.equal(actual.nameHidden,undefined);
+  const unknown=await mac(hidden,'192.168.43.5',{rssi:-78,channel:11,name:''}).status();
+  assert.equal(unknown.ssid,'');assert.equal(unknown.nameHidden,true);assert.equal(unknown.robotHost,'192.168.43.1');
+  const off=await mac(hidden,'192.168.43.5',{},'inactive').status();
+  assert.equal(off.connected,false);assert.equal(off.robotHost,undefined,'an old address is not a Wi-Fi association');
+  const win=new Network({platform:'win32',runner:async()=>({stdout:'    Name : Wi-Fi\n    SSID : Home\n    Signal : 62%'})});
+  assert.equal((await win.status()).bars,3);
+});
 test('the cached list comes from the system without a scan on each platform',async()=>{
   const calls=[];const mac=new Network({platform:'darwin',runner:async(file,args,o)=>{calls.push({file,args,timeout:o.timeout});return {stdout:JSON.stringify([{ssid:'Home',signal:-40,security:'Secured'},{ssid:'Home',signal:-70,security:'Secured'},{ssid:'Robot',signal:-60,security:''}])};}});
   assert.deepEqual((await mac.scan({cached:true})).map(n=>[n.ssid,n.signal]),[['Home',-40],['Robot',-60]]);
@@ -132,29 +146,71 @@ test('saved names are kept for a while rather than read on every call',async()=>
   let n=0;const net=new Network({platform:'darwin',runner:async(_f,a)=>{n++;return {stdout:a[0]==='-listallhardwareports'?'Hardware Port: Wi-Fi\nDevice: en0\n':'Preferred networks on en0:\n\tHome'};}});
   await net.saved();const first=n;await net.saved();assert.equal(n,first);
 });
-test('macOS joins a saved network with no password, and asks for one when the network is not saved',async()=>{
-  const calls=[];const mk=(saved,said='')=>new Network({platform:'darwin',sleep:async()=>{},interfaces:()=>({en0:[{family:'IPv4',internal:false,address:'192.168.1.5'}]}),runner:async(f,a)=>{calls.push(a);return {stdout:a[0]==='-listallhardwareports'?'Hardware Port: Wi-Fi\nDevice: en0\n':a[0]==='-listpreferredwirelessnetworks'?`Preferred networks on en0:\n${saved.map(s=>'\t'+s).join('\n')}`:a[0]==='-setairportnetwork'?said:'You are not associated with an AirPort network.'};}});
-  const ok=await mk(['Home']).join('Home');assert.equal(ok.ssid,'Home');assert.deepEqual(calls.find(a=>a[0]==='-setairportnetwork'),['-setairportnetwork','en0','Home']);
-  calls.length=0;await assert.rejects(mk([]).join('Other'),e=>e.code==='NEEDS_PASSWORD');assert.ok(!calls.some(a=>a[0]==='-setairportnetwork'),'nothing is tried that cannot work');
-  await assert.rejects(mk(['Home'],'Failed to join network Home.').join('Home'),e=>e.code==='NEEDS_PASSWORD','a refused saved password opens the password box');
-  await assert.rejects(mk(['Home'],'Could not find network Home.').join('Home'),e=>e.code==='JOIN_FAILED','out of reach is not a password problem');
+test('macOS checks the actual network after joining a saved profile or an open network',async()=>{
+  const mk=(saved,open,result,redacted=false)=>{
+    const calls=[];let joined=false;const net=new Network({platform:'darwin',sleep:async()=>{},interfaces:()=>({}),runner:async(f,a)=>{calls.push(a);
+      if(a[0]==='-listallhardwareports')return {stdout:'Hardware Port: Wi-Fi\nDevice: en0'};
+      if(a[0]==='-listpreferredwirelessnetworks')return {stdout:'Preferred networks on en0:\n'+(saved?'\tRobot':'')};
+      if(a[0]==='-getairportnetwork')return {stdout:joined&&!redacted?'Current Wi-Fi Network: Robot':'Not associated'};
+      if(a[0]==='-setairportnetwork'){joined=true;return {stdout:result};}
+      if(a.includes('JavaScript')&&a.some(s=>s.includes('cachedScanResults')))return {stdout:JSON.stringify([{ssid:'Robot',signal:-50,security:open?'':'Secured'}])};
+      if(f==='/usr/bin/osascript')return {stdout:JSON.stringify({channel:joined?36:0,rssi:joined?-40:0,name:''})};
+      return {stdout:'status: inactive'};}});
+    return {net,calls};};
+  for(const saved of [false,true]){const {net,calls}=mk(saved,!saved,'');assert.equal((await net.join('Robot')).ssid,'Robot');assert.deepEqual(calls.find(a=>a.includes('-setairportnetwork')),['-setairportnetwork','en0','Robot']);}
+  const unknown=mk(false,false,'');await assert.rejects(unknown.net.join('Robot'),e=>e.code==='SYSTEM_WIFI');assert.ok(!unknown.calls.some(a=>a.includes('-setairportnetwork')));
+  const redacted=mk(true,false,'',true);await assert.rejects(redacted.net.join('Robot'),e=>e.code==='SYSTEM_WIFI');assert.equal((await redacted.net.status()).ssid,'');
+  await assert.rejects(mk(true,false,'Failed to join network Robot.').net.join('Robot'),e=>e.code==='SYSTEM_WIFI');
+  await assert.rejects(mk(true,false,'Could not find network Robot.').net.join('Robot'),e=>e.code==='JOIN_FAILED');
 });
 test('Windows joins a saved profile by its own name with no password',async()=>{
   const calls=[];let connected=false;const n=new Network({platform:'win32',runner:async(_f,a)=>{calls.push(a);const s=a.join(' ');
     if(s==='wlan show profiles')return {stdout:'    All User Profile     : Robot profile'};if(s.startsWith('wlan show profile'))return {stdout:'    SSID name              : "Robot"'};
     if(s.includes('show networks'))return {stdout:'SSID 1 : Robot\n    Authentication : WPA2-Personal'};if(a[1]==='connect'){connected=true;return {stdout:'Connection request was completed successfully.'};}
     return {stdout:connected?'    Name : Wi-Fi\n    SSID : Robot':'    Name : Wi-Fi'};}});
-  assert.equal((await n.join('Robot')).ssid,'Robot');assert.deepEqual(calls.find(a=>a[1]==='connect'),['wlan','connect','name=Robot profile','ssid=Robot']);assert.ok(!calls.some(a=>a[1]==='add'));
+  assert.equal((await n.join('Robot')).ssid,'Robot');assert.deepEqual(calls.find(a=>a[1]==='connect'),['wlan','connect','name=Robot profile','ssid=Robot','interface=Wi-Fi']);assert.ok(!calls.some(a=>a[1]==='add'));
   const other=new Network({platform:'win32',runner:async(_f,a)=>({stdout:a.join(' ').includes('show networks')?'SSID 1 : New\n    Authentication : WPA2-Personal':'    Name : Wi-Fi'})});
-  await assert.rejects(other.join('New'),e=>e.code==='NEEDS_PASSWORD');
+  await assert.rejects(other.join('New'),e=>e.code==='SYSTEM_WIFI');
 });
-test('Linux says a saved network is out of reach, and asks for a password only when one is missing',async()=>{
+test('Linux distinguishes an out-of-reach profile from credentials required by the system',async()=>{
   const mk=err=>new Network({platform:'linux',runner:async(_f,a)=>{const s=a.join(' ');if(s.includes('DEVICE,TYPE'))return {stdout:'wlan0:wifi:disconnected:--'};if(s.includes('UUID,TYPE,NAME'))return {stdout:'u1:802-11-wireless:Robot'};if(s.includes('802-11-wireless.ssid'))return {stdout:'Robot'};if(a.includes('up')){throw Object.assign(Error('Command failed'),{stderr:err});}return {stdout:''};}});
-  await assert.rejects(mk('Error: Connection activation failed: Secrets were required, but not provided').join('Robot'),e=>e.code==='NEEDS_PASSWORD');
-  await assert.rejects(mk('Error: Connection activation failed: No suitable device').join('Robot'),e=>e.code==='NEEDS_PASSWORD');
+  await assert.rejects(mk('Error: Connection activation failed: Secrets were required, but not provided').join('Robot'),e=>e.code==='SYSTEM_WIFI');
+  await assert.rejects(mk('Error: Connection activation failed: No suitable device').join('Robot'),e=>e.code==='JOIN_FAILED');
   await assert.rejects(mk('Error: Timeout expired (30 seconds)').join('Robot'),e=>e.code==='JOIN_FAILED');
 });
 test('the list marks networks saved on this computer, with the connected one still first',()=>{
   const rows=mergeNetworks([],[{ssid:'Home',signal:90,security:'WPA2'},{ssid:'Cafe',signal:50,security:''}],{connected:'Cafe'});assert.equal(rows[0].ssid,'Cafe');
   const saved=new Set(['Home']);assert.deepEqual(rows.map(n=>({...n,saved:saved.has(n.ssid)})).map(n=>[n.ssid,n.saved]),[['Cafe',false],['Home',true]]);
+});
+
+test('disconnect removes only the live association on the expected adapter and confirms OS state',async()=>{
+  for(const [platform,command] of [['linux','device disconnect'],['win32','wlan disconnect'],['darwin','disassociate']]){
+    const calls=[];let ssid='Robot';
+    const n=new Network({platform,sleep:async()=>{},runner:async(file,args)=>{calls.push([file,args]);ssid='';return {stdout:''};}});
+    n.status=async()=>({available:true,device:'wifi1',native:true,connected:!!ssid,ssid});
+    await assert.rejects(n.disconnect('Other'),e=>e.code==='NETWORK_CHANGED');assert.equal(calls.length,0);
+    const after=await n.disconnect('Robot');assert.equal(after.connected,false);
+    assert.equal(calls.length,1);assert.ok(calls[0][1].join(' ').includes(command));assert.ok(calls[0][1].join(' ').includes('wifi1'));
+    assert.equal((await n.disconnect('Robot')).connected,false);assert.equal(calls.length,1,'already disconnected is a no-op');
+    assert.deepEqual(mergeNetworks([],[{ssid:'Robot',active:true,signal:50}],{connected:''}).map(r=>r.active),[false]);
+  }
+});
+test('Wi-Fi changes are exclusive and an unverified disconnect does not report success',async()=>{
+  const n=new Network({platform:'linux',sleep:async()=>{},runner:async()=>({stdout:''})});
+  n.status=async()=>({available:true,device:'wlan0',native:true,connected:true,ssid:'Robot'});
+  const pending=n.disconnect('Robot');await assert.rejects(n.join('Other'),/already in progress/);
+  await assert.rejects(pending,e=>e.code==='SYSTEM_WIFI');
+  n.status=async()=>({available:true,device:'wlan0',native:true,connected:true,nameHidden:true,ssid:''});
+  await assert.rejects(n.disconnect('Robot'),e=>e.code==='SYSTEM_WIFI');assert.equal(n.busy,false);
+});
+test('a hidden Wi-Fi name can be disconnected only from the selected active adapter',async()=>{
+  const target={device:'en3',ssid:''},hidden={available:true,native:true,connected:true,device:'en3',nameHidden:true,ssid:''};
+  let current={...hidden},requests=0,changed=false;
+  const n=new Network({platform:'darwin',sleep:async()=>{current={...hidden,connected:false,nameHidden:false};},runner:async(_f,args)=>{
+    requests++;assert.deepEqual(args.slice(-2),['en3','']);changed=true;return {stdout:''};}});
+  n.status=async device=>{if(changed&&current.connected)assert.equal(device,'en3');return current;};
+  await assert.rejects(n.disconnect({...target,device:'en4'}),e=>e.code==='NETWORK_CHANGED');
+  current={...hidden,ssid:'Another network',nameHidden:false};await assert.rejects(n.disconnect(target),e=>e.code==='NETWORK_CHANGED');
+  current={...hidden,connected:false};await assert.rejects(n.disconnect(target),e=>e.code==='NETWORK_CHANGED');
+  current={...hidden};assert.equal((await n.disconnect(target)).connected,false);assert.equal(requests,1);
 });

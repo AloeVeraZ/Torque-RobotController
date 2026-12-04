@@ -14,6 +14,14 @@ test('IP, hostname, port, path, and query normalize; non-web URLs and credential
 test('a robot persists with network association, inferred title, and last-used address',t=>{
   const file=setup(t),lib=new Library(file);const p=lib.upsert({url:'robot.local',ssid:'Robot WiFi'},{opened:true,title:'My robot dashboard'});const copy=new Library(file);assert.equal(copy.get(p.id).name,'My robot dashboard');assert.equal(copy.get(p.id).ssid,'Robot WiFi');assert.equal(copy.data.lastId,p.id);assert.ok(copy.get(p.id).lastOpened>0);
 });
+test('only a confirmed connection sets recency, and saving or attempting again preserves it',t=>{
+  const file=setup(t),lib=new Library(file),robot=lib.upsert({url:'robot.local'},{opened:true});
+  assert.equal(robot.lastConnectedAt,undefined);
+  const connected=lib.upsert(robot,{connected:true});
+  assert.ok(connected.lastConnectedAt>0);
+  lib.upsert({...connected,name:'Renamed',lastConnectedAt:1},{opened:true});
+  assert.equal(new Library(file).get(robot.id).lastConnectedAt,connected.lastConnectedAt);
+});
 test('two robots on different hotspots may share the same IP without colliding',t=>{
   const lib=new Library(setup(t));const a=lib.upsert({url:'192.168.4.1',ssid:'Robot A'}),b=lib.upsert({url:'192.168.4.1',ssid:'Robot B'});assert.notEqual(a.id,b.id);assert.equal(lib.list('Robot B')[0].id,b.id);lib.upsert({url:'192.168.4.1',ssid:'Robot A'});assert.equal(lib.list().length,2);
 });

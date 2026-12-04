@@ -21,7 +21,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     assert.ok(await p.locator('[data-hardware-general]').isDisabled(),'offline Run is blocked');
     assert.equal(await p.locator('[data-hardware-general]').textContent(),'Run chassis tuning');
     assert.equal(await p.locator('[data-hardware-check]').count(),0);
-    await p.getByRole('button',{name:'Choose checks',exact:true}).click();
+    const toggleAdvanced=async()=>{await p.click('#more');await p.click('#menu-advanced');await p.keyboard.press('Escape');};
+    await toggleAdvanced();assert.equal(await p.locator('[data-hardware-general]').textContent(),'Run chassis tuning');
+    await toggleAdvanced();await p.getByRole('button',{name:'Choose checks',exact:true}).click();
     const diagnostics=p.locator('[data-hardware-diagnostics]');
     assert.equal(await diagnostics.getAttribute('open'),null,'individual checks are folded');
     const hub=p.locator('[data-hardware-column=hub] [data-hardware-group=hub]');
@@ -45,6 +47,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     assert.ok(await p.locator('[data-hardware-check=turn]').isChecked());
     await p.locator('[data-hardware-check=turn]').uncheck();
     assert.ok(await hub.evaluate(el=>el.indeterminate));
+    await toggleAdvanced();assert.ok(await hub.evaluate(el=>el.indeterminate));await toggleAdvanced();
     assert.ok(await p.locator('[data-hardware-check=sample-moves]').isChecked());
     assert.equal(await p.locator('[data-hardware-advanced] [data-hardware-procedure]:visible').count(),0);
     await diagnostics.locator('summary').click();

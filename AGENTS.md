@@ -5,7 +5,7 @@
 - "Push an update to testing" means a macOS (Apple Silicon) build only: set `testingReleaseTargets` in `package.json` to `["macos-arm64"]`, raise the version, and push. Add `"windows"` and `"steamdeck"` (Linux) only when the user explicitly asks for a Windows or Linux build in that request.
 - The current 2.4.21 simulation release must work on Windows x64, Steam Deck/Linux and Apple Silicon, with responsive Steam Deck LCD/OLED layouts. Intel Mac and Android are unsupported.
 - After publishing 2.4.21 to testing, future prompts default to local development on this laptop's Windows driver station. Hold GitHub pushes/releases and Apple/Linux work until the user requests them; this release's push authorization does not carry forward to future prompts.
-- The robot supplies its own web controls. Connection setup (saved robots, a new robot's address, finding it) lives on Drive, and the Wi-Fi list under the bar's Wi-Fi button. Settings is Torque's own settings (themes, text, driving, about). App updates stay in the three-dot menu.
+- The robot supplies its own web controls. Drive offers connection actions and the five most recently connected robots. Manage saved robots in Settings. The Wi-Fi list lives under the bar's Wi-Fi button, and app updates stay in the three-dot menu.
 
 # How a change gets made
 
@@ -37,6 +37,8 @@ Work has two parts. The first is quick and goes round as many times as the user 
 - When a change is big enough for sub-agents, the main session manages and checks the work. Worker agents run at Opus medium effort at most, and on a cheaper model when that is good enough.
 
 # Design
+
+- Simple and Advanced share the same navigation, layouts and everyday actions. Advanced reveals additional tuning controls within the relevant section. Switching modes preserves the current task and its settings.
 
 - The rules of the UI's look are at the top of `ui/tokens.css`; read them before changing a screen. The colour's accent (Settings → App colour, `ui/themes.js`) marks the main action, where you are and what is picked; other colour means the robot's state or an alliance. Motion uses the shared keyframes and durations in `tokens.css` and stops under reduced motion.
 - Colours and themes: a colour (Settings → App colour, Driver Station colour) sets the palette; a theme (Torque, DEV, or one imported from a folder) sets how the screens are drawn. Draw with the theme tokens (`--accent`, `--bg`, `--surface`, `--text`, `--muted`, `--line`), never a fixed colour, so every colour and theme and `docs/THEMES.md` keep working.

@@ -1,6 +1,7 @@
 /* The default look of every element and shared control, on the tokens in tokens.css. Both pages load it: the app
    shell and the Driver Station. A screen's own stylesheet lays its parts out; it does not redraw these. */
 @layer base {
+  :root[data-workspace-mode=simple] [data-advanced-only] { display: none !important; }
   /* Corners (tokens.css rule 3): every rounded corner is continuous, a squircle, at the --r-* radii. What is meant to be
      round stays exactly round: each dot, knob, round button and switch thumb below, wherever its stylesheet is (shell.css
      and workspace.css too). tests/design-audit.cjs measures both on every screen. */

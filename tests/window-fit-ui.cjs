@@ -129,7 +129,7 @@ function check(along){
       assert.ok(dropped,'the steps move down in the end');assert.ok(last.gap>=39.5&&last.gap<=60,`the gap closes to about 40px before they move down: ${Math.round(last.gap)}px`);
       assert.deepEqual(rows,[],'the gap changes smoothly with the window and the steps move down once');}
     // Drive at a laptop's size: Open robot shows without scrolling anything.
-    await page.setViewportSize({width:1280,height:718});await go('drive');await page.evaluate(()=>scrollTo(0,0));const open=await page.locator('#open-robot').boundingBox();assert.ok(open&&open.y>=0&&open.y+open.height<=718,'Open robot is in view');
+    await page.setViewportSize({width:1280,height:718});await go('drive');await page.evaluate(()=>scrollTo(0,0));const open=await page.locator('#open-wifi').boundingBox();assert.ok(open&&open.y>=0&&open.y+open.height<=718,'Open robot is in view');
     // Calibrate keeps the robot bar and its steps where they are while a list scrolls.
     await go('calibrate');await openCalibrationSection(page,'electronics');const bar=async()=>(await page.locator('#calibrate-view .cal-flow').boundingBox()).y,y0=await bar();
     await page.evaluate(()=>{const l=document.querySelector('#cal-links .cal-elec-list');l.scrollTop=l.scrollHeight;document.querySelector('#cal-links [data-elec-pick]:last-of-type')?.scrollIntoView({block:'start'});});assert.equal(await bar(),y0,'the steps stay put');

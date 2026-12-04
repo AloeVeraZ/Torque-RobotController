@@ -410,7 +410,7 @@ async function boot(){
   session.on('speech',s=>{try{const u=new SpeechSynthesisUtterance(s.text);if(s.languageCode)u.lang=s.languageCode+(s.countryCode?'-'+s.countryCode:'');speechSynthesis.speak(u);}catch{}});
   session.on('frame',showFrame);
   session.on('about',a=>{const n=networkName(a);if(n&&n!==robotNetwork){robotNetwork=n;$('#ds-name').textContent=dsName();queueRender();}if(aboutQuiet){aboutQuiet=false;return;}showDialog('About',`Robot: ${info.name}\nAddress: ${info.host}\nRobot Controller app: ${a.appVersion||'—'}\nSDK library: ${a.libVersion||'—'}\nRobocol: ${a.networkProtocolVersion||session.identity.version}\nBuilt: ${a.buildTime||'—'}\nOperating system: ${a.osVersion||'—'}\nNetwork: ${a.networkConnectionInfo||'—'}`);});
-  session.on('connected',()=>{aboutQuiet=true;session.requestAbout();});
+  session.on('connected',()=>{host.connected?.();aboutQuiet=true;session.requestAbout();});
   session.on('disconnected',()=>{stopCountdown();toast('Robot connection lost. Searching…');});
   window.deckShutdown=()=>{session.shutdown();return true;};window.addEventListener('pagehide',()=>session.shutdown());
   window.addEventListener('blur',pollGamepads);window.addEventListener('focus',pollGamepads);

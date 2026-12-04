@@ -23,8 +23,7 @@
   :root[data-theme-logo] .brand img { display: none; }
   body.driver-station > header { background: var(--surface); }
   header nav .tab.active { background: var(--accent-soft); color: var(--accent-text); }
-  :root[data-workspace-mode=simple] :is(#theme-cycle,#update-ready:not(.has-update),.controller small) { display: none; }
-  :root[data-workspace-mode=simple] .controller:has(.dot.live,.dot.error) .dot { display: inline-block; }
+  #update-ready:not(.has-update) { display: none; }
   @media (min-width: 1181px) {
     header nav .tab .ui-icon { display: block; width: 16px; height: 16px; }
   }
@@ -85,8 +84,8 @@
   .wifi-row.selected strong { font-weight: 600; }
   .wifi-row small { display: block; color: var(--quiet); font-size: var(--text-xs); }
   .wifi-row.active small { color: var(--ok); }
-  #wifi-connect-panel { margin-top: 4px; padding: 12px 10px 8px; border-top: 1px solid var(--line); }
-  #wifi-selection { margin-bottom: 8px; color: var(--text); overflow-wrap: anywhere; }
+  #wifi-connect-panel:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 4px; padding: 8px 10px; border-top: 1px solid var(--line); }
+  #wifi-selection { min-width: 0; margin: 0; color: var(--text); overflow-wrap: anywhere; }
   #wifi-scan-message { margin: 0; padding: 8px 10px; }
   #wifi-scan-message:empty { display: none; }
   #system-wifi { margin: 4px 4px 2px; }
@@ -172,7 +171,7 @@
   .page-status .secondary { margin: 4px; }
 
   /* An app theme's picture (docs/THEMES.md) lies behind Drive, faded so the words stay readable. */
-  #connect-view { position: relative; isolation: isolate; max-width: var(--page-max); min-height: calc(100dvh - var(--bar-height)); margin: 0 auto; padding: 28px var(--page-gutter) 32px; }
+  #connect-view { position: relative; isolation: isolate; max-width: 1040px; min-height: calc(100dvh - var(--bar-height)); margin: 0 auto; padding: 24px var(--page-gutter); }
   :root[data-theme-image] #connect-view::before { content: ""; position: fixed; inset: var(--bar-height) 0 0; z-index: -1; background: var(--theme-image) var(--theme-image-position, center) / cover no-repeat; opacity: var(--theme-image-opacity, .3); pointer-events: none; }
   .connect-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 32px; margin-bottom: 24px; animation: rise-in var(--dur-3) var(--ease-out) both; }
   .connect-head h1 { margin: 0; font-size: var(--display-lg); line-height: 1.02; }
@@ -180,11 +179,14 @@
   .connect-back p { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); font-weight: 500; }
   .connect-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr); gap: 0 48px; align-items: start; }
   .connect-grid > * { min-width: 0; }
-  .connect-main { display: grid; align-content: start; }
+  .recent-robot { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; padding: 10px 4px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--text); text-align: left; }
+  .recent-robot strong, .recent-robot small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .recent-robot small { margin-left: auto; color: var(--muted); max-width: 36%; }
+  .recent-robot > span { color: var(--accent-text); font-size: var(--text-sm); }
   .connect-grid h2 { margin: 0; font-size: var(--display-sm); }
   .connect-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--h-lg); margin-bottom: 8px; }
   .connect-title input { max-width: 220px; }
-  .connect-add { padding-left: 48px; border-left: 1px solid var(--line); animation: rise-in var(--dur-3) var(--ease-out) 60ms both; }
+  .connect-add { padding-right: 32px; border-right: 1px solid var(--line); animation: rise-in var(--dur-3) var(--ease-out) 60ms both; }
   .connect-add > h2 { min-height: var(--h-lg); display: flex; align-items: center; margin-bottom: 8px; }
   /* A saved robot is a row: what it is, its name and where it is, and Connect. Rows arrive one after another. */
   .robot-list { display: grid; }
@@ -211,17 +213,23 @@
   .connect-empty b { font-size: var(--text-lg); }
   .connect-empty span { color: var(--muted); }
   .connect-note { margin: 16px 0 0; }
-  .connect-practice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
-  .connect-practice h2 { margin: 0; font-size: var(--display-sm); }
+  .connect-add .button-row { justify-content: flex-start; }
+  .connect-add .button-row > button { flex: 0 1 auto; }
+  #other-connection { margin-top: 4px; }
+  #library-panel .saved-name strong { white-space: normal; overflow-wrap: anywhere; }
+  @media (max-width: 670px) {
+    .connect-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    .connect-add { padding: 0; border: 0; }
+    .connect-head { margin-bottom: 8px; }
+    .connect-add > h2 { min-height: 0; }
+    .connect-title { margin-bottom: 0; }
+  }
 
-  :root[data-workspace-mode="simple"] #connect-view { max-width: 880px; }
-  :root[data-workspace-mode="simple"] .connect-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-  :root[data-workspace-mode="simple"] .connect-add { margin: 0; padding: 0; border: 0; }
-  :root[data-workspace-mode="simple"] .connect-grid:has(.connect-empty-art:not([hidden])) .connect-add { order: -1; }
-  :root[data-workspace-mode="simple"] .connect-empty:has(.connect-empty-art:not([hidden])) { justify-content: start; padding-block: 12px; }
-  :root[data-workspace-mode="simple"] .connect-empty-art { width: 36px; height: 36px; }
-  :root[data-workspace-mode="simple"] #robot-kind-hint { font-size: var(--text-base); max-width: 62ch; }
-  :root[data-workspace-mode="simple"] .saved-row strong { white-space: normal; overflow-wrap: anywhere; }
+  @media (max-height: 600px) and (min-width: 671px) {
+    #connect-view { padding-block: 12px; }
+    .connect-head { margin-bottom: 8px; }
+    .connect-head h1 { font-size: var(--display-md); }
+  }
 
   /* The robot to open. */
   #robot-form > :first-child { margin-top: 0; }
@@ -229,7 +237,6 @@
   .network-binding { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0 0; color: var(--quiet); font-size: var(--text-sm); }
   .network-binding > :first-child { flex-shrink: 0; }
   .network-binding strong { color: var(--text); font-weight: 500; text-align: right; overflow-wrap: anywhere; }
-  #robot-options { margin-top: 12px; }
   .robot-discovery { margin: 20px 0 0; padding: 16px 0 0; border-top: 1px solid var(--line); }
   .robot-discovery h3 { margin: 0 0 4px; }
   #discovery-results { display: grid; gap: 8px; }
@@ -248,14 +255,13 @@
   .settings-sections button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
   .settings-sections[hidden], .settings-group[hidden] { display: none; }
   @media (min-width: 861px) {
-    :root[data-workspace-mode=simple] .settings-layout { display: grid; grid-template-columns: minmax(9em,12em) minmax(0,1fr); gap: var(--space-6); }
+    .settings-layout { display: grid; grid-template-columns: minmax(9em,12em) minmax(0,1fr); gap: var(--space-6); }
     .settings-sections { position: sticky; top: 0; align-self: start; display: grid; padding-block: var(--space-5); }
-    :root[data-workspace-mode=simple] .settings-group { grid-template-columns: 1fr; }
   }
   @media (min-width: 861px) and (min-height: 560px) {
     #settings-view:not([hidden]) { height: calc(100dvh - var(--bar-height)); overflow-y: auto; overscroll-behavior: contain; }
   }
-  .settings-group { display: grid; grid-template-columns: minmax(200px, 300px) minmax(0, 1fr); gap: 14px 56px; padding: 28px 0; border-bottom: 1px solid var(--line); animation: rise-in var(--dur-3) var(--ease-out) both; }
+  .settings-group { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 28px 0; border-bottom: 1px solid var(--line); animation: rise-in var(--dur-3) var(--ease-out) both; }
   .settings-group:nth-child(2) { animation-delay: 40ms; } .settings-group:nth-child(3) { animation-delay: 80ms; } .settings-group:nth-child(n+4) { animation-delay: 120ms; }
   .settings-group:last-child { border-bottom: 0; }
   .settings-group-head { display: grid; align-content: start; justify-items: start; gap: 6px; min-width: 0; }
@@ -525,8 +531,6 @@
     :root[data-font-wide] .network-chip span { display: none; }
     .controller small { display: none; }
     .controller:has(.dot.live, .dot.error) .dot { display: inline-block; }
-    .connect-grid { grid-template-columns: minmax(0, 1fr); }
-    .connect-add { margin-top: 24px; padding: 20px 0 0; border-left: 0; border-top: 1px solid var(--line); }
     .browser-toolbar { flex-wrap: wrap; gap: 4px 8px; padding: 4px 8px; }
     .url-display { order: -1; flex: 1 0 100%; min-height: 28px; }
     .browser-actions { margin-right: auto; }
@@ -545,7 +549,7 @@
   @media (max-width: 640px) {
     button.controller { gap: 4px; padding: 0 4px; }
     header > .menu { right: 4px; }
-    #connect-view { padding: 20px 16px 32px; }
+    #connect-view { padding: 12px 16px; }
     .connect-head h1 { font-size: var(--display-md); }
     .connect-back { width: 100%; }
     .settings-page { padding: 16px 16px 32px; }

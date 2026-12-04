@@ -494,25 +494,21 @@
 .sim-hub-result{margin:8px 0 0;padding:0;list-style:none;display:grid;gap:3px;font-size:var(--text-md)}.sim-hub-result li{padding-left:16px;position:relative}.sim-hub-result li::before{content:'';position:absolute;left:2px;top:.5em;width:7px;height:7px;border-radius:50%;background:var(--muted)}
 .sim-hub-result .sim-hub-ok::before{background:#49cbb3}.sim-hub-result .sim-hub-guess::before{background:#f2d14b}.sim-hub-result .sim-hub-missing::before{background:#f2994a}.sim-hub-result .sim-hub-unused{color:var(--muted)}
 /* Setup, made plain to read: what can be pressed looks pressable, and what is on looks on. */
-:root:not([data-workspace-mode=simple]) .setup-simple{display:none!important}
 #setup-tools-toggle{display:none}
 #setup-view #setup-tools-toggle{display:inline-flex;align-items:center;gap:4px;flex:none;margin-inline-start:auto;min-height:var(--h-lg);white-space:nowrap}
 #setup-tools-toggle[aria-expanded=true] .ui-icon{rotate:180deg}
 #setup-tools{margin-inline-start:auto;text-align:end}
-:root[data-workspace-mode=simple] :is([data-setup-page=robot][data-preset=adjust],[data-setup-page=robot][data-preset=fixed]) :is(.setup-task,#rs-control-card,[data-preset-plan]){display:none!important}
-:root[data-workspace-mode=simple] [data-setup-page=mechanisms]>h2+.hint{display:none}
-:root[data-workspace-mode=simple] [data-setup-page=mechanisms]:has(#mech-add:disabled,#mech-add[hidden])>.setup-task>span{display:none}
+:is([data-setup-page=robot][data-preset=adjust],[data-setup-page=robot][data-preset=fixed]) :is(.setup-task,#rs-control-card,[data-preset-plan]){display:none!important}
+[data-setup-page=mechanisms]>h2+.hint{display:none}
+[data-setup-page=mechanisms]:has(#mech-add:disabled,#mech-add[hidden])>.setup-task>span{display:none}
 .setup-task h2{margin:0 0 4px}.setup-task p{margin:0 0 14px}
 #sim-panel-setup p.setup-task{margin:0 0 10px}
-:root[data-workspace-mode=simple] #rs-control-card{margin-block:16px 0}
-:root[data-workspace-mode=simple] .sim-setup-nav{flex-wrap:wrap}
-@media(max-width:540px){
-  :root[data-workspace-mode=simple] .driver-station .sim-robot-specs .sim-hitbox{grid-template-columns:repeat(2,minmax(0,1fr))}
-}
+#rs-control-card{margin-block:16px 0}
+.sim-setup-nav{flex-wrap:wrap}
 @media(min-width:1000px) and (min-height:560px){
-  :root[data-workspace-mode=simple] #setup-view:has([data-setup-page=robot]:not([hidden],[data-preset=adjust],[data-preset=fixed]) #sim-model-box[hidden]){height:auto}
-  :root[data-workspace-mode=simple] [data-setup-page=robot] .sim-robot-layout{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-  :root[data-workspace-mode=simple] [data-setup-page=robot]:has(#sim-model-box[hidden]) .sim-robot-layout{flex:0 0 auto;align-items:start}
+  #setup-view:has(#rs-step-robot:not([hidden]) [data-setup-page=robot]:not([hidden],[data-preset=adjust],[data-preset=fixed]) #sim-model-box[hidden]){height:auto}
+  [data-setup-page=robot] .sim-robot-layout{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  [data-setup-page=robot]:has(#sim-model-box[hidden]) .sim-robot-layout{flex:0 0 auto;align-items:start}
 }
 #sim-panel-setup .segmented>button{color:var(--text)}#sim-panel-setup .segmented>button:hover:not(:where([data-touch] *)):not([aria-pressed=true]){background:var(--surface)}
 #sim-panel-setup .segmented>button[aria-pressed=true]{background:var(--accent);color:var(--on-accent);box-shadow:none}
@@ -572,6 +568,9 @@
   #sim-panel-setup [data-setup-page=mechanisms] .sim-setup-nav{flex:none;margin-top:10px;padding-top:10px}
 }
 .driver-station .sim-robot-specs .sim-hitbox{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.driver-station .sim-hitbox input.num-slider{display:none}#sim-panel-setup .sim-hitbox .num-field>input[type=number]{flex:1;width:100%;min-width:0;text-align:left}#sim-footprint:empty,.sim-robot-cad #sim-model-help:empty{display:none}.sim-robot-cad .sim-side-assignments{margin-top:8px}
+@media(max-width:540px){
+  .driver-station .sim-robot-specs .sim-hitbox{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 .sim-robot-specs>h3:first-child{margin-top:0;padding-top:0;border-top:0}.sim-parts>h3{margin-top:14px;padding-top:12px}.sim-parts>.hint{margin:0 0 6px}
 .sim-setup-page[data-setup-page=mechanisms] .sim-mech-part .num-field>input.num-slider{display:none}.sim-setup-page[data-setup-page=mechanisms] .sim-mech-part .num-field>input[type=number],#sim-panel-setup .sim-mech-part .num-field>input[type=number]{flex:1;width:100%;min-width:0;text-align:left}.sim-gear-row{display:grid;grid-template-columns:auto minmax(0,110px) auto minmax(0,110px) auto;align-items:center;gap:8px;margin:0 0 6px}.driver-station .sim-setup-page .sim-gear-row>label{margin:0;font-weight:500}.driver-station .sim-setup-page .sim-gear-row>input{margin:0}.driver-station .sim-setup-page .sim-second{margin:0 0 10px}#mech-gear-add{margin-top:2px}#sim-drive-settings{margin:12px 0}.sim-chassis-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);align-items:center;gap:12px;margin:0 0 6px}.driver-station .sim-setup-page .sim-chassis-row>label{margin:0;font-weight:500}.driver-station .sim-setup-page .sim-chassis-row>select{margin:0;min-height:38px}#mech-drive-ports>.hint{margin:2px 0 10px}#mech-drive-ports>[data-wire-row]+[data-wire-row]{margin-top:0}
 /* The CAD step is one screen: only the parts list scrolls, once it outgrows it. Below 620 px tall its columns would be too

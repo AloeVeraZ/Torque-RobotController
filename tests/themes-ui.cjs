@@ -29,6 +29,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     let answer=true;const asked=[];page.on('dialog',d=>{asked.push(d.message());void(answer?d.accept():d.dismiss());});
     const ready=async()=>{await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model&&themesReady);await page.evaluate(()=>window.deck.page('settings'));await page.waitForFunction(()=>state.page==='settings');};
     await ready();
+    const section=id=>page.locator(`[data-settings-section="${id}"]`).click();
     const advanced=page.getByRole('menuitemcheckbox',{name:'Advanced settings'});
     const changeView=async()=>{await page.click('#more');await advanced.click();await page.keyboard.press('Escape');};
     await page.click('#more');
@@ -41,8 +42,9 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     assert.ok(await page.locator('#fonts').isVisible());
     assert.ok(await page.locator('#colours-app').isHidden());
     await changeView();
-    assert.ok(await page.locator('#colours-app').isVisible());
-    assert.ok(await page.locator('.settings-sections').isHidden());
+    assert.ok(await page.locator('#fonts').isVisible());
+    assert.ok(await page.locator('#colours-app').isHidden());
+    assert.ok(await page.locator('.settings-sections').isVisible());
     const window=await app.browserWindow(page);await window.evaluate(w=>{w.setMinimumSize(0,0);w.setContentSize(1280,800);});
     // Every look the app sends the Driver Station, as main receives it.
     await app.evaluate(({ipcMain})=>{global.__looks=[];ipcMain.on('station-look',(_e,look)=>global.__looks.push({...look,font:{id:look.font?.id},theme:{id:look.theme?.id,look:look.theme?.look,motion:look.theme?.motion}}));});
@@ -106,7 +108,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     await clean();
 
     // The order, the built-in lists and what is picked at first.
-    assert.deepEqual(await page.locator('#settings-view .settings-group h2').allTextContents(),['App colour','App theme','Text','Driver Station colour','Driver Station theme','Driving','About Torque']);
+    assert.deepEqual(await page.locator('#settings-view .settings-group:not([data-settings-panel=robots]) h2').allTextContents(),['App colour','App theme','Text','Driver Station colour','Driver Station theme','Driving','About Torque']);
     assert.deepEqual(await names('#colours-app'),[...BUILT,'Add a colour']);
     assert.deepEqual(await names('#themes-app'),['Torque','DEV','FIRST','NYC FIRST','Import a theme']);
     assert.deepEqual(await names('#colours-station'),['Same as the app',...BUILT,'Add a colour']);
@@ -118,7 +120,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     assert.equal(await accent(),'#31d78c');
     // A card is read by its name: its preview is a picture only (DEV's is rows of characters).
     assert.equal(await page.locator('#settings-view :is(.theme-preview, .font-sample):not([aria-hidden=true])').count(),0);
-    assert.equal(await page.getByRole('radio',{name:'DEV',exact:true}).count(),2,'DEV in both theme lists, read as its name');
+    assert.equal(await page.getByRole('radio',{name:'DEV',exact:true}).count(),1,'DEV is accessible in the selected settings section');
     assert.equal(await page.locator('#theme-cycle').getAttribute('aria-label'),'Light or dark: dark');assert.equal(await page.locator('#theme-cycle').getAttribute('title'),'Light or dark: dark');
     // Light or dark is in Settings too, at the top of App colour (a narrow window's bar has no room for its button), and
     // shows what the bar's button shows: a pick in either is a pick in both.
@@ -134,7 +136,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     // How to make a theme opens docs/THEMES.md at Making a theme, in the browser.
     assert.deepEqual(await page.locator('#theme-make-app, #theme-make-station').allTextContents(),['How to make a theme','How to make a theme']);
     await app.evaluate(({shell})=>{global.__opened=[];global.__open=shell.openExternal;shell.openExternal=async url=>{global.__opened.push(url);};});
-    try{await page.locator('#theme-make-app').click();await page.locator('#theme-make-station').click();
+    try{await page.locator('#theme-make-app').click();await section('station');await page.locator('#theme-make-station').click();await section('appearance');
       const opened=await (async()=>{for(let i=0;i<50;i++){const o=await app.evaluate(()=>global.__opened);if(o.length===2)return o;await page.waitForTimeout(100);}return app.evaluate(()=>global.__opened);})();
       assert.equal(opened.length,2);for(const url of opened)assert.match(url,/^https:\/\/github\.com\/[^/]+\/[^/]+\/blob\/(main|testing)\/docs\/THEMES\.md#making-a-theme$/);
       assert.match(fs.readFileSync(path.join(root,'docs/THEMES.md'),'utf8'),/^## Making a theme$/m,'the section the link opens');}
@@ -239,6 +241,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     // Import, from the editor under the Driver Station colour list: into that list, and on. The same file again is not a
     // second copy.
     fs.writeFileSync(path.join(scratch,'broken.json'),'{"format":"torque-colour","version":1,"name":"Broken","accent":"red"}');
+    await section('station');
     await page.locator('#colours-station .add-card').click();
     assert.equal(await page.locator('#colour-import').textContent(),'Import a colour file');
     await pick('#colour-import',path.join(scratch,'broken.json'));
@@ -249,6 +252,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     assert.deepEqual(await names('#colours-app'),[...BUILT,'Add a colour']);
     const duskId=await page.evaluate(()=>colours[0].id);assert.equal(await focused(),`colours-station ${duskId}`);
     assert.equal((await lastLook(l=>l.current.colour===duskId)).current.colour,duskId);
+    await section('station');
     await page.locator('#colours-station .add-card').click();await pick('#colour-import',file);
     await page.waitForFunction(()=>document.querySelector('#colour-editor-error').textContent==='Dusk is already in this list.');
     assert.equal(await page.evaluate(()=>colours.length),1);await page.click('#colour-cancel');
@@ -265,6 +269,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     assert.equal(await text('colours-app-full'),'This list is full at 16 colours. Remove one of yours to add another.');
     assert.equal(await page.locator('#colours-station .add-card').count(),1,'the other list has its own room');
     await page.screenshot({timeout:60000,path:path.join(out,'settings-colours-full.png')}).catch(e=>console.log('Screenshot not taken (it is only kept to look at): '+String(e.message).split('\n')[0]));
+    await section('appearance');
     await page.getByRole('button',{name:'Remove Colour 1',exact:true}).click();
     await page.waitForFunction(()=>!!document.querySelector('#colours-app .add-card'));assert.equal(await text('colours-app-full'),'');
     // They come back after the page loads again; then they go.
@@ -316,6 +321,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     await card('#colours-app','Torque').click();
 
     // The Driver Station list's + puts it there instead (it stays on for the Driver Station below), in its own colours.
+    await section('station');
     await pick('#themes-station .add-card',path.join(root,'docs/themes/field-day'));
     await page.waitForFunction(()=>/^Imported .+ and put it on\.$/.test(document.querySelector('#theme-station-status').textContent));
     const fieldDay=await checked('#themes-station');assert.notEqual(fieldDay,'Same as the app');assert.ok(!(await names('#themes-app')).includes(fieldDay));
@@ -324,12 +330,14 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
 
     // A folder with no theme.json in it.
     fs.mkdirSync(path.join(scratch,'pictures'));fs.writeFileSync(path.join(scratch,'pictures','notes.txt'),'not a theme');
+    await section('appearance');
     await pick('#themes-app .add-card',path.join(scratch,'pictures'));
     await page.waitForFunction(()=>/no theme\.json/.test(document.querySelector('#theme-app-status').textContent));
     assert.equal(await checked('#themes-app'),'Torque');
 
     // A font file: added, put on for Torque, kept, then removed. A file that is not a font is turned away.
     fs.writeFileSync(path.join(scratch,'Not A Font-Regular.ttf'),'plain text, not a font');
+    await section('text');
     await pick('#fonts .add-card',path.join(scratch,'Not A Font-Regular.ttf'));
     await page.waitForFunction(()=>/^Couldn’t add it\. That file isn’t a font/.test(document.querySelector('#font-status').textContent));
     assert.equal(await checked('#fonts'),'Inter');assert.deepEqual(kept('fonts'),[]);
@@ -353,6 +361,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
 
     // A pick from the Driver Station's Theme and colour menu while a colour is half made: the same as a pick in Settings, so the editor
     // closes and nothing is saved.
+    await section('station');
     await page.locator('#colours-station .add-card').click();await page.fill('#colour-name','Half made');await page.fill('#colour-accent-hex','#ff00aa');
     await fromMain('station-theme',{kind:'colour',id:'mono'});
     await page.waitForFunction(()=>document.querySelector('#colour-editor').hidden);
@@ -407,8 +416,10 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     await ds.waitForFunction(()=>document.documentElement.dataset.font==='custom'&&!('fontWide' in document.documentElement.dataset),null,{timeout:15000});
     await page.evaluate(()=>window.deck.close?.());await page.evaluate(()=>window.deck.page('settings'));await page.waitForFunction(()=>state.page==='settings');
 
+    await section('station');
     await page.locator('#themes-station .choice-remove').click();await page.waitForFunction(()=>!document.querySelector('#themes-station .choice-remove'));
     assert.equal(await checked('#themes-station'),'Same as the app');
+    await section('text');
     await page.locator('#fonts .choice-remove').click();await page.waitForFunction(()=>!document.documentElement.dataset.font);
     assert.equal(await checked('#fonts'),'Inter');assert.deepEqual(kept('fonts'),[]);assert.equal(await focused(),'fonts inter');
     assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--font').trim().startsWith('Inter')),true);
@@ -434,6 +445,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     await page.reload();await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model);
     assert.equal(await page.evaluate(()=>document.documentElement.dataset.font),'dyslexic','it is still on after the page loads again');
     await page.evaluate(()=>window.deck.page('settings'));await page.waitForFunction(()=>state.page==='settings');
+    await section('text');
     await page.locator('#fonts .font-card',{hasText:'Inter'}).click();
     await page.waitForFunction(()=>!document.documentElement.dataset.font&&!('fontWide' in document.documentElement.dataset));
 
