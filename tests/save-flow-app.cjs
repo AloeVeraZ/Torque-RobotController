@@ -45,7 +45,7 @@ const ports=(...lines)=>parseUsb([INSIDE,...lines].join('\n'));
     await soon('it starts in the background',running);assert.equal((await sim()).builds,1,'no second build');
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await openCalibrationSection(page,'electronics');assert.equal(await page.getAttribute('#cal-debug','data-debug-run'),'running','already going');
     // A webcam is on the hub, so Camera has its tab beside Debug.
-    await page.evaluate(()=>document.querySelector('#cal-tab-camera').click());
+    await openCalibrationSection(page,'camera');
     const took=await soon('the picture',picture,8000);console.log(`picture ${took} ms after opening Camera`);await page.screenshot({path:path.join(out,'a-camera.png')});
     // ---- Debug shows what was just configured, on its own bus.
     await page.evaluate(()=>document.querySelector('#rs-tool-debug').click()).then(()=>page.waitForFunction(()=>state.page==='setup'&&!document.querySelector('#rs-step-debug').hidden));assert.equal(await page.getAttribute('#cal-debug','data-debug-run'),'running','still going');await soon('the IMU',async()=>await page.locator('#cal-debug [data-bus="control:0"] [data-live="ib:imu"]').innerText()==='Connected');await soon('its readings',async()=>/Yaw °/.test(await page.locator('#cal-debug [data-bus="control:0"]').innerText()));
@@ -56,7 +56,7 @@ const ports=(...lines)=>parseUsb([INSIDE,...lines].join('\n'));
     const twice=(await sim()).restarts;await soon('Save can be pressed',async()=>!await page.locator('[data-ce-save]').isDisabled());await page.click('[data-ce-save]');await soon('saved',async()=>RobotConfig.parse((await sim()).xml).devices.some(d=>d.name==='pot'));await soon('restarted',async()=>(await sim()).restarts===twice+1);
     await page.evaluate(()=>document.querySelector('#rs-tool-debug').click()).then(()=>page.waitForFunction(()=>state.page==='setup'&&!document.querySelector('#rs-step-debug').hidden));await page.waitForSelector('#cal-debug .cal-port-group [data-port="analog:pot"]',{timeout:40000});assert.equal((await sim()).builds,1,'a configuration needs no build');assert.match(await page.locator('#cal-debug [data-port="analog:pot"]').innerText(),/Volts/);await page.screenshot({path:path.join(out,'b-debug.png')});
     // ---- A camera plugged in later goes in by itself on Camera, with nothing pressed.
-    await page.evaluate(()=>document.querySelector('#cal-tab-camera').click());await plug(CAM,C270);await soon('it configures itself',async()=>RobotConfig.parse((await sim()).xml).devices.some(d=>d.tag==='Webcam'&&d.serial==='ABC270'));assert.deepEqual(errors,[]);
+    await openCalibrationSection(page,'camera');await plug(CAM,C270);await soon('it configures itself',async()=>RobotConfig.parse((await sim()).xml).devices.some(d=>d.tag==='Webcam'&&d.serial==='ABC270'));assert.deepEqual(errors,[]);
     // ---- Every page that uses it left: after the grace period (TORQUE_OWN_GRACE_MS, 2 s here) it goes off (@Disabled), built once, and the robot lists it no more.
     if(Number(process.env.TORQUE_OWN_GRACE_MS)>0){const b0=(await sim()).builds,file=()=>hub(()=>global.__hub.onbot.files.get('/src/TorqueDebug.java'));
       await page.evaluate(()=>window.deck.page('drive'));await soon('switched off',async()=>/^@Disabled$/m.test(await file()),40000);

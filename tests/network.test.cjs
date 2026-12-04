@@ -70,6 +70,16 @@ test('macOS uses reported SSIDs only and keeps robot subnet routing separate fro
   const win=new Network({platform:'win32',runner:async()=>({stdout:'    Name : Wi-Fi\n    SSID : Home\n    Signal : 62%'})});
   assert.equal((await win.status()).bars,3);
 });
+test('macOS reports the Wi-Fi link when the SSID command fails and no signal is published',async()=>{
+  let link='TRUE';
+  const n=new Network({platform:'darwin',interfaces:()=>({}),runner:async(file,args)=>{
+    if(args.includes('-listallhardwareports'))return {stdout:'Hardware Port: Wi-Fi\nDevice: en0'};
+    if(file==='/usr/sbin/ipconfig'){assert.deepEqual(args,['getsummary','en0']);return {stdout:'  LinkStatusActive : '+link+'\n  SSID : <redacted>'};}
+    throw Error('Unavailable');
+  }});
+  const on=await n.status();assert.equal(on.connected,true);assert.equal(on.nameHidden,true);
+  link='FALSE';assert.equal((await n.status()).connected,false);
+});
 test('the cached list comes from the system without a scan on each platform',async()=>{
   const calls=[];const mac=new Network({platform:'darwin',runner:async(file,args,o)=>{calls.push({file,args,timeout:o.timeout});return {stdout:JSON.stringify([{ssid:'Home',signal:-40,security:'Secured'},{ssid:'Home',signal:-70,security:'Secured'},{ssid:'Robot',signal:-60,security:''}])};}});
   assert.deepEqual((await mac.scan({cached:true})).map(n=>[n.ssid,n.signal]),[['Home',-40],['Robot',-60]]);

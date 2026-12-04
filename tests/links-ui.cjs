@@ -1,5 +1,6 @@
 'use strict';
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
+const C=require('../ui/sim-config.js');
 const {openCalibrationSection}=require('./fixtures/calibration-navigation.cjs');
 // Calibrate → Electronics in the real app, on a stubbed drivetrain-only robot (four motors, the hub's IMU, a beam-break
 // sensor and a claw servo with nothing on it): the student says everything is at zero, moves one thing at a time and
@@ -7,6 +8,7 @@ const {openCalibrationSection}=require('./fixtures/calibration-navigation.cjs');
 // the beam to a game piece put in by hand. Mechanisms then starts with the chassis. Electronics needs nothing from
 // Simulate: with Simulate unfinished, Calibrate and Electronics still open and only Mechanisms waits. Links are kept.
 // DECK_ELECTRON=path/to/electron DECK_PLAYWRIGHT=path/to/playwright node tests/links-ui.cjs
+// Add --automatic to exercise the guided device and link checks on the same changing sensor readings.
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
 const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.join(__dirname,'..'),wait=ms=>new Promise(r=>setTimeout(r,ms)),SERIAL='24677c4269e7e709';
 const soon=async(what,fn,ms=10000)=>{const end=Date.now()+ms;while(Date.now()<end){if(await fn().catch(()=>false))return;await wait(60);}throw Error(`Not within ${ms/1000} s: ${what}`);};
@@ -28,6 +30,103 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
 `;
 const MOTORS=['leftFront','leftBack','rightFront','rightBack'];
 const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digital:['beam'],touch:[],cameras:[],lights:[],analog:[],i2c:[{n:'imu',k:'imu',h:173,b:0,a:40}],hubs:[{n:'Control Hub',address:173,parent:true}]};
+
+async function checkAutomaticElectronics(page, motorLines, servoLines, setBeam) {
+  await openCalibrationSection(page, 'electronics-checks');
+  const panel = page.locator('#cal-links');
+  const start = panel.locator('[data-elec-auto-start]');
+  const device = name => panel.locator(`[data-elec-device="${name}"]`);
+  const status = panel.getByRole('status').filter({hasText: /remaining/});
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('deck-simulation-project-v2')).calibration);
+  await start.waitFor();
+  assert.equal(await start.innerText(), 'Start electronics checks');
+  assert.equal(await panel.locator('[data-elec-go]').count(), 0);
+  await start.click();
+  await device('leftFront').waitFor();
+  assert.match(await status.innerText(), /0 checked.*0 skipped.*7 remaining/);
+  await wait(650); // An inadvertent pulse has time to finish sampling the encoder at rest and begin moving.
+  assert.deepEqual(motorLines, [], 'opening the guide makes no motor run');
+  assert.deepEqual(servoLines, [], 'opening the guide makes no servo run');
+
+  await device('leftFront').locator('[data-elec-go]').click();
+  await device('leftFront').locator('[data-elec-dir=yes]').click();
+  await device('leftBack').waitFor();
+  assert.match(await status.innerText(), /1 checked.*0 skipped.*6 remaining/);
+  const remaining = ['leftBack', 'rightFront', 'rightBack', 'claw', 'beam', 'imu'];
+  const movedBeforeSkipping = motorLines.length;
+  for (const name of remaining) {
+    if (name === 'beam') await device(name).locator('[data-elec-ready="1"]').waitFor();
+    await device(name).getByRole('button', {name: 'Skip this check'}).click({timeout: 5000});
+  }
+  assert.match(await status.innerText(), /1 checked.*6 skipped.*0 remaining/);
+  assert.equal(motorLines.length, movedBeforeSkipping, 'skipping never moves a motor');
+  assert.deepEqual(servoLines, [], 'skipping never enables a servo');
+  assert.deepEqual((await saved()).electronics.skipped, remaining);
+  const pending = panel.getByRole('heading', {name: 'Links to verify'}).locator('..').locator('ol');
+  const link = name => pending.locator('[data-link]').filter({hasText: name});
+  await pending.waitFor();
+  assert.equal(await pending.locator('[data-link]').count(), 2);
+  assert.equal(await link('leftFront').count(), 0, 'the verified encoder is already finished');
+  await link('leftBack').locator('[data-link-check]').click();
+  await soon('a passing link leaves the pending list', async () => await link('leftBack').count() === 0);
+  assert.equal(await link('rightFront').count(), 1);
+  assert.equal((await saved()).links.find(l => l.effect.key === 'm:leftBack:pos').result.state, 'pass');
+  assert.match(await status.innerText(), /1 checked.*6 skipped.*0 remaining/);
+
+  await openCalibrationSection(page, 'electronics');
+  assert.equal(await start.count(), 0);
+  assert.equal(await status.count(), 0);
+  await panel.locator('[data-elec-pick="leftBack"]').click();
+  await device('leftBack').getByRole('button', {name: 'Check it after all'}).click();
+  assert.ok(await device('leftBack').locator('[data-elec-go]').isEnabled());
+  await panel.locator('[data-elec-pick="beam"]').click();
+  await device('beam').getByRole('button', {name: 'Check it after all'}).click();
+  await openCalibrationSection(page, 'electronics-checks');
+  await start.click();
+  await device('leftBack').waitFor();
+  assert.match(await status.innerText(), /1 checked.*4 skipped.*2 remaining/);
+  await device('leftBack').getByRole('button', {name: 'Skip this check'}).click();
+  await device('beam').locator('[data-elec-ready="1"]').waitFor();
+  setBeam(0);
+  await device('beam').locator('[data-seen-key="d:beam"] [data-seen-link]').click();
+  setBeam(1);
+  assert.match(await status.innerText(), /2 checked.*5 skipped.*0 remaining/);
+
+  await openCalibrationSection(page, 'electronics');
+  await panel.locator('[data-elec-pick="leftBack"]').click();
+  await device('leftBack').getByRole('button', {name: 'Check it after all'}).click();
+  await openCalibrationSection(page, 'electronics-checks');
+  const pulses = motorLines.length;
+  const autoMotors = panel.locator('[data-elec-auto-motors]');
+  assert.equal(await autoMotors.isChecked(), false);
+  await autoMotors.check();
+  assert.equal(motorLines.length, pulses, 'opting in still waits for Start');
+  await start.click();
+  await device('leftBack').locator('[data-elec-dir=yes]').waitFor();
+  assert.match(await device('leftBack').locator('[data-elec-enc-said]').innerText(), /Its encoder counted up/);
+  assert.ok(motorLines.slice(pulses).some(line => line.startsWith('M\tleftBack\t') && Number(line.split('\t')[2]) > 0));
+  await device('leftBack').locator('[data-elec-dir=yes]').click();
+  assert.match(await status.innerText(), /3 checked.*4 skipped.*0 remaining/);
+  await panel.getByRole('button', {name: 'End electronics checks'}).click();
+  assert.equal(await autoMotors.isChecked(), false, 'ending the run clears the motor opt-in');
+  await openCalibrationSection(page, 'electronics');
+  await panel.locator('[data-elec-pick="rightFront"]').click();
+  await device('rightFront').getByRole('button', {name: 'Check it after all'}).click();
+  await openCalibrationSection(page, 'electronics-checks');
+  await autoMotors.check();
+  const beforeCancel = motorLines.length;
+  await start.click();
+  await soon('the pending right motor begins its pulse', async () => motorLines.slice(beforeCancel).includes('M\trightFront\t0.500'));
+  await panel.getByRole('button', {name: 'End electronics checks'}).click();
+  await start.waitFor();
+  const stopLine = 'M\trightFront\t0.000';
+  await soon('ending a running check sends zero power', async () => motorLines.slice(beforeCancel).includes(stopLine));
+  const stoppedAt = motorLines.indexOf(stopLine, beforeCancel);
+  await wait(350);
+  assert.ok(motorLines.slice(stoppedAt).every(line => line === stopLine), 'no motor comes back on after End');
+  assert.equal((await saved()).electronics.dir.rightFront, undefined, 'a cancelled pulse does not confirm its direction');
+}
+
 (async()=>{
   const data=fs.mkdtempSync(path.join(os.tmpdir(),'deck-links-')),env={...process.env,DECK_HEADLESS:'1',DECK_DATA_DIR:data,ADB:NO_ROBOT_ADB};delete env.ELECTRON_RUN_AS_NODE;
   const app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:[root],env});let run=true;
@@ -55,13 +154,22 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     // The robot: each motor's power turns its wheel and its encoder counts it, but rightFront's and rightBack's encoder
     // cables are swapped. The left side turning turns the robot right. The claw servo moves nothing anyone reads, and the
     // beam reads LOW while a game piece is in it.
+    let wheelsOnStand=false;
     let leftBackWay=1;/* -1 once leftBack is found to be mounted the other way round: its raw power then turns the robot the other way */const pos=[0,0,0,0],pow=[0,0,0,0],resets=[],motorLines=[],servoLines=[],turnLines=[];let t=0,yaw=0,pitch=0,wz=0,beam=1,turning=null,turnNext=null;
     (async()=>{while(run){const lines=await app.evaluate(()=>global.__sent.splice(0)).catch(()=>[]);for(const l of lines){const [c,n,v]=l.split('\t');if(c==='M')motorLines.push(l);if(c==='S'||c==='E')servoLines.push(l);const i=MOTORS.indexOf(n);if(c==='M'&&i>=0)pow[i]=+v;if(c==='R'&&i>=0){pos[i===2?3:i===3?2:i]=0;resets.push(n);}if(c==='X'){pow.fill(0);if(turning)turning.stopped=true;}if(c==='U'){turnLines.push(l);turning={job:n,id:+v,n:0,...turnNext};}}
       // IMU turning in Torque Debug: where it is for a few frames, each power done so far, then its result.
       let tt;if(turning){const x=turning,k=++x.n;tt={job:x.job,id:x.id,state:x.stopped?'stopped':k>=10&&x.problem?'problem: '+x.problem:x.job==='watch'?'Turn it by hand':k<4?'starting':k<8?'50%: round 1 of 3':'done',h:x.job==='watch'?-Math.min(k*3,45):k*3,p:k<8&&x.job!=='watch'?.3:0,fin:x.stopped||(x.job!=='watch'&&k>=10)?1:0,rows:k<6?[]:x.rows||[],result:k>=10&&!x.stopped&&!x.problem?x.result:null};if(tt.fin)turning=null;}
-      for(let i=0;i<4;i++){const into=i===2?3:i===3?2:i;pos[into]+=Math.round(pow[i]*40);}yaw-=(pow[0]+leftBackWay*pow[1])*1.5;yaw+=wz*.04;
-      await send({frame:{t:t+=40,loop:6,v:13,m:pos.map((p,i)=>[p,0,pow[i],0,0]),s:[[.5,1]],c:[],d:[beam],touch:[],l:[],a:[],i:[{age:10,v:{yaw,pitch,roll:0,wx:0,wy:0,wz}}],on:[1],b:[],...(tt?{tt}:{})}}).catch(()=>{});await wait(40);}})();
+      for(let i=0;i<4;i++){const into=i===2?3:i===3?2:i;pos[into]+=Math.round(pow[i]*40);}
+      if(!wheelsOnStand)yaw-=(pow[0]+leftBackWay*pow[1])*1.5;
+      yaw+=wz*.04;
+      await send({frame:{t:t+=40,loop:6,v:13,m:pos.map((p,i)=>[p,0,pow[i],Math.abs(pow[i]),0,t/40]),s:[[.5,1]],c:[],d:[beam],touch:[],l:[],a:[],i:[{age:10,v:{yaw,pitch,roll:0,wx:0,wy:0,wz}}],on:[1],b:[],...(tt?{tt}:{})}}).catch(()=>{});await wait(40);}})();
     await soon('frames drawn',async()=>/robot clock/.test(await page.textContent('[data-debug-stats]')));
+    if (process.argv.includes('--automatic')) {
+      await checkAutomaticElectronics(page, motorLines, servoLines, value => { beam = value; });
+      assert.deepEqual(errors, []);
+      console.log('links-ui --automatic: ok');
+      return;
+    }
 
     // Electronics, laid out like Simulate's robot: the chassis, then the configuration's devices as tiles, the picked one on the right.
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');await openCalibrationSection(page,'electronics');await page.waitForSelector('#cal-links .cal-elec2');
@@ -88,6 +196,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     // The chassis first: Simulate's drivetrain, each wheel guessed from the names, and Configure's note that rightBack has no encoder.
     assert.equal(await page.getAttribute('[data-elec-pick="@setup"]','aria-pressed'),'true','Wheels comes first');assert.equal((await page.textContent('[data-elec-device="@setup"] h3')).trim(),'Wheels');assert.equal(await page.locator('.cal-board-meter').count(),0,'no count bar');
     assert.equal(await page.inputValue('[data-elec-drive]'),'mecanum');
+    assert.deepEqual(await page.locator('[data-elec-drive] option').evaluateAll(options=>options.map(o=>o.value)),Object.keys(C.drives).filter(C.driveOffered));
     // Camera is listed under Setup, to do until a lens is measured; its tile opens Calibrate's Camera tab, and Electronics is a press back.
     // The camera is set up in its own tab only: Electronics lists no Camera tile.
     assert.equal(await page.locator('[data-elec-camera]').count(),0,'no Camera tile in Electronics');assert.equal(await page.locator('#cal-robot-camera').isVisible(),true,'Onboard camera is in Robot’s row');
@@ -287,6 +396,7 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     // One line points to Calibrate → General chassis tuning for every motor's direction, not only which way is left.
     assert.equal((await page.textContent('[data-chassis-imucal]')).trim(),'To check all four motors and tune the chassis together, open Chassis tuning.');
     assert.equal((await page.textContent('[data-chassis-left]')).trim(),'Torque doesn’t know which way is left on this robot yet. Run test first turns the robot to its left by itself and reads the IMU, so put it on the floor with room to turn. If that turn is unclear, Torque asks you to turn it by hand. You can also turn it by hand in Calibrate → Robot → Electronics → imu.');
+    wheelsOnStand=true; // The wheels spin without turning the hub. Exercise the turn-by-hand fallback.
     await page.selectOption('[data-chassis-turn-want]','3');await page.selectOption('[data-chassis-turn-most]','0.8');await page.click('[data-chassis=tune-tune]');
     await page.waitForSelector('dialog.cal-left-dialog[open]');assert.equal(turnLines.length,0,'nothing sent to the robot before the turn');
     wz=-60;await soon('it was turned',async()=>+(await page.textContent('[data-left-turned]'))>=45,15000);wz=0;await page.locator('dialog.cal-left-dialog').screenshot({path:path.join(root,'test-results/left-turn-ui.png')}).catch(()=>{});
@@ -338,7 +448,8 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:['claw'],crservos:[],digi
     // Simulate unfinished (no path planned): Calibrate still opens and Electronics still works; only Mechanisms waits.
     await page.evaluate(()=>document.querySelector('#sim-clear-pins').click());
     await page.evaluate(()=>window.deck.page('simulation'));await page.waitForFunction(()=>state.page==='simulation');await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');
-    for(const f of ['electronics','tune'])assert.equal(await page.getAttribute(`#calibrate-view [data-flow=${f}]`,'data-locked'),null,`Calibrate's ${f} step is not locked by Simulate`);
+    await page.getByRole('tab',{name:'Robot',exact:true}).click();
+    for(const section of ['electronics','mechanisms'])assert.ok(await page.locator('#cal-robot-'+section).isEnabled(),`Calibrate's ${section} step opens with no simulated path`);
     // Mechanisms waits only for Simulate's Setup to have nothing in red: no path is needed, so this robot gets straight in.
     await openCalibrationSection(page,'mechanisms',{all:true});await page.waitForSelector('#cal-mech-rail [data-mech-pick=hub]',{state:'visible'});assert.equal(await page.locator('#cal-mech-sim').isVisible(),false,'nothing to finish in Simulate');await page.click('[data-mech-pick=hub]');assert.equal(await page.locator('#cal-hub-card').isVisible(),true);
     // Something in red there, and Mechanisms says only that.

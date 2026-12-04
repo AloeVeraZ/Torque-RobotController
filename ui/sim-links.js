@@ -491,12 +491,15 @@
     // encoder) is each wheel, and whether Configure has its encoder cable plugged in. Each drive motor's own encoder is planned
     // as a link from this (autoChassis), and each wheel's motor is then checked by itself.
     function wheelsHtml(d,pr){const c=chassis(),type=p().robot?.drivetrain||'mecanum',slots=slotsOf(type),motors=d.actuators.filter(a=>a.kind==='motor'),servos=d.actuators.filter(a=>a.kind!=='motor'),analogs=d.sensors.filter(s=>s.kind==='analog');
+      const offered=Object.entries(opts.drives||{}).filter(([key])=>!opts.driveOffered||opts.driveOffered(key));
+      const saved=opts.driveOffered&&!opts.driveOffered(type)?`<option value="${esc(type)}" selected disabled>${esc(opts.drives?.[type]||type)} (saved drivetrain)</option>`:'';
       const sel=(slot,field,list,label)=>`<select data-elec-slot="${slot.key}" data-elec-field="${field}" aria-label="${esc(slot.label)}: ${esc(label)}">${opt('','Not on this robot',!c.slots[slot.key]?.[field])}${list.map(x=>opt(x.name,x.name,x.name===c.slots[slot.key]?.[field])).join('')}</select>`;
       const all=rows(d,pr),rowOf=n=>all.find(r=>r.name===n&&r.kind==='motor'),next=slots.map(s=>c.slots[s.key]?.motor).find(n=>n&&rowOf(n)&&!rowOf(n).done),done=wheelsDone(d,all),two=needsLinks(c,d);
       const tick='<i class="cal-elec-tick" aria-label="done">✓</i> ';
       return `<section class="cal-elec-device" data-elec-device="${CHASSIS}"><div class="cal-hub-head"><div><h3>Wheels</h3></div>${done?'<span class="rs-pill ok">Done</span>':''}</div>
         ${type==='mecanum'&&p().controller==='ftc'?'<p class="hint">To check all four wheels together, open <button type="button" class="text-button" data-cal-general>General chassis tuning</button>. Use this table to correct an individual wheel.</p>':''}
-        <div class="cal-elec-controls"><label>Drivetrain<select data-elec-drive>${Object.entries(opts.drives||{}).map(([k,n])=>opt(k,n,k===type)).join('')}</select></label></div>
+        <div class="cal-elec-controls"><label>Drivetrain<select data-elec-drive${p().robotPreset?' disabled':''}>${saved+offered.map(([k,n])=>opt(k,n,k===type)).join('')}</select></label></div>
+        ${p().robotPreset?'<p class="hint">To change the drivetrain, open Setup → Mechanisms → Chassis.</p>':''}
         ${slots.some(s=>c.slots[s.key]?.motor)?'':'<p class="hint">No motor’s name says which wheel it drives. Pick the motor on each wheel.</p>'}
         <table class="cal-elec-slots"><thead><tr><th scope="col">Wheel</th><th scope="col">Drive motor</th>${slots[0]?.steer?'<th scope="col">Steering servo</th><th scope="col">Steering encoder</th>':''}<th scope="col">Encoder cable</th></tr></thead><tbody>
         ${slots.map(s=>{const m=c.slots[s.key]?.motor;return `<tr><th scope="row">${m&&rowOf(m)?.done?tick:''}${esc(s.label)}</th><td>${sel(s,'motor',motors,'drive motor')}</td>${s.steer?`<td>${sel(s,'servo',servos,'steering servo')}</td><td>${sel(s,'encoder',analogs,'steering encoder')}</td>`:''}<td data-elec-cable>${m?`<label class="check"><input type="checkbox" data-elec-cable-tick="${esc(m)}" aria-label="${esc(s.label)}: encoder cable plugged in"${encoderOf(m)===false?'':' checked'}> Plugged in</label>`:''}</td></tr>`;}).join('')}</tbody></table>
@@ -532,42 +535,72 @@
     function autoZero(d){const on=live(),end=debug?.state?.()?.ended?.at;if(!on){liveWas=false;zeroed=false;return;}
       // Only while Electronics shows: Debug and Camera share the live readings and send nothing but their own.
       if(liveWas&&end===endWas||busy||checking||!box?.offsetParent)return;if(zeroAll(d)){liveWas=true;endWas=end;}}
-    let guideDevice='',guideDone=false;
+    let guideDevice='',guideDone=false,automaticMode=false,manualDevice='',runTarget=null,autoMotors=false,nextMotor='',stopPulse=null;
+    const watched=new Set();
+    function automatic(on){
+      if(automaticMode===on)return;
+      if(on)manualDevice=picked;else picked=manualDevice;
+      seen=null;stopPulse?.();stopWatch?.();automaticMode=on;runTarget=null;autoMotors=false;nextMotor='';guideDevice='';watched.clear();paint();
+    }
     function guideNext(){
       if(!checking&&!busy){
         const d=devs(),all=rows(d,progress(links(),d,el(),encoderOf,mountNow()));
         picked=(all.find(x=>!x.done)||all[0])?.name||CHASSIS;seen=null;
-        guideDevice='';guideDone=false;
+        guideDevice='';guideDone=false;nextMotor=all.find(x=>!x.done)?.name||'';
       }
       paint();
     }
-    function guideHtml(){
-      if(!opts.guided?.())return '';
+    function guideHtml(all,d){
+      if(!automaticMode)return '';
       const r=electronicsReadings(read(),opts.evidence?.());
       const line=(label,names)=>names.length?'<p>'+label+' '+esc(names.join(', '))+'.</p>':'';
-      return '<section><h2>Electronics check</h2>'+(r?line('Sending readings:',r.read)+line('Actuator ports to confirm:',r.configured)+line('No matching reading:',r.pending):
-        '<p>Connect the Control Hub for live readings.</p>')+'<p class="hint">Follow the device checks below to confirm what each port moves or senses.</p></section>';
+      const readings=r?line('Sending readings:',r.read)+line('Actuator ports to confirm:',r.configured)+line('No matching reading:',r.pending):'<p>Waiting for live readings.</p>';
+      if(runTarget===null){
+        const motors=d.actuators.filter(a=>a.kind==='motor').map(a=>set(a.name,'motor'));
+        const limits=motors.length?`<label class="check"><input type="checkbox" data-elec-auto-motors${autoMotors?' checked':''}> Run motor pulses automatically</label><p class="hint">One motor at a time, up to ${Math.max(...motors.map(s=>s.speed))}% power for up to ${Math.max(...motors.map(s=>s.secs))} s. Confirm wheel direction when prompted.</p>`:'';
+        return '<section><h2>Automatic electronics checks</h2><p>Torque checks live readings, then takes you through each motor, servo, sensor and link. Keep all mechanisms clear and put the robot on a stand before moving a device.</p>'+limits+'<button type="button" class="primary" data-elec-auto-start'+(!live()||busy||checking?' disabled':'')+'>Start electronics checks</button>'+(!live()?readings:'')+'</section>';
+      }
+      const skipped=all.filter(x=>x.skipped).length,checked=all.filter(x=>x.done&&!x.skipped).length;
+      const remaining=links().filter(l=>l.planned||l.result?.state!=='pass');
+      const unresolved=remaining.length>0&&all.every(x=>x.done)?'<h3>Links to verify</h3><ol class="cal-link-list">'+remaining.map(l=>linkHtml(l,d)).join('')+'</ol>':'';
+      return '<section><h2>Automatic electronics checks</h2><p role="status">'+checked+' checked · '+skipped+' skipped · '+(all.length-checked-skipped)+' remaining</p><button type="button" class="secondary" data-elec-auto-stop>End electronics checks</button>'+readings+unresolved+'</section>';
     }
-    function paint(){if(!box)return;if(pressing){pending=true;return;}const d=devs(),list=links(),e=el(),pr=(autoZero(d),progress(list,d,e,encoderOf,mountNow()));
+    function paint(){if(!box)return;if(pressing){pending=true;return;}const d=devs(),list=links(),e=el();
       let html;
+      if(runTarget!==null&&(!live()||runTarget!==opts.targetKey?.())){runTarget=null;autoMotors=false;stopWatch?.();stopPulse?.();}
+      if(!automaticMode||runTarget!==null)autoZero(d);
+      const pr=progress(list,d,e,encoderOf,mountNow());
       if(d.actuators.length)autoChassis(d);
       // A motor whose encoder cable is out (set here, in Configure or in Mechanisms) has no own encoder to link: a planned link
       // to it that was never seen goes. Not undone with Ctrl+Z, as the cable is Setup's.
       {const out=links().filter(l=>l.planned&&!l.result&&l.causes?.length===1&&l.causes[0].kind==='motor'&&l.effect?.key===`m:${l.causes[0].name}:pos`&&encoderOf(l.causes[0].name)===false);if(out.length){cal().links=links().filter(l=>!out.includes(l));opts.save();}}
       if(!d.actuators.length&&!d.sensors.length)html=`<section class="cal-card"><h2>Electronics calibration</h2><p class="hint">Nothing to check yet. Read your robot’s configuration in Setup → Hubs, and every motor, servo and sensor in it shows up here.</p></section>`;
+      else if(automaticMode&&runTarget===null)html='<section class="cal-card">'+guideHtml([],d)+'</section>';
       else{const all=rows(d,pr),two=needsLinks(chassis(),d),ok=picked===CHASSIS||picked===LINKS&&two||picked.startsWith(SCAN_IMU)&&scanImus(d).some(h=>SCAN_IMU+h.hub===picked)||all.some(x=>x.name===picked);
         if(!ok)picked=picked===LINKS?CHASSIS:wheelsDone(d,all)?(all.find(x=>!x.done)||all[0])?.name||CHASSIS:CHASSIS;
-        if(opts.guided?.()&&!checking&&!busy){
+        if(automaticMode&&runTarget!==null&&!checking&&!busy){
           const current=all.find(x=>x.name===picked);
           if(current?.done&&guideDevice===picked&&!guideDone){
             const next=all.find(x=>!x.done);
-            if(next){picked=next.name;seen=null;}
+            if(next){picked=next.name;nextMotor=picked;seen=null;}
           }
           guideDevice=picked;guideDone=!!all.find(x=>x.name===picked)?.done;
+          const device=all.find(x=>x.name===picked);
+          if(autoMotors&&nextMotor===picked&&device?.kind==='motor'&&!device.done&&box.offsetParent){
+            const name=picked,target=runTarget;nextMotor='';
+            queueMicrotask(()=>{if(autoMotors&&runTarget===target&&target===opts.targetKey?.()&&picked===name&&live()&&!busy&&!checking&&box.offsetParent&&!document.hidden)void move(false);});
+          }
+          // Sensor checks can start listening immediately. Servos require their own limits and enable step.
+          if(automaticMode&&device&&!device.act&&!device.done&&!IMUS.has(device.kind)&&!watched.has(picked)&&box.offsetParent){
+            const target=runTarget,name=picked;watched.add(name);
+            queueMicrotask(()=>{if(automaticMode&&target===runTarget&&target===opts.targetKey?.()&&name===picked&&live()&&!busy&&!checking&&box.offsetParent){
+              if(byHand(device.kind))void handMove();else void move(true);
+            }});
+          }
         }
         const at=e.zeroedAt&&zeroed?new Date(e.zeroedAt).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'',doneTiles=all.filter(x=>x.done).length;
         html=`<div class="cal-elec2"><aside class="sim-garage cal-elec-list" aria-label="The robot’s configuration"><div class="cal-elec-listhead"><b>${esc(opts.config?.()||'Configuration')}</b><span class="rs-pill${doneTiles===all.length?' ok':''}">${doneTiles} of ${all.length} done</span></div>${listHtml(d,pr)}</aside>
-          <div class="cal-elec-main"><section class="cal-card cal-links">${guideHtml()}<div class="cal-elec-zero"><p data-elec-zero-said>${!live()?'Put the robot on a stand with its wheels off the ground.':zeroed?`Zeroed at ${esc(at)}.`:'Live readings are on.'}</p>
+          <div class="cal-elec-main"><section class="cal-card cal-links">${guideHtml(all,d)}<div class="cal-elec-zero"><p data-elec-zero-said>${!live()?'Put the robot on a stand with its wheels off the ground.':zeroed?`Zeroed at ${esc(at)}.`:'Live readings are on.'}</p>
             ${live()?zeroed?`<button type="button" class="secondary" data-elec-zero${busy||checking?' disabled':''}>Zero again</button>`:'':''}</div>
             ${picked===CHASSIS?wheelsHtml(d,pr):picked===LINKS?linksHtml(d):picked.startsWith(SCAN_IMU)?scanImuHtml(picked.slice(SCAN_IMU.length)):picked?deviceHtml(d,pr):''}</section></div></div>`;}
       if(box.dataset.html===html){drawBoard();return;}const focus=document.activeElement,fset=focus?.dataset?.elecSet,fpick=focus?.dataset?.elecPick;
@@ -600,20 +633,29 @@
     // A burst at each device's own speed and length, the way the cause says (a servo: to the far end, held, then back to
     // From), while every reading is recorded: {before, during}. A continuous servo first gets a short pulse to wake it.
     async function pulse(causes){const moving=causes.filter(c=>c.kind!=='piece'),spun=moving.filter(c=>c.kind!=='servo'),servos=moving.filter(c=>c.kind==='servo');
-      try{for(const c of servos){const s=set(c.name,'servo');void send(`S\t${c.name}\t${(c.dir>0?Math.min(s.from,s.to):Math.max(s.from,s.to)).toFixed(3)}`);enabled.add(c.name);}
-        const wake=spun.filter(c=>c.kind==='crservo');if(wake.length){for(const c of wake)void send(powerLine(c,set(c.name,c.kind).speed/100*c.dir));await wait(120);for(const c of wake)void send(powerLine(c,0));}
+      const target=opts.targetKey?.(),device=picked,same=()=>target===opts.targetKey?.()&&debug.running();
+      let stopped=false,rec=null,timer=null;
+      const halt=()=>{if(stopped)return;stopped=true;clearInterval(timer);
+        if(same()){for(const c of spun)void send(powerLine(c,0));for(const c of servos){enabled.delete(c.name);void send(`E\t${c.name}\t0`);}}};
+      const valid=()=>!stopped&&device===picked&&same()&&live()&&!!box.offsetParent&&!document.hidden;
+      const ensure=()=>{if(!valid()){halt();throw Error('The electronics check stopped.');}};
+      stopPulse=halt;
+      try{ensure();for(const c of servos){const s=set(c.name,'servo');void send(`S\t${c.name}\t${(c.dir>0?Math.min(s.from,s.to):Math.max(s.from,s.to)).toFixed(3)}`);enabled.add(c.name);}
+        const wake=spun.filter(c=>c.kind==='crservo');if(wake.length){for(const c of wake)void send(powerLine(c,set(c.name,c.kind).speed/100*c.dir));await wait(120);ensure();for(const c of wake)void send(powerLine(c,0));}
         if(servos.length||wake.length)await wait(servos.length?700:300);
-        const rec=recorder();const before=await rest(rec);
+        ensure();rec=recorder();const before=await rest(rec);ensure();
         const lines=spun.map(c=>powerLine(c,set(c.name,c.kind).speed/100*c.dir));
         for(const c of servos){const s=set(c.name,'servo');void send(`S\t${c.name}\t${(c.dir>0?Math.max(s.from,s.to):Math.min(s.from,s.to)).toFixed(3)}`);}
-        for(const x of lines)void send(x);const keep=setInterval(()=>{for(const x of lines)void send(x);},100);
-        await wait(1000*Math.max(...moving.map(c=>set(c.name,c.kind).secs),.2));clearInterval(keep);for(const c of spun)void send(powerLine(c,0));await wait(500);const during=rec.take();rec.stop();
+        const hold=()=>{if(!valid()){halt();return;}for(const line of lines)void send(line);};
+        hold();timer=setInterval(hold,100);
+        await wait(1000*Math.max(...moving.map(c=>set(c.name,c.kind).secs),.2));clearInterval(timer);ensure();
+        for(const c of spun)void send(powerLine(c,0));await wait(500);ensure();const during=rec.take();
         for(const c of servos)void send(`S\t${c.name}\t${set(c.name,'servo').from.toFixed(3)}`);
         return {before,during};}
-      finally{for(const c of spun)void send(powerLine(c,0));}}
+      finally{clearInterval(timer);rec?.stop();stopPulse=null;if(!stopped&&same())for(const c of spun)void send(powerLine(c,0));}}
     // Watches until `done(before, during)` says so, or 30 s pass, or Stop: {before, during, stopped}.
-    function watch(done){return new Promise(resolve=>{const rec=recorder();let before=null,during=[],timer=null;const end=stopped=>{clearInterval(timer);rec.stop();stopWatch=null;resolve({before:before||[],during,stopped});};stopWatch=()=>end(true);
-      ready=false;paint();void rest(rec).then(got=>{before=got;ready=true;paint();const began=performance.now();timer=setInterval(()=>{during.push(...rec.take());if(done(before,during))end(false);else if(performance.now()-began>30000)end(false);},100);});});}
+    function watch(done){return new Promise(resolve=>{const rec=recorder();let before=null,during=[],timer=null,ended=false;const end=stopped=>{if(ended)return;ended=true;clearInterval(timer);rec.stop();stopWatch=null;resolve({before:before||[],during,stopped});};stopWatch=()=>end(true);
+      ready=false;paint();void rest(rec).then(got=>{if(ended)return;before=got;ready=true;paint();const began=performance.now();timer=setInterval(()=>{during.push(...rec.take());if(done(before,during))end(false);else if(performance.now()-began>30000)end(false);},100);});});}
     // The cause the picked device's settings describe (a servo: the way From to To goes).
     // A motor has no Direction to pick: it always moves on positive power, as Torque knows the motor by then. Once the student
     // has answered which way it went, a motor found reversed gets the opposite power, so Move it is forward from that answer on
@@ -625,39 +667,42 @@
     function linkSeen(c,x,d){const s=d.sensors.find(y=>y.key===x.key),dir=x.dir*(c.kind==='piece'?1:c.dir);
       cal().links=[...links().filter(k=>!(k.effect.key===x.key&&k.causes.length===1&&k.causes[0].name===c.name)),{id:newId(),causes:[{...c,dir:c.kind==='piece'?1:1}],effect:{key:x.key,dir:c.kind==='piece'?x.dir:dir},result:{state:'pass',text:`It ${wordsOf(s,x.dir)} (${fix2(x.delta)}) when ${causeName(c)} ${causeWords(c)}.${configured(c,x.key)==='own'?' Matches Configure: its encoder is on its own port.':''}`,at:new Date().toISOString(),delta:x.delta}}];
       el().none=(el().none||[]).filter(n=>n!==c.name);}
-    async function move(piece){const d=devs();if(!live()||busy)return;const a=d.actuators.find(x=>x.name===picked);
+    async function move(piece){const d=devs();if(!live()||busy||checking)return;const a=d.actuators.find(x=>x.name===picked),target=opts.targetKey?.(),name=picked;
       const cause=piece?{name:PIECE,kind:'piece',dir:1}:a?causeOf(a):null;if(!cause)return;
       busy=piece?'watch':'move';seen=null;paint();
-      try{const r=piece?await watch((b,du)=>changes(d,b,du).length>0):await pulse([cause]);seen={cause,changes:changes(d,r.before,r.during)};
+      try{const r=piece?await watch((b,du)=>changes(d,b,du).length>0):await pulse([cause]);if(r.stopped||name!==picked||target!==opts.targetKey?.()||!live())return;seen={cause,changes:changes(d,r.before,r.during)};
         // A motor's own encoder counting, or a planned link's sensor changing, checks itself off.
         const auto=seen.changes.filter(x=>configured(cause,x.key)==='own'||joined(links(),cause.name,x.key)?.planned);if(auto.length){for(const x of auto)linkSeen(cause,x,d);opts.save();}}
       catch(e){seen={cause,changes:[],error:`The move stopped: ${e.message}`};}
-      finally{busy=null;}paint();}
+      finally{busy=null;paint();}}
     // Moved by hand: reads it at rest, then watches until what it needs moved has (and a second more, to see where it ends
     // up), or 30 s pass, or Stop. Kept in electronics.moved, before and after for each reading.
     async function handMove(){const d=devs(),dev=read().find(x=>x.name===picked)||{name:picked,kind:d.sensors.find(s=>s.name===picked)?.kind};if(!live()||busy||!byHand(dev.kind))return;
-      busy='hand';seen=null;paint();let okAt=0;const kind=handKind(dev);
+      busy='hand';seen=null;paint();let okAt=0;const kind=handKind(dev),target=opts.targetKey?.();
       try{const r=await watch((b,du)=>{const c=handCheck(kind,dev.name,b,du);if(c.ok&&!okAt)okAt=performance.now();return okAt&&performance.now()-okAt>1000;});
+        if(r.stopped||target!==opts.targetKey?.()||dev.name!==picked||!live())return;
         const c=handCheck(kind,dev.name,r.before,r.during),last=[...r.during].reverse().find(v=>v[`i:${dev.name}:status`]!==undefined)?.[`i:${dev.name}:status`],said=kind==='pinpoint'?statusWords(last):kind==='pinpointImu'?aloneWords(last):'';
         const text=c.unread?`Torque Debug gets no reading from ${dev.name}. Check that it is in the active configuration and plugged into an I2C port.`:c.ok?'':kind==='pinpointImu'?`Its heading did not change while Torque watched.${said?' '+said:' If you turned the robot, check its cable.'}`:dev.kind==='pinpoint'&&c.missing.length?`${c.missing.join(' and ')} did not count.${said?' '+said:' Check that the pod is plugged into the Pinpoint and that it rolled.'}`:`Nothing changed while Torque watched.${r.stopped?' Check its cable.':' If you moved it, check its cable.'}`;
         edit(()=>{el().moved={...el().moved,[dev.name]:{ok:c.ok,at:new Date().toISOString(),rows:c.rows.map(x=>x.unread?{k:x.k,label:x.label,unread:true}:{k:x.k,label:x.label,unit:x.unit,before:+x.before.toFixed(3),after:+x.after.toFixed(3),moved:x.moved}),...(text?{text}:{}),...(last!==undefined?{status:String(last)}:{})}};});}
       catch(e){edit(()=>{el().moved={...el().moved,[dev.name]:{ok:false,at:new Date().toISOString(),rows:[],text:`The watch stopped: ${e.message}`}};});}
-      finally{busy=null;}paint();}
+      finally{busy=null;paint();}}
     // The left turn: the pop-up measures it from the live readings, and it is kept when it is a turn.
     function leftMove(){const d=devs(),dev=read().find(x=>x.name===picked)||{name:picked,kind:d.sensors.find(s=>s.name===picked)?.kind};if(!live()||busy||!['imu','pinpoint'].includes(dev.kind))return;
       const kind=dev.kind==='imu'?'hub':'pinpoint';busy='left';seen=null;paint();
       globalThis.DeckImuLeft.leftDialog({listen:fn=>debug.listen(fn),kind,name:dev.name,where:kind==='hub'?hubWords(dev):'',mount:kind==='hub'?mountNow():null,alone:handKind(dev)==='pinpointImu',
         flips:rec=>leftFlips(cal(),rec,mountNow()),done:(rec,{flipped}={})=>{busy=null;edit(()=>{keepLeft(cal(),rec);if(flipped)leftChanged(cal());});},cancel:()=>{busy=null;paint();}});}
-    async function check(l){const d=devs();if(!live()||checking||busy||missing(l,d).length)return;checking=l.id;paint();let r;
+    async function check(l){const d=devs(),target=opts.targetKey?.(),automaticRun=runTarget;if(!live()||checking||busy||missing(l,d).length)return;checking=l.id;paint();let r;
       const causes=l.planned?l.causes.map(c=>{const a=d.actuators.find(x=>x.name===c.name);return a?causeOf(a):c;}):l.causes;
-      try{const piece=l.causes.some(c=>c.kind==='piece');const got=piece?await watch((b,du)=>{const s=d.sensors.find(x=>x.key===l.effect.key);return s&&!!change(s,b,du);}):await pulse(causes);r=judge(l,d,got.before,got.during);}
+      try{const piece=l.causes.some(c=>c.kind==='piece');const got=piece?await watch((b,du)=>{const s=d.sensors.find(x=>x.key===l.effect.key);return s&&!!change(s,b,du);}):await pulse(causes);if(!got.stopped)r=judge(l,d,got.before,got.during);}
       catch(e){r={state:'none',others:[],error:e.message};}
       finally{checking=null;}
+      if(!r||target!==opts.targetKey?.()||automaticRun!==runTarget||!live()){paint();return;}
       const now=byId(l.id);if(now){if(now.planned&&r.state==='pass'){const c=causes[0];now.planned=false;now.causes=[{...now.causes[0],dir:1}];now.effect={...now.effect,dir:c.kind==='piece'?r.dir:r.dir*(c.dir||1)};}
         now.result={state:r.state,text:r.error?`The check stopped: ${r.error}`:resultText(r,now,d),at:new Date().toISOString(),...(Number.isFinite(r.delta)?{delta:r.delta}:{}),...(r.others?.length?{others:r.others.map(o=>o.key)}:{})};}
       opts.save();paint();}
     box?.addEventListener('change',e=>{const t=e.target,d=devs(),a=d.actuators.find(x=>x.name===picked);
-      if(t.hasAttribute('data-elec-drive')){opts.setChassis?.({type:t.value});const c=guessChassis(t.value,d);edit(()=>{el().chassis=c;});return;}
+      if(t.hasAttribute('data-elec-auto-motors')){autoMotors=t.checked;return;}
+      if(t.hasAttribute('data-elec-drive')){if(p().robotPreset||opts.driveOffered&&!opts.driveOffered(t.value))return paint();opts.setChassis?.({type:t.value});const c=guessChassis(t.value,d);edit(()=>{el().chassis=c;});return;}
       // A wheel's encoder cable, the one answer Setup → Configure has too (opts.setCable). Not undone with Ctrl+Z: it is Setup's.
       // The motor's own encoder link follows: planned when the cable goes in, gone when it comes out if it was never seen.
       if(t.dataset.elecCableTick!==undefined){const name=t.dataset.elecCableTick,on=t.checked;cableSaid=opts.setCable?.(name,on)||'';
@@ -672,6 +717,11 @@
         if(a.kind==='servo'&&k==='from'&&enabled.has(a.name))void send(`S\t${a.name}\t${v.toFixed(3)}`);return paint();}
       if(t.hasAttribute('data-elec-enable')&&a){if(t.checked){enabled.add(a.name);void send(`S\t${a.name}\t${set(a.name,'servo').from.toFixed(3)}`);}else{enabled.delete(a.name);void send(`E\t${a.name}\t0`);}return paint();}});
     box?.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const li=b.closest('[data-link]'),l=li&&byId(li.dataset.link),d=devs();
+      if(b.hasAttribute('data-elec-auto-stop')){runTarget=null;autoMotors=false;nextMotor='';stopPulse?.();stopWatch?.();return paint();}
+      if(b.hasAttribute('data-elec-auto-start')){
+        if(!automaticMode||!live()||busy||checking)return;
+        watched.clear();runTarget=opts.targetKey?.();guideNext();return;
+      }
       if(b.hasAttribute('data-elec-camera'))return opts.toCamera?.();
       if(b.dataset.elecPick!==undefined){if(b.dataset.elecPick!==picked){picked=b.dataset.elecPick;seen=null;}return paint();}
       if(b.dataset.elecNext){picked=b.dataset.elecNext;seen=null;return paint();}
@@ -682,7 +732,7 @@
       if(b.hasAttribute('data-elec-piece'))return void move(true);
       if(b.hasAttribute('data-elec-hand'))return void handMove();
       if(b.hasAttribute('data-elec-left'))return leftMove();
-      if(b.dataset.elecSkip)return edit(()=>{const now=new Set(el().skipped||[]);if(b.dataset.elecSkip==='on')now.add(picked);else now.delete(picked);el().skipped=[...now];seen=null;});
+      if(b.dataset.elecSkip){stopPulse?.();stopWatch?.();return edit(()=>{const now=new Set(el().skipped||[]);if(b.dataset.elecSkip==='on')now.add(picked);else now.delete(picked);el().skipped=[...now];seen=null;});}
       if(b.hasAttribute('data-elec-stop'))return void stopWatch?.();
       // What was seen, against the power it was moved on: backwards on positive power (or forward on negative) is a reversed motor.
       if(b.dataset.elecDir&&seen){const name=seen.cause.name,dir=seen.cause.dir<0?-1:1,forward=b.dataset.elecDir==='yes',reversed=forward!==(dir>0),own=seen.changes.find(x=>x.key===`m:${name}:pos`),enc=own&&own.dir?(own.dir*dir<0?-1:1):1,wheel=wheelOf(name);
@@ -701,7 +751,7 @@
       if(b.hasAttribute('data-link-check'))void check(l);});
     // Each device's check, for Calibrate → Mechanisms → Control Hub: done, and what it was seen to do.
     const status=()=>{const d=devs();return rows(d,progress(links(),d,el(),encoderOf,mountNow())).map(x=>({name:x.name,kind:x.kind,done:!!x.done,what:x.what||''}));};
-    return {refresh:paint,guideNext,busy:()=>!!busy||!!checking,status,check:id=>{const l=byId(id);return l?check(l):Promise.resolve();}};}
+    return {refresh:paint,automatic,busy:()=>!!busy||!!checking,status,check:id=>{const l=byId(id);return l?check(l):Promise.resolve();}};}
   // The left turn's pop-up lives with the rest of the left turn (ui/sim-imu-left.js); IMU tuning opens it from here as before.
   root.DeckLinks={...api,create,settingsOf,leftDialog:o=>root.DeckImuLeft.leftDialog(o)};
 })(typeof globalThis==='object'?globalThis:this);

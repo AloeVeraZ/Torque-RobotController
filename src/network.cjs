@@ -95,10 +95,14 @@ class Network {
         const devices=Array.from(ports.matchAll(/Hardware Port: (?:Wi-Fi|AirPort)\r?\nDevice: (\S+)/g),m=>m[1]);
         const device=deviceName?devices.find(name=>name===deviceName):devices[0];
         if(!device)return {available:false,connected:false,ssid:'',device:'',native:true};
-        const raw=await this.run('/usr/sbin/networksetup',['-getairportnetwork',device]);
+        const raw=await this.run('/usr/sbin/networksetup',['-getairportnetwork',device]).catch(()=>'');
         const here=await this.run('/usr/bin/osascript',['-l','JavaScript','-e',MAC_CURRENT,device],4000).then(JSON.parse).catch(()=>({}));
         const ssid=[raw.match(/Current Wi-Fi Network: (.+)/)?.[1],here.name].find(n=>typeof n==='string'&&n&&n!=='<redacted>')||'';
-        const bars=barsFromRssi(Number(here.rssi)),linked=!!ssid||!!(bars&&here.channel)||/status: active/.test(await this.run('/sbin/ifconfig',[device]).catch(()=>''));
+        // macOS can report “not associated” when only the name is private. Read the Wi-Fi interface's link state separately.
+        const summary=ssid?'':await this.run('/usr/sbin/ipconfig',['getsummary',device]).catch(()=>'');
+        const link=summary.match(/^\s*LinkStatusActive\s*:\s*(TRUE|FALSE)\s*$/im)?.[1];
+        const bars=barsFromRssi(Number(here.rssi));
+        const linked=link?link.toUpperCase()==='TRUE':!!ssid||!!(bars&&here.channel)||/status: active/.test(await this.run('/sbin/ifconfig',[device]).catch(()=>''));
         const ip=(this.interfaces()[device]||[]).find(a=>a.family==='IPv4'&&!a.internal)?.address||'';
         const subnet=ip.split('.').slice(0,3).join('.'),robot=linked&&['192.168.43','192.168.49'].includes(subnet)?{robotHost:subnet+'.1'}:{};
         return {available:true,connected:linked,ssid,device,native:true,...(linked&&!ssid?{nameHidden:true}:{}),...(linked&&bars?{bars}:{}),...robot};

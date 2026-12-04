@@ -115,9 +115,6 @@ test('Debug: a Limelight says how it is',()=>{
 });
 test('Setup groups Debug with its tools, Calibrate has its own steps and Debug lists USB devices',()=>{
   const src=fs.readFileSync(path.join(__dirname,'../ui/simulation.js'),'utf8');
-  // Calibrate: Electronics, Mechanisms, Camera, numbered (Manual calibration); Robot and Field (Automatic calibration) have no number.
-  const cal=[...src.matchAll(/flowStep_\('cal-tab-(\w+)','(\w+)',(\d),'([^']+)'/g)].map(m=>[m[1],+m[3],m[4]]);
-  assert.deepEqual(cal,[['electronics',1,'Electronics'],['mechanisms',2,'Mechanisms'],['camera',3,'Camera']]);
   // Export: Autonomous and TeleOp, numbered. Each has two sub-tabs: Send to robot (Controls and sending on TeleOp), then Save to a file.
   assert.deepEqual([...src.matchAll(/flowStep_\('export-tab-(\w+)','([\w-]+)',(\d),'([^']+)'/g)].map(m=>[m[1],+m[3],m[4]]),[['auto',1,'Autonomous'],['teleop',2,'TeleOp']]);
   assert.match(src,/exportSubs\('auto','Autonomous',\[\['send','Send to robot'\],\['files','Save to a file'\]\]\)/);assert.match(src,/exportSubs\('teleop','TeleOp',\[\['controls','Controls and sending'\],\['files','Save to a file'\]\]\)/);
@@ -125,8 +122,6 @@ test('Setup groups Debug with its tools, Calibrate has its own steps and Debug l
   const calBar=src.slice(src.indexOf('const calFlow='),src.indexOf('`;',src.indexOf('const calFlow='))),setupBar=src.slice(src.indexOf('const setupFlow='),src.indexOf('`;',src.indexOf('const setupFlow=')));
   assert.deepEqual([...calBar.matchAll(/class="flow-(\w+) flow-tool" data-flow="(\w+)"/g)].map(m=>m[2]),['imucal','fieldcam'],'Robot and Field are Calibrate\u2019s tools');
   assert.match(calBar,/data-flow="imucal" data-cal-top="imucal" aria-controls="cal-panel-imucal">Robot</,'Robot is its own page');
-  assert.deepEqual([...calBar.matchAll(/<p class="flow-label" id="([\w-]+)">([^<]+)<\/p>/g)].map(m=>m[2]),['Automatic calibration','Manual calibration'],'automatic on the left, manual on the right');
-  assert.ok(calBar.indexOf('Automatic calibration')<calBar.indexOf('data-flow="imucal"')&&calBar.indexOf('data-flow="imucal"')<calBar.indexOf('data-flow="fieldcam"')&&calBar.indexOf('data-flow="fieldcam"')<calBar.indexOf('Manual calibration')&&calBar.indexOf('Manual calibration')<calBar.indexOf("'electronics'"),'each label sits over its own group');
   assert.doesNotMatch(calBar,/data-flow="debug"|cal-kinds|flow-extra/,'no Debug in Calibrate, and no line under the bar');
   assert.deepEqual([...setupBar.matchAll(/class="[^"]*flow-tool" data-flow="(\w+)"/g)].map(m=>m[1]),['debug','axon','swyft','servotest']);
   assert.match(setupBar,/id="setup-tools"[^>]*aria-labelledby="setup-tools-toggle">.*?data-flow="debug">Debug<\/button>/);

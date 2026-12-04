@@ -5,7 +5,9 @@
 // and so no card in the picker (sim-mechanism-list.js). Keys: mech:<DeckMechanismTypes id>,
 // mech:game:<intake|shooter>:<kind> for BIOBUZZ's own, and mech:cat:<DeckMechCatalog part id> for a vendor's part.
 // Values are DeckDeviceArt.PHOTOS entries: [page, caption, {image}] (image: the photo itself, when the page names none).
-(function(root,factory){const value=factory();if(typeof module==='object'&&module.exports)module.exports=value;else root.DeckMechPhotos=value;})(typeof globalThis==='object'?globalThis:this,()=>({
+(function(root,factory){const value=factory();if(typeof module==='object'&&module.exports)module.exports=value;else root.DeckMechPhotos=value;})(typeof globalThis==='object'?globalThis:this,()=>{
+  const strafer=["https://www.gobilda.com/strafer-chassis-kit-104mm-gripforce-mecanum-wheels/","goBILDA Strafer Chassis Kit with 104 mm GripForce mecanum wheels (3209-0001-0007), product image by goBILDA",{"image":"https://cdn11.bigcommerce.com/s-x56mtydx1w/images/stencil/1280x1280/products/2234/13300/Ang1__41835.1746547934.jpg","kind":"mechanism-photo"}];
+  return {
   // The drive wheels a robot's chassis has, from goBILDA's listings: the Strafer's 104 mm GripForce mecanum wheels, the
   // 96 and 140 mm mecanum sets, and a 96 mm omni and Rhino traction wheel for robots whose wheels Torque cannot name.
   "mech:wheel:gb-mecanum-104":["https://www.gobilda.com/gripforce-mecanum-wheel-set-o104mm-40a-durometer-rollers/","goBILDA GripForce Mecanum Wheel Set (104 mm)"],
@@ -16,7 +18,7 @@
   // Each drivetrain's photo (mech:drive:<family>[-<modules or motors>], from drivePhotoKey in sim-config.js), for the Chassis item and the Drivetrain list.
   // A key with no exact photo of its own shows the closest real photo there is (swerve-2, diffSwerve-3 and -4, tank-4 and
   // xdrive today; docs/photos-needed.md lists every photo still to find); none is a drawing or a render.
-  "mech:drive:mecanum":["https://commons.wikimedia.org/wiki/File:FIRST_Tech_Challenge_–_Parts_–_Demo_bot_3.jpg", "FIRST Tech Challenge demo robot with four mecanum wheels, photo by Stilfehler (CC BY-SA 4.0, Wikimedia Commons)", {"image": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/6f/FIRST_Tech_Challenge_%E2%80%93_Parts_%E2%80%93_Demo_bot_3.jpg/1280px-FIRST_Tech_Challenge_%E2%80%93_Parts_%E2%80%93_Demo_bot_3.jpg", "kind": "mechanism-photo"}],
+  "mech:drive:mecanum":strafer,
   "mech:drive:swerve-4":["https://github.com/AloeVeraZ/AloeVeraZ.github.io", "Four-module coaxial swerve prototype chassis with belt-steered pods, FTC scale, built by AloeVeraZ (AloeVeraZ.github.io on GitHub)", {"image": "https://raw.githubusercontent.com/AloeVeraZ/AloeVeraZ.github.io/main/assets/coaxial-swerve.webp", "kind": "mechanism-photo"}],
   "mech:drive:swerve-3":["https://github.com/AloeVeraZ/Dorito-Swerve", "Three-module swerve (Kiwi swerve) prototype with a printed frame and foam bumper, FTC scale, built by AloeVeraZ (Dorito-Swerve on GitHub)", {"image": "https://raw.githubusercontent.com/AloeVeraZ/Dorito-Swerve/main/docs/assets/dorito-prototype.jpg", "kind": "mechanism-photo"}],
   "mech:drive:swerve-2":["https://github.com/AloeVeraZ/AloeVeraZ.github.io", "A two-module differential swerve with casters at its corners, built by AloeVeraZ (AloeVeraZ.github.io on GitHub)", {"image": "https://raw.githubusercontent.com/AloeVeraZ/AloeVeraZ.github.io/main/assets/simple-swerve.webp", "kind": "mechanism-photo"}],
@@ -62,7 +64,7 @@
   "mech:cat:gb-rack-5kg":["https://www.gobilda.com/servo-driven-gear-rack-kit-5kg-thrust-290mm-sec-single-gear-rack/","goBILDA Servo-Driven Gear Rack Kit 3207-0003-0001",{"image":"https://cdn11.bigcommerce.com/s-x56mtydx1w/images/stencil/1280x1280/products/2127/15824/3207-0003-0001-REV2-Ang-1__57876.1768602764.jpg","kind":"mechanism-photo"}],
   "mech:cat:gb-turret-275":["https://www.gobilda.com/gear-driven-turret-2-75-1-ratio-105mm-id/","goBILDA Gear-Driven Turret (2.75:1, 105 mm ID) 3208-0004-0001",{"image":"https://cdn11.bigcommerce.com/s-x56mtydx1w/images/stencil/1280x1280/products/2562/17108/Ang1__11634.1790280106.1280.1280__97823.1790344433.jpg","kind":"mechanism-photo"}],
   "mech:cat:gb-starter-kit":["https://www.gobilda.com/ftc-starter-kit-2026-2027-season/","goBILDA FTC Starter Kit / StarterBot (2026-2027) 3200-4008-2627",{"image":"https://cdn11.bigcommerce.com/s-x56mtydx1w/images/stencil/original/image-manager/6wd-starterbot.jpg","kind":"mechanism-photo"}],
-  "mech:cat:gb-strafer":["https://www.gobilda.com/strafer-chassis-kit-104mm-gripforce-mecanum-wheels/","goBILDA Strafer Chassis Kit (mecanum) 3209-0001-0007",{"image":"https://cdn11.bigcommerce.com/s-x56mtydx1w/images/stencil/1280x1280/products/2234/13300/Ang1__41835.1746547934.jpg","kind":"mechanism-photo"}],
+  "mech:cat:gb-strafer":strafer,
   "mech:cat:gb-beeline":["https://www.gobilda.com/beeline-chassis-kit-v2/","goBILDA BeeLine Chassis Kit V2 (6WD) 3209-0002-0002",{"image":"https://cdn11.bigcommerce.com/s-x56mtydx1w/images/stencil/1280x1280/products/1995/10920/3209-0002-0002_Ang1__07682__17322.1701994256.jpg","kind":"mechanism-photo"}],
   "mech:cat:rev-extrusion-lift":["https://www.revrobotics.com/rev-45-1900/","REV Robotics 15mm Extrusion Lift Kit REV-45-1900",{"image":"https://cdn11.bigcommerce.com/s-t3eo8vwp22/images/stencil/1280x1280/products/542/1771/15mm_Extrusion_Lift_Kit-REV-45-1900-Example-FINAL-01__74582.1618524253.png","kind":"mechanism-photo"}],
   "mech:cat:rev-mecanum-v2":["https://www.revrobotics.com/rev-45-2470/","REV Robotics Mecanum Drivetrain Kit V2 REV-45-2470",{"image":"https://cdn11.bigcommerce.com/s-t3eo8vwp22/images/stencil/1280x1280/products/734/2957/REV-45-1877-MecanumDrivetrain-Hero-FINAL__65654.1662478219.png","kind":"mechanism-photo"}],
@@ -87,4 +89,4 @@
   "mech:custom-pivot":["https://www.gobilda.com/ftc-starter-kit-2023-2024-season/","goBILDA FTC Starter Kit 3200-4008-2324 (its arm pivots on a geared motor)",{"image":"https://cdn11.bigcommerce.com/s-x56mtydx1w/images/stencil/1280x1280/products/1994/10904/3200-4008-2324-Assembled-Robot__33690__17430.1701994251.jpg?c=1","kind":"mechanism-photo"}],
   "mech:custom-slide":["https://www.gobilda.com/2-stage-viper-slide-kit-belt-driven-336mm-slides/","goBILDA Viper-Slide Kit (belt-driven) 3210-0003-0002",{"image":"https://cdn11.bigcommerce.com/s-x56mtydx1w/images/stencil/1280x1280/products/2048/16134/Ang1__63678.1771522979.jpg","kind":"mechanism-photo"}],
   "mech:custom-spin":["https://offsetrobotics.com/product/tubing-roller-pack","Offset Robotics November intake bundle PACK-ROL-INT-01",{"image":"https://offsetrobotics.com/media-cache/447/gallery.webp?v=1792841873","kind":"mechanism-photo"}]
-}));
+};});

@@ -113,6 +113,20 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/setup-o
     assert.match(await dialog.locator('[data-add-installed]').innerText(),/Two odometry pods are already installed/);
     await dialog.getByRole('button',{name:'Close'}).click();
     assert.equal(await loc(),'odometry');
+    await page.click('#mech-rail [data-garage="chassis"]');
+    assert.equal(await page.locator('#sim-drive-family').isDisabled(),true);
+    await page.getByRole('button',{name:'Change drivetrain in a copy'}).click();
+    const copyName=page.getByRole('textbox',{name:'Setup name'});await copyName.fill('Team swerve');await copyName.press('Enter');
+    await page.click('#sim-drive-family');await page.locator('.ce-menu [data-pick="swerve"]').click();
+    await page.selectOption('#sim-drive-count','3');
+    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.drivetrain==='kiwiSwerve');
+    const copied=await page.evaluate(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')));
+    assert.equal(copied.setupName,'Team swerve');assert.equal(copied.robotPreset,null);
+    assert.equal(copied.setups.find(s=>s.id==='preset:startermecanum').data.robot.drivetrain,'mecanum');
+    await page.reload();await page.waitForFunction(()=>window.deck?.page&&document.querySelector('#sim-setup-step-mechanisms'));
+    await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');
+    await page.click('#sim-setup-step-mechanisms');await page.click('#mech-rail [data-garage="chassis"]');
+    await page.waitForSelector('#mech-model-preview canvas');assert.equal(await page.inputValue('#sim-drive-count'),'3');
     assert.deepEqual(errors,[]);console.log('setup offline UI: all passed');
   }finally{await app.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

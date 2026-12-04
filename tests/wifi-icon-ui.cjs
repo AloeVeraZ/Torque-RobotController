@@ -69,6 +69,8 @@ const root=path.join(__dirname,'..'),out=process.env.DECK_WIFI_OUT;if(out)fs.mkd
   await page.evaluate(()=>deck.network());await chip.click();
   const hiddenDisconnect=picker.getByRole('button',{name:'Disconnect Wi-Fi',exact:true});
   await hiddenDisconnect.waitFor();
+  assert.match(await page.locator('#drive-wifi-status').innerText(),/^Wi-Fi connected\./);
+  assert.ok(await chip.evaluate(button=>button.hasAttribute('data-signal-unknown')),'connected icon stays visible without signal data');
   const rects=await picker.locator('button:visible').evaluateAll(buttons=>buttons.map(button=>{
     const {left,right}=button.getBoundingClientRect();return {label:button.textContent,left,right};
   }));

@@ -32,14 +32,17 @@ async function joinWifi(ssid){joiningSsid=ssid;network(wifi);try{return await ap
 function network(info){
   wifi=info||{};robotDiscovery.network(wifi);
   const joining=joiningSsid!==null,chip=$('#network-chip'),named=wifi.connected&&!wifi.nameHidden&&wifi.ssid;
-  const chipName=joining?`Connecting to ${joiningSsid}…`:named|| (wifi.connected?'Wi-Fi connected':'Connect to Wi-Fi');
+  const unknown=!wifi.connected&&wifi.native===false;
+  const chipName=joining?`Connecting to ${joiningSsid}…`:named||(wifi.connected?'Wi-Fi connected':unknown?'Wi-Fi status unavailable':'Connect to Wi-Fi');
   const bars=wifi.connected&&!joining?Math.min(4,Math.max(0,Number(wifi.bars)||0)):0;
   chip.toggleAttribute('data-joining',joining);drawWifiBars(chip,bars);
-  const label=joining?chipName:named?`Connected to ${named}`:wifi.connected?'Wi-Fi connected':'Wi-Fi not connected';
+  chip.toggleAttribute('data-signal-unknown',!!wifi.connected&&!joining&&!bars);
+  const label=joining||unknown?chipName:named?`Connected to ${named}`:wifi.connected?'Wi-Fi connected':'Wi-Fi not connected';
   const signal=bars?`, ${bars} of 4 bars`:'';
   putIf($('#network-chip span'),'textContent',chipName);putIf(chip,'title',label+signal);attrIf(chip,'data-bars',String(bars));attrIf(chip,'aria-label',label+signal+'. Open the Wi-Fi list');
   putIf($('#network-chip .dot'),'className',`dot${wifi.connected?' live':''}`);
   putIf($('#wifi-summary'),'textContent',named?`Connected to ${named}.`:wifi.connected?'Connected. The device has hidden the network name.':wifi.message||'Not connected.');
+  putIf($('#drive-wifi-status'),'textContent',wifi.connected?'Wi-Fi connected. Use the hub’s network to drive.':unknown?'Check your device’s Wi-Fi settings or connect over USB.':'Join your robot’s Wi-Fi or plug in its USB-C cable.');
   showRobotNetwork();
   $('#wifi-disconnect-current').hidden=!(wifi.connected&&!named);
   if(!$('#wifi-popover').hidden)renderNetworks();

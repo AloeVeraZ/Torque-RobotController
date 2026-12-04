@@ -70,7 +70,30 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     assert.equal(await page.locator('#cal-imucal [data-fca=undo]').count(),0);
     assert.deepEqual(await savedCal(),before,'leaving a simulated run cannot write its result into the physical robot');
     await general.click();await page.click('#cal-gate-sim');
-    assert.deepEqual(await page.locator('#cal-robot-nav button').allTextContents(),['Chassis tuning','Electronics','Mechanisms','Onboard camera']);
+    const robotNav=page.locator('#cal-robot-nav');
+    for(const advanced of [false,true]){
+      if(advanced)await toggleAdvanced();
+      const auto=robotNav.getByRole('group',{name:'Automatic'}),manual=robotNav.getByRole('group',{name:'Manual tuning'});
+      assert.deepEqual(await auto.locator('button:visible').allTextContents(),['Chassis tuning','Electronics checks']);
+      assert.deepEqual(await manual.locator('button:visible').allTextContents(),['Electronics','Mechanisms','Onboard camera']);
+      for(const width of [1280,800,390]){
+        await page.setViewportSize({width,height:800});
+        const a=await auto.boundingBox(),m=await manual.boundingBox();
+        assert.ok(width>550?m.x>=a.x+a.width-1:m.y>=a.y+a.height-1,'groups fit with Automatic first at '+width);
+        assert.ok(await robotNav.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      }
+      await page.setViewportSize({width:1280,height:800});
+      for(const section of ['electronics-checks','electronics']){
+        await robotSub(section).click();
+        assert.ok(await page.locator('#cal-panel-electronics').isVisible());
+        assert.equal(await page.getAttribute('#cal-panel-electronics','aria-labelledby'),'cal-robot-'+section);
+        assert.equal(await general.getAttribute('aria-selected'),'true');
+        assert.equal(await robotSub(section).getAttribute('aria-pressed'),'true');
+      }
+      await robotSub('chassis').click();
+    }
+    await toggleAdvanced();
+    await shoot('robot-tuning-sections');
     assert.ok(await general.isVisible());assert.ok(await field.isVisible());
     assert.equal(await page.locator('#calibrate-view nav.cal-flow [data-flow=debug]').count(),0);
     // The servo tools and Debug are Setup's: they open there.
@@ -130,6 +153,22 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.evaluate(()=>window.deck.page('simulation'));await page.waitForFunction(()=>state.page==='simulation');await page.evaluate(()=>window.deck.page('export'));await page.waitForFunction(()=>state.page==='export');
     assert.ok(await page.locator('#sim-export-files .sim-export-buttons').isVisible(),'still on Save to a file after Simulate');assert.equal(await page.locator('#simulation-view #sim-export-files').count(),0,'Simulate keeps none of it');
     assert.deepEqual(await page.$$eval('#simulation-view .sim-settings-tabs button',l=>l.map(b=>b.textContent).filter(t=>/Export/.test(t))),[],'no place in Simulate is called Export');
+    // A swerve robot has the same manual and automatic categories, with its own camera tools.
+    await page.evaluate(()=>window.deck.page('setup'));
+    await page.click('#sim-setup-new');
+    await page.getByRole('textbox',{name:'Setup name'}).press('Enter');
+    await page.click('#sim-setup-step-mechanisms');await page.click('[data-garage="chassis"]');
+    await page.selectOption('#sim-drive-family','swerve');
+    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.drivetrain!=='mecanum');
+    await page.evaluate(()=>window.deck.page('calibrate'));await general.click();
+    assert.ok(await robotSub('electronics-checks').isVisible());
+    await field.click();
+    const standalone=page.locator('#cal-field-camera-nav');
+    const cameraTune=standalone.getByRole('group',{name:'Automatic'}).getByRole('button',{name:'Camera-assisted tuning'});
+    await cameraTune.click();assert.equal(await cameraTune.getAttribute('aria-pressed'),'true');
+    const cameraSetup=standalone.getByRole('group',{name:'Manual tuning'}).getByRole('button',{name:'Camera setup'});
+    await cameraSetup.click();assert.equal(await cameraSetup.getAttribute('aria-pressed'),'true');
+    assert.ok(await page.locator('#cal-line-nav').isHidden());
     assert.deepEqual(errors,[]);console.log('Calibrate sub-tabs, Export and its route picker: all passed');
   }finally{await app.close();fs.rmSync(data,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exit(1);});

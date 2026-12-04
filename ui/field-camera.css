@@ -167,15 +167,17 @@
 }
 
 @layer features {
-  #cal-line-nav, .fc-rail { align-self: flex-start; flex-wrap: wrap; margin-block-end: var(--space-3); }
-  #cal-line-nav > button, .fc-rail > button { flex: 0 1 auto; }
-  [data-field-sections] > .fc-rail { display: none; }
+  .cal-tuning-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2) var(--space-4); width: 100%; margin-block-end: var(--space-3); }
+  .cal-tuning-nav .segmented { flex-wrap: wrap; max-width: 100%; }
+  .cal-tuning-nav .segmented > button { flex: 0 1 auto; }
+  @media (max-width: 550px) {
+    .cal-tuning-nav { grid-template-columns: minmax(0, 1fr); }
+  }
+  [data-field-sections] > #cal-field-camera-nav { display: none; }
   #cal-field-content { flex: 1 1 auto; min-width: 0; min-height: 0; }
   @media (min-width: 861px) and (min-height: 560px) {
     #cal-field-content { overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
   }
-  #cal-robot-nav { flex-wrap: wrap; align-self: start; margin-block-end: var(--space-3); }
-  #cal-robot-nav > button { flex: 0 1 auto; }
   #cal-hardware-tests { max-inline-size: 72rem; }
   .hardware-mode > h2 { margin: 0; font-size: var(--display-sm); }
   .hardware-mode { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin-block-end: var(--space-3); }

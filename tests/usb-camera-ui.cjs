@@ -42,7 +42,7 @@ const CAM={serial:'Ucamera001',type:'WEBCAM'};
     const toCalibrate=async()=>{await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');};
     const toConfigure=async()=>{await page.evaluate(()=>window.deck.page('setup'));await page.waitForFunction(()=>state.page==='setup');await page.click('#setup-view .flow-steps [data-flow=configure]');await page.waitForSelector('.ce-grid');};
     // Leave for Mechanisms, since Electronics uses the live readings itself and keeps the link.
-    const leave=()=>openCalibrationSection(page,'mechanisms'),camTab=async()=>{await toCalibrate();await page.evaluate(()=>document.querySelector('#cal-tab-camera').click());};
+    const leave=()=>openCalibrationSection(page,'mechanisms'),camTab=async()=>{await toCalibrate();await openCalibrationSection(page,'camera');};
     // Setup → Debug, the last of Setup's tools.
     const toDebug=async()=>{await page.evaluate(()=>document.querySelector('#rs-tool-debug').click());await page.waitForFunction(()=>state.page==='setup'&&!document.querySelector('#rs-step-debug').hidden);};
     const until=async(what,fn,ms=20000)=>{for(const end=Date.now()+ms;;await page.waitForTimeout(100)){if(await fn())return;if(Date.now()>end)assert.fail('timed out: '+what);}};
@@ -186,7 +186,7 @@ const CAM={serial:'Ucamera001',type:'WEBCAM'};
     await page.click('[data-cam-again]');await until('a press starts the app',async()=>(await u()).rcStarts===1);await until('and the picture follows',async()=>(await u()).starts>=1);assert.equal((await u()).startedWith.at(-1).noStart,undefined,'the press carries through');await debugEvent({manifest});await debugEvent(live());
 
     // H. Hidden, the Debug panel draws nothing, and on showing again it has the latest without waiting for another reading.
-    const stats=()=>page.locator('[data-debug-stats]').evaluate(e=>e.textContent);await debugEvent({frame:{...live().frame,t:9000,v:11.11}});await page.waitForTimeout(300);assert.doesNotMatch(await stats(),/11\.11 V/,'not while hidden');await toDebug();await page.waitForFunction(()=>/11\.11 V/.test(document.querySelector('[data-debug-stats]').textContent));await page.evaluate(()=>document.querySelector('#cal-tab-camera').click());
+    const stats=()=>page.locator('[data-debug-stats]').evaluate(e=>e.textContent);await debugEvent({frame:{...live().frame,t:9000,v:11.11}});await page.waitForTimeout(300);assert.doesNotMatch(await stats(),/11\.11 V/,'not while hidden');await toDebug();await page.waitForFunction(()=>/11\.11 V/.test(document.querySelector('[data-debug-stats]').textContent));await openCalibrationSection(page,'camera');
     // A burst of readings: the line ends on the last.
     await debugEvent({camera:Uint8Array.from(picture)});for(const fps of [11,12,13,14,23])await debugEvent(live({fps}));await page.waitForFunction(()=>document.querySelector('[data-cam-status]').textContent==='23 frames a second');
 

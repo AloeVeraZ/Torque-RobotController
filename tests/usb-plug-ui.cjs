@@ -1,4 +1,5 @@
 'use strict';
+const {openCalibrationSection}=require('./fixtures/calibration-navigation.cjs');
 const {openSetupTool}=require('./fixtures/setup-tool.cjs');
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Setup in the real app when a Control Hub is plugged in, against a stubbed USB link: a hub still starting shows a calm note and is
@@ -138,7 +139,7 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><Robot type="
     await page.evaluate(()=>document.querySelector('#rs-tool-debug').click()).then(()=>page.waitForFunction(()=>state.page==='setup'&&!document.querySelector('#rs-step-debug').hidden));await soon('USB devices in Electronics',async()=>await page.locator('[data-usb-elsewhere="Ucamera001"]').count()===1);
     // Something a scan cannot see is shown at once, and is no reason to scan.
     scans=await scansNow();await listed([cam(6),'3-1.4|2341|0043|02|0100|12|3|7|Arduino|Uno||100mA|80|0|02/02/01/cdc_acm,']);await soon('an Arduino',async()=>/Arduino/.test(await page.textContent('#cal-usb')));await wait(2500);assert.equal(await scansNow(),scans,'an Arduino is no reason to scan');
-    await page.evaluate(()=>document.querySelector('#rs-tool-debug').click()).then(()=>page.waitForFunction(()=>state.page==='setup'&&!document.querySelector('#rs-step-debug').hidden));await page.evaluate(()=>document.querySelector('#cal-tab-camera').click());scans=await scansNow();await setOthers([]);await listed([]);await soon('gone from Calibrate',async()=>!/Ucamera001/.test(await cameraList()));await scanOnce('a scan when it left Calibrate',scans);
+    await page.evaluate(()=>document.querySelector('#rs-tool-debug').click()).then(()=>page.waitForFunction(()=>state.page==='setup'&&!document.querySelector('#rs-step-debug').hidden));await openCalibrationSection(page,'camera');scans=await scansNow();await setOthers([]);await listed([]);await soon('gone from Calibrate',async()=>!/Ucamera001/.test(await cameraList()));await scanOnce('a scan when it left Calibrate',scans);
     // Calibrate with the hub plugged in there: it reads the configuration once (Electronics lists its devices, and Calibrate opens once there is one); the camera still reaches Camera's list, and the scan still runs.
     await push(said(null,{drop:'unplugged'}));await soon('the dialog',dropped);await closeDropped();await soon('nothing connected',async()=>!/Ucamera001/.test(await cameraList()));
     let reads0=(await u()).reads;scans=await scansNow();await setOthers([CAM_SCAN]);await push(said(hub('device'),{hubUsb:ports([cam(8)])}));await soon('the camera, plugged in on Calibrate',async()=>/Ucamera001/.test(await cameraList()));await scanOnce('a scan with nothing read',scans);assert.equal((await u()).reads,reads0+1,'Calibrate reads the configuration once, for its devices: no more');

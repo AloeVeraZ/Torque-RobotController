@@ -239,6 +239,10 @@
     ctx.restore();}
 
   // ---------------------------------------------------------------- the page
+  function tuningNav(id,label,automatic,manual,hidden=false){
+    const group=(kind,title,buttons)=>`<div role="group" data-cal-kind="${kind}" aria-labelledby="${id}-${kind}"><p class="flow-label" id="${id}-${kind}">${title}</p><div class="segmented">${buttons}</div></div>`;
+    return `<nav id="${id}" class="cal-tuning-nav" aria-label="${label}"${hidden?' hidden':''}>${group('automatic','Automatic',automatic)}${group('manual','Manual tuning',manual)}</nav>`;
+  }
   function create(o){
     const box=o.box;let target=o.store.key?.(),st=settings(o.store.get()),view='camera',shown=false;
     let worker=null,busy=false,seq=0,ignoreThrough=0,sent=0,timer=0,lastDets=[],lastAt=0,size={w:0,h:0},fpsTimes=[],note='',firstAt=0,readAt=0;
@@ -273,12 +277,13 @@
 
     // Both pictures stay mounted as the student moves through setup.
     const standalonePages={camera:'Camera setup',field:'Field and tag',robot:'Robot',watch:'Watch',auto:'Camera-assisted tuning'};
-    box.innerHTML=`<nav class="segmented fc-rail" aria-label="Field sections">${Object.entries(standalonePages).map(([id,label])=>`<button type="button" data-fc-fallback="${id}">${label}</button>`).join('')}</nav>
+    const sectionButtons=keys=>keys.map(id=>`<button type="button" data-fc-fallback="${id}">${standalonePages[id]}</button>`).join('');
+    box.innerHTML=`${tuningNav('cal-field-camera-nav','Field sections',sectionButtons(['auto']),sectionButtons(['camera','field','robot','watch']))}
       <div class="fc" data-fc-stage><section class="cal-card fc-pane" data-fc-pane></section>
       <figure class="fc-view fc-field" data-fc-field><svg class="fc-top" viewBox="0 0 144 144" role="img" aria-label="The field from above"></svg></figure>
       <figure class="fc-view fc-cam" data-fc-cam><canvas class="fc-pic" width="${W}" height="${H}" hidden></canvas><video class="fc-pic" muted playsinline hidden></video><svg class="fc-over" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg>
         <p class="fc-nopic hint" data-fc-nopic>The camera’s picture shows here once it starts.</p><figcaption class="fc-fps" data-fc-fps></figcaption></figure></div>`;
-    const $=s=>box.querySelector(s),rail=$('.fc-rail'),pane=$('[data-fc-pane]'),stage=$('[data-fc-stage]'),top=$('.fc-top'),canvas=$('canvas.fc-pic'),over=$('.fc-over');video=$('video.fc-pic');
+    const $=s=>box.querySelector(s),rail=$('#cal-field-camera-nav'),pane=$('[data-fc-pane]'),stage=$('[data-fc-stage]'),top=$('.fc-top'),canvas=$('canvas.fc-pic'),over=$('.fc-over');video=$('video.fc-pic');
     const ctx=canvas.getContext('2d',{willReadFrequently:false});
 
     // Refit from the visible scroll viewport, independently of the pane's content or current scroll position.
@@ -947,5 +952,5 @@
       lineVideo:{available:()=>videoAvailable('line'),begin:()=>beginCameraVideo('line')},
       setupView(v){setView(v);drawField();render();},dimensions:dims,refresh(){if(!shown)return;drawField();render();},field:api,state:()=>({st,view,found,asking,track,compare,recording:rec.on})};}
 
-  return {create,settings,robotSize,layoutOf,simLayout,simShapes,tagPx,smallTags,sizeWords,noTagWords,sizesAfterFind,numberWords,robotWords,rolesWords,fit,quality,cameraWords,decimate,pack,unpack,simPose,recorder,sourceKey,SIM,QUALITY,SIM_ORDER,SIM_TURNS};
+  return {create,tuningNav,settings,robotSize,layoutOf,simLayout,simShapes,tagPx,smallTags,sizeWords,noTagWords,sizesAfterFind,numberWords,robotWords,rolesWords,fit,quality,cameraWords,decimate,pack,unpack,simPose,recorder,sourceKey,SIM,QUALITY,SIM_ORDER,SIM_TURNS};
 });

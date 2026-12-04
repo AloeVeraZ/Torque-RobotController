@@ -2,8 +2,8 @@
 const {ADB:NO_ROBOT_ADB}=require('./no-robot.cjs');// a stand-in ADB, so no real Control Hub on this computer is reached
 // Setup → Mechanisms on every drivetrain, in the real app, on a probe CAD with three swerve modules and two odometry pods
 // (tests/fixtures/probe_swerve.urdf: at each module a housing and a steering servo over a 3 in wheel):
-//  A. one Drivetrain choice per family (Mecanum, Swerve, Differential swerve, Tank, X-drive, Kiwi), with Swerve's
-//     Modules (2, 3, 4) and Steering (Servo, Motor), Differential swerve's Modules and Tank's Motors under it;
+//  A. one Drivetrain choice per family (Mecanum, Swerve, Differential swerve), with Swerve's
+//     Modules (2, 3, 4) and Steering (Servo, Motor), Differential swerve's Modules under it;
 //  B. each layout's items named from behind the robot, and Find all the wheels in the CAD on each;
 //  C. a swerve module is its WHEEL: a selected module card lights only the wheel, and a click stores the wheel's tread
 //     centre (DeckCadLocate.wheel), never the housing's;
@@ -55,7 +55,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
     const items=()=>page.evaluate(()=>[...document.querySelectorAll('#mech-rail [data-garage^="chassis:"]')].map(b=>b.dataset.garage).filter(k=>!/^chassis:(controller|pinpoint|pod:|otos|expansion|servoHub|spm)/.test(k)).map(k=>[k.slice(8),document.querySelector(`#mech-rail [data-garage="${k}"] b`).textContent]));
     const findAll=async()=>{await page.click('[data-garage="chassis"]');await page.click('#mech-wheels-find [data-wheels-find]');await page.waitForFunction(()=>/^(Found \d+ wheels?|No drive wheels)/.test(document.querySelector('#mech-wheels-find [data-wheels-said]')?.textContent||''));return page.textContent('#mech-wheels-find [data-wheels-said]');};
     // A. The picker.
-    assert.deepEqual(await page.$$eval('#sim-drive-family option',l=>l.map(o=>o.textContent)),['Mecanum','Swerve','Differential swerve','Tank','X-drive','Kiwi'],'one choice per family; Kiwi swerve is Swerve with 3 modules');
+    assert.deepEqual(await page.$$eval('#sim-drive-family option',l=>l.map(o=>o.textContent)),['Mecanum','Swerve','Differential swerve'],'one choice per family; Kiwi swerve is Swerve with 3 modules');
     await pick('#sim-drive-family','swerve');
     assert.equal(await page.isVisible('#sim-drive-count-box'),true);assert.equal(await page.textContent('#sim-drive-count-label'),'Modules');assert.deepEqual(await page.$$eval('#sim-drive-count option',l=>l.map(o=>o.value)),['2','3','4']);
     assert.equal(await page.isVisible('#sim-drive-steer-box'),true);assert.deepEqual(await page.$$eval('#sim-drive-steer option',l=>l.map(o=>o.textContent)),['Servo','Motor']);
@@ -81,12 +81,12 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/mechani
       await page.waitForTimeout(300);const got=(await project()).robot.wheelPos.front;
       assert.ok(Math.hypot(got.x-want.x,got.y-want.y)<.05,`the wheel’s tread centre is stored: ${[got.x,got.y]} / ${[want.x,want.y]}`);}
     await page.keyboard.press('Escape');await preview(()=>document.querySelector('#mech-model-preview').deckPreview.look());
-    // Swerve 2, Differential swerve 3, Tank 4: their items, and Find runs on each.
+    // Swerve 2, Differential swerve 3, Mecanum: their items, and Find runs on each.
     await page.click('[data-garage="chassis"]');await pick('#sim-drive-count','2');assert.equal((await project()).robot.drivetrain,'coaxSwerve2');
     assert.deepEqual((await items()).map(x=>x[1]),['Left module','Right module']);assert.match(await findAll(),/^Found \d+ wheels? for 2 of the 2 places/);
     await pick('#sim-drive-family','diffSwerve');assert.deepEqual(await page.$$eval('#sim-drive-count option',l=>l.map(o=>o.value)),['2','3','4']);assert.equal(await page.isVisible('#sim-drive-steer-box'),false,'a differential swerve steers with its own two motors');
     await pick('#sim-drive-count','3');assert.equal((await project()).robot.drivetrain,'diffSwerve3');assert.deepEqual((await items()).map(x=>x[1]),['Front module','Back left module','Back right module']);assert.match(await findAll(),/^Found 3 wheels for 3 of the 3 places\.$/);
-    await pick('#sim-drive-family','tank');assert.equal(await page.textContent('#sim-drive-count-label'),'Motors');await pick('#sim-drive-count','4');assert.equal((await project()).robot.drivetrain,'tank');
+    await pick('#sim-drive-family','mecanum');assert.equal(await page.isVisible('#sim-drive-count-box'),false);assert.equal((await project()).robot.drivetrain,'mecanum');
     assert.deepEqual((await items()).map(x=>x[1]),['Front left wheel','Front right wheel','Back left wheel','Back right wheel']);assert.match(await findAll(),/^Found \d+ wheels? for \d of the 4 places/);
     // D. The odometry seen from below, on a swerve: axes outside the outline, the centre ring.
     await pick('#sim-drive-family','swerve');await pick('#sim-drive-count','3');

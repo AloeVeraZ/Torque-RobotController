@@ -69,9 +69,9 @@ class Cdp{constructor(url){this.ws=new WebSocket(url);this.id=0;this.cbs=new Map
     assert.deepEqual(robot.sim.opModes.filter(m=>m.source==='ONBOTJAVA').map(m=>m.name),['BIOBUZZ red auto (Torque)','BIOBUZZ red auto check (Torque)'],'the robot lists what it built');
     // Calibrate does not wait for Debug: it opens once the robot has an active configuration, and starts Torque Debug by itself
     // over the cable. This robot is on Wi-Fi, where nothing is built by itself: Debug's button puts it on.
-    await connected();await calibrateStep();assert.equal(await page.getAttribute('#calibrate-view [data-flow=electronics]','data-locked'),null,'Calibrate does not wait for Debug');assert.equal(await page.getAttribute('#setup-view [data-flow=debug]','data-locked'),null);
+    await connected();await calibrateStep();assert.equal(await page.getAttribute('#cal-robot-electronics','data-locked'),null,'Calibrate does not wait for Debug');assert.equal(await page.getAttribute('#setup-view [data-flow=debug]','data-locked'),null);
     await page.evaluate(()=>document.querySelector('#rs-tool-debug').click()).then(()=>page.waitForFunction(()=>state.page==='setup'&&!document.querySelector('#rs-step-debug').hidden));await page.evaluate(()=>document.querySelector('[data-debug-install]').click());await page.waitForFunction(()=>/Torque Debug is on the robot|^Live/.test(document.querySelector('[data-debug-status]').textContent),null,{timeout:60000});
-    await calibrateStep();assert.equal(await page.getAttribute('#calibrate-view [data-flow=electronics]','data-locked'),null);await openCalibrationSection(page,'mechanisms',{all:true});await page.click('[data-mech-pick=hub]');await page.waitForSelector('#cal-hub-setup',{state:'visible'});
+    await calibrateStep();assert.equal(await page.getAttribute('#cal-robot-electronics','data-locked'),null);await openCalibrationSection(page,'mechanisms',{all:true});await page.click('[data-mech-pick=hub]');await page.waitForSelector('#cal-hub-setup',{state:'visible'});
     // Drive opens with the autonomous selected.
     await page.evaluate(host=>window.deck.open({url:host,name:'Sim hub',kind:'ftc'}),ROBOT);
     const target=await until(async()=>(await (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/list`)).json()).find(t=>t.url.includes('ui/ftc/index.html')),20000,'Drive view');

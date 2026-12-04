@@ -58,9 +58,7 @@
   .flow-arrow { display: none; }
   /* A rail is words set in a line, from the left. Where a row of places is too long for its window the places take
      another line, and the lines come out even (text-wrap: balance), so no place is left on a line of its own and none
-     is cut off or hidden past the edge, at any window size and in any font. Setup's and Calibrate's rails are two such
-     groups of words, the numbered steps on the left and the tools at the far right (.flow-groups). On Calibrate each group
-     has a small label over it, Automatic calibration on the left and Manual calibration on the right (.flow-set, .flow-label). As the window narrows the gap
+     is cut off or hidden past the edge, at any window size and in any font. Setup's numbered steps sit on the left and its tools on the right. As the window narrows the gap
      between the two closes up, smoothly, until it is 40px; only then, once the tools no longer fit beside the steps, do
      they move down whole to the start of the next row, and below that the rail only closes up, a line at a time. Spacing is each place's own end
      margin (--rail-gap), never a negative margin, so a place that starts a line starts at the rail's edge. The mark
@@ -69,9 +67,6 @@
      nothing, under the page's title). */
   .flow-steps { display: block; }
   .flow-groups { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0 40px; width: 100%; max-width: 100%; }
-  /* A labelled group: its label, a plain line of small words, over its places. */
-  .flow-set { display: flex; flex-direction: column; flex: 0 1 auto; min-width: 0; max-width: 100%; }
-  .flow-set[hidden] { display: none; }
   .flow-label { margin: 0; padding: 0 2px; color: var(--muted); font: 500 var(--text-sm)/1.4 var(--font); }
   :is(.flow-steps, .sim-tabs) { flex-shrink: 0; min-width: 0; max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; border-bottom: 1px solid var(--line); box-shadow: none; }
   :is(.flow-group, .sim-tabs) { display: block; flex: 0 1 auto; min-width: 0; max-width: 100%; text-wrap: balance; --rail-gap: 20px; }
@@ -323,6 +318,7 @@
   .ce-entry-text small, .ce-entry > i { color: var(--quiet); }
   .ce-hubs .ce-entry { padding-left: 10px; }
   .ce-usb { border-bottom: 1px solid var(--line); border-radius: 0; background: none; }
+  .ce-tip:has([data-wait]) { visibility: hidden; }
   .ce-menu, .ce-tip { border: 0; border-radius: var(--r-box); background: var(--surface); box-shadow: var(--shadow); }
   .ce-back { border: 0; background: none; color: var(--text); }
 

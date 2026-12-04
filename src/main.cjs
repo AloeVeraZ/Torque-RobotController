@@ -258,7 +258,7 @@ async function applyNetworkStatus(next){
   // A robot on the USB cable does not care which Wi-Fi this computer is on.
   const expected=isUsb(active?.url||state.robot?.url)?null:active?.ssid||state.robot?.ssid||previous?.ssid;
   // Where the system keeps the network's name to itself, a different name is not a different network: only losing the connection is.
-  if((robotView||opening&&state.url)&&expected&&next.ssid!==expected&&!(next.nameHidden&&next.connected)&&!network.busy&&!suspended){await interruptRobot(next.ssid?'Wi-Fi changed. Your robot address is saved. Choose Try again to reconnect to its network.':'Wi-Fi disconnected. Your robot address is saved. Reconnect Wi-Fi, then choose Try again.');}
+  if((robotView||opening&&state.url)&&expected&&next.native!==false&&next.ssid!==expected&&!(next.nameHidden&&next.connected)&&!network.busy&&!suspended){await interruptRobot(next.ssid?'Wi-Fi changed. Your robot address is saved. Choose Try again to reconnect to its network.':'Wi-Fi disconnected. Your robot address is saved. Reconnect Wi-Fi, then choose Try again.');}
   emit('network',next);return next;
 }
 // A Control Hub on the USB cable is saved at this address: Drive's Driver Station reaches it through ADB and a relay that

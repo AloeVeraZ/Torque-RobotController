@@ -39,10 +39,9 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     await page.evaluate(()=>window.deck.page('calibrate'));await page.waitForFunction(()=>state.page==='calibrate');
     // Automatic calibration, on the left of Calibrate's bar, is General chassis tuning then Field camera: Debug is Setup's.
     assert.deepEqual(await page.$$eval('#calibrate-view .flow-tools [data-flow]',l=>l.map(b=>b.textContent.replace(/^New/,''))),['Robot','Field']);
-    assert.equal(await page.$eval('#calibrate-view .flow-auto .flow-label',e=>e.textContent),'Automatic calibration');
     await page.click('[data-cal-top=fieldcam]');await page.waitForSelector('#cal-panel-fieldcam:not([hidden]) #cal-line-nav');
     assert.equal(await page.getAttribute('[data-cal-top=fieldcam]','data-here'),'');
-    assert.deepEqual(await page.locator('#cal-line-nav [data-line-view]').allTextContents(),['Setup','Check']);
+    assert.deepEqual(await page.locator('#cal-line-nav [data-line-view]').allTextContents(),['Check','Setup']);
     assert.equal(await page.getAttribute('[data-fc-src=sim]','aria-pressed'),'false','the simulated camera requires a choice');
     assert.equal(await page.locator('[data-fc-place=middle]').isVisible(),false);
     await page.click('[data-fc-src=sim]');await page.locator('[data-fc=find]').waitFor();

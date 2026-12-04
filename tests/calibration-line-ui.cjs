@@ -98,7 +98,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     await p.click('[data-hardware-back]');
     await p.locator('[data-cal-exit-sim]').click();
     await p.getByRole('tab',{name:'Field',exact:true}).click();await p.locator('[data-fc-guide]').waitFor();
-    assert.deepEqual(await p.locator('#cal-line-nav [data-line-view]').allTextContents(),['Setup','Check']);
+    assert.deepEqual(await p.locator('#cal-line-nav [data-line-view]').allTextContents(),['Check','Setup']);
     const fieldSettings=p.locator('[data-lane-options]');
     const openFieldSettings=async()=>{if(await fieldSettings.getAttribute('open')===null)await fieldSettings.locator('summary').click();};
     await p.click('[data-line-view=tags]');await p.locator('#cal-line-panel h2').waitFor();

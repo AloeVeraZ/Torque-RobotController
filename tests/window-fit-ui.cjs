@@ -112,22 +112,16 @@ function check(along){
       for(const [label,open] of screens){await open();await page.waitForTimeout(500);const r=await page.evaluate(check,along);
         if(r.across>2)problems.push(`${W}×${H} ${label}: the page scrolls ${r.across}px sideways`);for(const c of [...r.cut,...r.bar,...r.sideways,...r.rails])problems.push(`${W}×${H} ${label}: ${c}`);for(const c of r.stretched)problems.push(`${W}×${H} ${label}: ${c}`);}}
     assert.deepEqual(problems,[],'every screen works at every window size');
-    // Calibrate's two groups: Automatic calibration (Field camera) on the left, Manual calibration's three steps at the far
-    // right of the rail. As the window narrows the gap closes up with it, smoothly, and once the steps no longer fit beside
-    // Field camera they move down, once, to start at Field camera's left edge. Dragged from 1600 to 360 wide, every 20px.
+    // The automatic and manual choices sit side by side at laptop widths, then stack on a small screen.
     await go('calibrate');await openCalibrationSection(page,'electronics');
-    {const sweep=[];for(let W=1600;W>=360;W-=20){await page.setViewportSize({width:W,height:800});await page.waitForTimeout(60);
-        sweep.push([W,await page.evaluate(()=>{const rail=document.querySelector('#calibrate-view .cal-flow'),q=k=>rail.querySelector(`[data-flow=${k}]`).getBoundingClientRect(),c=q('camera'),f=q('fieldcam'),first=q('imucal'),e=q('electronics'),n=rail.getBoundingClientRect();return {same:Math.abs(e.top-f.top)<4,gap:e.left-f.right,lead:e.left-first.left,edge:Math.abs(c.top-f.top)<4?n.right-c.right:0};})]);}
-      const rows=[];let last=null,dropped=null;
-      for(const [W,r] of sweep){if(r.same){if(dropped)rows.push(`${W}: the steps are back beside Field camera after moving down at ${dropped}`);
-          if(r.edge>2)rows.push(`${W}: Camera is ${Math.round(r.edge)}px in from the corner`);
-          if(last!==null&&r.gap>last.gap+.5)rows.push(`${W}: the gap grew, ${Math.round(last.gap)} to ${Math.round(r.gap)}`);
-          if(last!==null&&last.gap-r.gap>last.step+2)rows.push(`${W}: the gap jumped, ${Math.round(last.gap)} to ${Math.round(r.gap)} for ${last.step}px of window`);
-          last={gap:r.gap,step:20};}
-        else{if(!dropped)dropped=W;if(Math.abs(r.lead)>1)rows.push(`${W}: the steps start ${Math.round(r.lead)}px in from General chassis tuning`);}}
-      assert.ok(sweep[0][1].same&&sweep[0][1].edge<=2,'at 1600 the steps stand beside Field camera, Camera in the far corner');
-      assert.ok(dropped,'the steps move down in the end');assert.ok(last.gap>=39.5&&last.gap<=60,`the gap closes to about 40px before they move down: ${Math.round(last.gap)}px`);
-      assert.deepEqual(rows,[],'the gap changes smoothly with the window and the steps move down once');}
+    const robotNav=page.locator('#cal-robot-nav');
+    for(const width of [1600,1280,800,600,550,390,360]){
+      await page.setViewportSize({width,height:800});
+      const a=await robotNav.getByRole('group',{name:'Automatic'}).boundingBox();
+      const m=await robotNav.getByRole('group',{name:'Manual tuning'}).boundingBox();
+      assert.ok(width>550?m.x>=a.x+a.width-1:m.y>=a.y+a.height-1,'calibration groups fit at '+width);
+      assert.ok(await robotNav.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'all choices fit');
+    }
     // Drive at a laptop's size: Open robot shows without scrolling anything.
     await page.setViewportSize({width:1280,height:718});await go('drive');await page.evaluate(()=>scrollTo(0,0));const open=await page.locator('#open-wifi').boundingBox();assert.ok(open&&open.y>=0&&open.y+open.height<=718,'Open robot is in view');
     // Calibrate keeps the robot bar and its steps where they are while a list scrolls.

@@ -3,11 +3,6 @@
 async function openCalibrationSection(page, section, {all = false} = {}) {
   const root = page.locator('#calibrate-view');
   if (!await root.isVisible()) await page.evaluate(() => window.deck.page('calibrate'));
-  const legacy = root.locator('#cal-tab-' + section);
-  if (await legacy.isVisible()) {
-    await legacy.click();
-    return;
-  }
   const nested = root.locator('#cal-robot-' + section);
   if (!await nested.isVisible()) await root.getByRole('tab', {name: 'Robot', exact: true}).click();
   await nested.click();

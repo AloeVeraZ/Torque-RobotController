@@ -127,7 +127,7 @@ const gpios=text=>[...text.matchAll(/(\d): \{"name": "\w+", "forward_gpio": (\d+
     assert.ok(await tuning.locator('[data-fca=start]').isDisabled(),'MockGPIO has no physical IMU readings');
     assert.match(await tuning.locator('[data-fca-problem]').innerText(),/Setup → Debug/);
     assert.deepEqual(await page.evaluate(()=>window.DeckFieldAuto.startProblems({drivetrain:'mecanum',mode:'imu',imu:'imu',module:true,imuReady:true})),[]);
-    await page.click('[data-cal-tab=mechanisms]');
+    await page.click('[data-robot-section=mechanisms]');
     assert.equal(await page.locator('#cal-mech-rail button[data-mech-pick="hub"]').count(),0,'MotionModule manual checks omit the FTC hub');
     assert.ok(await page.locator('#cal-hub-card').isHidden());
     const imuStep=page.getByRole('button',{name:/IMU tuning/i}).filter({has:page.locator('b')});

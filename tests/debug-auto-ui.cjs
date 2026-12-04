@@ -49,7 +49,7 @@ const XML=`<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
     // Setup → Debug, the last of Setup's tools: its button opens Setup on it from anywhere.
     const toDebug=async()=>{await page.evaluate(()=>document.querySelector('#rs-tool-debug').click());await page.waitForFunction(()=>state.page==='setup'&&!document.querySelector('#rs-step-debug').hidden);};
     // Torque Debug's one banner: same sentence, same place, on Calibrate's three tabs, and the same sentence on Setup → Debug; Calibrate's panes locked while it is put on.
-    const TABS=[['Electronics','#cal-tab-electronics'],['Mechanisms','#cal-tab-mechanisms'],['Camera','#cal-tab-camera']];
+    const TABS=[['Electronics','#cal-robot-electronics'],['Mechanisms','#cal-robot-mechanisms'],['Camera','#cal-robot-camera']];
     const SHOTS=path.join(process.env.DECK_SHOTS||os.tmpdir(),'shots-c1');fs.mkdirSync(SHOTS,{recursive:true});
     const banner=()=>page.evaluate(()=>{const b=document.querySelector('#cal-debug-banner'),r=b.getBoundingClientRect();return {shown:!b.hidden&&r.height>0,text:b.querySelector('[data-banner-text]').textContent,top:Math.round(r.top),left:Math.round(r.left),height:Math.round(r.height),kind:b.classList.contains('bad')?'bad':b.classList.contains('warn')?'warn':'',retry:!b.querySelector('[data-banner-retry]').hidden};});
     const locked=()=>page.evaluate(()=>['#cal-panel-calibrate','#cal-panel-camera'].map(id=>document.querySelector(id).inert));

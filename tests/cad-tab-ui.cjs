@@ -67,7 +67,7 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/cad-tab
     await page.selectOption('#sim-drivetrain','diffSwerve2');await page.waitForFunction(()=>document.querySelector('#mech-drive-ports').textContent.includes('Left module'),null,{timeout:15000});assert.deepEqual(await modules(),['Left module','Right module']);
     await page.selectOption('#sim-drivetrain','mecanum');await page.waitForFunction(()=>document.querySelector('#mech-drive-ports').textContent.includes('Front left wheel'),null,{timeout:15000});
     // The chassis picker: five drivetrains, each with its count of motors or modules, and what steers a swerve module.
-    assert.deepEqual(await page.$$eval('#sim-drive-family option',l=>l.map(o=>o.textContent)),['Mecanum','Swerve','Differential swerve','Tank','X-drive','Kiwi']);
+    assert.deepEqual(await page.$$eval('#sim-drive-family option',l=>l.map(o=>o.textContent)),['Mecanum','Swerve','Differential swerve']);
     assert.equal(await page.inputValue('#sim-drive-family'),'mecanum');assert.equal(await page.locator('#sim-drive-count-box').isHidden(),true,'mecanum has four motors, no choice');assert.equal(await page.locator('#sim-drive-steer-box').isHidden(),true);
     assert.match(await page.textContent('#sim-drive-parts'),/^4 drive motors\.$/);
     await page.selectOption('#sim-drive-family','swerve');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.drivetrain==='coaxSwerve');
@@ -93,9 +93,6 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/cad-tab
     await page.selectOption('#sim-drive-steer','motor');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.drivetrain==='swerve3');await page.waitForFunction(()=>/3 steering motors/.test(document.querySelector('#sim-drive-parts').textContent));
     await page.selectOption('#sim-drive-steer','servo');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.drivetrain==='kiwiSwerve');
     assert.match(await page.textContent('#sim-drive-parts'),/3 steering servos/);
-    await page.selectOption('#sim-drive-family','tank');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.drivetrain==='tank');
-    assert.deepEqual(await page.$$eval('#sim-drive-count option',l=>l.map(o=>o.value)),['2','4']);assert.equal(await page.textContent('#sim-drive-count-label'),'Motors');
-    await page.selectOption('#sim-drive-count','2');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.drivetrain==='tank2');
     await page.selectOption('#sim-drive-family','mecanum');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).robot.drivetrain==='mecanum');
     // An impossible value there stops the steps after it, not the ones before.
     await page.fill('#sim-rpm','');await page.waitForTimeout(200);assert.equal(await page.locator('[data-setup-page=mechanisms] .sim-setup-nav .primary').isDisabled(),true);assert.equal(await page.locator('#sim-setup-step-robot').isDisabled(),false);await page.fill('#sim-rpm','312');await page.press('#sim-rpm','Tab');await page.waitForTimeout(200);assert.equal(await page.locator('[data-setup-page=mechanisms] .sim-setup-nav .primary').isDisabled(),false);

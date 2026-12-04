@@ -111,13 +111,12 @@
   // ---- swerve families ----
   // Setup offers a drivetrain as a family and its options; each combination is one of the drives above (the key a
   // setup keeps). Swerve: modules 2, 3 or 4 and steering 'servo' (a continuous servo, as on most FTC swerves) or
-  // 'motor'; differential swerve: modules 2, 3 or 4; tank: motors 2 or 4. Seen from behind the robot, four modules are
+  // 'motor'; differential swerve: modules 2, 3 or 4. Seen from behind the robot, four modules are
   // front left, front right, back left, back right; three are front, back left, back right (one ahead, two behind);
   // two are left and right, across the middle, with a caster at the front and the back.
   const SWERVE={4:{motor:'swerve',servo:'coaxSwerve'},3:{motor:'swerve3',servo:'kiwiSwerve'},2:{motor:'swerve2',servo:'coaxSwerve2'}},DIFF={2:'diffSwerve2',3:'diffSwerve3',4:'diffSwerve'};
   const FAMILIES=[{id:'mecanum',name:'Mecanum',options:{}},
-    {id:'swerve',name:'Swerve',options:{modules:[2,3,4],steering:['servo','motor']}},{id:'diffSwerve',name:'Differential swerve',options:{modules:[2,3,4]}},
-    {id:'tank',name:'Tank',options:{motors:[2,4]}},{id:'xdrive',name:'X-drive',options:{}},{id:'kiwi',name:'Kiwi',options:{}}];
+    {id:'swerve',name:'Swerve',options:{modules:[2,3,4],steering:['servo','motor']}},{id:'diffSwerve',name:'Differential swerve',options:{modules:[2,3,4]}}];
   // {family, modules, steering} for a drivetrain key: modules is the swerve's module count (null for the others), steering
   // 'servo' or 'motor' on a swerve (null otherwise), motors a tank's 2 or 4. Unknown keys read as mecanum, as robot() does.
   function familyOf(key){const k=Object.hasOwn(drives,key)?key:'mecanum';
@@ -125,11 +124,13 @@
     for(const [n,v] of Object.entries(DIFF))if(v===k)return {family:'diffSwerve',modules:+n,steering:null};
     if(k==='tank'||k==='tank2')return {family:'tank',modules:null,steering:null,motors:k==='tank2'?2:4};
     return {family:k,modules:null,steering:null};}
+  // Older robots keep their drive geometry, wiring and export behavior when their family leaves the picker.
+  const driveOffered=key=>Object.hasOwn(drives,key)&&FAMILIES.some(f=>f.id===familyOf(key).family);
   // The drivetrain key for a family and its options; what is missing or not offered takes the family's default
   // (4 modules, servo steering, 4 tank motors). An unknown family is mecanum.
   function keyOf(family,o={}){const n=[2,3,4].includes(+o.modules)?+o.modules:4;
     if(family==='swerve')return SWERVE[n][o.steering==='motor'?'motor':'servo'];if(family==='diffSwerve')return DIFF[n];
-    if(family==='tank')return +o.motors===2?'tank2':'tank';return FAMILIES.some(f=>f.id===family)?family:'mecanum';}
+    if(family==='tank')return +o.motors===2?'tank2':'tank';return family==='kiwi'||family==='xdrive'?family:'mecanum';}
   // The key of a drivetrain's photo in DeckMechPhotos (mech:drive:*): one per family, with the module count of a swerve or
   // differential swerve and the motor count of a tank. Unknown keys read as mecanum, as familyOf does.
   function drivePhotoKey(key){const f=familyOf(key);
@@ -185,5 +186,5 @@
   // pinpointImu flag an older save has, so that robot turns by the Control Hub's IMU and keeps its drive encoders (or time).
   // Kept, always false, for the callers that still ask.
   const pinpointAlone=()=>false;
-  return {HUB,hubMounting,sensorPlace,DEVICE_KEYS,devices,deviceName,wiring,ODOMETRY,POD_TYPES,OTOS_SCALARS,odometry,odometryOf,drives,sensors,sensorChoices,localization,pinpointAlone,electrical,current,robot,intake,chassisHitbox,footprint,bounds,finite,WHEELS_OF,FAMILIES,familyOf,keyOf,drivePhotoKey,moduleCount,modulesOf,moduleLayout,steerKeyOf,turnCentre,fromCentre,toFrame,odometryAxis,centredOdometry};
+  return {HUB,hubMounting,sensorPlace,DEVICE_KEYS,devices,deviceName,wiring,ODOMETRY,POD_TYPES,OTOS_SCALARS,odometry,odometryOf,drives,sensors,sensorChoices,localization,pinpointAlone,electrical,current,robot,intake,chassisHitbox,footprint,bounds,finite,WHEELS_OF,FAMILIES,familyOf,keyOf,driveOffered,drivePhotoKey,moduleCount,modulesOf,moduleLayout,steerKeyOf,turnCentre,fromCentre,toFrame,odometryAxis,centredOdometry};
 });

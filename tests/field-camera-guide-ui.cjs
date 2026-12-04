@@ -46,7 +46,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     assert.equal(await page.locator('[data-fc-nav-slot]').count(),0);
     assert.equal(await pane.locator('[data-fc-fallback]:visible').count(),0,'embedded Field uses its single header navigation');
     assert.ok(await pane.locator('[data-fc-stage]').isVisible());
-    assert.deepEqual(await nav.locator('[data-line-view]').evaluateAll(items=>items.map(el=>[el.dataset.lineView,el.textContent])),[['setup','Setup'],['tags','Check']]);
+    assert.deepEqual(await nav.locator('[data-line-view]').evaluateAll(items=>items.map(el=>[el.dataset.lineView,el.textContent])),[['tags','Check'],['setup','Setup']]);
     const menu=await nav.locator('[data-line-view]').evaluateAll(items=>items.map(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y};}));
     assert.ok(menu.every((item,i)=>Math.abs(item.y-menu[0].y)<2&&(!i||item.x>menu[i-1].x)),'Field sections share one horizontal row');
     const shared=await snapshot();
