@@ -1051,9 +1051,9 @@ app.whenReady().then(async()=>{
   win=new BrowserWindow({show:false,width:Math.min(1280,d.width),height:Math.min(800,d.height),minWidth:360,minHeight:480,title:'Torque',icon:path.join(__dirname,'../ui/icon.png'),backgroundColor:startupGround(),autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),additionalArguments:[...controllerArguments,'--deck-controller-shell',...(process.env.DECK_TEST_SETUP==='1'?['--deck-test-setup']:[])],partition:'persist:launcher',sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}});
   // The renderer reads a saved Light or Dark choice before painting the first frame.
   if(process.env.DECK_HEADLESS!=='1')win.once('ready-to-show',()=>win.show());
-  // On the GPU-less Linux CI display a window that is never shown stops drawing after its first resize (every process idle,
-  // whatever the page holds), so a check's pictures and later sizes never come. There it goes on the virtual screen, unfocused.
-  else if(process.env.DECK_TEST_SOFTWARE_GL==='1')win.once('ready-to-show',()=>win.showInactive());
+  // On the GPU-less Linux CI display a window that is never shown stops drawing after a resize (every process idle, whatever
+  // the page holds), so a check's pictures and later sizes never come. There it goes on the virtual screen, unfocused.
+  else if(process.env.DECK_TEST_SHOW_WINDOW==='1')win.once('ready-to-show',()=>win.showInactive());
   robotKeyboard=new RobotKeyboard({WebContentsView,ipcMain,window:()=>win,robot:()=>managerView||robotView,allowed:()=>touchKeyboard&&!!win&&!win.isDestroyed()&&state.page==='drive'&&!overlay&&!auth&&!state.error,changed:()=>fitView(),released:()=>{for(const pad of controllerHub.state().slots)if(pad)controllerHub.blocked.add(`${pad.index}:${pad.id}`);}});
   // The app's own page may use a camera (video only, for Calibrate → Field camera) and keeps the few things it already uses:
   // copying to the clipboard, pointer lock in the 3D view, and full screen. Every other permission is refused, and only the

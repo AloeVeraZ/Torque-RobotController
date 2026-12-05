@@ -11,28 +11,22 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright');
 const root=path.resolve(__dirname,'..');
 
 async function check(app,page,label,selector){
-  // Colours change on a short ease, which a hidden window never finishes and a shown one is still running when read, and
-  // the Driver Station takes Torque's motion choice over this media setting: read them settled, with every ease finished.
+  // Colours change on a short ease, and a window that is not drawn never finishes one; read them settled.
   await page.emulateMedia({reducedMotion:'reduce'});
   const cdp=await app.context().newCDPSession(page);
   const box=await page.locator(selector).boundingBox();assert.ok(box,`${label}: the button is on screen`);
   const x=box.x+box.width/2,y=box.y+box.height/2;
-  const look=()=>page.evaluate(s=>{for(const a of document.getAnimations())if(Number.isFinite(a.effect?.getComputedTiming().endTime))a.finish();const e=document.querySelector(s),cs=getComputedStyle(e);return cs.backgroundColor+' '+cs.color;},selector);
+  const look=()=>page.evaluate(s=>{const e=document.querySelector(s),cs=getComputedStyle(e);return cs.backgroundColor+' '+cs.color;},selector);
   const marked=()=>page.evaluate(()=>'touch' in document.documentElement.dataset);
   const tap=async()=>{await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await page.waitForTimeout(250);};
   // A touch-only screen: no mouse has moved on this page yet. Open the menu with a finger, then close it with another tap.
-  await page.evaluate(()=>{if(window.__seen)return;window.__seen=[];for(const t of ['pointerdown','pointerup','pointermove','pointerover','pointerout','mouseover','click'])addEventListener(t,e=>__seen.push(`${Math.round(performance.now())} ${t} ${e.pointerType||''}${e.isTrusted?'':' untrusted'} ${Math.round(e.clientX)},${Math.round(e.clientY)} ${e.target.id||e.target.tagName}`),{capture:true,passive:true});});
   const rest=await look();
   await tap();await tap();
   assert.equal(await marked(),true,`${label}: the page knows a finger was used`);
-  const held=await page.evaluate(s=>document.querySelector(s).matches(':hover'),selector);
-  // shortcut: says where the hover went while this fails on Linux CI only; remove it once that passes.
-  if(!held)console.error(`${label}: the hover is on ${await page.evaluate(()=>[...document.querySelectorAll(':hover')].map(e=>e.id||e.tagName).join(' > '))}\n${(await page.evaluate(()=>window.__seen||[])).slice(-40).join('\n')}`);
-  assert.equal(held,true,`${label}: the tapped button holds :hover, as a finger leaves it`);
+  assert.equal(await page.evaluate(s=>document.querySelector(s).matches(':hover'),selector),true,`${label}: the tapped button holds :hover, as a finger leaves it`);
   assert.equal(await look(),rest,`${label}: after two taps the button looks as it did before, with no hover look left on it`);
   // Without the mark the hover look would have stuck: that is the flaw this guards against.
   await page.evaluate(()=>{delete document.documentElement.dataset.touch;});const stuck=await look();
-  if(stuck===rest)console.error(`${label}: hover ${await page.evaluate(s=>document.querySelector(s).matches(':hover'),selector)}, reduce motion ${await page.evaluate(()=>document.documentElement.hasAttribute('data-reduce-motion'))}, look ${stuck}`);// shortcut: remove once Linux CI passes
   assert.notEqual(stuck,rest,`${label}: without the mark the hover look would stay on the tapped button`);
   await tap();await tap();assert.equal(await look(),rest,`${label}: the next taps put the mark back`);
   // A mouse or trackpad move brings the hover look back.

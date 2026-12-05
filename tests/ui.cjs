@@ -21,24 +21,13 @@ const launchArgs=[root,...(process.env.DECK_ELECTRON_TEST_NO_SANDBOX==='1'?['--n
   const macHome=process.platform==='darwin'?fs.mkdtempSync(path.join(os.tmpdir(),'torque-ui-home-')):null,updateEnv=macHome?{HOME:macHome,DECK_TEST_APPLICATIONS:path.join(macHome,'Applications')}:{};
   try{
     app=await _electron.launch({executablePath:process.env.DECK_ELECTRON,args:launchArgs,env:{...process.env,...updateEnv,DECK_HEADLESS:'1',DECK_DATA_DIR:data},timeout:30000});
-    // Torque's own output, kept to explain a window that stops drawing (Chromium logs GPU and compositor errors there).
-    const appOutput=[];app.process().stderr?.on("data",d=>{appOutput.push(...String(d).split("\n").filter(Boolean));appOutput.splice(0,Math.max(0,appOutput.length-60));});
     const page=await app.firstWindow(),errors=[];await app.evaluate(({app})=>{const req=process.getBuiltinModule('node:module').createRequire(app.getAppPath()+'/package.json');const {Network}=req('./src/network.cjs');let ssid='Test Home';Network.prototype.status=async()=>({connected:true,available:true,native:true,ssid});Network.prototype.scan=async()=>[{ssid:'Test Home',security:'WPA2',signal:99},{ssid:'Robot Wi-Fi',security:'WPA2',signal:80}];Network.prototype.saved=async()=>['Robot Wi-Fi'];Network.prototype.join=async function(name){ssid=name;return this.status();};});page.setDefaultTimeout(15000);page.on('pageerror',e=>{errors.push(e.message);console.error('Renderer error:',e.message);});await page.waitForFunction(()=>typeof window.deck==='object'&&document.querySelector('#wifi-summary')?.textContent!=='Checking your network…');
     await page.locator('#drive-tab').click();await page.waitForFunction(()=>state.page==='drive'&&!document.querySelector('#connect-view').hidden);const window=await app.browserWindow(page);
     const layouts=[[1280,800,'lcd'],[1366,768,'laptop'],[1920,1080,'desktop'],[3840,2160,'4k'],[390,844,'portrait']];for(const [width,height,name]of process.env.DECK_UI_QUICK?layouts.slice(0,1):layouts){
       await window.evaluate((w,s)=>{w.setMinimumSize(0,0);w.setContentSize(s.width,s.height);},{width,height});
       // Measure only once the page is that size: a slow software-drawn window (Linux CI) can take longer than a fixed pause.
       const reached=t=>page.waitForFunction(([w,h])=>Math.abs(innerWidth-w)<=1&&Math.abs(innerHeight-h)<=1,[width,height],{timeout:t}).then(()=>true,()=>false);
-      if(!await reached(30000)){
-        // shortcut: Linux CI's hidden window stops drawing after its first real resize (since 2026-12). Each step below takes
-        // away one suspect and says whether the window then reaches its size; remove these steps once the cause is fixed.
-        const cpu=await app.evaluate(async({app})=>{app.getAppMetrics();await new Promise(r=>setTimeout(r,2000));return app.getAppMetrics().map(m=>`${m.type} ${m.cpu.percentCPUUsage.toFixed(0)}%`).join(', ');}).catch(e=>String(e));// CPU use counts from the previous call
-        const tried=[];
-        for(const [what,css] of [['animations and transitions stopped','*,*::before,*::after{animation:none!important;transition:none!important}'],['filters, blurs and shadows removed','*,*::before,*::after{filter:none!important;backdrop-filter:none!important;box-shadow:none!important;text-shadow:none!important}'],['every canvas hidden','canvas{display:none!important}'],['everything but the app bar hidden','body>:not(header){display:none!important}']]){
-          await page.evaluate(css=>{const sheet=new CSSStyleSheet();sheet.replaceSync(css);document.adoptedStyleSheets=[...document.adoptedStyleSheets,sheet];},css);/* the page's CSP refuses <style> tags */const ok=await reached(10000);tried.push(`${what}: ${ok?'reached':'still stuck'}`);if(ok)break;}
-        const gpu=await app.evaluate(({app})=>JSON.stringify(app.getGPUFeatureStatus())).catch(e=>String(e));
-        assert.fail(`${name}: the window stayed ${await page.evaluate(()=>innerWidth+"×"+innerHeight)} instead of ${width}×${height}\nPage ${await page.evaluate(()=>document.visibilityState)}, window ${await window.evaluate(w=>w.isVisible()?'shown':'hidden')}\nCPU: ${cpu}\nTried: ${tried.join('; ')}\nGPU: ${gpu}\nTorque's last output:\n${appOutput.join("\n")}`);
-      }
+      if(!await reached(30000))assert.fail(`${name}: the window stayed ${await page.evaluate(()=>innerWidth+'×'+innerHeight)} instead of ${width}×${height}`);
       const dims=await page.evaluate(()=>({w:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));assert.ok(dims.scroll<=dims.w+1,`${name} has horizontal overflow: ${JSON.stringify(dims)}`);
       // The name, the page tabs and the controls on the right never cover each other and stay in the window: side by side when
       // it is wide, and on a narrow one (portrait) the tabs take a row of their own under the other two.
