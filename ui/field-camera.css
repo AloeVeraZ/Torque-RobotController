@@ -32,6 +32,8 @@
 .fc-pi { display: flex; flex-direction: column; gap: 10px; }
 .fc-how { display: flex; flex-direction: column; gap: 8px; }
 .fc-how > p, .fc-how > .button-row { margin: 8px 0 0; }
+/* The three camera choices stack at one width, so a narrow column never leaves one alone on a second line. */
+.fc-pane > .button-row.fc-source-choices { display: grid; grid-template-columns: max-content; }
 .fc-quality { color: var(--text); font-size: var(--text-md); font-weight: 600; }
 .fc-result { display: flex; flex-direction: column; gap: 8px; }
 .fc-result:empty { display: none; }
@@ -190,7 +192,8 @@
     .hardware-run-layout:has([data-hardware-run-plan]:not([hidden])) { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: var(--space-4); }
     .hardware-run-layout:has([data-fca="stop"]) #cal-imucal { overflow-y: auto; }
   }
-  #cal-hardware-tests { max-inline-size: 72rem; }
+  /* The card spans the page, so Run chassis tuning ends where Connect robot does; its lists and words keep a reading width. */
+  [data-hardware-column] > *, #cal-hardware-tests > p, #cal-hardware-tests > details > :not(summary) { max-inline-size: 36rem; }
   .hardware-mode > h2 { margin: 0; font-size: var(--display-sm); }
   .hardware-mode { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin-block-end: var(--space-3); }
   .hardware-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }

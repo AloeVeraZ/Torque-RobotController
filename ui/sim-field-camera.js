@@ -596,7 +596,8 @@
     }
     function cameraPane(){const k=st.source.kind;let body='';
       const choices=seg('fc-src',{local:'This computer',pi:'Raspberry Pi',sim:'Simulated camera'},st.cameraChoiceMade?k:null,'Camera source');
-      if(!st.cameraChoiceMade)return `${pageHeading('Camera setup')}<p>Choose the camera that can see your practice field, or open the simulated camera to try the setup.</p>${choices}`;
+      // Before the first pick these are buttons to press: a segmented strip with nothing picked reads as plain text.
+      if(!st.cameraChoiceMade)return `${pageHeading('Camera setup')}<p>Choose the camera that can see your practice field, or open the simulated camera to try the setup.</p><div class="button-row fc-source-choices" role="group" aria-label="Camera source">${Object.entries({local:'This computer',pi:'Raspberry Pi',sim:'Simulated camera'}).map(([k,v])=>`<button type="button" class="secondary" data-fc-src="${k}" aria-pressed="false">${v}</button>`).join('')}</div>`;
       if(k==='sim')body=extra('sim','Simulated camera settings',`${field('fc-place','Where it hangs',seg('fc-place',{middle:'Above the middle',side:'Off to one side'},st.source.placement,'Where the camera hangs'))}
         ${field('fc-quality','Picture quality',seg('fc-quality',Object.fromEntries(Object.entries(QUALITY).map(([q,v])=>[q,v.name.split(' ')[0]])),st.source.quality,'How good the simulated camera is'))}`);
       else if(k==='local'){const opts=devices.length?devices.map(d=>`<option value="${esc(d.id)}"${d.id===st.source.deviceId?' selected':''}>${esc(d.label)}</option>`).join(''):`<option value="">${esc(st.source.label||'Looking for cameras…')}</option>`;

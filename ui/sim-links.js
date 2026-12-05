@@ -558,12 +558,13 @@
       if(runTarget===null){
         const motors=d.actuators.filter(a=>a.kind==='motor').map(a=>set(a.name,'motor'));
         const limits=motors.length?`<label class="check"><input type="checkbox" data-elec-auto-motors${autoMotors?' checked':''}> Run motor pulses automatically</label><p class="hint">One motor at a time, up to ${Math.max(...motors.map(s=>s.speed))}% power for up to ${Math.max(...motors.map(s=>s.secs))} s. Confirm wheel direction when prompted.</p>`:'';
-        return '<section><h2>Automatic electronics checks</h2><p>Torque checks live readings, then takes you through each motor, servo, sensor and link. Keep all mechanisms clear and put the robot on a stand before moving a device.</p>'+limits+'<button type="button" class="primary" data-elec-auto-start'+(!live()||busy||checking?' disabled':'')+'>Start electronics checks</button>'+(!live()?readings:'')+'</section>';
+        // The same title row as Chassis tuning: the page's name, and its one action at the right end.
+        return '<section><div class="hardware-mode"><h2>Electronics checks</h2><div class="hardware-actions"><button type="button" class="primary" data-elec-auto-start'+(!live()||busy||checking?' disabled':'')+'>Start electronics checks</button></div></div><p>Torque checks live readings, then takes you through each motor, servo, sensor and link. Keep all mechanisms clear and put the robot on a stand before moving a device.</p>'+limits+(!live()?readings:'')+'</section>';
       }
       const skipped=all.filter(x=>x.skipped).length,checked=all.filter(x=>x.done&&!x.skipped).length;
       const remaining=links().filter(l=>l.planned||l.result?.state!=='pass');
       const unresolved=remaining.length>0&&all.every(x=>x.done)?'<h3>Links to verify</h3><ol class="cal-link-list">'+remaining.map(l=>linkHtml(l,d)).join('')+'</ol>':'';
-      return '<section><h2>Automatic electronics checks</h2><p role="status">'+checked+' checked · '+skipped+' skipped · '+(all.length-checked-skipped)+' remaining</p><button type="button" class="secondary" data-elec-auto-stop>End electronics checks</button>'+readings+unresolved+'</section>';
+      return '<section><div class="hardware-mode"><h2>Electronics checks</h2><div class="hardware-actions"><button type="button" class="secondary" data-elec-auto-stop>End electronics checks</button></div></div><p role="status">'+checked+' checked · '+skipped+' skipped · '+(all.length-checked-skipped)+' remaining</p>'+readings+unresolved+'</section>';
     }
     function paint(){if(!box)return;if(pressing){pending=true;return;}const d=devs(),list=links(),e=el();
       let html;

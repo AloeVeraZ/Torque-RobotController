@@ -28,7 +28,7 @@ const launchArgs=[root,...(process.env.DECK_ELECTRON_TEST_NO_SANDBOX==='1'?['--n
       const dims=await page.evaluate(()=>({w:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));assert.ok(dims.scroll<=dims.w+1,`${name} has horizontal overflow: ${JSON.stringify(dims)}`);
       // The name, the page tabs and the controls on the right never cover each other and stay in the window: side by side when
       // it is wide, and on a narrow one (portrait) the tabs take a row of their own under the other two.
-      const boxes=await page.locator('header').evaluate(h=>[...h.querySelectorAll('.brand,nav,.header-right')].map(e=>{const r=e.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};}));
+      const boxes=await page.locator('body > header').evaluate(h=>[...h.querySelectorAll('.brand,nav,.header-right')].map(e=>{const r=e.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};}));
       const covers=(a,b)=>a.left<b.right-1&&b.left<a.right-1&&a.top<b.bottom-1&&b.top<a.bottom-1;assert.ok(boxes.length===3&&!boxes.some((a,i)=>boxes.some((b,j)=>j>i&&covers(a,b)))&&boxes.every(b=>b.left>=-1&&b.right<=width+1),name+' header controls overlap: '+JSON.stringify(boxes));
       if(name==='lcd'||name==='laptop'){const open=await page.locator('#open-wifi').boundingBox();assert.ok(open.y+open.height<=height,name+' primary setup action below fold');}
       await page.screenshot({timeout:60000,path:path.join(out,'connect-'+name+'.png'),fullPage:true,scale:'css'}).catch(e=>console.log('Screenshot not taken (it is only kept to look at): '+String(e.message).split('\n')[0]));
