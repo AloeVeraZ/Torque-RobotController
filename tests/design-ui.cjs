@@ -47,7 +47,7 @@ const root=path.join(__dirname,'..'),out=path.join(root,'test-results','design')
   await robot.close();robotClosed=true;await station.waitForFunction(()=>document.body.dataset.robotState==='disconnected');
   assert.equal(await station.locator('#main-action').isDisabled(),true);assert.equal(await station.locator('#link-text').textContent(),'Searching for Robot');
   await station.screenshot({timeout:60000,path:path.join(out,'ftc-disconnected.png'),scale:'css'}).catch(e=>console.log('Screenshot not taken (it is only kept to look at): '+String(e.message).split('\n')[0]));
-  await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await page.locator('#drive-tab').evaluate(e=>getComputedStyle(e).transitionDuration),'0s');
+  await page.emulateMedia({reducedMotion:'reduce'});await page.waitForFunction(()=>document.documentElement.hasAttribute('data-reduce-motion'));assert.equal(await page.locator('#drive-tab').evaluate(e=>getComputedStyle(e).transitionDuration),'0s');
   assert.deepEqual(errors,[]);
   console.log('PASS: saved-robot/Wi-Fi visuals; FTC real UDP INIT/START/STOP, low-voltage and lost-link states, visible STOP at LCD/1366/1920 sizes, portrait layout and reduced motion.');
  }finally{if(app)await app.close();if(!robotClosed)await robot.close();}
