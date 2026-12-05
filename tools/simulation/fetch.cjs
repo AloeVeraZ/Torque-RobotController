@@ -28,8 +28,10 @@ function download(url,file,expected){
   if(fs.existsSync(file)&&sha256(file)===expected)return Promise.resolve(file);
   fs.mkdirSync(path.dirname(file),{recursive:true});
   return new Promise((resolve,reject)=>{
-    const get=(u,redirects=0)=>https.get(u,{headers:{'User-Agent':'deck-driver-station-build'}},res=>{
-      if([301,302,303,307,308].includes(res.statusCode)&&res.headers.location&&redirects<8){res.resume();return get(new URL(res.headers.location,u).href,redirects+1);}
+    const get=(u,redirects=0,tries=0)=>https.get(u,{headers:{'User-Agent':'deck-driver-station-build'}},res=>{
+      if([301,302,303,307,308].includes(res.statusCode)&&res.headers.location&&redirects<8){res.resume();return get(new URL(res.headers.location,u).href,redirects+1,tries);}
+      // Maven Central throttles busy CI runners (HTTP 429) and servers fail for a moment (5xx): wait, then try again, 5 times.
+      if((res.statusCode===429||res.statusCode>=500)&&tries<5){res.resume();const wait=Math.min(60,Number(res.headers['retry-after'])||5*2**tries);return setTimeout(()=>get(u,redirects,tries+1),wait*1000);}
       if(res.statusCode!==200){res.resume();return reject(Error(`${u}: HTTP ${res.statusCode}`));}
       const out=fs.createWriteStream(file+'.part');res.pipe(out);out.on('finish',()=>out.close(()=>{
         const actual=sha256(file+'.part');if(actual!==expected){fs.rmSync(file+'.part',{force:true});return reject(Error(`${path.basename(file)}: SHA-256 ${actual} does not match the pinned ${expected}.`));}
