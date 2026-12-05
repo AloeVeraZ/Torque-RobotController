@@ -35,8 +35,10 @@ if(!process.env.DECK_DATA_DIR){const legacy=path.join(app.getPath('appData'),LEG
 const {DevicePhotos}=require('./device-photos.cjs');let devicePhotos=null;const photos=()=>devicePhotos||=new DevicePhotos(path.join(app.getPath('userData'),'device-photos'));
 const {SimulationHost}=require('./sim-bridge.cjs');const {RobotNetWatch}=require('./robot-net-watch.cjs');let simulation=null;const robotLink=require('./robot-link.cjs'),{OwnSwitch}=require('./own-switch.cjs'),axonProgrammer=require('./axon-programmer.cjs'),swyftProgrammer=require('./swyft-programmer.cjs'),axonSoftware=require('./axon-software.cjs'),{UsbWatch}=require('./usb-watch.cjs'),HubUsb=require('./hub-usb.cjs');let axon=null,usbWatch=null;const axons={};
 if(process.env.DECK_DATA_DIR){fs.mkdirSync(process.env.DECK_DATA_DIR,{recursive:true});app.setPath('userData',process.env.DECK_DATA_DIR);}
-// UI checks on GPU-less CI displays: Chromium's software WebGL, which it no longer falls back to on its own.
-if(process.env.DECK_TEST_SOFTWARE_GL==='1')app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+// UI checks on GPU-less CI displays: Chromium's software WebGL, which it no longer falls back to on its own. Compositing
+// is software from the start: a mid-run fallback from SwiftShader compositing left a hidden window's renderer drawing no
+// more frames on Linux CI ("Creation of StagingBuffer's SharedImage failed"), so its next resize and picture never came.
+if(process.env.DECK_TEST_SOFTWARE_GL==='1'){app.commandLine.appendSwitch('enable-unsafe-swiftshader');app.commandLine.appendSwitch('disable-gpu-compositing');}
 if(!app.requestSingleInstanceLock())app.quit();app.on('second-instance',(_event,argv)=>{win?.show();win?.focus();terminalSetup(argv);});
 // Terminal integration: `tools/deck-sim.cjs show` launches the app (or reaches the running one
 // through the single-instance hand-off) with --deck-sim-open=<setup.json>. The setup opens in
