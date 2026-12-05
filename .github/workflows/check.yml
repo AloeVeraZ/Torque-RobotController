@@ -201,39 +201,30 @@ jobs:
           npm install --prefix .cache/ui-check --no-save playwright@1.62.1
           export DECK_PLAYWRIGHT="$PWD/.cache/ui-check/node_modules/playwright"
           export DECK_ELECTRON="$PWD/.cache/runtime-linux-x64-$(node -p 'require("./package.json").devDependencies.electron')/electron"
+          mkdir -p test-results/ci/linux-ui
+          # Every check runs, each to its own log, so one round names every failure. The failing ones' last lines are
+          # repeated at the end, where the run's annotations read them; a check that hangs is stopped after 10 minutes.
+          fails=()
+          check(){ local name=$1 log="test-results/ci/linux-ui/${1//[^A-Za-z0-9]/-}.log"; shift; echo "== $name"; timeout -k 15 600 env "$@" 2>&1 | tee "$log" || fails+=("$name"); }
           {
-          echo "== tests/ui.cjs"
-          DECK_UI_LAYOUT_ONLY=1 xvfb-run -a node tests/ui.cjs
-          echo "== tests/controller-ui.cjs"
-          xvfb-run -a node tests/controller-ui.cjs
-          echo "== tests/layout-audit.cjs"
-          xvfb-run -a node tests/layout-audit.cjs
-          echo "== tests/layout-audit.cjs in OpenDyslexic"
-          DECK_TEST_FONT=dyslexic xvfb-run -a node tests/layout-audit.cjs
-          echo "== tests/controller-session.cjs"
-          xvfb-run -a node tests/controller-session.cjs
-          echo "== tests/keyboard-app.cjs"
-          DECK_TEST_WINDOW_MANAGER=openbox xvfb-run -a node tests/keyboard-app.cjs
-          echo "== tests/recovery-app.cjs"
-          xvfb-run -a node tests/recovery-app.cjs
-          echo "== tests/discovery-ui.cjs"
-          xvfb-run -a node tests/discovery-ui.cjs
-          echo "== tests/simulation-ui.cjs"
-          xvfb-run -a node tests/simulation-ui.cjs
-          echo "== tests/design-ui.cjs"
-          xvfb-run -a node tests/design-ui.cjs
-          echo "== tests/design-audit.cjs"
-          xvfb-run -a node tests/design-audit.cjs
-          echo "== tests/themes-ui.cjs"
-          xvfb-run -a node tests/themes-ui.cjs
-          echo "== tests/robot-fullscreen.cjs"
-          DECK_TEST_WINDOW_MANAGER=openbox xvfb-run -a node tests/robot-fullscreen.cjs
-          echo "== tests/touch-ui.cjs"
-          DECK_TEST_WINDOW_MANAGER=openbox xvfb-run -a node tests/touch-ui.cjs
-          echo "== tests/touch-hover-ui.cjs"
-          xvfb-run -a node tests/touch-hover-ui.cjs
-          echo "== tests/controller-compatibility.cjs"
-          xvfb-run -a node tests/controller-compatibility.cjs
+          check "tests/ui.cjs" DECK_UI_LAYOUT_ONLY=1 xvfb-run -a -s "-screen 0 3840x2160x24" node tests/ui.cjs
+          check "tests/controller-ui.cjs" xvfb-run -a node tests/controller-ui.cjs
+          check "tests/layout-audit.cjs" xvfb-run -a -s "-screen 0 3840x2160x24" node tests/layout-audit.cjs
+          check "tests/layout-audit.cjs in OpenDyslexic" DECK_TEST_FONT=dyslexic xvfb-run -a -s "-screen 0 3840x2160x24" node tests/layout-audit.cjs
+          check "tests/controller-session.cjs" xvfb-run -a node tests/controller-session.cjs
+          check "tests/keyboard-app.cjs" DECK_TEST_WINDOW_MANAGER=openbox xvfb-run -a node tests/keyboard-app.cjs
+          check "tests/recovery-app.cjs" xvfb-run -a node tests/recovery-app.cjs
+          check "tests/discovery-ui.cjs" xvfb-run -a node tests/discovery-ui.cjs
+          check "tests/simulation-ui.cjs" xvfb-run -a node tests/simulation-ui.cjs
+          check "tests/design-ui.cjs" xvfb-run -a node tests/design-ui.cjs
+          check "tests/design-audit.cjs" xvfb-run -a node tests/design-audit.cjs
+          check "tests/themes-ui.cjs" xvfb-run -a node tests/themes-ui.cjs
+          check "tests/robot-fullscreen.cjs" DECK_TEST_WINDOW_MANAGER=openbox xvfb-run -a node tests/robot-fullscreen.cjs
+          check "tests/touch-ui.cjs" DECK_TEST_WINDOW_MANAGER=openbox xvfb-run -a node tests/touch-ui.cjs
+          check "tests/touch-hover-ui.cjs" xvfb-run -a node tests/touch-hover-ui.cjs
+          check "tests/controller-compatibility.cjs" xvfb-run -a node tests/controller-compatibility.cjs
+          for name in "${fails[@]}"; do echo "== $name failed:"; tail -n 40 "test-results/ci/linux-ui/${name//[^A-Za-z0-9]/-}.log"; done
+          if ((${#fails[@]})); then printf 'Failed: %s\n' "${fails[@]}"; exit 1; fi
           } 2>&1 | tee test-results/ci/linux-ui.log
       - uses: actions/upload-artifact@v4
         if: matrix.target == 'steamdeck' && always()
@@ -250,6 +241,7 @@ jobs:
             test-results/layout-audit/*.png
             test-results/layout-audit/report.json
             test-results/design-audit/report.json
+            test-results/ci/linux-ui/*.log
       - uses: actions/checkout@v4
         if: matrix.target == 'steamdeck'
         with:
