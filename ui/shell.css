@@ -4,7 +4,6 @@
      The name, the four places, then what the station is connected to. The place you are in has the accent under it. */
   body.driver-station > header { position: sticky; top: 0; z-index: var(--z-bar); display: flex; align-items: center; gap: 20px; height: var(--bar-height); padding: 0 max(12px, calc((100vw - var(--page-max)) / 2 + 12px)) 0 max(var(--page-gutter), calc((100vw - var(--page-max)) / 2 + var(--page-gutter))); background: var(--bg); border-bottom: 1px solid var(--line); }
   .brand { flex-shrink: 0; display: flex; align-items: center; gap: 8px; min-height: var(--h-lg); color: var(--text); font: 700 22px/1 var(--font-display); letter-spacing: .01em; text-decoration: none; }
-  .brand-mode { display: block; color: var(--muted); font: 500 var(--text-xs)/1.1 var(--font); letter-spacing: normal; white-space: nowrap; }
   /* An app theme's logo (docs/THEMES.md) sits before the name, 24 px tall. */
   /* The DEV theme (ui/themes.js) types its name at a prompt: a cursor that blinks after it. Reduced motion holds it on. */
   :root[data-look=dev] .brand::after { content: "_" / ""; margin-left: -6px; color: var(--accent); animation: caret-blink 1.06s steps(1) infinite; }

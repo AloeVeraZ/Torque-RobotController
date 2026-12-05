@@ -34,7 +34,6 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
     assert.equal(copy.setups.find(r=>r.id==='preset:startermecanum').data.controller,'ftc');
     await page.reload();await page.click('#robot-setup-tab');await page.click('#sim-setup-step-robot');
     assert.equal(await motion.getAttribute('aria-pressed'),'true');assert.equal(await width.inputValue(),'20.125');
-    await page.click('#more');await page.click('#menu-advanced');await page.keyboard.press('Escape');
     await hub.click();assert.equal((await stored()).controller,'ftc');
     assert.ok(await width.isEditable());
 

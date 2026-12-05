@@ -76,7 +76,6 @@ const MAN={deck:'debug',version:1,motors:MOTORS,servos:[],crservos:[],digital:[]
     assert.ok(await page.locator('#calibrate-view [data-sample-banner]').isHidden());
     assert.equal(await page.locator('#cal-imucal [data-fca-sim]').count(),0);
     await page.click('[data-cal-top=imucal]');
-    await page.click('#more');await page.click('#menu-advanced');await page.keyboard.press('Escape');
     const advanced=page.locator('#cal-hardware-tests [data-hardware-advanced]'),pickProcedure=advanced.locator('[data-hardware-procedure]');
     const openAdvanced=async id=>{
       await advanced.waitFor();

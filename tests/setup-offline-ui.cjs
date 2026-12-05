@@ -23,10 +23,6 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/setup-o
     await page.click('#sim-setup-step-robot');
     const tools=page.locator('#setup-tools-toggle'),debug=page.locator('#rs-tool-debug');
     const firstRobotSection=()=>page.locator('.sim-robot-layout').evaluate(layout=>layout.firstElementChild.className);
-    const advanced=page.locator('#menu-advanced'),toggleAdvanced=async()=>{
-      await page.click('#more');await advanced.click();await page.keyboard.press('Escape');
-    };
-    assert.equal(await advanced.getAttribute('aria-checked'),'false');
     assert.equal(await firstRobotSection(),'sim-robot-specs');
     assert.equal(await debug.isVisible(),false);
     const toolbar=page.locator('#setup-view .sim-setup-bar');
@@ -36,8 +32,6 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/setup-o
     await tools.click();assert.equal(await debug.isVisible(),true);assert.equal(await debug.innerText(),'Debug');
     await page.locator('#setup-tools [data-flow=axon]').click();assert.ok(await tools.isVisible());assert.ok(await page.locator('#rs-step-axon').isVisible());
     await tools.click();assert.equal(await debug.isVisible(),false);await page.click('#sim-setup-step-robot');
-    await toggleAdvanced();assert.equal(await firstRobotSection(),'sim-robot-specs');assert.equal(await debug.isVisible(),false);
-    await toggleAdvanced();assert.equal(await firstRobotSection(),'sim-robot-specs');assert.equal(await debug.isVisible(),false);
     await page.click('#sim-setup');await page.locator('.sim-setup-option[data-setup-id="preset:startermecanum"]').click();
     await page.waitForFunction(()=>JSON.parse(localStorage.getItem('deck-simulation-project-v2')).setupId==='preset:startermecanum');await page.waitForTimeout(1500);
     // A. The same steps and the same Your robot list as a new robot.
@@ -46,8 +40,6 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/setup-o
     await page.click('#sim-setup-step-mechanisms');await page.waitForSelector('[data-garage="chassis:controller"]');
     const next=page.locator('[data-setup-page=mechanisms] .sim-setup-nav .primary');
     assert.equal(await next.getAttribute('data-setup-go'),'plan');
-    await toggleAdvanced();assert.equal(await next.getAttribute('data-setup-go'),'plan');
-    await toggleAdvanced();assert.equal(await next.getAttribute('data-setup-go'),'plan');
     const tiles=await page.$$eval('#mech-rail [data-garage],#mech-rail [data-garage-add]',l=>l.map(b=>b.dataset.garage||'+'+b.dataset.garageAdd));
     for(const t of ['chassis','chassis:controller','chassis:frontLeft','chassis:frontRight','chassis:backLeft','chassis:backRight','chassis:pinpoint','+chassis'])assert.ok(tiles.includes(t),`${t} in ${tiles}`);
     assert.equal(await loc(),'fused','the Pinpoint is on');

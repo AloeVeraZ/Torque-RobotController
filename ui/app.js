@@ -1,6 +1,5 @@
 'use strict';
 const prefs={get:(key,fallback)=>{try{return localStorage.getItem(key)??fallback;}catch{return fallback;}},set:(key,value)=>{try{localStorage.setItem(key,value);}catch{}},remove:key=>{try{localStorage.removeItem(key);}catch{}}};
-document.documentElement.dataset.workspaceMode=prefs.get('torque-workspace-mode','simple')==='advanced'?'advanced':'simple';
 const $=s=>document.querySelector(s),api=window.deck;let state={page:'drive',robots:[],loading:false},hardware={},wifi={ssid:''},pendingWifi=null,pendingAuth=null,listKey='',nearbyNetworks=[],selectedNetwork=null,scanPromise=null;
 function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 function toast(text){$('#toast').textContent=text;$('#toast').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').hidden=true,5000);}
@@ -17,7 +16,7 @@ async function openRobot(robot){
     if(resumed?.needsWifi)throw Error(`The device hasn’t confirmed a connection to ${ssid}. Check the Wi-Fi menu and try again.`);
   }finally{setBusy(false);}
 }
-function setMenu(open){$('#menu').hidden=!open;$('#more').setAttribute('aria-expanded',String(open));if(open)$('#menu-advanced').focus({preventScroll:true});syncOverlay();}
+function setMenu(open){$('#menu').hidden=!open;$('#more').setAttribute('aria-expanded',String(open));if(open)$('#menu-keyboard').focus({preventScroll:true});syncOverlay();}
 function showPage(page){if(page===state.page)window.scrollTo({top:0,behavior:'instant'});void task(()=>api.page(page));setMenu(false);closeWifiPicker();}
 function showRobotLibrary(){showSettingsSection('robots');showPage('settings');}
 $('.brand').onclick=event=>{event.preventDefault();showPage('drive');};
@@ -269,25 +268,11 @@ function showSettingsSection(section){
   for(const button of document.querySelectorAll('[data-settings-section]'))button.setAttribute('aria-pressed',String(button.dataset.settingsSection===section));
   for(const panel of document.querySelectorAll('[data-settings-panel]'))panel.hidden=panel.dataset.settingsPanel!==section;
 }
-function applyWorkspaceMode(mode){
-  document.documentElement.dataset.workspaceMode=mode;
-  const advanced=mode==='advanced';
-  $('.brand-mode').hidden=!advanced;
-  $('.brand').setAttribute('aria-label',advanced?'Torque, Advanced mode, open Drive':'Torque, open Drive');
-  document.title=advanced?'Torque · Advanced mode':'Torque';
-  $('#menu-advanced').setAttribute('aria-checked',String(advanced));
-  document.dispatchEvent(new Event('workspace-mode-change'));
-}
-$('#menu-advanced').onclick=()=>{
-  const mode=document.documentElement.dataset.workspaceMode==='simple'?'advanced':'simple';
-  prefs.set('torque-workspace-mode',mode);applyWorkspaceMode(mode);
-};
 $('.settings-sections').addEventListener('click',event=>{
   const button=event.target.closest('[data-settings-section]');
   if(button)showSettingsSection(button.dataset.settingsSection);
 });
 showSettingsSection(settingsSection);
-applyWorkspaceMode(document.documentElement.dataset.workspaceMode);
 // Light or dark: the button in the bar steps through the three, and Settings → App colour picks one (the bar has no room
 // for the button in a narrower window). Both show the same choice.
 function applyTheme(theme){if(theme==='light'||theme==='dark')document.documentElement.dataset.theme=theme;else delete document.documentElement.dataset.theme;const cycle=$('#theme-cycle'),mode=theme==='light'||theme==='dark'?theme:'system',label=`Light or dark: ${mode==='system'?'match the device':mode}`;cycle.dataset.mode=mode;cycle.title=label;cycle.setAttribute('aria-label',label);

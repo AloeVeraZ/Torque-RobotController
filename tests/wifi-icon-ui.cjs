@@ -38,14 +38,11 @@ const root=path.join(__dirname,'..'),out=process.env.DECK_WIFI_OUT;if(out)fs.mkd
   const shot=async name=>{if(!out)return;await page.waitForTimeout(450);await chip.screenshot({path:path.join(out,name+'.png'),scale:'device'});};
   // Even a long SSID leaves each adjacent icon its own full click target.
   await page.evaluate(()=>network({connected:true,ssid:'Robotics Lab with a long access point name',bars:3}));
-  for(const advanced of [false,true]){
-   await page.click('#more');if(advanced)await page.click('#menu-advanced');await page.keyboard.press('Escape');
    for(const width of [360,811,850,1121,1280]){
     await page.setViewportSize({width,height:800});
     const wifi=await chip.boundingBox(),icon=await chip.locator('svg').boundingBox(),pad=await page.locator('#controller-1').boundingBox();
-    assert.ok(wifi.width>=44&&icon.x>=wifi.x&&icon.x+icon.width<=wifi.x+wifi.width&&wifi.x+wifi.width<=pad.x,'separate Wi-Fi and controller at '+width+'px in '+(advanced?'Advanced':'Simple'));
+    assert.ok(wifi.width>=44&&icon.x>=wifi.x&&icon.x+icon.width<=wifi.x+wifi.width&&wifi.x+wifi.width<=pad.x,'separate Wi-Fi and controller at '+width+'px');
    }
-  }
   const picker=page.locator('#wifi-popover'),dialog=page.locator('#wifi-dialog'),action=page.locator('#join-network');
   const row=ssid=>picker.getByRole('option').filter({has:page.getByText(ssid,{exact:true})});
   const external=async ssid=>{

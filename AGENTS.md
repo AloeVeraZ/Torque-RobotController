@@ -38,7 +38,7 @@ Work has two parts. The first is quick and goes round as many times as the user 
 
 # Design
 
-- Simple and Advanced share the same navigation, layouts and everyday actions. Advanced reveals additional tuning controls within the relevant section. Switching modes preserves the current task and its settings.
+- Torque has one view: every screen always shows all of its controls, tuning included. The Simple/Advanced switch and the "Advanced mode" label were removed at the user's request (2026-12-05); do not add a mode switch back.
 
 - The rules of the UI's look are at the top of `ui/tokens.css`; read them before changing a screen. The colour's accent (Settings → App colour, `ui/themes.js`) marks the main action, where you are and what is picked; other colour means the robot's state or an alliance. Motion uses the shared keyframes and durations in `tokens.css` and stops under reduced motion.
 - Colours and themes: a colour (Settings → App colour, Driver Station colour) sets the palette; a theme (Torque, DEV, or one imported from a folder) sets how the screens are drawn. Draw with the theme tokens (`--accent`, `--bg`, `--surface`, `--text`, `--muted`, `--line`), never a fixed colour, so every colour and theme and `docs/THEMES.md` keep working.

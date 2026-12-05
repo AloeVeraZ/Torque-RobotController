@@ -430,7 +430,7 @@
           </div>
           <p role="status" data-hardware-status>${esc(active?.text||(noticeTarget===host.targetKey()?notice:''))}</p>
         </details>
-        ${advanced.length?`<details data-hardware-advanced data-advanced-only><summary>Advanced drivetrain procedures</summary>
+        ${advanced.length?`<details data-hardware-advanced><summary>Advanced drivetrain procedures</summary>
         <label>Procedure<select data-hardware-procedure${inUse?' disabled':''}>${advanced.map(r=>`<option value="${r.id}"${chosen?.id===r.id?' selected':''}>${esc(r.title)}</option>`).join('')}</select></label>
         <p class="hint">${esc(chosen?.reason||chosen?.detail||'')}</p>${button('optional',chosen?.id||'','Open procedure',inUse||!chosen?.ready)}</details>`:''}`;
       if(markup===next)return;

@@ -30,18 +30,15 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     const ready=async()=>{await page.waitForFunction(()=>typeof state==='object'&&!!hardware.model&&themesReady);await page.evaluate(()=>window.deck.page('settings'));await page.waitForFunction(()=>state.page==='settings');};
     await ready();
     const section=id=>page.locator(`[data-settings-section="${id}"]`).click();
-    const advanced=page.getByRole('menuitemcheckbox',{name:'Advanced settings'});
-    const changeView=async()=>{await page.click('#more');await advanced.click();await page.keyboard.press('Escape');};
     await page.click('#more');
-    assert.deepEqual(await page.locator('#menu button').evaluateAll(items=>items.slice(0,5).map(b=>b.id)),['menu-advanced','menu-keyboard','menu-motion','menu-fullscreen','menu-library']);
-    assert.equal(await advanced.getAttribute('aria-checked'),'false');
-    await page.keyboard.press('ArrowDown');assert.equal(await page.locator(':focus').getAttribute('id'),'menu-keyboard');
+    assert.deepEqual(await page.locator('#menu button').evaluateAll(items=>items.slice(0,4).map(b=>b.id)),['menu-keyboard','menu-motion','menu-fullscreen','menu-library']);
+    assert.equal(await page.locator(':focus').getAttribute('id'),'menu-keyboard');
+    await page.keyboard.press('ArrowDown');assert.equal(await page.locator(':focus').getAttribute('id'),'menu-motion');
     await page.keyboard.press('Escape');
     assert.ok(await page.locator('#fonts').isHidden());
     await page.getByRole('button',{name:'Text',exact:true}).click();
     assert.ok(await page.locator('#fonts').isVisible());
     assert.ok(await page.locator('#colours-app').isHidden());
-    await changeView();
     assert.ok(await page.locator('#fonts').isVisible());
     assert.ok(await page.locator('#colours-app').isHidden());
     assert.ok(await page.locator('.settings-sections').isVisible());
@@ -102,7 +99,6 @@ const root=path.resolve(__dirname,'..'),out=path.join(root,'test-results/themes'
     // colour picked before it waiting for Torque or DEV (this one is no longer there, so Purple is back on).
     await page.evaluate(()=>{for(const k of Object.keys(localStorage))if(/^torque-/.test(k))localStorage.removeItem(k);localStorage.setItem('torque-station-theme','orange');localStorage.setItem('torque-app-theme','custom-gone-12345');localStorage.setItem('torque-app-colour','purple');});
     await page.reload();await ready();
-    await changeView();
     assert.deepEqual(await page.evaluate(()=>['torque-station-theme','torque-station-colour','torque-app-colour-last','torque-app-colour'].map(k=>localStorage.getItem(k))),['torque','orange','purple','purple']);
     assert.equal(await checked('#colours-station'),'Orange');assert.equal(await checked('#themes-station'),'Torque');assert.equal(await checked('#colours-app'),'Purple');
     await clean();

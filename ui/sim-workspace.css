@@ -48,8 +48,6 @@
 .sim-plan-checks .sim-diagnostics li:is(.sim-issue,.warn){border:0!important;box-shadow:none;background:var(--danger-bg);color:var(--text)}
 .sim-plan-checks .sim-diagnostics li.warn{background:var(--warning-bg)}
 #sim-plan-diagnostics>.hint{font-size:var(--text-xs);line-height:1.4;margin:8px 0 0;padding-top:10px;border-top:1px solid var(--line);color:var(--muted)}
-:root[data-workspace-mode=simple] #sim-plan-diagnostics:not(:has(li:is(.sim-issue,.warn))),
-:root[data-workspace-mode=simple] #sim-plan-diagnostics>.hint{display:none}
 #sim-live-status[hidden]+#sim-plan-diagnostics{display:none}
 /* What the export proves and what is left to do on the robot: folded under the checks until asked for. */
 /* Stacked layouts put the card over the field, so it folds to its head and opens on a tap. */

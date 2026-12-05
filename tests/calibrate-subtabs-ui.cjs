@@ -18,17 +18,13 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     // Calibrate's steps: Electronics, Mechanisms and Camera. What goes to the robot is Export's: Autonomous and TeleOp, each with a Save to a file sub-tab.
     const general=page.locator('[data-cal-top=imucal]'),field=page.locator('[data-cal-top=fieldcam]');
     const home=page.locator('#cal-hardware-tests'),runRobot=home.locator('[data-hardware-general]');
-    const toggleAdvanced=async()=>{await page.click('#more');await page.click('#menu-advanced');await page.keyboard.press('Escape');};
     async function noPhysicalProcedure(){
       assert.ok(await home.locator('[data-hardware-check=imu-still]').isVisible());
       const advanced=home.locator('[data-hardware-advanced]');
-      assert.ok(await advanced.isHidden());
-      await toggleAdvanced();
       if(await advanced.count()){
         if(await advanced.getAttribute('open')===null)await advanced.locator('summary').click();
         assert.ok(await advanced.locator('[data-hardware-optional]').isDisabled());
       }
-      await toggleAdvanced();
       // A stale action from a live render must still be refused on this target.
       await home.evaluate(p=>{const b=document.createElement('button');b.dataset.hardwareOptional='fused';p.append(b);b.click();b.remove();});
       assert.equal(await page.locator('dialog.cal-procedure-dialog[open]').count(),0);
@@ -70,8 +66,7 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     assert.deepEqual(await savedCal(),before,'leaving a simulated run cannot write its result into the physical robot');
     await general.click();await page.click('#cal-gate-sim');
     const robotNav=page.locator('#cal-robot-nav');
-    for(const advanced of [false,true]){
-      if(advanced)await toggleAdvanced();
+    {
       const auto=robotNav.getByRole('group',{name:'Automatic'}),manual=robotNav.getByRole('group',{name:'Manual tuning'});
       assert.deepEqual(await auto.locator('button:visible').allTextContents(),['Chassis tuning','Electronics checks']);
       assert.deepEqual(await manual.locator('button:visible').allTextContents(),['Electronics','Mechanisms','Onboard camera']);
@@ -91,7 +86,6 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
       }
       await robotSub('chassis').click();
     }
-    await toggleAdvanced();
     await shoot('robot-tuning-sections');
     assert.ok(await general.isVisible());assert.ok(await field.isVisible());
     assert.equal(await page.locator('#calibrate-view nav.cal-flow [data-flow=debug]').count(),0);
@@ -119,11 +113,9 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     assert.equal(await page.locator('#sim-export-formats').evaluate(el=>el.open),false,'extra formats start folded');
     await page.click('#sim-export-formats summary');
     const packageName=page.locator('#sim-export-package');
-    assert.ok(await packageName.isHidden());await toggleAdvanced();
     assert.ok(await packageName.isVisible());await packageName.fill('org.ftc.teamcode');await packageName.press('Tab');
-    await toggleAdvanced();assert.ok(await packageName.isHidden());await toggleAdvanced();
     assert.equal(await packageName.inputValue(),'org.ftc.teamcode');assert.equal(await page.getAttribute('#export-auto-tab-files','aria-selected'),'true');
-    await toggleAdvanced();await page.click('#export-auto-tab-send');
+    await page.click('#export-auto-tab-send');
     const opts=await page.$$eval('#at-route-pick option',l=>l.map(o=>[o.value,o.textContent,o.selected]));assert.ok(opts.length>=2,'two routes or more to pick from');
     const other=opts.find(o=>!o[2]);await page.selectOption('#at-route-pick',other[0]);
     await page.waitForFunction(n=>document.querySelector('.at-facts b')?.textContent===n,other[1]);assert.equal(await page.inputValue('#at-route-pick'),other[0]);

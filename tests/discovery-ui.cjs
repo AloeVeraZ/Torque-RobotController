@@ -14,8 +14,6 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
     assert.equal(await page.locator('#open-practice').count(),0);
     await page.setViewportSize({width:1280,height:800});
     await page.locator('.connect-grid').screenshot({path:path.join(out,'drive-empty.png'),animations:'disabled'});
-    for(const advanced of [false,true]){
-      await page.click('#more');if(advanced)await page.click('#menu-advanced');await page.keyboard.press('Escape');
       for(const [width,height] of [[1280,718],[800,480],[360,640]]){
         await page.setViewportSize({width,height});
         const layout=await page.evaluate(()=>{
@@ -24,11 +22,10 @@ const {_electron}=require(process.env.DECK_PLAYWRIGHT||'playwright'),root=path.j
           return {names:[...document.querySelectorAll('#recent-robots strong')].map(r=>r.textContent),height:document.documentElement.scrollHeight,width:document.documentElement.scrollWidth};
         });
         assert.deepEqual(layout.names,[7,6,5,4,3].map(i=>'Team practice robot '+i));
-        assert.ok(layout.height<=height&&layout.width<=width,JSON.stringify({width,height,advanced,layout}));
-        if(!advanced)await page.locator('#connect-view').screenshot({path:path.join(out,'drive-recent-'+width+'.png'),animations:'disabled'});
+        assert.ok(layout.height<=height&&layout.width<=width,JSON.stringify({width,height,layout}));
+        await page.locator('#connect-view').screenshot({path:path.join(out,'drive-recent-'+width+'.png'),animations:'disabled'});
       }
-    }
-    await page.setViewportSize({width:1280,height:800});await page.click('#more');await page.click('#menu-advanced');await page.keyboard.press('Escape');
+    await page.setViewportSize({width:1280,height:800});
     await page.evaluate(()=>{state.robots=[];renderLibrary(true);});
     await page.click('#other-connection');
     assert.ok(await page.locator('#robot-url').isVisible());
