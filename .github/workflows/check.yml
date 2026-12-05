@@ -222,6 +222,8 @@ jobs:
           check "tests/robot-fullscreen.cjs" DECK_TEST_WINDOW_MANAGER=openbox xvfb-run -a node tests/robot-fullscreen.cjs
           check "tests/touch-ui.cjs" DECK_TEST_WINDOW_MANAGER=openbox xvfb-run -a node tests/touch-ui.cjs
           check "tests/touch-hover-ui.cjs" xvfb-run -a node tests/touch-hover-ui.cjs
+          # shortcut: the same check with the window hidden, to tell whether showing it is what moves the hover; remove once it passes.
+          check "tests/touch-hover-ui.cjs, window hidden" DECK_TEST_SOFTWARE_GL= xvfb-run -a node tests/touch-hover-ui.cjs
           check "tests/controller-compatibility.cjs" xvfb-run -a node tests/controller-compatibility.cjs
           for name in "${fails[@]}"; do echo "== $name failed:"; tail -n 40 "test-results/ci/linux-ui/${name//[^A-Za-z0-9]/-}.log"; done
           if ((${#fails[@]})); then printf 'Failed: %s\n' "${fails[@]}"; exit 1; fi

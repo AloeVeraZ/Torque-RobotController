@@ -20,10 +20,14 @@ async function check(app,page,label,selector){
   const marked=()=>page.evaluate(()=>'touch' in document.documentElement.dataset);
   const tap=async()=>{await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await page.waitForTimeout(250);};
   // A touch-only screen: no mouse has moved on this page yet. Open the menu with a finger, then close it with another tap.
+  await page.evaluate(()=>{if(window.__seen)return;window.__seen=[];for(const t of ['pointerdown','pointerup','pointermove','pointerover','pointerout','mouseover','click'])addEventListener(t,e=>__seen.push(`${Math.round(performance.now())} ${t} ${e.pointerType||''}${e.isTrusted?'':' untrusted'} ${Math.round(e.clientX)},${Math.round(e.clientY)} ${e.target.id||e.target.tagName}`),{capture:true,passive:true});});
   const rest=await look();
   await tap();await tap();
   assert.equal(await marked(),true,`${label}: the page knows a finger was used`);
-  assert.equal(await page.evaluate(s=>document.querySelector(s).matches(':hover'),selector),true,`${label}: the tapped button holds :hover, as a finger leaves it`);
+  const held=await page.evaluate(s=>document.querySelector(s).matches(':hover'),selector);
+  // shortcut: says where the hover went while this fails on Linux CI only; remove it once that passes.
+  if(!held)console.error(`${label}: the hover is on ${await page.evaluate(()=>[...document.querySelectorAll(':hover')].map(e=>e.id||e.tagName).join(' > '))}\n${(await page.evaluate(()=>window.__seen||[])).slice(-40).join('\n')}`);
+  assert.equal(held,true,`${label}: the tapped button holds :hover, as a finger leaves it`);
   assert.equal(await look(),rest,`${label}: after two taps the button looks as it did before, with no hover look left on it`);
   // Without the mark the hover look would have stuck: that is the flaw this guards against.
   await page.evaluate(()=>{delete document.documentElement.dataset.touch;});const stuck=await look();
