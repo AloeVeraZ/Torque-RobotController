@@ -181,7 +181,7 @@ jobs:
           DECK_ELECTRON_TEST_NO_SANDBOX: '1'
           DECK_TEST_CONTROLLERS_ONLY: '1'
         run: |
-          sudo apt-get update && sudo apt-get install -y xvfb openbox libgtk-3-0t64 libnss3 libasound2t64 libgbm1
+          sudo apt-get update && sudo apt-get install -y xvfb openbox xdotool libgtk-3-0t64 libnss3 libasound2t64 libgbm1
           export DECK_ELECTRON="$PWD/.cache/runtime-linux-x64-$(node -p 'require("./package.json").devDependencies.electron')/electron"
           for model in 'Steam Deck LCD' 'Steam Deck OLED' 'ROG Ally X' 'Lenovo Legion Go'; do
             DECK_TEST_MODEL="$model" xvfb-run -a node tests/ftc-app.cjs
@@ -221,9 +221,9 @@ jobs:
           check "tests/themes-ui.cjs" xvfb-run -a node tests/themes-ui.cjs
           check "tests/robot-fullscreen.cjs" DECK_TEST_WINDOW_MANAGER=openbox xvfb-run -a node tests/robot-fullscreen.cjs
           check "tests/touch-ui.cjs" DECK_TEST_WINDOW_MANAGER=openbox xvfb-run -a node tests/touch-ui.cjs
-          check "tests/touch-hover-ui.cjs" xvfb-run -a node tests/touch-hover-ui.cjs
-          # shortcut: the same check with the window hidden, to tell whether showing it is what moves the hover; remove once it passes.
-          check "tests/touch-hover-ui.cjs, window hidden" DECK_TEST_SOFTWARE_GL= xvfb-run -a node tests/touch-hover-ui.cjs
+          # A touch-only screen has no mouse over the window. The virtual screen's pointer starts in its middle, inside the
+          # window, where Chromium keeps hovering after each tap, so it is parked in the corner first.
+          check "tests/touch-hover-ui.cjs" xvfb-run -a -s "-screen 0 1280x1024x24" sh -c 'xdotool mousemove 1279 1023 && exec node tests/touch-hover-ui.cjs'
           check "tests/controller-compatibility.cjs" xvfb-run -a node tests/controller-compatibility.cjs
           for name in "${fails[@]}"; do echo "== $name failed:"; tail -n 40 "test-results/ci/linux-ui/${name//[^A-Za-z0-9]/-}.log"; done
           if ((${#fails[@]})); then printf 'Failed: %s\n' "${fails[@]}"; exit 1; fi
